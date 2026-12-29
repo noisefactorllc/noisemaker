@@ -1118,7 +1118,7 @@ export async function setUpNoiseRangePage({ baseUrl, backend, width, height, eff
         canvas: document.querySelector('canvas'),
         width,
         height,
-        basePath: baseUrl,
+        basePath: `${baseUrl}/shaders`,
         preferWebGPU: backend === 'webgpu',
         onError: (error) => errors.push(error.message || String(error)),
     })

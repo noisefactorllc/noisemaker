@@ -6,6 +6,7 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 
 import {
+    REPO_ROOT,
     collectRequiredCatalogEffects,
     computeReferenceTolerance,
     decodeFloat16,
@@ -22,9 +23,11 @@ import {
     resolveActiveTolerances,
     setUpNoiseRangePage,
 } from '../../scripts/lib/w25-noise-range.mjs'
+import { acquireServer, releaseServer } from '../../vendor/shade-mcp/harness/index.js'
 
-test('noise range loads the catalog at the harness effects mount', async () => {
-    const baseUrl = 'https://test.invalid'
+test('noise range basePath resolves prepared effect runtime imports on the harness server', async () => {
+    const baseUrl = await acquireServer(0, REPO_ROOT, path.join(REPO_ROOT, 'shaders/effects'))
+    let seenBasePath = null
     const hooks = registerHooks({
         resolve(specifier, context, next) {
             if (specifier === baseUrl + '/shaders/src/index.js') {
@@ -36,7 +39,10 @@ test('noise range loads the catalog at the harness effects mount', async () => {
             if (url === 'test:noise-range') return {
                 format: 'module', shortCircuit: true,
                 source: `export class CanvasRenderer {
-                    constructor({ basePath }) { this.manifest = basePath + '/effects/manifest.json' }
+                    constructor({ basePath }) {
+                        this.basePath = basePath
+                        this.manifest = basePath + '/effects/manifest.json'
+                    }
                     loadManifest() { return {} }
                 }`
             }
@@ -48,13 +54,29 @@ test('noise range loads the catalog at the harness effects mount', async () => {
         globalThis.window = {}
         globalThis.document = { querySelector: () => ({}) }
         await setUpNoiseRangePage({ baseUrl, backend: 'webgpu', width: 1, height: 1 })
-        assert.equal(window.w25NoiseRange.r.manifest, baseUrl + '/effects/manifest.json')
+        seenBasePath = window.w25NoiseRange.r.basePath
+        assert.equal(seenBasePath, `${baseUrl}/shaders`)
+        assert.equal(window.w25NoiseRange.r.manifest, `${baseUrl}/shaders/effects/manifest.json`)
+
+        // Prepared effect modules import '../../../src/runtime/effect.js' relative to
+        // `${basePath}/effects/<namespace>/<name>/definition.js`. Verify the live harness
+        // server serves that resolved runtime module (200) and rejects the unprefixed mount (404).
+        const resolvedRuntime = new URL('../../../src/runtime/effect.js', `${seenBasePath}/effects/synth/noise/definition.js`).href
+        assert.equal(resolvedRuntime, `${baseUrl}/shaders/src/runtime/effect.js`)
+        const okRes = await fetch(resolvedRuntime)
+        assert.equal(okRes.status, 200)
+        const okBody = await okRes.text()
+        assert.match(okBody, /\bclass Effect\b/)
+
+        const unprefixedRes = await fetch(new URL('../../../src/runtime/effect.js', `${baseUrl}/effects/synth/noise/definition.js`).href)
+        assert.equal(unprefixedRes.status, 404)
     } finally {
         hooks.deregister()
         for (const [i, key] of ['window', 'document'].entries()) {
             if (saved[i] === undefined) delete globalThis[key]
             else globalThis[key] = saved[i]
         }
+        await releaseServer()
     }
 })
 
