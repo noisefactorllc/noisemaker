@@ -8,7 +8,8 @@
 
 import { compile } from '../lang/index.js'
 import stdEnums from '../lang/enums.js'
-import { compileScene } from '../rendering/scene-compiler.js'
+import { compileScene, compileScenes } from '../rendering/scene-compiler.js'
+import { resolveActivePlans } from './expander.js'
 import { getEffect } from './registry.js'
 import { extractShadersPragma, isLegacy1xEdition } from './shaders-pragma.js'
 import {
@@ -410,6 +411,21 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
 
     const planTailRadii = []
     const planTailBlockers = []
+    let activeScenes
+
+    function tileScene(step) {
+        // Compile ordered reads in program context. Unresolved branch arms
+        // are alternatives and must not count as simultaneous draws.
+        activeScenes ??= compileScenes(compiled, {
+            plans: resolveActivePlans(plans).filter(plan => ownProp(plan, 'type') !== 'Branch'),
+            emitDiagnostics: false
+        })
+        const draw = activeScenes.find(entry => entry.step === step)
+        if (!draw) return compileScene({ plans: [{ chain: [step] }] })
+        // The sequence itself requires the full frame. Its surface reads
+        // cannot be classified in isolation or in declaration order.
+        return activeScenes.length === 1 ? draw.ir : null
+    }
 
     function visitChain(plan, planIndex, state) {
         const { surfaceRadius, surfaceBlockers } = state
@@ -562,7 +578,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 } else {
                     let sceneIR = null
                     try {
-                        sceneIR = compileScene({ plans: [{ chain: [step] }] })
+                        sceneIR = tileScene(step)
                     } catch (err) {
                         const compileBlocker = {
                             step: temp ?? null,

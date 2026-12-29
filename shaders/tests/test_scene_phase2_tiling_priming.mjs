@@ -40,6 +40,37 @@ render(o0)`)
   assert.match(result.blockers[0].reason, /multiple scenes require a full frame/i)
 })
 
+test('ordered history reads require a full frame in either order without single-scene errors', () => {
+  const producer = 'scene(mesh("box")).write(o2)'
+  const consumer = 'scene(environment(previous(o2)), mesh("plane").material(surface(o2)), mesh("box").material(surface(previous(o2)))).write(o0)'
+  for (const lines of [[consumer, producer], [producer, consumer], [`part emit { ${producer} }`, consumer, 'use(emit)']]) {
+    const program = compile(['search synth', ...lines, 'render(o0)'].join('\n'))
+    const diagnostics = [...program.diagnostics]
+    assert.ok(diagnostics.every(d => d.severity === 'info'))
+    const result = computeProgramOverlap(program)
+    assert.equal(result.canTile, false)
+    assert.equal(result.overlap, null)
+    assert.deepEqual(result.blockers.map(b => b.reason), ['Multiple scenes require a full frame'])
+    assert.deepEqual(program.diagnostics, diagnostics)
+  }
+})
+
+test('a skipped producer or an alternative branch cannot enable single-scene history', () => {
+  const program = compile(`search synth
+scene(environment(previous(o2)), mesh("box")).write(o0)
+scene(mesh("plane")).write(o2)
+render(o0)`)
+  const [consumer, producer] = program.plans
+  const alternative = { type: 'Branch', cond: true, then: [consumer], else: [producer] }
+  for (const plans of [[alternative], [consumer, producer]]) {
+    if (plans.length === 2) producer.chain[0].args._skip = true
+    const result = computeProgramOverlap({ ...program, plans })
+    assert.equal(result.canTile, false)
+    assert.equal(result.blockers.length, 1)
+    assert.match(result.blockers[0].reason, /previous\(\) requires multiple active scenes/)
+  }
+})
+
 const image = 'gradient().write(o1)'
 const density = 'noise3d().write3d(vol0, geo0)'
 const slots = 'gradient().write(xyz0)'

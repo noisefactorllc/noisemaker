@@ -934,8 +934,15 @@ await test('ordered shadowed scenes filter this frame and sample the marked mate
                 samples.set(key, state.surfaces[key])
             }
         }
-        for (const time of [0.25, 0.5]) {
+        for (const [index, time] of [0.25, 0.5, 0.25].entries()) {
             const prior = pipeline.getOutput('o2')
+            if (index === 2) {
+                assert.strictEqual(pipeline.lastTime, 0.5)
+                canvas.syncTime(time)
+                assert.strictEqual(pipeline.lastTime, time)
+                assert.strictEqual(pipeline.frameIndex, index)
+                assert.strictEqual(pipeline.getOutput('o2'), prior)
+            }
             samples.clear()
             filtered = null
             traces = shadows = 0
@@ -949,8 +956,8 @@ await test('ordered shadowed scenes filter this frame and sample the marked mate
             assert.ok(shadows > 0)
             assert.strictEqual(renderer._programRevision, revision)
         }
-        assert.deepStrictEqual(draws, [0, 1, 0, 1])
-        assert.strictEqual(submissions.length, 2)
+        assert.deepStrictEqual(draws, [0, 1, 0, 1, 0, 1])
+        assert.strictEqual(submissions.length, 3)
         canvas.dispose()
     }
 })
