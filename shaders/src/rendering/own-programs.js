@@ -16,7 +16,7 @@ export class OwnPrograms {
   has(id, version = 0) {
     const compiled = this._compiled.get(id)
     if (compiled === undefined || compiled.version !== version) return false
-    const programs = this._backend.programs
+    const programs = this._backend?.programs
     return typeof programs?.get !== 'function' ||
       (compiled.program !== undefined && compiled.program === programs.get(id))
   }
@@ -24,14 +24,16 @@ export class OwnPrograms {
   plan(batch, id, spec, version = 0) {
     batch.specs.set(id, spec)
     batch.accept.push(() => {
-      this._compiled.set(id, { version, program: this._backend.programs?.get?.(id) })
+      this._compiled.set(id, { version, program: this._backend?.programs?.get?.(id) })
     })
   }
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
-    for (const [id, { version }] of this._compiled) {
-      if (this.has(id, version)) releaseProgram(id)
+    if (typeof releaseProgram === 'function') {
+      for (const [id, { version }] of this._compiled) {
+        if (this.has(id, version)) releaseProgram(id)
+      }
     }
     this._compiled.clear()
   }
@@ -70,7 +72,7 @@ export class GiLightingPrograms {
       throw new Error('Joint scene staging exceeds the GI lighting shader cache limit')
     }
     const cache = this._variants
-    const programs = this._backend.programs
+    const programs = this._backend?.programs
     const entry = cache.get(count)
     if (entry && this._shadowed === shadowed && (typeof programs?.get !== 'function' ||
         (entry.program !== undefined && entry.program === programs.get(entry.id)))) {
@@ -87,7 +89,7 @@ export class GiLightingPrograms {
 
   _install({ shadowed, cached, pending }) {
     const cache = this._variants
-    const programs = this._backend.programs
+    const programs = this._backend?.programs
     // A later tree may need the oldest live variant. Protect hits only on install.
     for (const count of cached) this.select(count)
     const compatible = this._shadowed === shadowed
@@ -99,9 +101,9 @@ export class GiLightingPrograms {
       const oldest = cache.keys().next().value
       const retired = cache.get(oldest)
       cache.delete(oldest)
-      if (retired.program && programs.get(retired.id) === retired.program) {
-        programs.delete(retired.id)
-        this._backend.releaseProgram?.(retired.program)
+      if (retired.program && typeof programs?.get === 'function' && programs.get(retired.id) === retired.program) {
+        programs.delete?.(retired.id)
+        this._backend?.releaseProgram?.(retired.program)
       }
     }
     for (const [count, id] of pending) {
@@ -122,9 +124,11 @@ export class GiLightingPrograms {
   }
 
   release(releaseProgram) {
-    for (const { id, program } of this._variants.values()) {
-      const live = this._backend.programs?.get?.(id)
-      if (!live || program === live) releaseProgram(id)
+    if (typeof releaseProgram === 'function') {
+      for (const { id, program } of this._variants.values()) {
+        const live = this._backend?.programs?.get?.(id)
+        if (!live || program === live) releaseProgram(id)
+      }
     }
     this._variants.clear()
   }

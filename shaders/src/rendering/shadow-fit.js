@@ -154,30 +154,37 @@ export class CasterBoxes {
    */
   collect(meshNodes, volumeNodes, boundsOf) {
     this.count = 0
-    for (let i = 0; i < meshNodes.length; i++) {
-      const node = meshNodes[i]
-      const bounds = node && casterBounds(boundsOf(node), node.deform)
-      if (!bounds || !keepsFace(node, bounds.half)) continue
-      const matrix = node.getWorldMatrix()
-      if (!Array.isArray(node.instances)) {
-        this._add(node, bounds, matrix)
-        continue
-      }
-      for (let k = 0; k < node.instances.length; k++) {
-        const record = instanceRecordAt(node.instances, k, node.id)
-        composeWorldMatrix(this._world, matrix, record, node.id, record.indexPath ?? [k])
-        this._add(node, bounds, this._world)
+    if (Array.isArray(meshNodes) && typeof boundsOf === 'function') {
+      for (let i = 0; i < meshNodes.length; i++) {
+        if (!Object.hasOwn(meshNodes, i)) continue
+        const node = meshNodes[i]
+        const bounds = node && casterBounds(boundsOf(node), node.deform)
+        if (!bounds || !keepsFace(node, bounds.half)) continue
+        const matrix = node.getWorldMatrix()
+        if (!Array.isArray(node.instances)) {
+          this._add(node, bounds, matrix)
+          continue
+        }
+        for (let k = 0; k < node.instances.length; k++) {
+          const record = instanceRecordAt(node.instances, k, node.id)
+          composeWorldMatrix(this._world, matrix, record, node.id, record.indexPath ?? [k])
+          this._add(node, bounds, this._world)
+        }
       }
     }
-    for (let i = 0; i < volumeNodes.length; i++) {
-      if (volumeNodes[i] && keepsFace(volumeNodes[i], CUBE.half)) this._add(volumeNodes[i], CUBE, volumeNodes[i].getWorldMatrix())
+    if (Array.isArray(volumeNodes)) {
+      for (let i = 0; i < volumeNodes.length; i++) {
+        if (!Object.hasOwn(volumeNodes, i)) continue
+        const node = volumeNodes[i]
+        if (node && keepsFace(node, CUBE.half)) this._add(node, CUBE, node.getWorldMatrix())
+      }
     }
     this.owners.length = this.count
   }
 
   /** Take one box. One without a surface, such as that of a mesh with a scale of 0, casts nothing. */
   _add(owner, { middle, half }, m) {
-    if (!hasSurface(m, half)) return
+    if (!m || !middle || !half || !hasSurface(m, half)) return
     const at = this.count * STRIDE
     if (at + STRIDE > this._data.length) {
       const grown = new Float64Array(this._data.length * 2)
@@ -187,19 +194,28 @@ export class CasterBoxes {
     const data = this._data
     let longest = 0
     for (let i = 0; i < 3; i++) {
-      data[at + i] = m[i] * middle[0] + m[4 + i] * middle[1] + m[8 + i] * middle[2] + m[12 + i]
+      const center = m[i] * middle[0] + m[4 + i] * middle[1] + m[8 + i] * middle[2] + m[12 + i]
+      if (!Number.isFinite(center)) return
+      data[at + i] = center
     }
     for (let k = 0; k < 3; k++) {
-      const x = data[at + 3 + k * 3] = m[k * 4] * half[k]
-      const y = data[at + 4 + k * 3] = m[k * 4 + 1] * half[k]
-      const z = data[at + 5 + k * 3] = m[k * 4 + 2] * half[k]
+      const x = m[k * 4] * half[k]
+      const y = m[k * 4 + 1] * half[k]
+      const z = m[k * 4 + 2] * half[k]
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return
+      data[at + 3 + k * 3] = x
+      data[at + 4 + k * 3] = y
+      data[at + 5 + k * 3] = z
       longest = Math.max(longest, x * x + y * y + z * z)
     }
-    data[at + LONGEST] = 2 * Math.sqrt(longest)
+    const longestLen = 2 * Math.sqrt(longest)
+    if (!Number.isFinite(longestLen)) return
+    data[at + LONGEST] = longestLen
     let farthest = 0
     for (let i = 0; i < 3; i++) {
       farthest = Math.max(farthest, Math.abs(data[at + i]) + Math.abs(data[at + 3 + i]) + Math.abs(data[at + 6 + i]) + Math.abs(data[at + 9 + i]))
     }
+    if (!Number.isFinite(farthest)) return
     data[at + FARTHEST] = farthest
     this.owners[this.count++] = owner
   }

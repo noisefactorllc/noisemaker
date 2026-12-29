@@ -224,7 +224,11 @@ function serializeMeshParams(value, seen = new WeakSet()) {
   seen.add(value)
   try {
     if (Array.isArray(value)) {
-      return '[' + value.map(item => serializeMeshParams(item, seen)).join(',') + ']'
+      const items = new Array(value.length)
+      for (let i = 0; i < value.length; i++) {
+        items[i] = Object.hasOwn(value, i) ? serializeMeshParams(value[i], seen) : 'null'
+      }
+      return '[' + items.join(',') + ']'
     }
     const entries = Object.keys(value)
       .filter(k => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
@@ -267,14 +271,21 @@ export function isFiniteClipPlane(value) {
 function vertexBounds({ positionData, vertexCount }) {
   const low = [Infinity, Infinity, Infinity]
   const high = [-Infinity, -Infinity, -Infinity]
+  let hasFinite = false
   for (let at = 0; at < vertexCount * 4; at += 4) {
-    for (let i = 0; i < 3; i++) {
-      const value = positionData[at + i]
-      if (value < low[i]) low[i] = value
-      if (value > high[i]) high[i] = value
-    }
+    const x = positionData[at]
+    const y = positionData[at + 1]
+    const z = positionData[at + 2]
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue
+    hasFinite = true
+    if (x < low[0]) low[0] = x
+    if (x > high[0]) high[0] = x
+    if (y < low[1]) low[1] = y
+    if (y > high[1]) high[1] = y
+    if (z < low[2]) low[2] = z
+    if (z > high[2]) high[2] = z
   }
-  return vertexCount > 0
+  return hasFinite
     ? { middle: low.map((v, i) => (v + high[i]) / 2), half: low.map((v, i) => (high[i] - v) / 2) }
     : { middle: [0, 0, 0], half: [0, 0, 0] }
 }
@@ -556,8 +567,11 @@ export class MeshRenderer {
 
   /** How many vertices the copies of these nodes have. Every view of a frame draws them. */
   countInstancedVertices(meshNodes) {
+    if (!Array.isArray(meshNodes)) return 0
     let count = 0
-    for (const node of meshNodes) {
+    for (let i = 0; i < meshNodes.length; i++) {
+      if (!Object.hasOwn(meshNodes, i)) continue
+      const node = meshNodes[i]
       if (!node || !Array.isArray(node.instances) || node.instances.length === 0) continue
       const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
       if (prepared) count += node.instances.length * prepared.handle.vertexCount
@@ -632,19 +646,22 @@ export class MeshRenderer {
     const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
       ? materials[node.materialId]
       : undefined
-    const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
-    const pbr = mat.pbr || EMPTY_PBR
-    const albedoSurface = typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0 ? mat.albedoSurface : null
+    const mat = (rawMaterial && typeof rawMaterial === 'object' && !Array.isArray(rawMaterial)) ? rawMaterial : EMPTY_MATERIAL
+    const rawPbr = ownProp(mat, 'pbr')
+    const pbr = (rawPbr && typeof rawPbr === 'object' && !Array.isArray(rawPbr)) ? rawPbr : EMPTY_PBR
+    const rawAlbedo = ownProp(mat, 'albedoSurface')
+    const albedoSurface = typeof rawAlbedo === 'string' && rawAlbedo.length > 0 ? rawAlbedo : null
+    const blend = ownProp(mat, 'blend')
     return {
-      ...(ownProp(mat, 'blend') && { blend: mat.blend }),
-      baseColor: finiteVector(mat.baseColor, 3, DEFAULT_COLOR),
-      uvScale: finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE),
-      uvOffset: finiteVector(mat.uvOffset, 2, DEFAULT_UV_OFFSET),
-      metallic: boundedNumber(pbr.metallic, 0, 0, 1),
-      roughness: boundedNumber(pbr.roughness, 1, 0.045, 1),
-      emission: boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY),
+      ...(blend && { blend }),
+      baseColor: finiteVector(ownProp(mat, 'baseColor'), 3, DEFAULT_COLOR),
+      uvScale: finiteVector(ownProp(mat, 'uvScale'), 2, DEFAULT_UV_SCALE),
+      uvOffset: finiteVector(ownProp(mat, 'uvOffset'), 2, DEFAULT_UV_OFFSET),
+      metallic: boundedNumber(ownProp(pbr, 'metallic'), 0, 0, 1),
+      roughness: boundedNumber(ownProp(pbr, 'roughness'), 1, 0.045, 1),
+      emission: boundedNumber(ownProp(mat, 'emission'), 0, 0, Number.POSITIVE_INFINITY),
       albedoSurface,
-      ...(albedoSurface && mat.previousFrame === true && { previousFrame: true })
+      ...(albedoSurface && ownProp(mat, 'previousFrame') === true && { previousFrame: true })
     }
   }
 
@@ -714,6 +731,7 @@ export class MeshRenderer {
     // Fast path for non-instanced scenes: zero per-frame scratch allocations.
     let hasInstanced = false
     for (let i = 0; i < meshNodes.length; i++) {
+      if (!Object.hasOwn(meshNodes, i)) continue
       const node = meshNodes[i]
       if (node && node !== excludeNode && Array.isArray(node.instances)) {
         hasInstanced = true
@@ -725,6 +743,7 @@ export class MeshRenderer {
       passes.length = 0
       this.lastInstancingStats = null
       for (let i = 0; i < meshNodes.length; i++) {
+        if (!Object.hasOwn(meshNodes, i)) continue
         const node = meshNodes[i]
         if (!node || node === excludeNode || leaveOut?.has(node)) continue
         const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
@@ -733,19 +752,8 @@ export class MeshRenderer {
         if (typeof node.getWorldMatrix !== 'function') {
           throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
         }
-        const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-          (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
-        const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
-          ? materials[node.materialId]
-          : undefined
-        const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
-        const pbr = mat.pbr || EMPTY_PBR
-        const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
-        const uvScale = finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE)
-        const uvOffset = finiteVector(mat.uvOffset, 2, DEFAULT_UV_OFFSET)
-        const metallic = boundedNumber(pbr.metallic, 0, 0, 1)
-        const roughness = boundedNumber(pbr.roughness, 1, 0.045, 1)
-        const emission = boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY)
+        const resolvedMat = this.resolveMaterial(node, materials)
+        const { baseColor, uvScale, uvOffset, metallic, roughness, emission } = resolvedMat
 
         const state = this._passState(passId, node, handle)
         const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix)
@@ -755,7 +763,7 @@ export class MeshRenderer {
         mat4.transpose(normalMatrix, normalMatrix)
 
         let hasAlbedoTexture = 0
-        const albedoKey = surfaceBindingKey(mat.albedoSurface, mat.previousFrame === true)
+        const albedoKey = surfaceBindingKey(resolvedMat.albedoSurface, resolvedMat.previousFrame === true)
         if (albedoKey) {
           inputs.u_albedoTexture = `global_${albedoKey}`
           hasAlbedoTexture = 1
@@ -817,6 +825,7 @@ export class MeshRenderer {
     const preparedByKey = planned ? last.preparedByKey : new Map()
 
     for (let i = 0; i < meshNodes.length; i++) {
+      if (!Object.hasOwn(meshNodes, i)) continue
       const node = meshNodes[i]
       if (!node || node === excludeNode) continue
       if (Array.isArray(node.instances)) {

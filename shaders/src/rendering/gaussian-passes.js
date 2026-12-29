@@ -55,7 +55,7 @@ function formatValue(value) {
 const CLEAR_RGBA = new Float32Array(4)
 
 function loadsPreviousRows(name, camera) {
-    return name === 'over' || camera?.firstRow[0] > 0
+    return name === 'over' || camera?.firstRow?.[0] > 0
 }
 
 function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
@@ -65,8 +65,18 @@ function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
     if (!Array.isArray(inputs)) {
         throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
     }
-    if (camera && inputs.length === 0) {
-        throw new RangeError(`Gaussian pass '${name}' requires a non-empty inputs array for the camera viewport`)
+    if (camera) {
+        const firstRow = typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'firstRow')
+            ? camera.firstRow
+            : null
+        const validRow = (Array.isArray(firstRow) || ArrayBuffer.isView(firstRow)) &&
+            typeof firstRow[0] === 'number' && Number.isFinite(firstRow[0])
+        if (!validRow) {
+            throw new TypeError(`Gaussian pass '${name}' requires camera.firstRow with a finite numeric first element`)
+        }
+        if (inputs.length === 0) {
+            throw new RangeError(`Gaussian pass '${name}' requires a non-empty inputs array for the camera viewport`)
+        }
     }
     for (let i = 0; i < inputs.length; i++) {
         if (!Object.hasOwn(inputs, i) || !inputs[i] || typeof inputs[i] !== 'object' || Array.isArray(inputs[i])) {
@@ -261,11 +271,14 @@ export function createGaussianGPU(backend) {
                     loadOp: loadsPreviousRows(name, camera) ? 'load' : 'clear',
                 })),
             })
-            if (camera) pass.setViewport(0, camera.firstRow[0], outputs[0].width, inputs[0].height, 0, 1)
-            pass.setPipeline(pipeline)
-            pass.setBindGroup(0, device.createBindGroup({ layout, entries }))
-            pass.draw(3)
-            pass.end()
+            try {
+                if (camera) pass.setViewport(0, camera.firstRow[0], outputs[0].width, inputs[0].height, 0, 1)
+                pass.setPipeline(pipeline)
+                pass.setBindGroup(0, device.createBindGroup({ layout, entries }))
+                pass.draw(3)
+            } finally {
+                pass.end()
+            }
         })
         if (!backend.commandEncoder) queue.submit([encoder.finish()])
         return output
