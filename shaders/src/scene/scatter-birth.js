@@ -27,9 +27,8 @@ function vector(v, min) {
   return [0, 1, 2].map(i => scalar(v[i], min))
 }
 
-function channel(previous, name, Type, size) {
+function channel(previous, name, Type, size, data = ownOption(previous, name)) {
   if (previous === undefined) return new Type(size)
-  const data = ownOption(previous, name)
   if (!(data instanceof Type) || data.length !== size || !data.every(Number.isFinite)) {
     throw new TypeError('Invalid previous birth channel ' + name)
   }
@@ -81,12 +80,14 @@ function initialPhase(options, lifespan) {
 export function scatterBirth(options = {}) {
   const get = (key, fallback) => ownOption(options, key, fallback)
   const source = get('source'), previous = get('previous')
-  const count = integer(get('count', Array.isArray(source) ? source.length : ownOption(previous, 'life')?.length ?? 1),
+  const previousLife = ownOption(previous, 'life', null)
+  const count = integer(get('count', Array.isArray(source) ? source.length : previousLife?.length ?? 1),
     0, MAX_INSTANCES_PER_SCENE)
   if (source !== undefined && typeof source !== 'function' && (!Array.isArray(source) || source.length !== count)) {
     throw new TypeError('Expected one birth sample per slot')
   }
-  const ordinal = get('birthOrdinal', ownOption(previous, 'birthOrdinal', 0))
+  const birthOrdinal = channel(previous, 'birthOrdinal', Uint32Array, count)
+  const ordinal = get('birthOrdinal', birthOrdinal)
   if (ordinal instanceof Uint32Array) {
     if (ordinal.length !== count) throw new RangeError('Mismatched birth ordinals')
   } else integer(ordinal, 0, 0xffffffff)
@@ -104,10 +105,10 @@ export function scatterBirth(options = {}) {
   const state = {
     position: channel(previous, 'position', Float32Array, count * 3),
     velocity: channel(previous, 'velocity', Float32Array, count * 3),
-    life: channel(previous, 'life', Float32Array, count),
+    life: channel(previous, 'life', Float32Array, count, previousLife),
     age: channel(previous, 'age', Float32Array, count),
     phase: channel(previous, 'phase', Float32Array, count),
-    birthOrdinal: channel(previous, 'birthOrdinal', Uint32Array, count),
+    birthOrdinal,
     appearanceSeed: channel(previous, 'appearanceSeed', Uint32Array, count),
     mask: channel(previous, 'mask', Uint8Array, count)
   }

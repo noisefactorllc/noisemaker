@@ -18,6 +18,23 @@ test('birth at a fractional lower edge stays on that side of the emitter', () =>
   assert.deepEqual(xyz(state.position, 0), [0, Math.fround(-0.1), 0])
 })
 
+test('retained births use the same channels for defaults and copied state', () => {
+  const original = birth({ source: [point(1, 2, 3)] })
+  let ordinalReads = 0, lifeReads = 0, samples = 0
+  const previous = {
+    ...original,
+    get birthOrdinal() { return ++ordinalReads === 1 ? original.birthOrdinal : new Uint32Array([1]) },
+    get life() { return ++lifeReads === 1 ? original.life : new Float32Array([2]) }
+  }
+  const next = birth({ previous, source: () => { samples++; return point(9, 9, 9) } })
+  assert.equal(samples, 0)
+  assert.equal(ordinalReads, 1)
+  assert.equal(lifeReads, 1)
+  assert.deepEqual(next, original)
+  assert.notEqual(next.birthOrdinal, original.birthOrdinal)
+  assert.notEqual(next.life, original.life)
+})
+
 test('only a new birth samples a moving source and emitter, even after a solver moves a slot', () => {
   const samples = []
   const source = (slot, seed, ordinal) => {
