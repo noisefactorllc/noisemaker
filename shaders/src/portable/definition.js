@@ -116,7 +116,7 @@ const MAX_DEPTH = 64
 function readOwnDataProperty(obj, key) {
     const desc = Object.getOwnPropertyDescriptor(obj, key)
     if (!desc) return { kind: 'missing', value: undefined }
-    if (!('value' in desc)) return { kind: 'accessor', value: undefined }
+    if (!Object.hasOwn(desc, 'value')) return { kind: 'accessor', value: undefined }
     return { kind: 'data', value: desc.value }
 }
 
@@ -154,7 +154,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
                     copy.push(undefined)
                     continue
                 }
-                if (!('value' in prop)) {
+                if (!Object.hasOwn(prop, 'value')) {
                     diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
                     continue
                 }
@@ -171,7 +171,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
                 continue
             }
             const prop = Object.getOwnPropertyDescriptor(value, key)
-            if (!prop || !('value' in prop)) {
+            if (!prop || !Object.hasOwn(prop, 'value')) {
                 diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
                 continue
             }
@@ -545,7 +545,7 @@ function normalizePasses(passes, diagnostics) {
  * @returns {{profile: 'legacy'|'v2'|null, definition: object|null, diagnostics: Array<{code: string, path: string, message: string}>}}
  */
 export function normalizePortableDefinition(pkg, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = isRecord(options) ? options : {}
     const rawLoadedShaders = Object.hasOwn(opts, 'loadedShaders') ? opts.loadedShaders : undefined
     const loadedShaders = rawLoadedShaders === undefined ? false : rawLoadedShaders
     try {

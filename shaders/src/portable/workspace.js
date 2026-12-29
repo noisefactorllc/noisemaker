@@ -888,7 +888,7 @@ export async function readPortable(packed, options = {}) {
 }
 
 export function isImageBytes(bytes) {
-    if (!(bytes instanceof Uint8Array)) return false
+    if (!(bytes instanceof Uint8Array) || bytes.buffer?.detached) return false
     // PNG
     if (bytes.length >= 8
         && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
@@ -931,6 +931,13 @@ export function checkComposition(workspace, options = {}) {
             code: error?.code || 'invalid-workspace',
             path: '',
             message: error?.message || String(error),
+        }]
+    }
+    if (backend !== undefined && backend !== 'webgl2' && backend !== 'webgpu') {
+        return [{
+            code: 'unsupported-backend',
+            path: '',
+            message: 'backend must be webgl2 or webgpu',
         }]
     }
     for (const effect of workspace.effects) {

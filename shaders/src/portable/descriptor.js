@@ -211,7 +211,7 @@ function readObject(value, path, diagnostics, state, depth) {
             continue
         }
         const property = Object.getOwnPropertyDescriptor(value, key)
-        if (!('value' in property)) {
+        if (!property || !Object.hasOwn(property, 'value')) {
             diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a descriptor holds data only`))
             continue
         }
@@ -284,7 +284,7 @@ function typeMatches(value, type) {
     case 'number': return typeof value === 'number' && Number.isFinite(value)
     case 'string': return typeof value === 'string'
     case 'boolean': return typeof value === 'boolean'
-    case 'object': return isRecord(value)
+    case 'object': return isPlainRecord(value)
     case 'array': return Array.isArray(value)
     default: return false
     }
@@ -585,7 +585,7 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
         return
     }
     const enumValues = ownProp(schema, 'enum')
-    if (Array.isArray(enumValues) && !enumValues.some(option => canonical(option) === canonical(value))) {
+    if (Array.isArray(enumValues) && !enumValues.some(option => sameDescriptor(option, value))) {
         diagnostics.push(diagnostic('invalid-option', path, `${path} must be one of ${enumValues.map(option => JSON.stringify(option)).join(', ')}`))
     }
     const minimum = ownProp(schema, 'minimum')

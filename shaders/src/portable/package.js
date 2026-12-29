@@ -511,7 +511,7 @@ export function packageFiles(loaded) {
     if (!(files instanceof Map)) throw new TypeError('packageFiles takes a loaded package')
     const out = new Map()
     for (const [path, bytes] of files) {
-        if (typeof path !== 'string' || !(bytes instanceof Uint8Array)) {
+        if (typeof path !== 'string' || !(bytes instanceof Uint8Array) || bytes.buffer?.detached) {
             throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
         }
         out.set(path, new Uint8Array(bytes))
@@ -577,6 +577,7 @@ function archiveLimit(options, key, maximum) {
 }
 
 export function archiveLimits(options, entries) {
+    if (!Number.isSafeInteger(entries) || entries < 0) return { error: 'archive entry count must be a non-negative safe integer' }
     const maxEntries = archiveLimit(options, 'maxEntries', MAX_ZIP_ENTRIES)
     const maxBytes = archiveLimit(options, 'maxUncompressedBytes', MAX_UNCOMPRESSED_BYTES)
     if (maxEntries === null || maxBytes === null) return { error: 'archive limits must be non-negative safe integers' }
@@ -632,7 +633,9 @@ async function inflate(data, size) {
  * @returns {Promise<{files: Map<string, Uint8Array>|null, diagnostics: Array}>}
  */
 export async function fileMapFromZip(bytes, options = {}) {
-    const data = bytes instanceof Uint8Array ? bytes : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null)
+    const data = bytes instanceof Uint8Array
+        ? (bytes.buffer?.detached ? null : bytes)
+        : (bytes instanceof ArrayBuffer && !bytes.detached ? new Uint8Array(bytes) : null)
     const refuse = (code, path, message) => ({ files: null, diagnostics: [diagnostic(code, path, message)] })
     if (!data) return refuse('not-an-archive', '', 'a ZIP archive is bytes (a Uint8Array or an ArrayBuffer)')
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength)

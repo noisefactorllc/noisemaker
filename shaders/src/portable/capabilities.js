@@ -159,7 +159,8 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
             resolved.push({ declaration, provider })
             continue
         }
-        const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declId) : []
+        const rawVersions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declId) : []
+        const versions = Array.isArray(rawVersions) ? rawVersions.filter((_, i) => Object.hasOwn(rawVersions, i)) : []
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
                 `${formatValue(declId)} is provided for version ${versions.join(', ')}, not ${formatValue(declVersion)}`)
@@ -185,7 +186,7 @@ const capabilityUse = new WeakMap()
  *   allocation does
  */
 export function setCapabilityUse(effect, use) {
-    if (!effect || typeof effect !== 'object') {
+    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) {
         throw new TypeError('setCapabilityUse requires an effect object')
     }
     if (!use || typeof use !== 'object' || Array.isArray(use)) {
@@ -218,7 +219,7 @@ export function setCapabilityUse(effect, use) {
  * @returns {{dependencies: string[], resources: string[]}|null}
  */
 export function capabilityUseOf(effect) {
-    return (effect && typeof effect === 'object' ? capabilityUse.get(effect) : null) ?? null
+    return (effect && typeof effect === 'object' && !Array.isArray(effect) ? capabilityUse.get(effect) : null) ?? null
 }
 
 // Cross-realm marker stamped on effects that declare noisemaker/program-camera@1.
@@ -231,7 +232,7 @@ const PROGRAM_CAMERA_SYMBOL = Symbol.for('noisemaker.portable.programCamera')
  * @param {object} effect
  */
 export function markProgramCamera(effect) {
-    if (!effect || (typeof effect !== 'object' && typeof effect !== 'function')) {
+    if (!effect || (typeof effect !== 'object' && typeof effect !== 'function') || Array.isArray(effect)) {
         throw new TypeError('markProgramCamera requires an effect object')
     }
     Object.defineProperty(effect, PROGRAM_CAMERA_SYMBOL, {

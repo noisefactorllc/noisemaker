@@ -92,7 +92,7 @@ export function includeLanguageOf(includePath) {
 
 function decodeUtf8(bytes) {
     if (typeof bytes === 'string') return bytes
-    if (!(bytes instanceof Uint8Array)) return null
+    if (!(bytes instanceof Uint8Array) || bytes.buffer?.detached) return null
     try {
         return DECODER.decode(bytes)
     } catch {
@@ -493,8 +493,10 @@ export function resolvePackageIncludes(options = {}) {
             fileMap: files,
         })
         diagnostics.push(...res.diagnostics)
-        expandedByStagePath.set(stagePath, res.expanded)
-        reachableByStagePath.set(stagePath, res.reachable)
+        if (typeof stagePath === 'string') {
+            expandedByStagePath.set(stagePath, res.expanded)
+            reachableByStagePath.set(stagePath, res.reachable)
+        }
         for (const dep of res.reachable) reachedAny.add(dep)
     }
 
@@ -526,12 +528,25 @@ const SHA256_K = new Uint32Array([
 ])
 
 export function sha256Hex(chunks) {
+    if (!Array.isArray(chunks)) {
+        throw new TypeError('sha256Hex requires an array of Uint8Array chunks')
+    }
     let totalBytes = 0
-    for (const c of chunks) totalBytes += c.byteLength
+    for (let i = 0; i < chunks.length; i++) {
+        if (!Object.hasOwn(chunks, i)) {
+            throw new TypeError(`sha256Hex chunk at index ${i} must be an attached Uint8Array`)
+        }
+        const c = chunks[i]
+        if (!(c instanceof Uint8Array) || c.buffer?.detached) {
+            throw new TypeError(`sha256Hex chunk at index ${i} must be an attached Uint8Array`)
+        }
+        totalBytes += c.byteLength
+    }
     const paddedLen = Math.ceil((totalBytes + 9) / 64) * 64
     const buf = new Uint8Array(paddedLen)
     let offset = 0
-    for (const c of chunks) {
+    for (let i = 0; i < chunks.length; i++) {
+        const c = chunks[i]
         buf.set(c, offset)
         offset += c.byteLength
     }
