@@ -44,13 +44,32 @@ scene(
 ).write(o1)
 read(o1).tint(color: vec3(0.5, 0.5, 0.5), alpha: 0.5).write(o0)
 render(o0)`
+const filterBetweenScenes = (producer, consumer, reversed) => {
+    const lines = [producer, 'read(o1).invert().write(o2)', consumer]
+    return ['search synth, filter', ...(reversed ? lines.reverse() : lines), 'render(o0)'].join('\n')
+}
 const filteredScenes = (reversed, surface = 'o2') => {
     const producer = `scene(
   ambient: 1, ssao: 0, reflections: 0,
   mesh("box", size: [2, 2, 2]).material(solid(color: [time, 0.2, 0.1]))
 ).write(o1)`
-    const lines = [producer, 'read(o1).invert().write(o2)', boxScene(surface)]
-    return ['search synth, filter', ...(reversed ? lines.reverse() : lines), 'render(o0)'].join('\n')
+    return filterBetweenScenes(producer, boxScene(surface), reversed)
+}
+const litScenes = reversed => {
+    const lighting = `ambient: 0.5, ssao: 0, reflections: 0,
+  gi(mode: "full"),
+  light(type: "directional", dir: [0, -1, -1], shadow: true)`
+    const producer = `scene(
+  ${lighting},
+  mesh("box", size: [2, 2, 2]).material(solid(color: [time, 0.2, 0.1]))
+).write(o1)`
+    const consumer = `scene(
+  ${lighting},
+  camera(pos: [0, 0, 3], target: [0, 0, 0], fov: 60),
+  mesh("box", size: [1.2, 1.2, 0.2], pos: [-0.8, 0, 0]).material(surface(o2)),
+  mesh("box", size: [1.2, 1.2, 0.2], pos: [0.8, 0, 0]).material(surface(previous(o2)))
+).write(o0)`
+    return filterBetweenScenes(producer, consumer, reversed)
 }
 const animated = `search synth
 noise(scaleX: 4, scaleY: 4, speed: 1, colorMode: 1).write(o2)
@@ -139,6 +158,20 @@ try {
                 assert.equal(history.backend, backend)
                 assert.equal(differing(first.data, history.data), 0, 'material did not sample the preceding filtered frame')
             }
+        })
+
+        await check(`${backend}: shadowed full GI scenes keep current and previous filtered materials distinct`, async () => {
+            // Invert makes the newer red darker. Only the right box should
+            // retain the earlier colour from the same filtered surface.
+            const red = (data, x) => data[((SIZE / 2) * SIZE + x) * 4]
+            const ordered = await frames(litScenes(false), [0.25, 0.75])
+            const reversed = await frames(litScenes(true), [0.25, 0.75])
+            assert.equal(ordered.backend, backend)
+            assert.equal(reversed.backend, backend)
+            const current = red(ordered.data, SIZE / 4)
+            const previous = red(ordered.data, 3 * SIZE / 4)
+            assert.ok(current > 0 && previous > current, `current red ${current}, previous red ${previous}`)
+            assert.equal(differing(ordered.data, reversed.data), 0, 'lit materials changed with statement order')
         })
 
         await check(`${backend}: materials-lab.dsl's scene reads this frame's o2 and o3 on its first frame`, async () => {
