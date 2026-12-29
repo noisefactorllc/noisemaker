@@ -181,6 +181,28 @@ function irFor(src) {
     'non-scene program yields null IR')
 }
 
+// A prototype cannot add copies, change the transform or name a mesh.
+{
+  const program = compile('search synth\nscene(replicate(mode: "step", mesh("box", pos: [1, 2, 3]))).write(o0)\nrender(o0)')
+  const expected = compileScene(program)
+  const replicate = program.plans[0].chain[0].args._ast.args[0]
+  const mesh = replicate.args[0]
+  const number = value => ({ type: 'Number', value })
+  Object.setPrototypeOf(replicate.kwargs, {
+    copies: number(99), scale: number(2), translation: mesh.kwargs.pos
+  })
+  Object.setPrototypeOf(mesh.kwargs, {
+    id: { type: 'String', value: 'other' }, rot: mesh.kwargs.pos
+  })
+  assert.deepStrictEqual(compileScene(program), expected)
+  replicate.kwargs.copies = number(3)
+  replicate.kwargs.scale = number(2)
+  const [parent, child] = compileScene(program).nodes
+  assert.strictEqual(parent.copies, 3)
+  assert.deepStrictEqual(parent.scale, [2, 2, 2])
+  assert.deepStrictEqual(child.transform, { position: [1, 2, 3] })
+}
+
 // Camera options and array components come only from the authored scene.
 {
   const num = value => ({ type: 'Number', value })

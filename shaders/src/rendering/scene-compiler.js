@@ -615,9 +615,13 @@ function litValue(node, anchor) {
     throw sceneError(`Unsupported scene value '${node.type}'`, here)
 }
 
+function keywordNode(call, name) {
+    return ownProperty(ownProperty(call, 'kwargs'), name)
+}
+
 /** Read a keyword arg off a call node, or undefined. */
 function kw(call, name) {
-    return litValue(call.kwargs?.[name], call)
+    return litValue(keywordNode(call, name), call)
 }
 
 function assertKnownKeywords(call, allowed) {
@@ -640,7 +644,7 @@ function assertKnownKeywords(call, allowed) {
  * `mesh("sphere", id: [1, 2])` compiled and named a node nothing could find.
  */
 function nodeId(call) {
-    const value = call.kwargs?.id
+    const value = keywordNode(call, 'id')
     if (value === undefined) return undefined
     if (value.type !== 'String' && value.type !== 'Number' && value.type !== 'Boolean') {
         throw sceneError(
@@ -715,7 +719,7 @@ function bindableScalarKw(call, name, fallback, { min = -Infinity, max = Infinit
 }
 
 function bindableVectorKw(call, name, fallback, length, { nonNegative = false } = {}) {
-    const rawNode = call.kwargs?.[name]
+    const rawNode = keywordNode(call, name)
     if (rawNode === undefined) return [...fallback]
     const anchor = located(rawNode, call)
     const vecFn = length === 2 ? 'vec2' : length === 3 ? 'vec3' : null
@@ -1335,21 +1339,21 @@ function buildTransform(call) {
         // components: numbers, or osc(), midi() and audio() under the scene's
         // own binding rule. Only a node's pos, rot and scale take it; every
         // other scene value still refuses a call.
-        const node = call.kwargs?.[name]
+        const node = keywordNode(call, name)
         const source = node?.type === 'Call' && node.name === 'vec3' && !node.kwargs
             ? { type: 'ArrayLiteral', elements: node.args ?? [], ...(node.loc && { loc: node.loc }) }
             : node
         const value = litValue(source, call)
         if (value === undefined) return undefined
         if (!Array.isArray(value) || value.length !== 3) {
-            throw sceneError(`${name} must contain exactly 3 values`, located(call.kwargs?.[name], call))
+            throw sceneError(`${name} must contain exactly 3 values`, located(node, call))
         }
         for (const component of value) {
             const number = typeof component === 'number' && Number.isFinite(component)
             if (!number && !isAnimationDescriptor(component)) {
                 throw sceneError(
                     `${name} values must be finite numbers or osc(), midi() or audio()`,
-                    located(call.kwargs?.[name], call)
+                    located(node, call)
                 )
             }
         }
@@ -1382,7 +1386,7 @@ function buildReplicate(call) {
     const result = { copies, curve, mode }
     for (const key of REPLICATE_VECTORS) {
         const scale = key === 'scale'
-        const rawNode = call.kwargs?.[key]
+        const rawNode = keywordNode(call, key)
         const maybeScalar = scale && rawNode !== undefined &&
             rawNode.type !== 'ArrayLiteral' &&
             !(rawNode.type === 'Call' && rawNode.name === 'vec3')
