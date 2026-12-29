@@ -31,8 +31,10 @@ function sameResolution(left, right) {
     if (!Array.isArray(left) || !Array.isArray(right) || left.length === 0 || left.length !== right.length) return false
     for (let i = 0; i < left.length; i++) {
         if (!Object.hasOwn(left, i) || !Object.hasOwn(right, i)) return false
-        if (typeof left[i] !== 'number' || typeof right[i] !== 'number') return false
-        if (!Number.isFinite(left[i]) || !Number.isFinite(right[i]) || left[i] !== right[i]) return false
+        const leftValue = left[i]
+        const rightValue = right[i]
+        if (typeof leftValue !== 'number' || typeof rightValue !== 'number') return false
+        if (!Number.isFinite(leftValue) || !Number.isFinite(rightValue) || leftValue !== rightValue) return false
     }
     return true
 }
@@ -60,27 +62,44 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
     if (otherFields !== null && !Array.isArray(otherFields)) {
         throw new TypeError('pinCaseErrors otherFields must be an array or null')
     }
+    let validatedOtherFields = null
     if (otherFields) {
+        validatedOtherFields = []
         for (let i = 0; i < otherFields.length; i++) {
-            if (!Object.hasOwn(otherFields, i) || typeof otherFields[i] !== 'string' || !otherFields[i].trim() || otherFields[i].includes('\0')) {
+            if (!Object.hasOwn(otherFields, i)) {
                 throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings without NUL bytes')
             }
+            const entry = otherFields[i]
+            if (typeof entry !== 'string' || !entry.trim() || entry.includes('\0')) {
+                throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings without NUL bytes')
+            }
+            validatedOtherFields.push(entry)
         }
     }
-    const fields = Object.fromEntries(
-        PARITY_FIELDS
-            .filter((field) => Object.hasOwn(pinCase, field) && pinCase[field] !== undefined)
-            .map((field) => [field, pinCase[field]])
-    )
-    const ownControl = ownProp(pinCase, 'control')
+    const fields = {}
+    for (const field of PARITY_FIELDS) {
+        if (!Object.hasOwn(pinCase, field)) continue
+        const value = pinCase[field]
+        if (value !== undefined) {
+            Object.defineProperty(fields, field, {
+                value,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
+        }
+    }
+    const ownControl = Object.hasOwn(fields, 'control') ? fields.control : undefined
     const errors = validateParityCase({ schemaVersion: 1, epsilon: 0, requireColorVariation: true, ...fields }, target)
         .filter((error) => !(ownControl === undefined && error.startsWith('parity case control ')))
-    if (otherFields) {
-        const known = new Set([...PARITY_FIELDS, 'schemaVersion', 'epsilon', 'requireColorVariation', 'audio', ...otherFields])
+    if (validatedOtherFields) {
+        const known = new Set([...PARITY_FIELDS, 'schemaVersion', 'epsilon', 'requireColorVariation', 'audio', ...validatedOtherFields])
         for (const key of Object.keys(pinCase)) if (!known.has(key)) errors.push(`pin case has an unknown field ${key}`)
     }
-    if (Object.hasOwn(pinCase, 'audio') && pinCase.audio !== undefined && pinCase.audio !== 'ramps') {
-        errors.push(`pin case audio must be "ramps", not ${formatDiagnosticValue(pinCase.audio)}`)
+    const hasAudio = Object.hasOwn(pinCase, 'audio')
+    const audio = hasAudio ? pinCase.audio : undefined
+    if (hasAudio && audio !== undefined && audio !== 'ramps') {
+        errors.push(`pin case audio must be "ramps", not ${formatDiagnosticValue(audio)}`)
     }
     return errors
 }

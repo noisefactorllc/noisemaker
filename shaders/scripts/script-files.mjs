@@ -9,6 +9,9 @@ export function isRelativeName(name) {
 }
 
 export function childPath(root, name) {
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('Expected a non-empty root directory path without NUL bytes')
+    }
     if (!isRelativeName(name)) {
         throw new Error('Expected a relative path within the selected directory')
     }
@@ -23,6 +26,9 @@ export function childPath(root, name) {
 }
 
 export function generatedText(file) {
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+        throw new TypeError('Expected a non-empty file path without NUL bytes')
+    }
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
     if (!stat) return null
     if (!stat.isFile()) throw new Error('Generated target must be a regular file')

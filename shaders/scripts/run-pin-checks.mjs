@@ -43,13 +43,19 @@ export function parseRunPinChecksArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseRunPinChecksArgs requires an argument array')
     }
+    let firstArg
     for (let i = 0; i < args.length; i++) {
-        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
+        if (!Object.hasOwn(args, i)) {
             throw new TypeError('CLI arguments must be strings')
         }
+        const arg = args[i]
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+        if (i === 0) firstArg = arg
     }
-    if (args.length > 0) {
-        throw new Error(`Unknown argument: ${args[0]}`)
+    if (firstArg !== undefined) {
+        throw new Error(`Unknown argument: ${firstArg}`)
     }
     return {}
 }
