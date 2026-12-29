@@ -93,6 +93,20 @@ test('scripts/loop-seam validates string parseSize/parseInteger inputs, array ar
     assert.equal(parseLoopSeamArgs(['prog.dsl', '--out', 'out-dir']).out, 'out-dir')
 })
 
+test('starter inference requires each sampled agent surface to be declared', () => {
+    const pass = { inputs: { position: 'global_xyz0', velocity: 'global_vel0' } }
+    for (const passes of [[pass], { main: pass }]) {
+        const textures = { global_xyz0: {} }
+        const effect = { passes, textures }
+        assert.equal(isStarterEffect(effect), false)
+        assert.equal(isStarterEffect({ ...effect, starter: true }), true)
+        Object.setPrototypeOf(textures, { global_vel0: {} })
+        assert.equal(isStarterEffect(effect), false)
+        textures.global_vel0 = {}
+        assert.equal(isStarterEffect(effect), true)
+    }
+})
+
 test('generate-shader-manifest validates array CLI args and non-empty string effectsRoot', async () => {
     assert.throws(() => parseGenerateShaderManifestArgs('--bad'), TypeError)
     assert.throws(() => parseGenerateShaderManifestArgs(null), TypeError)

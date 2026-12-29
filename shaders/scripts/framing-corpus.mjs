@@ -1593,19 +1593,23 @@ export function validateSurfaceCaptureAndBinding(captured, legBinding, expected)
     const expWidth = ownProp(expected, 'width')
     const expHeight = ownProp(expected, 'height')
 
-    if (capVersion !== expVersion || capSource !== expGitHash) {
+    const nonEmpty = value => typeof value === 'string' && value.trim().length > 0
+    if (!nonEmpty(expVersion) || !nonEmpty(expGitHash) || capVersion !== expVersion || capSource !== expGitHash) {
         problems.push(`provenance mismatch: got ${formatValue(capVersion)}@${formatValue(capSource)}, expected ${formatValue(expVersion)}@${formatValue(expGitHash)}`)
     }
-    if (capEffect !== expEffect || capParam !== expParam || capSurface !== expSurface) {
+    if (!nonEmpty(expEffect) || !nonEmpty(expParam) || !nonEmpty(expSurface) ||
+        capEffect !== expEffect || capParam !== expParam || capSurface !== expSurface) {
         problems.push(`target mismatch: got ${formatValue(capEffect)}.${formatValue(capParam)}(${formatValue(capSurface)}), expected ${formatValue(expEffect)}.${formatValue(expParam)}(${formatValue(expSurface)})`)
     }
-    if (capWidth !== expWidth || capHeight !== expHeight) {
+    const texels = Number.isSafeInteger(expWidth) && expWidth > 0 && Number.isSafeInteger(expHeight) && expHeight > 0
+        ? expWidth * expHeight : Number.NaN
+    const expectedBytes = texels * 8
+    if (!Number.isSafeInteger(expectedBytes) || capWidth !== expWidth || capHeight !== expHeight) {
         problems.push(`capture dimensions mismatch: got ${formatValue(capWidth)}x${formatValue(capHeight)}, expected ${formatValue(expWidth)}x${formatValue(expHeight)}`)
     }
     if (capFormat !== 'rgba16f') {
         problems.push(`capture format must preserve lossless rgba16f precision (got ${formatValue(capFormat)})`)
     }
-    const expectedBytes = typeof expWidth === 'number' && typeof expHeight === 'number' ? expWidth * expHeight * 8 : Number.NaN
     if (capByteLength !== expectedBytes) {
         problems.push(`capture byteLength mismatch: got ${formatValue(capByteLength)}, expected ${expectedBytes}`)
     }
@@ -1613,7 +1617,7 @@ export function validateSurfaceCaptureAndBinding(captured, legBinding, expected)
         problems.push(`capture sha256 is invalid: ${formatValue(capSha256)}`)
     }
     if (
-        typeof capNonZeroTexels !== 'number' || !Number.isFinite(capNonZeroTexels) || !(capNonZeroTexels > 0) ||
+        !Number.isSafeInteger(capNonZeroTexels) || capNonZeroTexels <= 0 || capNonZeroTexels > texels ||
         typeof capMinValue !== 'number' || !Number.isFinite(capMinValue) ||
         typeof capMaxValue !== 'number' || !Number.isFinite(capMaxValue) ||
         !(capMaxValue > capMinValue)

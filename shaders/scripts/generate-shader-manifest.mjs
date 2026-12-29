@@ -54,8 +54,7 @@ export function isStarterEffect(definition) {
             : null;
     if (!passes) return true;
     const rawTextures = ownProp(definition, 'textures');
-    const textures = isPlainObject(rawTextures) ? Object.keys(rawTextures) : [];
-    const definesAgentSurfaces = textures.some(name => AGENT_STATE_SURFACES.has(name));
+    const textures = isPlainObject(rawTextures) ? rawTextures : {};
     for (let i = 0; i < passes.length; i++) {
         if (!Object.hasOwn(passes, i)) continue;
         const pass = passes[i];
@@ -63,7 +62,7 @@ export function isStarterEffect(definition) {
         if (!isPlainObject(passInputs)) continue;
         for (const input of Object.values(passInputs)) {
             if (PIPELINE_INPUTS.has(input)) return false;
-            if (!definesAgentSurfaces && AGENT_STATE_SURFACES.has(input)) return false;
+            if (AGENT_STATE_SURFACES.has(input) && !Object.hasOwn(textures, input)) return false;
         }
     }
     return true;

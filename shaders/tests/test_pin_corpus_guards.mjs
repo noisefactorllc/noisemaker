@@ -50,6 +50,40 @@ test('corpus surfaces ignore comments and invalid render targets', () => {
     assert.equal(renderSurface('render( o7 )'), 'o7')
 })
 
+test('surface captures require provenance and a target even when both records omit them', async () => {
+    const { validateSurfaceCaptureAndBinding } = await import('../scripts/framing-corpus.mjs')
+    const sha256 = 'a'.repeat(64)
+    const size = { width: 2, height: 1 }
+    const captured = { ...size, format: 'rgba16f', byteLength: 16, sha256, nonZeroTexels: 2, minValue: 0, maxValue: 1 }
+    const binding = { ...size, format: 'rgba16f', uploadedSha256: sha256, readbackSha256: sha256 }
+    const problems = validateSurfaceCaptureAndBinding(captured, binding, size)
+    assert.match(problems.join(' '), /provenance mismatch/)
+    assert.match(problems.join(' '), /target mismatch/)
+})
+
+test('surface capture dimensions and texel counts must fit their payload', async () => {
+    const { validateSurfaceCaptureAndBinding } = await import('../scripts/framing-corpus.mjs')
+    const sha256 = 'a'.repeat(64)
+    const source = 'b'.repeat(40)
+    const target = { effect: 'filter/blur', param: 'tex', surface: 'o0' }
+    const check = (width, height, nonZeroTexels) => {
+        const size = { width, height }
+        return validateSurfaceCaptureAndBinding({
+            ...size, ...target, version: '2.0.0', source, format: 'rgba16f', byteLength: width * height * 8,
+            sha256, nonZeroTexels, minValue: 0, maxValue: 1,
+        }, {
+            ...size, format: 'rgba16f', uploadedSha256: sha256, readbackSha256: sha256,
+        }, {
+            ...size, ...target, referenceVersion: '2.0.0', referenceGitHash: source,
+        })
+    }
+    assert.deepEqual(check(2, 1, 2), [])
+    for (const count of [0.5, 3]) assert.match(check(2, 1, count).join(' '), /nonZeroTexels/)
+    for (const [w, h] of [[0.5, 4], [-2, -1], [Number.MAX_SAFE_INTEGER, 1]]) {
+        assert.match(check(w, h, 1).join(' '), /dimensions/)
+    }
+})
+
 test('framing offsets count inserted directives after a commented header', async () => {
     const { migratedLineOffset } = await import('../scripts/framing-corpus.mjs')
     const head = '// example\nsearch synth\n'
