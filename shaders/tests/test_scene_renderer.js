@@ -5,7 +5,8 @@ import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { MeshRenderer, invertOrIdentity } from '../src/rendering/mesh-renderer.js'
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 import { compile } from '../src/lang/index.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { analyzeSceneDependencies } from '../src/lang/validator.js'
+import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 
 import { SceneTree } from '../src/scene/tree.js'
 import { Clock } from '../src/scene/clock.js'
@@ -3684,6 +3685,385 @@ render(o0)`)))
       second.dispose()
       assert.deepStrictEqual([backend.programs.size, backend.textures.size, backend.released.size], [0, 0, backend.compiled], name)
     }
+  }
+}
+
+// Alternating draws of ordered multi-scene trees sharing one scene_color target:
+// verify active draw surface bindings, bounded resources over repeated frames,
+// recompile/dispose cleanup, single-scene compatibility, and current single-slot
+// renderer limitations on asymmetric scene features.
+{
+  const makeAlternatingBackend = (lang) => ({
+    type: lang === 'wgsl' ? 'webgpu' : 'webgl2',
+    device: lang === 'wgsl' ? {} : undefined,
+    textures: new Map(),
+    textureSpecs: new Map(),
+    cubeTextureSpecs: new Map(),
+    programs: new Map(),
+    passes: [],
+    passSnapshots: [],
+    copies: [],
+    mipgenCalls: [],
+    compiled: 0,
+    released: new Set(),
+    createdTextures: 0,
+    destroyedTextures: 0,
+    meshUploads: 0,
+    dataUploads: 0,
+    frames: 0,
+    framesEnded: 0,
+    createTexture(id, spec) {
+      this.createdTextures++
+      this.textures.set(id, { handle: id, width: spec?.width ?? 64, height: spec?.height ?? 64, format: spec?.format ?? 'rgba16f' })
+      this.textureSpecs.set(id, spec)
+    },
+    createCubeTexture(id, spec) {
+      this.createdTextures++
+      this.textures.set(id, { handle: id, cube: true, size: spec?.size ?? 128, format: spec?.format ?? 'rgba16f' })
+      this.cubeTextureSpecs.set(id, spec)
+    },
+    destroyTexture(id) {
+      if (this.textures.delete(id)) this.destroyedTextures++
+    },
+    clearTexture() {},
+    copyTexture(src, dst) { this.copies.push([src, dst]) },
+    generateSceneSpecularMipmaps(id, first, count) { this.mipgenCalls.push([id, first, count]) },
+    uploadMeshData(id) {
+      this.meshUploads++
+      for (const part of ['positions', 'normals', 'uvs']) this.createTexture(`global_${id}_${part}`, { width: 8, height: 8, format: 'rgba32f' })
+      return { success: true }
+    },
+    uploadDataTexture(id, width, height) {
+      this.dataUploads++
+      if (!this.textures.has(id)) this.createTexture(id, { width, height, format: 'rgba32f' })
+    },
+    async compileProgram(id, spec) {
+      const program = { id, vertex: spec.vertex ?? spec.vertexWGSL, fragment: spec.fragment }
+      this.compiled++
+      if (this.programs.has(id)) this.releaseProgram(this.programs.get(id))
+      this.programs.set(id, program)
+      return program
+    },
+    releaseProgram(program) {
+      assert.ok(!this.released.has(program), 'each compiled program is released at most once')
+      this.released.add(program)
+    },
+    executePasses: Backend.prototype.executePasses,
+    executePass(pass, state) {
+      this.passes.push(pass)
+      this.passSnapshots.push({
+        id: pass.id,
+        program: pass.program,
+        inputs: { ...(pass.inputs || {}) },
+        outputs: { ...(pass.outputs || {}) },
+        cameraPos: pass.uniforms?.u_cameraPos ? [...pass.uniforms.u_cameraPos] : null,
+        fogMode: pass.uniforms?.u_fogMode,
+        light0Intensity: pass.uniforms?.['u_lights[0].intensity'],
+        envIntensity: pass.uniforms?.u_envIntensity,
+        surfaceHandles: Object.fromEntries(Object.entries(state?.surfaces || {}).map(([k, v]) => [k, v?.handle]))
+      })
+    },
+    beginFrame() { this.frames++ },
+    endFrame() { this.framesEnded++ },
+    abortFrame() {}
+  })
+
+  // 1. Bounded alternating draws for differing layouts (opaque + instanced producer
+  // vs forward-transparent surface consumer with fog) sharing one scene_color target.
+  const orderedSrc = [
+    'search synth',
+    'scene(camera(fov: 50, pos: [0, 1, 5], target: [0, 0, 0]), fog(mode: "linear", near: 2, far: 12), mesh("plane", id: "screen").material(surface(o2).blend(mode: "alpha", opacity: 0.5))).write(o0)',
+    'read(o1).write(o2)',
+    'scene(camera(fov: 65, pos: [1, 2, 4], target: [0, 0, 0]), light(type: "directional", dir: [0, -1, -1], intensity: 2), mesh("box", id: "crate").material(solid(color: [1, 0.2, 0.1])), iterate(i: 3, mesh("sphere", id: "beads", pos: [i.index * 2, 0, 0]))).write(o1)',
+    'render(o0)'
+  ].join('\n')
+  const compiledOrdered = compile(orderedSrc)
+  assert.throws(() => compileScene(compiledOrdered), /Only one scene/, 'public single-scene guard stays intact')
+  const dep = analyzeSceneDependencies(compiledOrdered.plans)
+  assert.deepStrictEqual(dep.diagnostics, [])
+  assert.deepStrictEqual(dep.order, [2, 1, 0])
+  const sceneEntries = compileScenes(compiledOrdered, { plans: compiledOrdered.plans, order: dep.order })
+  assert.deepStrictEqual(sceneEntries.map(e => e.planIndex), [2, 0])
+
+  for (const lang of ['glsl', 'wgsl']) {
+    const backend = makeAlternatingBackend(lang)
+    // Caller-owned pipeline target and rotating surface read handles.
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 64, height: 64, format: 'rgba16f' })
+    backend.textures.set('o1_read_a', { handle: 'o1_read_a', width: 64, height: 64, format: 'rgba16f' })
+    backend.textures.set('o2_read_a', { handle: 'o2_read_a', width: 64, height: 64, format: 'rgba16f' })
+    backend.textures.set('o2_read_b', { handle: 'o2_read_b', width: 64, height: 64, format: 'rgba16f' })
+    const pipeline = {
+      surfaces: new Map([
+        ['o1', { read: 'o1_read_a' }],
+        ['o2', { read: 'o2_read_a' }]
+      ]),
+      graph: { gamut: null }
+    }
+    const renderer = new SceneRenderer(backend, pipeline)
+    await renderer.initialize(64, 64)
+
+    const treeA = SceneTree.fromIR(sceneEntries[0].ir)
+    const treeB = SceneTree.fromIR(sceneEntries[1].ir)
+    const clock = { elapsed: 0 }
+
+    let warmSnapshot = null
+    for (let frame = 0; frame < 6; frame++) {
+      clock.elapsed = frame * 0.1
+      // Draw A (producer, planIndex 2) into shared scene_color.
+      backend.passes.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(treeA, clock, 'scene_color')
+      const presentA = backend.passSnapshots.at(-1)
+      assert.strictEqual(presentA.id, 'scene_tonemap_present', `${lang} frame ${frame} A presents`)
+      assert.strictEqual(presentA.outputs.color, 'scene_color', `${lang} frame ${frame} A writes shared scene_color`)
+      const lightA = backend.passSnapshots.find(p => p.id === 'scene_lighting')
+      assert.deepStrictEqual(lightA.cameraPos, [1, 2, 4], `${lang} frame ${frame} A uses producer camera`)
+      assert.strictEqual(lightA.fogMode, 0, `${lang} frame ${frame} A has no fog`)
+      assert.strictEqual(lightA.light0Intensity, 2, `${lang} frame ${frame} A keeps producer light`)
+      assert.ok(backend.passSnapshots.some(p => p.program?.startsWith('scene_mesh_instanced_gbuf@')), `${lang} frame ${frame} A draws instanced meshes`)
+      assert.ok(!backend.passSnapshots.some(p => p.id === 'scene_forward'), `${lang} frame ${frame} A has no forward transparent pass`)
+
+      // Simulate intermediate filter publishing a fresh o2 read surface before Draw B.
+      const o2Handle = frame % 2 === 0 ? 'o2_read_a' : 'o2_read_b'
+      pipeline.surfaces.set('o2', { read: o2Handle })
+      backend.passes.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(treeB, clock, 'scene_color')
+      const presentB = backend.passSnapshots.at(-1)
+      assert.strictEqual(presentB.id, 'scene_tonemap_present', `${lang} frame ${frame} B presents`)
+      assert.strictEqual(presentB.outputs.color, 'scene_color', `${lang} frame ${frame} B reuses shared scene_color`)
+      const lightB = backend.passSnapshots.find(p => p.id === 'scene_lighting')
+      assert.deepStrictEqual(lightB.cameraPos, [0, 1, 5], `${lang} frame ${frame} B uses consumer camera`)
+      assert.strictEqual(lightB.fogMode, 1, `${lang} frame ${frame} B applies consumer linear fog`)
+      assert.strictEqual(lightB.light0Intensity, 0, `${lang} frame ${frame} B does not inherit producer light`)
+      const forwardB = backend.passSnapshots.find(p => p.id === 'scene_forward')
+      assert.ok(forwardB, `${lang} frame ${frame} B submits forward transparent pass`)
+      assert.strictEqual(forwardB.inputs.u_albedoTexture, 'global_o2', `${lang} frame ${frame} B binds o2 surface`)
+      assert.strictEqual(forwardB.surfaceHandles.o2, o2Handle, `${lang} frame ${frame} B resolves current frame o2 read handle`)
+
+      if (frame === 0) {
+        warmSnapshot = {
+          compiled: backend.compiled,
+          createdTextures: backend.createdTextures,
+          destroyedTextures: backend.destroyedTextures,
+          meshUploads: backend.meshUploads,
+          textureCount: backend.textures.size,
+          programCount: backend.programs.size
+        }
+      } else {
+        assert.strictEqual(backend.compiled, warmSnapshot.compiled, `${lang} steady-state frame ${frame} compiles zero extra programs`)
+        assert.strictEqual(backend.createdTextures, warmSnapshot.createdTextures, `${lang} steady-state frame ${frame} creates zero extra textures`)
+        assert.strictEqual(backend.destroyedTextures, warmSnapshot.destroyedTextures, `${lang} steady-state frame ${frame} destroys zero textures`)
+        assert.strictEqual(backend.meshUploads, warmSnapshot.meshUploads, `${lang} steady-state frame ${frame} re-uploads zero meshes`)
+        assert.strictEqual(backend.textures.size, warmSnapshot.textureCount, `${lang} steady-state frame ${frame} texture count stays bounded`)
+        assert.strictEqual(backend.programs.size, warmSnapshot.programCount, `${lang} steady-state frame ${frame} program count stays bounded`)
+      }
+    }
+    assert.strictEqual(backend.frames, 12, `${lang} brackets every alternating draw`)
+    assert.strictEqual(backend.framesEnded, 12)
+    assert.ok(backend.textures.has('scene_color'), `${lang} shared scene_color target survives alternating draws`)
+
+    // Removing an unpublished surface drops it from frameState.surfaces on the next draw.
+    pipeline.surfaces.delete('o1')
+    backend.passSnapshots.length = 0
+    await renderer.render(treeB, clock, 'scene_color')
+    assert.strictEqual(backend.passSnapshots.at(-1).surfaceHandles.o1, undefined, `${lang} removed pipeline surface is cleared`)
+
+    // Recompile cleanup via releaseGeometry() destroys geometry textures while preserving
+    // shared scene_color and re-stabilizes without leaking on subsequent alternating draws.
+    const destroyedBeforeRelease = backend.destroyedTextures
+    renderer.releaseGeometry()
+    assert.ok(backend.destroyedTextures > destroyedBeforeRelease, `${lang} releaseGeometry frees uploaded geometry textures`)
+    assert.ok(backend.textures.has('scene_color'), `${lang} releaseGeometry preserves caller-owned scene_color`)
+    await renderer.render(treeA, clock, 'scene_color')
+    await renderer.render(treeB, clock, 'scene_color')
+    const afterRewarm = { textures: backend.textures.size, compiled: backend.compiled, created: backend.createdTextures }
+    await renderer.render(treeA, clock, 'scene_color')
+    await renderer.render(treeB, clock, 'scene_color')
+    assert.strictEqual(backend.textures.size, afterRewarm.textures, `${lang} post-recompile alternating draws stay bounded`)
+    assert.strictEqual(backend.compiled, afterRewarm.compiled)
+    assert.strictEqual(backend.createdTextures, afterRewarm.created)
+
+    // Disposal frees all renderer-owned programs and textures while preserving caller pipeline textures.
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0, `${lang} dispose releases all renderer programs`)
+    assert.strictEqual(backend.released.size, backend.compiled, `${lang} every compiled program released exactly once`)
+    assert.deepStrictEqual(
+      [...backend.textures.keys()].sort(),
+      ['o1_read_a', 'o2_read_a', 'o2_read_b', 'scene_color'],
+      `${lang} dispose leaves only caller-owned pipeline textures`
+    )
+  }
+
+  // 2. Same-size environment surfaces across alternating scenes reuse scene_environment_filtered
+  // without texture churn while copying each active scene's own read handle.
+  {
+    const envSrc = [
+      'search synth',
+      'scene(environment(o1, intensity: 0.8), mesh("box")).write(o3)',
+      'scene(environment(o2, intensity: 0.4), mesh("sphere")).write(o0)',
+      'render(o0)'
+    ].join('\n')
+    const envEntries = compileScenes(compile(envSrc))
+    const envA = SceneTree.fromIR(envEntries[0].ir)
+    const envB = SceneTree.fromIR(envEntries[1].ir)
+    const backend = makeAlternatingBackend('glsl')
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 64, height: 64, format: 'rgba16f' })
+    backend.textures.set('env_o1', { handle: 'env_o1', width: 32, height: 32, format: 'rgba8' })
+    backend.textures.set('env_o2', { handle: 'env_o2', width: 32, height: 32, format: 'rgba8' })
+    const pipeline = {
+      surfaces: new Map([['o1', { read: 'env_o1' }], ['o2', { read: 'env_o2' }]]),
+      graph: { gamut: null }
+    }
+    const renderer = new SceneRenderer(backend, pipeline)
+    await renderer.initialize(64, 64)
+    for (let f = 0; f < 4; f++) {
+      backend.copies.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(envA, { elapsed: f }, 'scene_color')
+      assert.deepStrictEqual(backend.copies, [['env_o1', 'scene_environment_filtered']])
+      assert.strictEqual(backend.passSnapshots.find(p => p.id === 'scene_lighting').envIntensity, 0.8)
+
+      backend.copies.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(envB, { elapsed: f }, 'scene_color')
+      assert.deepStrictEqual(backend.copies, [['env_o2', 'scene_environment_filtered']])
+      assert.strictEqual(backend.passSnapshots.find(p => p.id === 'scene_lighting').envIntensity, 0.4)
+    }
+    const createdAfterEnv = backend.createdTextures
+    const destroyedAfterEnv = backend.destroyedTextures
+    await renderer.render(envA, { elapsed: 5 }, 'scene_color')
+    await renderer.render(envB, { elapsed: 5 }, 'scene_color')
+    assert.strictEqual(backend.createdTextures, createdAfterEnv, 'same-size alternating environments reuse scene_environment_filtered')
+    assert.strictEqual(backend.destroyedTextures, destroyedAfterEnv)
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0)
+  }
+
+  // 3. Documented current single-slot renderer limitations on asymmetric scene pairs
+  // (requiring production caching/isolation before lifting public multi-scene admission):
+  //   (a) differing light counts (>1 vs 1) recompile scene_lighting on every draw;
+  //   (b) asymmetric shadows tear down/rebuild shadow renderer & G-buffer depth shares each draw;
+  //   (c) asymmetric gi() tears down/rebuilds GI targets/programs each draw;
+  //   (d) asymmetric environment() destroys/recreates scene_environment_filtered each draw;
+  //   (e) dual reflectionProbe at same size amortizes onto one shared cubemap (1 face on scene B).
+  {
+    const asymLights = compileScenes(compile([
+      'search synth',
+      'scene(light(type: "directional", dir: [0, -1, 0]), mesh("box")).write(o1)',
+      'scene(light(type: "directional", dir: [0, -1, 0]), light(type: "point", pos: [1, 2, 1]), mesh("sphere")).write(o0)',
+      'render(o0)'
+    ].join('\n')))
+    const lA = SceneTree.fromIR(asymLights[0].ir)
+    const lB = SceneTree.fromIR(asymLights[1].ir)
+    const backend = makeAlternatingBackend('glsl')
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(32, 32)
+    await renderer.render(lA, { elapsed: 0 }, 'scene_color')
+    await renderer.render(lB, { elapsed: 0 }, 'scene_color')
+    const afterFirstPair = backend.compiled
+    await renderer.render(lA, { elapsed: 1 }, 'scene_color')
+    await renderer.render(lB, { elapsed: 1 }, 'scene_color')
+    assert.strictEqual(backend.compiled, afterFirstPair + 2, 'single _lastLightCount recompiles lighting shader on each asymmetric draw')
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0)
+  }
+
+  {
+    const asymShadowGi = compileScenes(compile([
+      'search synth',
+      'scene(gi(mode: "screen"), light(type: "directional", dir: [0, -1, -1], shadow: true), mesh("box")).write(o1)',
+      'scene(mesh("sphere")).write(o0)',
+      'render(o0)'
+    ].join('\n')))
+    const sgA = SceneTree.fromIR(asymShadowGi[0].ir)
+    const sgB = SceneTree.fromIR(asymShadowGi[1].ir)
+    const backend = makeAlternatingBackend('glsl')
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(32, 32)
+    await renderer.render(sgA, { elapsed: 0 }, 'scene_color')
+    await renderer.render(sgB, { elapsed: 0 }, 'scene_color')
+    const afterFirst = { compiled: backend.compiled, created: backend.createdTextures, destroyed: backend.destroyedTextures }
+    await renderer.render(sgA, { elapsed: 1 }, 'scene_color')
+    await renderer.render(sgB, { elapsed: 1 }, 'scene_color')
+    assert.ok(backend.compiled > afterFirst.compiled, 'asymmetric shadow+gi pair recompiles torn-down shadow/gi programs per draw')
+    assert.ok(backend.createdTextures > afterFirst.created && backend.destroyedTextures > afterFirst.destroyed,
+      'asymmetric shadow+gi pair churns shadow/gi/depth textures per draw')
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0)
+  }
+
+  {
+    const dualProbe = compileScenes(compile([
+      'search synth',
+      'scene(reflectionProbe: [0, 1, 0], mesh("box")).write(o1)',
+      'scene(reflectionProbe: [5, 2, -3], mesh("sphere")).write(o0)',
+      'render(o0)'
+    ].join('\n')))
+    const pA = SceneTree.fromIR(dualProbe[0].ir)
+    const pB = SceneTree.fromIR(dualProbe[1].ir)
+    const backend = makeAlternatingBackend('glsl')
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(32, 32)
+    backend.mipgenCalls.length = 0
+    await renderer.render(pA, { elapsed: 0 }, 'scene_color')
+    assert.strictEqual(backend.mipgenCalls[0][2], 6, 'scene A primes all 6 reflection probe faces')
+    backend.mipgenCalls.length = 0
+    await renderer.render(pB, { elapsed: 0 }, 'scene_color')
+    assert.strictEqual(backend.mipgenCalls[0][2], 1, 'same-size scene B inherits _probeInitialized and captures only 1 of 6 faces')
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0)
+  }
+
+  {
+    const asymEnv = compileScenes(compile([
+      'search synth',
+      'scene(environment(o1, intensity: 0.7), mesh("box")).write(o2)',
+      'scene(mesh("sphere")).write(o0)',
+      'render(o0)'
+    ].join('\n')))
+    const eA = SceneTree.fromIR(asymEnv[0].ir)
+    const eB = SceneTree.fromIR(asymEnv[1].ir)
+    const backend = makeAlternatingBackend('glsl')
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+    backend.textures.set('env_o1', { handle: 'env_o1', width: 32, height: 32, format: 'rgba8' })
+    const pipeline = { surfaces: new Map([['o1', { read: 'env_o1' }]]), graph: { gamut: null } }
+    const renderer = new SceneRenderer(backend, pipeline)
+    await renderer.initialize(32, 32)
+    await renderer.render(eA, { elapsed: 0 }, 'scene_color')
+    await renderer.render(eB, { elapsed: 0 }, 'scene_color')
+    const afterFirst = { created: backend.createdTextures, destroyed: backend.destroyedTextures }
+    await renderer.render(eA, { elapsed: 1 }, 'scene_color')
+    await renderer.render(eB, { elapsed: 1 }, 'scene_color')
+    assert.strictEqual(backend.createdTextures, afterFirst.created + 1, 'asymmetric environment() recreates scene_environment_filtered each frame')
+    assert.strictEqual(backend.destroyedTextures, afterFirst.destroyed + 1, 'asymmetric environment() destroys scene_environment_filtered on the non-env draw')
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0)
+  }
+
+  // 4. Single-scene compatibility remains bounded and identical to standalone rendering.
+  {
+    const soloSrc = 'search synth\nscene(camera(fov: 65, pos: [1, 2, 4], target: [0, 0, 0]), light(type: "directional", dir: [0, -1, -1], intensity: 2), mesh("box", id: "crate").material(solid(color: [1, 0.2, 0.1]))).write(o0)\nrender(o0)'
+    const soloTree = SceneTree.fromIR(compileScene(compile(soloSrc)))
+    const backend = makeAlternatingBackend('glsl')
+    backend.textures.set('scene_color', { handle: 'scene_color', width: 64, height: 64, format: 'rgba16f' })
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(64, 64)
+    await renderer.render(soloTree, { elapsed: 0 }, 'scene_color')
+    const warm = { compiled: backend.compiled, created: backend.createdTextures, destroyed: backend.destroyedTextures, textures: backend.textures.size }
+    for (let f = 1; f < 4; f++) {
+      await renderer.render(soloTree, { elapsed: f * 0.1 }, 'scene_color')
+      assert.strictEqual(backend.compiled, warm.compiled)
+      assert.strictEqual(backend.createdTextures, warm.created)
+      assert.strictEqual(backend.destroyedTextures, warm.destroyed)
+      assert.strictEqual(backend.textures.size, warm.textures)
+    }
+    renderer.dispose()
+    assert.strictEqual(backend.programs.size, 0)
+    assert.deepStrictEqual([...backend.textures.keys()], ['scene_color'])
   }
 }
 
