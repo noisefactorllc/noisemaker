@@ -622,20 +622,15 @@ export function classifyOrientation(scores, options = {}) {
     if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(floor) || floor < 0) {
         throw new RangeError(`Invalid classifyOrientation thresholds: margin=${formatVal(margin)}, floor=${formatVal(floor)}`)
     }
-    let hasAuthored = false
-    let authored = Number.NaN
-    const others = []
-    for (const name of Object.keys(scores)) {
-        const value = scores[name]
-        if (name === 'authored') {
-            hasAuthored = true
-            authored = value
-        } else {
-            others.push([name, value])
-        }
-    }
+    const hasAuthored = Object.hasOwn(scores, 'authored')
+    const authored = hasAuthored ? scores.authored : Number.NaN
     if (!hasAuthored || !Number.isFinite(authored)) {
         throw new Error('classifyOrientation requires a finite authored score')
+    }
+    const others = []
+    for (const name of Object.keys(scores)) {
+        if (name === 'authored') continue
+        others.push([name, scores[name]])
     }
     if (others.length === 0) {
         throw new Error('classifyOrientation requires at least one non-authored orientation score')

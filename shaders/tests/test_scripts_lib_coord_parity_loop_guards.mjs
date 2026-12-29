@@ -181,6 +181,19 @@ test('w25-coordinates featureSimilarity, orientationScores, remapOrientationScor
     assert.equal(authoredReads, 1)
     assert.equal(mirrorReads, 1)
 
+    let nonEnumAuthoredReads = 0
+    const nonEnumScores = { mirrorX: 0.1 }
+    Object.defineProperty(nonEnumScores, 'authored', {
+        enumerable: false,
+        configurable: true,
+        get() {
+            nonEnumAuthoredReads += 1
+            return nonEnumAuthoredReads === 1 ? 0.9 : 0.0
+        },
+    })
+    assert.equal(classifyOrientation(nonEnumScores), 'upright')
+    assert.equal(nonEnumAuthoredReads, 1)
+
     assert.equal(
         wrapOverrideForDefinition({
             namespace: 'filter',
@@ -254,6 +267,103 @@ test('shader-parity ignores sparse files under Array.prototype pollution and rea
         assert.match(hash, /^[0-9a-f]{64}$/)
         assert.equal(effectsReads, 1)
         assert.equal(effectsRootReads, 1)
+
+        // Recognized own options must be preserved even when non-enumerable.
+        let enumOnlyRootReads = 0
+        const enumOnlyRootOpts = {}
+        Object.defineProperty(enumOnlyRootOpts, 'effectsRoot', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                enumOnlyRootReads += 1
+                return effectsRoot
+            },
+        })
+        assert.throws(
+            () => computeParitySourceHash(tmpRoot, {
+                schemaVersion: 1,
+                effects: ['synth/demo'],
+                dsl: 'search synth\ndemo().write(o0)\nrender(o0)',
+                surface: 'o0',
+                resolution: [16, 16],
+                epsilon: 0,
+                requireColorVariation: false,
+            }, enumOnlyRootOpts),
+            /effectsRoot and effectsTreeId must be provided together/
+        )
+        assert.equal(enumOnlyRootReads, 1)
+
+        let nonEnumOnlyRootReads = 0
+        const nonEnumOnlyRootOpts = {}
+        Object.defineProperty(nonEnumOnlyRootOpts, 'effectsRoot', {
+            enumerable: false,
+            configurable: true,
+            get() {
+                nonEnumOnlyRootReads += 1
+                return effectsRoot
+            },
+        })
+        assert.throws(
+            () => computeParitySourceHash(tmpRoot, {
+                schemaVersion: 1,
+                effects: ['synth/demo'],
+                dsl: 'search synth\ndemo().write(o0)\nrender(o0)',
+                surface: 'o0',
+                resolution: [16, 16],
+                epsilon: 0,
+                requireColorVariation: false,
+            }, nonEnumOnlyRootOpts),
+            /effectsRoot and effectsTreeId must be provided together/
+        )
+        assert.equal(nonEnumOnlyRootReads, 1)
+
+        let nonEnumPairRootReads = 0
+        let nonEnumPairTreeReads = 0
+        const nonEnumPairOpts = {}
+        Object.defineProperty(nonEnumPairOpts, 'effectsRoot', {
+            enumerable: false,
+            configurable: true,
+            get() {
+                nonEnumPairRootReads += 1
+                return nonEnumPairRootReads === 1 ? effectsRoot : '/nonexistent'
+            },
+        })
+        Object.defineProperty(nonEnumPairOpts, 'effectsTreeId', {
+            enumerable: false,
+            configurable: true,
+            get() {
+                nonEnumPairTreeReads += 1
+                return nonEnumPairTreeReads === 1 ? effectsTreeId : '0'.repeat(40)
+            },
+        })
+        const nonEnumHash = computeParitySourceHash(tmpRoot, {
+            schemaVersion: 1,
+            effects: ['synth/demo'],
+            dsl: 'search synth\ndemo().write(o0)\nrender(o0)',
+            surface: 'o0',
+            resolution: [16, 16],
+            epsilon: 0,
+            requireColorVariation: false,
+        }, nonEnumPairOpts)
+        assert.equal(nonEnumHash, hash)
+        assert.equal(nonEnumPairRootReads, 1)
+        assert.equal(nonEnumPairTreeReads, 1)
+
+        // Sparse parityCase.effects must still be rejected by paritySourceFiles.
+        const sparseEffects = new Array(2)
+        sparseEffects[0] = 'synth/demo'
+        assert.throws(
+            () => computeParitySourceHash(tmpRoot, {
+                schemaVersion: 1,
+                effects: sparseEffects,
+                dsl: 'search synth\ndemo().write(o0)\nrender(o0)',
+                surface: 'o0',
+                resolution: [16, 16],
+                epsilon: 0,
+                requireColorVariation: false,
+            }, { effectsRoot, effectsTreeId }),
+            /parity case must list at least one effect/
+        )
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }

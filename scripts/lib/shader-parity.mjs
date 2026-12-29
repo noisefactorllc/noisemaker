@@ -34,14 +34,27 @@ function defineOwn(target, key, value) {
     })
 }
 
+const OPTION_KEYS = ['effectsRoot', 'effectsTreeId']
+const PARITY_CASE_OWN_KEYS = ['effects', 'meshInputs']
+
 function snapshotOptions(options) {
     if (options === undefined || options === null) return {}
     if (!isPlainRecord(options)) {
         throw new TypeError('options must be a plain object')
     }
     const out = {}
-    for (const key of Object.keys(options)) {
-        defineOwn(out, key, options[key])
+    for (const key of OPTION_KEYS) {
+        if (Object.hasOwn(options, key)) {
+            defineOwn(out, key, options[key])
+        }
+    }
+    return out
+}
+
+function copyArrayPreservingSparsity(list) {
+    const out = new Array(list.length)
+    for (let i = 0; i < list.length; i++) {
+        if (Object.hasOwn(list, i)) out[i] = list[i]
     }
     return out
 }
@@ -49,9 +62,22 @@ function snapshotOptions(options) {
 function snapshotParityCase(parityCase) {
     if (!isPlainRecord(parityCase)) return parityCase
     const out = {}
+    const seen = new Set()
     for (const key of Object.keys(parityCase)) {
+        seen.add(key)
         const value = parityCase[key]
-        defineOwn(out, key, key === 'effects' && Array.isArray(value) ? denseOwnElements(value) : value)
+        defineOwn(out, key, key === 'effects' && Array.isArray(value) ? copyArrayPreservingSparsity(value) : value)
+    }
+    for (const key of PARITY_CASE_OWN_KEYS) {
+        if (!seen.has(key) && Object.hasOwn(parityCase, key)) {
+            const value = parityCase[key]
+            Object.defineProperty(out, key, {
+                value: key === 'effects' && Array.isArray(value) ? copyArrayPreservingSparsity(value) : value,
+                writable: true,
+                enumerable: false,
+                configurable: true,
+            })
+        }
     }
     return out
 }
@@ -108,8 +134,9 @@ export function paritySourceFiles(repoRoot, parityCase, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
     const opts = snapshotOptions(options)
     const caseCopy = snapshotParityCase(parityCase)
+    const collected = collectParitySources(repoRoot, caseCopy, opts)
     const effects = denseOwnElements(ownProp(caseCopy, 'effects'))
-    return withSharedSources(repoRoot, collectParitySources(repoRoot, caseCopy, opts), effects, opts)
+    return withSharedSources(repoRoot, collected, effects, opts)
 }
 
 export function effectSourceFiles(repoRoot, effectId, options = {}) {
@@ -162,9 +189,9 @@ export function computeParitySourceHash(repoRoot, parityCase, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
     const opts = snapshotOptions(options)
     const caseCopy = snapshotParityCase(parityCase)
-    const effects = denseOwnElements(ownProp(caseCopy, 'effects'))
     const hash = crypto.createHash('sha256')
     const files = paritySourceFiles(repoRoot, caseCopy, opts)
+    const effects = denseOwnElements(ownProp(caseCopy, 'effects'))
     const key = sourceKey(repoRoot, opts)
     hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
     for (const file of files) {
