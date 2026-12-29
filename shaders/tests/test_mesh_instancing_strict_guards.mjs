@@ -18,6 +18,7 @@ import {
 import { WorldBodies } from '../src/rendering/world-bodies.js'
 import { CasterBoxes } from '../src/rendering/shadow-fit.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 
 const ID_MAT = new Float32Array([
     1, 0, 0, 0,
@@ -83,6 +84,27 @@ function makeEntry(overrides = {}) {
         ...overrides,
     }
 }
+
+test('mesh material defaults stay finite when packed into instance records', () => {
+    const renderer = new MeshRenderer(null)
+    const entry = makeEntry()
+    entry.node.materialId = 'surface'
+    const pack = surface => {
+        entry.material = renderer.resolveMaterial(entry.node, { surface })
+        return planInstancedBatches([entry]).packedData
+    }
+    const huge = Number.MAX_VALUE
+    const data = pack({
+        baseColor: [0, huge, 0], emission: huge, uvScale: [huge, 2], uvOffset: [1, -huge],
+        pbr: { metallic: huge, roughness: -huge },
+    })
+    assert.deepEqual([...data.slice(32, 38)], [1, 1, 1, 0, 1, Math.fround(0.045)])
+    assert.deepEqual([...data.slice(40, 44)], [1, 1, 0, 0])
+
+    const valid = pack({ baseColor: [2, 0, 4], emission: 1e30, uvScale: [-1, 2], uvOffset: [3, -4] })
+    assert.deepEqual([...valid.slice(32, 36)], [2, 0, 4, Math.fround(1e30)])
+    assert.deepEqual([...valid.slice(40, 44)], [-1, 2, 3, -4])
+})
 
 test('world and shadow copies reject sparse instance records like the draw planner', () => {
     const entry = makeEntry({ instances: new Array(1) })
