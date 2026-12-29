@@ -2888,6 +2888,21 @@ export class CanvasRenderer {
         return { graph, generation, clock: new Clock(), draws }
     }
 
+    /** @private Reserve the layout once and stage all draws against one renderer revision. */
+    _sceneResourcePlan(renderer, { graph, draws }) {
+        for (const { tree } of draws) {
+            tree.updateWorldMatrices()
+            // Surface contents belong to the first draw.
+            if (tree.hasReplicateNodes) tree.expandReplicatedInstances(undefined, undefined, true)
+        }
+        const extended = graph.gamut === 'p3'
+        if (draws.length === 1) {
+            const { tree, bindings } = draws[0]
+            return () => renderer.prepare(tree, bindings, extended)
+        }
+        return () => renderer.prepareSequence(draws, extended)
+    }
+
     /** @private Build the pipeline for `dsl`, or recompile the active one. */
     async _compileSource(dsl, options = {}) {
         const opts = (options && typeof options === 'object') ? options : {}
@@ -2946,15 +2961,14 @@ export class CanvasRenderer {
 
         // Prepare scene state without replacing the active scene. Compilation
         // can fail or be cancelled before the new pipeline is ready.
+        let prepared = null
         let nextSceneTree = null
         let nextSceneBindings = null
-        let nextClock = null
         if (graph._isScene) {
-            const prepared = await this._prepareSceneState(graph)
+            prepared = await this._prepareSceneState(graph)
             if (prepared.draws.length !== 1) throw new Error('Canvas requires a single prepared scene')
             nextSceneTree = prepared.draws[0].tree
             nextSceneBindings = prepared.draws[0].bindings
-            nextClock = prepared.clock
         }
 
         if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
@@ -2976,6 +2990,7 @@ export class CanvasRenderer {
         // leave the accepted camera (including host edits), bindings and clock
         // untouched. The only awaits precede the swap.
         const takeOver = async (pipeline, swap = null) => {
+            let stageScene
             let stagedScene = null
             let nextRenderer = null
             let accepted = false
@@ -2993,10 +3008,8 @@ export class CanvasRenderer {
                         await nextRenderer.initialize(width, height, true)
                         if (!current()) return false
                     }
-                    nextSceneTree.updateWorldMatrices()
-                    // Reserve the full layout here. Surface contents belong to the first draw.
-                    if (nextSceneTree.hasReplicateNodes) nextSceneTree.expandReplicatedInstances(undefined, undefined, true)
-                    stagedScene = await nextRenderer.prepare(nextSceneTree, nextSceneBindings, graph.gamut === 'p3')
+                    stageScene = this._sceneResourcePlan(nextRenderer, prepared)
+                    stagedScene = await stageScene()
                     if (!current() || !stagedScene) return false
                 }
                 if (previousPipeline) {
@@ -3014,7 +3027,7 @@ export class CanvasRenderer {
                         // Only the plan went stale. Reuse its successful links.
                         stagedScene.discard(true)
                         stagedScene = null
-                        stagedScene = await nextRenderer.prepare(nextSceneTree, nextSceneBindings, graph.gamut === 'p3')
+                        stagedScene = await stageScene()
                         if (!current() || !stagedScene) return false
                     }
                 }
@@ -3050,7 +3063,7 @@ export class CanvasRenderer {
                     this._isScene = true
                     this._sceneTree = nextSceneTree
                     this._sceneBindings = nextSceneBindings
-                    this._clock = nextClock
+                    this._clock = prepared.clock
                     this._sceneImage = undefined
                     this._sceneRenderPending = null
                     this._sceneRenderer = nextRenderer

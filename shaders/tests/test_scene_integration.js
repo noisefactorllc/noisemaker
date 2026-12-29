@@ -16,7 +16,7 @@ import { compileProgramCamera, compileScene, compileScenes } from '../src/render
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
-import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
+import { compileGraph, compileSceneSequenceGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
 import { expandScenePlans } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { MidiState } from '../src/runtime/external-input.js'
@@ -791,6 +791,71 @@ await test('a staged scene retires the program in use at install time', async ()
     stale.discard()
     assert.deepStrictEqual(retired, ['live edit', 'superseded'])
     assert.strictEqual(backend.programs.get('lighting'), 'candidate')
+})
+
+await test('Canvas reserves and restages the whole ordered layout without replacing the accepted frame', async () => {
+    const discarded = []
+    const recycled = []
+    let rejectBend = false
+    const backend = {
+        programs: new Map(), textures: new Map(), getName: () => 'WebGL2',
+        createTexture() {}, destroyTexture() {},
+        async buildProgram(id) {
+            if (rejectBend && id.endsWith('_deform_bend')) throw new Error('bend failed')
+            return { id }
+        },
+        discardBuild(program) { discarded.push(program.id) },
+        recycleProgram(program) { recycled.push(program.id) }
+    }
+    const canvas = new CanvasRenderer({ width: 8, height: 8 })
+    canvas._createRuntime = async (_, { graph }) => ({
+        backend, graph, width: 8, height: 8, preparePrograms: Pipeline.prototype.preparePrograms
+    })
+    const live = await canvas.compile('search synth\nscene(mesh("box")).write(o0)\nrender(o0)')
+    const renderer = canvas.sceneRenderer
+    const tree = canvas.sceneTree
+    const clock = canvas._clock
+    const programs = new Map(backend.programs)
+    const source = `search synth
+scene(replicate(copies: 3, mesh("plane").material(surface(o1)).deform(mode: "bend", strength: 1))).write(o0)
+scene(replicate(copies: 2, mesh("box").deform(mode: "wave", strength: 1))).write(o1)
+render(o0)`
+    assert.throws(() => compileGraph(source), /Only one scene/)
+    const prepared = await canvas._prepareSceneState(compileSceneSequenceGraph(source))
+    const stage = canvas._sceneResourcePlan(renderer, prepared)
+    const layouts = () => prepared.draws.map(({ tree }) => tree.getMeshNodes()[0].instances)
+    const copies = layouts()
+    assert.deepStrictEqual(copies.map(list => list.length), [2, 3])
+
+    rejectBend = true
+    await assert.rejects(stage(), /bend failed/)
+    assert.ok(discarded.some(id => id.endsWith('_deform_wave')))
+    assert.deepStrictEqual(backend.programs, programs)
+    rejectBend = false
+    const stale = await stage()
+    assert.ok(stale.current())
+    const edit = await canvas._prepareSceneState(compileGraph(
+        'search synth\nscene(mesh("box").deform(mode: "twist", strength: 1)).write(o0)'))
+    const change = await canvas._sceneResourcePlan(renderer, edit)()
+    change.install()
+    assert.strictEqual(stale.current(), false)
+    stale.discard(true)
+    for (const suffix of ['_deform_wave', '_deform_bend']) {
+        assert.strictEqual(recycled.filter(id => id.endsWith(suffix)).length, 1)
+    }
+    const rebuilt = await stage()
+    assert.ok(rebuilt.current())
+    layouts().forEach((list, i) => assert.strictEqual(list, copies[i]))
+    const revision = renderer._programRevision
+    rebuilt.install()
+    assert.strictEqual(renderer._programRevision, revision + 1)
+    for (const mode of ['wave', 'bend', 'twist']) {
+        assert.ok([...backend.programs.keys()].some(id => id.endsWith('_deform_' + mode)))
+    }
+    assert.strictEqual(canvas._pipeline, live)
+    assert.strictEqual(canvas.sceneTree, tree)
+    assert.strictEqual(canvas._clock, clock)
+    assert.strictEqual(canvas.sceneRenderer, renderer)
 })
 
 await test('a same-backend scene recompile releases the cached geometry', async () => {
