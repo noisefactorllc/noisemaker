@@ -118,6 +118,24 @@ test('spiral follows arc length with pitch per revolution', () => {
   check(scatterSpiral({ count: 3, turns: 0, radius: 0 }), 3)
 })
 
+test('spirals approach uniform radial spacing as the sweep vanishes', () => {
+  assert.equal(scatterSpiral({ count: 3, turns: Number.MIN_VALUE })[1].position[0], 0.5)
+})
+
+test('paths reject an inherited control point', () => {
+  const points = [origin, [1, 1, 0], [2, 0, 0]]
+  Object.setPrototypeOf(points, Object.assign(Object.create(Array.prototype), { 1: points[1] }))
+  delete points[1]
+  assert.throws(() => scatterPath({ points, count: 3 }), RangeError)
+})
+
+test('mesh surfaces reject an inherited vertex coordinate', () => {
+  const positions = [...triangle]
+  Object.setPrototypeOf(positions, Object.assign(Object.create(Array.prototype), { 3: positions[3] }))
+  delete positions[3]
+  assert.throws(() => scatterMeshSurface({ positions }), RangeError)
+})
+
 test('path samples by distance, including closed joins, cusps and repeated points', () => {
   const points = [origin, origin, [1, 0, 0], [1, 3, 0]]
   assert.deepEqual(xyz(scatterPath({ points, count: 3 })), [origin, [1, 1, 0], [1, 3, 0]])

@@ -66,7 +66,12 @@ function evaluate(node, op, prev, dt) {
       const input = scalar(node, 'input')
       const tau = nonnegative(node, 'tau')
       const start = prev?.value ?? scalar(node, 'initial', 0)
-      return { value: tau === 0 ? input : start + (input - start) * -Math.expm1(-dt / tau) }
+      if (tau === 0) return { value: input }
+      const ratio = dt / tau
+      // Use the nearer endpoint so neither a small step nor a long decay loses precision.
+      return { value: ratio < Math.LN2
+        ? start + (input - start) * -Math.expm1(-ratio)
+        : input + (start - input) * Math.exp(-ratio) }
     }
     case 'inertia': {
       const input = scalar(node, 'input')
@@ -176,7 +181,9 @@ export class StatefulSignalStore {
     // A nested signal reads its child's value from this tick, before the
     // complete set is committed. An invalid sibling cannot publish a half tick.
     const read = id => next.get(id)?.value
-    for (const source of nodes) {
+    for (let i = 0; i < nodes.length; i++) {
+      if (!Object.hasOwn(nodes, i)) throw new TypeError('Expected dense signal samples')
+      const source = nodes[i]
       const node = resolve ? resolve(source, read) : source
       const id = ownOption(node, '_id')
       if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {

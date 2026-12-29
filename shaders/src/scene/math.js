@@ -297,7 +297,7 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
     const inv = 1 / (near - far)
     m10 = sumScaled(far, near, inv)
     const rawM14 = 2 * far * near * inv
-    m14 = Number.isFinite(rawM14) ? rawM14 : 2 * near * (far * inv)
+    m14 = Number.isFinite(rawM14) && rawM14 !== 0 ? rawM14 : 2 * near * (far / (near - far))
   }
   assertProjectionEntries(out, [m0, f, m10, m14], [], 'perspectiveMatrix')
   mat4.perspective(out, degToRad(fovDeg), aspect, near, far)
@@ -362,7 +362,7 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
   }
   const rl = 1 / (tileRight - left), tb = 1 / (tileTop - bottom), nf = 1 / (near - far)
   const rawM14 = 2 * far * near * nf
-  const m14 = Number.isFinite(rawM14) ? rawM14 : 2 * near * (far * nf)
+  const m14 = Number.isFinite(rawM14) && rawM14 !== 0 ? rawM14 : 2 * near * (far / (near - far))
   assertProjectionEntries(
     out,
     [2 * near * rl, 2 * near * tb, sumScaled(far, near, nf), m14],

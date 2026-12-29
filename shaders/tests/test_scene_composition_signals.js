@@ -472,6 +472,13 @@ describe('native signals in scene fields', () => {
         ]) colorMix(a, b, 0.5, 'hsl').forEach((v, i) => approx(v, expected[i], 1e-12))
     })
 
+    test('mixing identical finite HDR colors preserves the channels in every space', () => {
+        const color = [Number.MAX_VALUE, 0.25, -Number.MAX_VALUE]
+        for (const space of ['srgb', 'hsl', 'linear']) {
+            assert.deepEqual(colorMix(color, [...color], 0.4, space), color)
+        }
+    })
+
     test('HDR endpoints in HSL retain the chromatic hue and produce finite, reversible colors', () => {
         for (const [a, b, expected] of [
             [[2, 1, 1], [0, 0, 0], [0.7531698680821839, 0.07037913455866344, 0.07037913455866344]],

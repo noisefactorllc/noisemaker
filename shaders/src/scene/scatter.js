@@ -155,10 +155,12 @@ export function scatterSpiral(options = {}) {
   const a = Math.hypot(radius, rise)
   const b = Math.abs(radius * sweep)
   const length = t => (t * Math.hypot(a, b * t) + a * a / b * Math.asinh(b * t / a)) / 2
-  const total = b ? length(1) : a
+  // Below this ratio the change in speed rounds away and a*a/b can overflow.
+  const curved = b > a * Math.sqrt(Number.EPSILON)
+  const total = curved ? length(1) : a
   return curve(options, false, u => {
     let t = u
-    if (b && u > 0 && u < 1) {
+    if (curved && u > 0 && u < 1) {
       let low = 0, high = 1
       for (let i = 0; i < 32; i++) {
         t = (low + high) / 2
@@ -184,8 +186,16 @@ function select(items, value) {
   return items[low]
 }
 
+function denseElement(values, index) {
+  if (!Object.hasOwn(values, index)) throw new RangeError('Expected dense scatter data')
+  return values[index]
+}
+
 export function scatterPath(options = {}) {
-  const points = Array.from(options.points ?? [], p => vector(p))
+  const source = options.points ?? []
+  const points = Array.isArray(source)
+    ? Array.from({ length: source.length }, (_, i) => vector(denseElement(source, i)))
+    : Array.from(source, p => vector(p))
   const closed = options.closed === true
   const path = points.length ? buildPathFrames(points, { closed }) : null
   return curve(options, closed, u => path?.length
@@ -217,7 +227,7 @@ export function scatterMeshSurface(options = {}) {
   if (!isVectorLike(positions) || positions.length % 9 !== 0) throw new RangeError('Expected de-indexed triangles')
   const scale = vector(options.meshScale ?? ONE)
   const offset = scalar(options.normalOffset ?? 0)
-  const point = i => scale.map((s, k) => scalar(s * scalar(positions[i + k])))
+  const point = i => scale.map((s, k) => scalar(s * scalar(denseElement(positions, i + k))))
   const faces = []
   let total = 0
   for (let i = 0; i < positions.length; i += 9) {

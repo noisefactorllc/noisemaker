@@ -593,6 +593,18 @@ console.log('Scene math tests passed')
   }
 }
 
+{
+  const near = 1e-200, far = 2e-200
+  const tile = { x: 0, y: 0, width: 1, height: 1, fullWidth: 1, fullHeight: 1 }
+  for (const project of [
+    out => perspectiveMatrix(out, 90, 1, near, far),
+    out => tileFrustumMatrix(out, 90, near, far, tile)
+  ]) {
+    assert.strictEqual(project(new Float64Array(16))[14] / near, -4)
+    assert.throws(() => project(new Float32Array(16)), RangeError)
+  }
+}
+
 // GAP-352: perspectiveMatrix/tileFrustumMatrix avoid intermediate 2*far*near overflow on Float64 outputs
 // and viewUp rescales overflowing center - eye vectors.
 {

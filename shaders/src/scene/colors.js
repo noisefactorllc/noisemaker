@@ -44,6 +44,9 @@ export function colorMix(a, b, amount, space) {
     const cb = ownChannels(b)
     if (amount <= 0) return ca
     if (amount >= 1) return cb
+    // Equal endpoints need no transfer curve round trip, which can overflow at the HDR limit.
+    if (Number.isFinite(amount) && ca.length === 3 && cb.length === 3 &&
+        ca.every((v, i) => Number.isFinite(v) && v === cb[i])) return ca
     const mix = (x, y) => (1 - amount) * x + amount * y
     if (space === 'linear') return ca.map((x, i) => mix(x, cb[i]))
     const x = ca.map(encodeSrgb)

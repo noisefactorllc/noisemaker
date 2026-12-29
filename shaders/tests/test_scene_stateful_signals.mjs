@@ -26,6 +26,26 @@ test('smooth uses a time constant in seconds and zero tracks instantly', () => {
   assert.equal(values[2], 10)
 })
 
+test('smooth retains the target and the decaying tail across large time steps', () => {
+  const store = new StatefulSignalStore(1)
+  const node = { op: 'smooth', initial: 1e20, input: 1 }
+  store.step([{ ...node, _id: 'fast', tau: 0.001 }, { ...node, _id: 'tail', tau: 0.025 }])
+  assert.equal(store.get('fast'), 1)
+  assert.equal(store.get('tail'), 1 + 1e20 * Math.exp(-40))
+})
+
+test('sparse samples cannot commit an inherited signal or a partial tick', () => {
+  const store = new StatefulSignalStore()
+  const sample = { _id: 'a', op: 'counter', trigger: 0 }
+  store.step([sample])
+  const nodes = [{ ...sample, trigger: 1 }]
+  nodes.length = 2
+  Object.setPrototypeOf(nodes, Object.assign(Object.create(Array.prototype), { 1: { ...sample, _id: 'b' } }))
+  assert.throws(() => store.step(nodes), TypeError)
+  assert.equal(store.get('a'), 0)
+  assert.equal(store.get('b'), undefined)
+})
+
 test('inertia preserves velocity between ticks and damps to the target', () => {
   const params = { input: 1, stiffness: 100, damping: 16 }
   const motion = sequence('inertia', Array(120).fill({}), params)
