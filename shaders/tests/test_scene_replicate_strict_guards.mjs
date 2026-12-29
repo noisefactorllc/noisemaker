@@ -171,6 +171,19 @@ test('createReplicationPlan shares REPLICATE_MODES (lerp/step) and compiles repo
     }
 })
 
+test('replicated loaded meshes use only their own identity and generation for batch counts', () => {
+    const mesh = (meshRef, meshParams) => ({ type: 'mesh', parent: 0, meshType: 'loaded', meshRef, meshParams, transform: {} })
+    const batches = (...meshes) => createReplicationPlan({
+        nodes: [{ type: 'iterate', binder: 'i', count: 2 }, ...meshes]
+    }).budget.batchKeyCount
+
+    const inherited = Object.create({ meshId: 'mesh0', generation: 1 })
+    assert.equal(batches(mesh('mesh0', inherited), mesh('mesh1', inherited)), 2)
+    assert.equal(batches(mesh('mesh0', inherited), mesh('mesh0', {})), 1)
+    assert.equal(batches(mesh('mesh0', { meshId: 'mesh0', generation: 1 }),
+        mesh('mesh0', { meshId: 'mesh0', generation: 2 })), 2)
+})
+
 test('createReplicationPlan formats unformattable iterate() fields, handles null loaded meshParams, and guards ir.materials with Object.hasOwn', () => {
     const nullProto = Object.create(null)
     assert.throws(
