@@ -235,19 +235,26 @@ function assertOrthoPlanes(near, far) {
 }
 
 function assertTileRect(tile) {
-  if (!tile || typeof tile !== 'object') {
+  if (!tile || typeof tile !== 'object' || Array.isArray(tile)) {
     throw new RangeError('tile must be an object with finite offset and positive dimensions')
   }
-  if (typeof tile.x !== 'number' || !Number.isFinite(tile.x)) {
-    throw new RangeError(`tile.x must be a finite number, got ${formatValue(tile.x)}`)
+  const x = Object.hasOwn(tile, 'x') ? tile.x : undefined
+  const y = Object.hasOwn(tile, 'y') ? tile.y : undefined
+  const width = Object.hasOwn(tile, 'width') ? tile.width : undefined
+  const height = Object.hasOwn(tile, 'height') ? tile.height : undefined
+  const fullWidth = Object.hasOwn(tile, 'fullWidth') ? tile.fullWidth : undefined
+  const fullHeight = Object.hasOwn(tile, 'fullHeight') ? tile.fullHeight : undefined
+  if (typeof x !== 'number' || !Number.isFinite(x)) {
+    throw new RangeError(`tile.x must be a finite number, got ${formatValue(x)}`)
   }
-  if (typeof tile.y !== 'number' || !Number.isFinite(tile.y)) {
-    throw new RangeError(`tile.y must be a finite number, got ${formatValue(tile.y)}`)
+  if (typeof y !== 'number' || !Number.isFinite(y)) {
+    throw new RangeError(`tile.y must be a finite number, got ${formatValue(y)}`)
   }
-  assertPositiveFinite(tile.width, 'tile.width')
-  assertPositiveFinite(tile.height, 'tile.height')
-  assertPositiveFinite(tile.fullWidth, 'tile.fullWidth')
-  assertPositiveFinite(tile.fullHeight, 'tile.fullHeight')
+  assertPositiveFinite(width, 'tile.width')
+  assertPositiveFinite(height, 'tile.height')
+  assertPositiveFinite(fullWidth, 'tile.fullWidth')
+  assertPositiveFinite(fullHeight, 'tile.fullHeight')
+  return { x, y, width, height, fullWidth, fullHeight }
 }
 
 function assertProjectionEntries(out, nonZeroEntries, finiteEntries, label) {
@@ -348,14 +355,14 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
   assertOutBuffer(out, 16, 'tileFrustumMatrix out')
   assertPerspectiveFov(fovDeg)
   assertPerspectivePlanes(near, far, false)
-  assertTileRect(tile)
+  const rect = assertTileRect(tile)
   const top = near * Math.tan(degToRad(fovDeg) * 0.5)
-  const right = top * (tile.fullWidth / tile.fullHeight)
+  const right = top * (rect.fullWidth / rect.fullHeight)
 
-  const left = -right + 2 * right * (tile.x / tile.fullWidth)
-  const tileRight = -right + 2 * right * ((tile.x + tile.width) / tile.fullWidth)
-  const bottom = -top + 2 * top * (tile.y / tile.fullHeight)
-  const tileTop = -top + 2 * top * ((tile.y + tile.height) / tile.fullHeight)
+  const left = -right + 2 * right * (rect.x / rect.fullWidth)
+  const tileRight = -right + 2 * right * ((rect.x + rect.width) / rect.fullWidth)
+  const bottom = -top + 2 * top * (rect.y / rect.fullHeight)
+  const tileTop = -top + 2 * top * ((rect.y + rect.height) / rect.fullHeight)
   if (!Number.isFinite(tileRight - left) || tileRight === left ||
       !Number.isFinite(tileTop - bottom) || tileTop === bottom) {
     throw new RangeError('tileFrustumMatrix bounds are degenerate')
@@ -426,14 +433,14 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
   assertOutBuffer(out, 16, 'tileOrthographicMatrix out')
   assertPositiveFinite(height, 'height')
   assertOrthoPlanes(near, far)
-  assertTileRect(tile)
+  const rect = assertTileRect(tile)
   const top = height / 2
-  const right = top * (tile.fullWidth / tile.fullHeight)
+  const right = top * (rect.fullWidth / rect.fullHeight)
 
-  const left = -right + 2 * right * (tile.x / tile.fullWidth)
-  const tileRight = -right + 2 * right * ((tile.x + tile.width) / tile.fullWidth)
-  const bottom = -top + 2 * top * (tile.y / tile.fullHeight)
-  const tileTop = -top + 2 * top * ((tile.y + tile.height) / tile.fullHeight)
+  const left = -right + 2 * right * (rect.x / rect.fullWidth)
+  const tileRight = -right + 2 * right * ((rect.x + rect.width) / rect.fullWidth)
+  const bottom = -top + 2 * top * (rect.y / rect.fullHeight)
+  const tileTop = -top + 2 * top * ((rect.y + rect.height) / rect.fullHeight)
   if (!Number.isFinite(tileRight - left) || tileRight === left ||
       !Number.isFinite(tileTop - bottom) || tileTop === bottom) {
     throw new RangeError('tileOrthographicMatrix bounds are degenerate')

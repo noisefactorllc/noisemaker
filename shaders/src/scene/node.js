@@ -114,8 +114,10 @@ export class SceneNode {
 
   _markDirty() {
     this._dirty = true
-    for (const child of this.children) {
-      child._markDirty()
+    for (let i = 0; i < this.children.length; i++) {
+      if (!Object.hasOwn(this.children, i)) continue
+      const child = this.children[i]
+      if (child instanceof SceneNode) child._markDirty()
     }
   }
 
@@ -209,7 +211,10 @@ export class SceneNode {
     const p = this._position
     const r = this._rotation
     const s = this._scale
-    return c[0] !== p[0] || c[1] !== p[1] || c[2] !== p[2] ||
+    return !Object.hasOwn(p, 0) || !Object.hasOwn(p, 1) || !Object.hasOwn(p, 2) ||
+           !Object.hasOwn(r, 0) || !Object.hasOwn(r, 1) || !Object.hasOwn(r, 2) ||
+           !Object.hasOwn(s, 0) || !Object.hasOwn(s, 1) || !Object.hasOwn(s, 2) ||
+           c[0] !== p[0] || c[1] !== p[1] || c[2] !== p[2] ||
            c[3] !== r[0] || c[4] !== r[1] || c[5] !== r[2] ||
            c[6] !== s[0] || c[7] !== s[1] || c[8] !== s[2]
   }

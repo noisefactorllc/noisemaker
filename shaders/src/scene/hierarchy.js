@@ -3,6 +3,9 @@ import { formatNodeId, isVectorLike } from './node.js'
 
 // Index children first: a mesh can precede its ancestors and omit its parent.
 export function sceneAncestry(nodes, caller) {
+    if (!Array.isArray(nodes)) {
+        throw new TypeError(`${caller} ir.nodes must be an array`)
+    }
     const parents = new Map()
     for (let index = 0; index < nodes.length; index++) {
         const node = Object.hasOwn(nodes, index) ? nodes[index] : null
@@ -25,7 +28,8 @@ export function sceneAncestry(nodes, caller) {
             seen.add(index)
             yield index
             const node = nodes[index]
-            index = Object.hasOwn(node, 'parent') ? node.parent : parents.get(index)
+            const explicitParent = Object.hasOwn(node, 'parent') ? node.parent : undefined
+            index = explicitParent !== undefined ? explicitParent : parents.get(index)
         }
     }
 }

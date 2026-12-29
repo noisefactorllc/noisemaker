@@ -323,6 +323,9 @@ function isOwnVec3(value) {
 }
 
 export function cameraPointsCoincide(pos, target) {
+    if (!isOwnVec3(pos) || !isOwnVec3(target)) {
+        throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
+    }
     return [0, 1, 2].every(i => Math.fround(pos[i]) === Math.fround(target[i]))
 }
 
@@ -416,6 +419,9 @@ export class ProgramCamera {
      * @returns {ProgramCamera} this
      */
     set(fields) {
+        if (!isRealProgramCamera(this) || !Object.hasOwn(this, '_written') || !(this._written instanceof Set)) {
+            throw new TypeError('ProgramCamera.set requires a ProgramCamera instance')
+        }
         applyCameraFields(this, fields)
         for (const name of Object.keys(fields)) this._written.add(name)
         return this
@@ -461,6 +467,19 @@ function applyCameraFields(camera, fields) {
             : value
     }
     camera._state = validateProgramCamera(next)
+}
+
+function isRealProgramCamera(camera) {
+    return camera instanceof ProgramCamera &&
+        Object.hasOwn(camera, '_state') &&
+        camera._state !== null &&
+        typeof camera._state === 'object' &&
+        !Array.isArray(camera._state)
+}
+
+function cameraField(camera, name) {
+    if (isRealProgramCamera(camera)) return camera._state[name]
+    return Object.hasOwn(camera, name) ? camera[name] : undefined
 }
 
 function isNumericMatrix16(value) {
@@ -557,7 +576,7 @@ export function viewMatrix(out, camera) {
     if (!camera || typeof camera !== 'object' || Array.isArray(camera)) {
         throw new TypeError('viewMatrix requires a camera object')
     }
-    return lookAtMatrix(out, camera.pos, camera.target, camera.up)
+    return lookAtMatrix(out, cameraField(camera, 'pos'), cameraField(camera, 'target'), cameraField(camera, 'up'))
 }
 
 /**
@@ -600,9 +619,9 @@ export function projectionMatrix(out, camera, output, options = {}) {
     }
     const aspect = width / height
     if (projection === 'perspective') {
-        perspectiveMatrix(out, camera.fov, aspect, camera.near, camera.far)
+        perspectiveMatrix(out, cameraField(camera, 'fov'), aspect, cameraField(camera, 'near'), cameraField(camera, 'far'))
     } else {
-        orthographicMatrix(out, camera.height, aspect, camera.near, camera.far)
+        orthographicMatrix(out, cameraField(camera, 'height'), aspect, cameraField(camera, 'near'), cameraField(camera, 'far'))
     }
     if (backend === 'webgpu') {
         toWebGPUClip(out)
@@ -619,6 +638,13 @@ export function projectionMatrix(out, camera, output, options = {}) {
 export function toWebGPUClip(m) {
     if (!isNumericMatrix16(m)) {
         throw new TypeError('toWebGPUClip requires a 16-element matrix')
+    }
+    if (Array.isArray(m)) {
+        for (let i = 0; i < 16; i++) {
+            if (!Object.hasOwn(m, i)) {
+                throw new TypeError('toWebGPUClip requires a 16-element matrix')
+            }
+        }
     }
     for (let column = 0; column < 4; column++) {
         const i = column * 4

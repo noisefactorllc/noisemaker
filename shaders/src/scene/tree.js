@@ -192,17 +192,19 @@ export class SceneTree {
       tree.materials = {}
     }
     const irEnvironment = ownProp(ir, 'environment')
-    if (irEnvironment) assertNodeType('environment')
-    tree.environment = isPlainRecord(irEnvironment)
-      ? cloneSafeShallowObject(irEnvironment)
-      : null
+    if (isPlainRecord(irEnvironment)) {
+      assertNodeType('environment')
+      tree.environment = cloneSafeShallowObject(irEnvironment)
+    } else {
+      tree.environment = null
+    }
     const irFog = ownProp(ir, 'fog')
-    if (irFog) {
+    if (isPlainRecord(irFog)) {
       assertNodeType('fog')
       tree.fog = new FogNode(irFog)
     }
     const irGi = ownProp(ir, 'gi')
-    if (irGi) {
+    if (isPlainRecord(irGi)) {
       assertNodeType('gi')
       tree.gi = new GiNode(irGi)
       for (const material of Object.values(tree.materials)) {
@@ -235,7 +237,8 @@ export class SceneTree {
           const meshType = ownProp(desc, 'meshType')
           const meshRef = ownProp(desc, 'meshRef')
           const loaded = meshType === 'loaded'
-          const snapshot = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(meshRef)?.snapshot : null
+          const loadedEntry = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(meshRef) : null
+          const snapshot = ownProp(loadedEntry, 'snapshot') ?? null
           if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(meshRef)} is not loaded`)
           const meshParams = ownProp(desc, 'meshParams')
           const wireframe = ownProp(meshParams, 'wireframe')
@@ -298,7 +301,14 @@ export class SceneTree {
         }
       }
 
-      if (irNodes.some(desc => isInstanceContainer(ownProp(desc, 'type')))) {
+      let hasContainer = false
+      for (let i = 0; i < irNodes.length; i++) {
+        if (Object.hasOwn(irNodes, i) && isInstanceContainer(ownProp(irNodes[i], 'type'))) {
+          hasContainer = true
+          break
+        }
+      }
+      if (hasContainer) {
         tree._replicationPlan = createReplicationPlan(ir, nodes, tree.materials)
       }
     }
@@ -330,7 +340,7 @@ export class SceneTree {
 
   expandReplicatedInstances(phase = this.signalPhase ?? 0, frame, preview = false) {
     const records = this._replicationPlan?.expand(phase, frame, preview) ?? new Map()
-    if (frame) this.scatterDiagnostics = frame.diagnostics
+    if (isPlainRecord(frame)) this.scatterDiagnostics = ownProp(frame, 'diagnostics')
     return records
   }
 
@@ -383,7 +393,10 @@ export class SceneTree {
 
   _dfs(node, predicate) {
     if (predicate(node)) return node
-    for (const child of node.children) {
+    for (let i = 0; i < node.children.length; i++) {
+      if (!Object.hasOwn(node.children, i)) continue
+      const child = node.children[i]
+      if (!child || typeof child !== 'object') continue
       const found = this._dfs(child, predicate)
       if (found) return found
     }
@@ -392,7 +405,10 @@ export class SceneTree {
 
   _traverse(node, callback) {
     callback(node)
-    for (const child of node.children) {
+    for (let i = 0; i < node.children.length; i++) {
+      if (!Object.hasOwn(node.children, i)) continue
+      const child = node.children[i]
+      if (!child || typeof child !== 'object') continue
       this._traverse(child, callback)
     }
   }
