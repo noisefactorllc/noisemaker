@@ -663,6 +663,15 @@ export function swapGraph(pipeline, newGraph) {
         return false
     }
     let parkSeq = 0
+    const nextParkKey = () => {
+        // Textures and framebuffers share the backend's destroy-by-id path.
+        let key
+        do {
+            key = `__swapped_out_${parkSeq++}`
+        } while (backendTextures.has(key) || fbos?.has(key) ||
+            (newGraph.textures instanceof Map && newGraph.textures.has(key)))
+        return key
+    }
     const parkedMrtAttachments = parked ? new Map() : null
     if (parked) {
         parkingDestroyTexture = (texId) => {
@@ -671,13 +680,13 @@ export function swapGraph(pipeline, newGraph) {
             }
             const record = backendTextures.get(texId)
             if (!record) return realDestroyTexture(texId)
-            const textureKey = `__swapped_out_${parkSeq++}`
+            const textureKey = nextParkKey()
             const fboKeys = new Map()
             if (fbos) {
-                if (fbos.has(texId)) fboKeys.set(texId, `__swapped_out_${parkSeq++}`)
+                if (fbos.has(texId)) fboKeys.set(texId, nextParkKey())
                 for (const fboId of Array.from(fbos.keys())) {
                     if (fboId !== texId && matchesMrtFbo(fboId, texId)) {
-                        fboKeys.set(fboId, `__swapped_out_${parkSeq++}`)
+                        fboKeys.set(fboId, nextParkKey())
                     }
                 }
                 for (const [originalKey, parkedKey] of fboKeys) {

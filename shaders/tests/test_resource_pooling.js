@@ -745,6 +745,36 @@ await test('conditionally written outputs are never pooled', async () => {
         `conditionally written texture must not appear in sharedTextures: ${JSON.stringify(plan.sharedTextures)}`)
 })
 
+await test('swapGraph keeps live and incoming texture and framebuffer ids separate from parked resources', async () => {
+    const existing = '__swapped_out_0'
+    const framebuffer = '__swapped_out_1'
+    const incoming = '__swapped_out_2'
+    const backend = {
+        textures: new Map([['scene', { handle: 'old' }], [existing, { handle: 'keep' }]]),
+        fbos: new Map([['scene', 'old framebuffer'], [framebuffer, 'keep framebuffer']]),
+        destroyTexture(id) {
+            this.textures.delete(id)
+            this.fbos.delete(id)
+        }
+    }
+    const pipeline = {
+        graph: { passes: [] },
+        backend,
+        collectGraphTextureIds: () => new Set(['scene']),
+        createSurfaces() {},
+        collectDefaultUniforms: () => ({}),
+        recreateTextures() {
+            backend.destroyTexture('scene')
+            backend.textures.set(incoming, { handle: 'new' })
+        },
+        initAsyncEffects() {}
+    }
+    const next = { passes: [], textures: new Map([[incoming, {}]]) }
+    assert.equal(swapGraph(pipeline, next), true)
+    assert.deepEqual([...backend.textures], [[existing, { handle: 'keep' }], [incoming, { handle: 'new' }]])
+    assert.deepEqual([...backend.fbos], [[framebuffer, 'keep framebuffer']])
+})
+
 await test('swapGraph destroyParked destroys each pooled physical texture record at most once', async () => {
     const shared = { handle: 'H_SHARED' }
     const destroyedHandles = []
