@@ -50,7 +50,7 @@ export function meanSurfaceKey(material, record) {
   const surface = own(record, 'albedoSurface')
   const previous = own(record, 'previousFrame')
   if (surface !== undefined) return surfaceBindingKey(surface, previous)
-  return surfaceBindingKey(material.albedoSurface, previous === undefined ? own(material, 'previousFrame') : previous)
+  return surfaceBindingKey(own(material, 'albedoSurface'), previous === undefined ? own(material, 'previousFrame') : previous)
 }
 
 function dimension(params, key, fallback) {
@@ -61,7 +61,7 @@ function dimension(params, key, fallback) {
 function vector(value, length, fallback) {
   const list = Array.isArray(value) || value instanceof Float32Array || value instanceof Float64Array
   if (!list || value.length !== length) return fallback
-  for (let i = 0; i < length; i++) if (!Number.isFinite(value[i])) return fallback
+  for (let i = 0; i < length; i++) if (!Number.isFinite(own(value, i))) return fallback
   return value
 }
 
@@ -364,7 +364,7 @@ export class EmitterSet {
     if (form === SPHERE && !(row[0][0] > 0)) part = 0
 
     const slot = this.count
-    const color = vector(own(record, 'baseColor') ?? material.baseColor, 3, WHITE)
+    const color = vector(own(record, 'baseColor') ?? own(material, 'baseColor'), 3, WHITE)
     const strength = part > 0 ? emission * part : 0
     const surface = meanSurfaceKey(material, record)
     const { data } = this
@@ -376,8 +376,8 @@ export class EmitterSet {
       for (let r = 0; r < 3; r++) data[texel(r + 2) + k] = row[r][k]
     }
     const column = !surface ? -1 : this._columnOf(surface,
-      vector(own(record, 'uvScale') ?? material.uvScale, 2, UV_ONE),
-      vector(own(record, 'uvOffset') ?? material.uvOffset, 2, UV_ZERO))
+      vector(own(record, 'uvScale') ?? own(material, 'uvScale'), 2, UV_ONE),
+      vector(own(record, 'uvOffset') ?? own(material, 'uvOffset'), 2, UV_ZERO))
     data[texel(0) + 3] = form + TEXTURED * (column + 1)
     data[texel(1) + 3] = form === SPHERE ? row[0][0] : 0
     this.owners[slot].node = node

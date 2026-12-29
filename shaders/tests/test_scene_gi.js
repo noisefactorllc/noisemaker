@@ -488,6 +488,32 @@ test('the flags of copies follow the copies that light in each frame', () => {
     assert.deepEqual(flags(), [[], [1, 1]])
 })
 
+test('area lights use authored material fields and copy overrides only', () => {
+    const { tree, set } = emitters(lamp('"box"'))
+    const [node] = tree.getMeshNodes()
+    const material = Object.assign(Object.create({
+        baseColor: [1, 0, 0], albedoSurface: 'o4', uvScale: [4, 4], uvOffset: [1, 1]
+    }), { emission: 2 })
+    const collect = () => set.collect([node], { [node.materialId]: material }, [0, 0, 0])
+    const radiance = () => [...set.data.subarray(MAX_EMITTERS * 4, MAX_EMITTERS * 4 + 3)]
+    collect()
+    assert.equal(set.textureCount, 0)
+    assert.deepEqual(radiance(), [2, 2, 2])
+
+    const sparse = Object.setPrototypeOf([0, 0, 1], Object.assign(Object.create(Array.prototype), { 1: 0.5 }))
+    delete sparse[1]
+    node.instances = [{ albedoSurface: 'o2', baseColor: sparse }, { emission: 0 }]
+    collect()
+    assert.deepEqual([...set.copies(node)], [1, 0])
+    assert.deepEqual(radiance(), [2, 2, 2])
+    const [{ surface, uvScale, uvOffset }] = set.textures
+    assert.deepEqual([surface, ...uvScale, ...uvOffset], ['o2', 1, 1, 0, 0])
+
+    node.instances[0].baseColor = new Float32Array([0, 0.5, 1])
+    collect()
+    assert.deepEqual(radiance(), [0, 1, 2])
+})
+
 test('GI emitters ignore inherited or nonfinite material strength and keep animated slots dark', () => {
     const { tree, set } = emitters(lamp('"box"'))
     const [node] = tree.getMeshNodes()
