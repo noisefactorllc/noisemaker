@@ -6,7 +6,7 @@ import { compile } from '../src/lang/index.js'
 import { withOpsMap } from '../src/lang/ops.js'
 import { unparse } from '../src/lang/unparser.js'
 import { withStarterOps } from '../src/lang/validator.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileScene } from '../src/rendering/scene-compiler.js'
 import { FEATURE_DETAILS, SURFACE } from '../src/stability.js'
 import { registerStudyOps } from './helpers/scene-studies.mjs'
 
@@ -209,4 +209,105 @@ test('scene extensions and grammar entries remain experimental and off main', ()
     assert.equal(SURFACE.grammar[production], id, production)
     assert.deepEqual(FEATURE_DETAILS[id], { stability: 'experimental', onMain: false }, id)
   }
+})
+
+programTest('scene and program camera preserve literal % zero-divisor expressions on unparse and reject non-finite signals', () => {
+  const modZero = validated('search synth\nscene(mesh("box", pos: [1 % 0, 0, 0])).write(o0)\nrender(o0)')
+  const modZeroText = unparse(modZero)
+  assert.ok(modZeroText.includes('[1 % 0, 0, 0]'), `expected 1 % 0 to survive unparse, got:\n${modZeroText}`)
+  assert.equal(unparse(validated(modZeroText)), modZeroText)
+  assert.throws(() => compileScene(modZero), /Scene signal produced a non-finite number/)
+
+  const signalModZero = validated('search synth\nscene(mesh("box", pos: [time % 0, 0, 0])).write(o0)\nrender(o0)')
+  assert.throws(() => compileScene(signalModZero), /Scene signal '%' by zero is non-finite/)
+
+  const nested = validated('search synth\nscene(mesh("box", pos: [-(1 % 0), 2 % (1 / 0), 2 % (1 % 0)])).write(o0)\nrender(o0)')
+  const nestedText = unparse(nested)
+  assert.ok(nestedText.includes('[-(1 % 0), 2 % (1 / 0), 2 % (1 % 0)]'), `expected precedence-preserving zero divisors, got:\n${nestedText}`)
+  assert.equal(unparse(validated(nestedText)), nestedText)
+  assert.throws(() => compileScene(nested), /Scene signal produced a non-finite number/)
+
+  const oscModZero = validated('search synth\nscene(camera(), mesh("box", pos: [osc(speed: 1 % 0), 0, 0])).write(o0)\nrender(o0)')
+  const oscModZeroText = unparse(oscModZero)
+  assert.ok(oscModZeroText.includes('speed: 1 % 0'), `expected osc speed 1 % 0 to survive unparse, got:\n${oscModZeroText}`)
+  assert.equal(unparse(validated(oscModZeroText)), oscModZeroText)
+  assert.throws(() => compileScene(oscModZero), /osc\(\) speed must be a finite number/)
+
+  const camModZero = validated('search synth\ncamera(pos: [1 % 0, 0, 5])\ngradient().write(o0)\nrender(o0)')
+  assert.throws(() => compileProgramCamera(camModZero), /Scene signal produced a non-finite number/)
+})
+
+programTest('filter-colliding scene names and stateful signals settle on declaration and apply self-named lets once', () => {
+  const settledScatter = roundTrip(`search synth, filter
+let g = scatter(count: 4, mesh("box"))
+let scatter = scatter(radius: 2)
+scene(g).scatter().write(o0)
+render(o0)`)
+  const scatterNode = settledScatter.scene.nodes.find(node => node.type === 'scatter')
+  assert.equal(scatterNode.count, 4)
+  assert.equal(scatterNode.children.length, 1)
+  assert.equal(settledScatter.reopened.plans[0].chain[1].op, 'filter.scatter')
+  assert.equal(settledScatter.reopened.plans[0].chain[1].args.radius, 2)
+
+  const settledSmooth = roundTrip(`search synth, filter
+let sm = smooth(sin(time), tau: 0.1, _id: "slide")
+let smooth = smooth(strength: 0.5)
+scene(mesh("box", pos: [sm, 0, 0])).smooth().write(o0)
+render(o0)`)
+  assert.deepEqual(settledSmooth.scene.nodes[0].transform.position[0].args.slice(0, 2), ['slide', 'smooth'])
+  assert.equal(settledSmooth.reopened.plans[0].chain[1].op, 'filter.smooth')
+  assert.equal(settledSmooth.reopened.plans[0].chain[1].args.strength, 0.5)
+
+  const selfScatter = roundTrip(`search synth, filter
+let scatter = scatter(count: 4, mesh("box"))
+let grid = scatter(layout: "grid")
+scene(grid).write(o0)
+render(o0)`)
+  const gridNode = selfScatter.scene.nodes.find(node => node.type === 'scatter')
+  assert.equal(gridNode.layout, 'grid')
+  assert.equal(gridNode.count, 4)
+  assert.equal(gridNode.children.length, 1)
+
+  const selfSmooth = roundTrip(`search synth, filter
+let smooth = smooth(sin(time), tau: 0.1, _id: "slide")
+let slow = smooth(tau: 0.25)
+scene(mesh("box", pos: [slow, 0, 0])).write(o0)
+render(o0)`)
+  assert.equal(selfSmooth.scene.nodes[0].transform.position[0].args[3], 0.25)
+
+  const selfInterp = roundTrip(`search synth, filter
+let interp = interp(0, 1, time, _id: "ramp")
+let curved = interp(curve: "quadIn")
+scene(mesh("box", pos: [curved, 0, 0])).write(o0)
+render(o0)`)
+  assert.deepEqual(selfInterp.scene.nodes[0].transform.position[0].args.slice(0, 2), ['ramp', 'interp'])
+
+  const settledInterp = roundTrip(`search synth, filter
+let a = interp(0, 1, time, _id: "first")
+let interp = interp(2, 3, time, _id: "second")
+scene(mesh("box", pos: [a, 0, 0])).write(o0)
+render(o0)`)
+  assert.deepEqual(settledInterp.scene.nodes[0].transform.position[0].args.slice(0, 2), ['first', 'interp'])
+})
+
+programTest('scene modulo truncation, integer real division, and read-only time hold across iterate and parts', () => {
+  const arith = roundTrip(`search synth
+scene(
+  mesh("box", id: "const", pos: [-5 % 3, 5 % -3, 1 / 4]),
+  iterate(i: 4, mesh("box", pos: [i.index / 4, (i.index - 5) % 3, 0]))
+).write(o0)
+render(o0)`)
+  assert.deepEqual(arith.scene.nodes.find(node => node.id === 'const').transform.position, [-2, 2, 0.25])
+  assert.ok(arith.text.includes('pos: [i.index / 4, (i.index - 5) % 3, 0]'))
+
+  const partTime = compile(`search synth
+part p {
+  let time = 1
+  scene(mesh("box", pos: [time, 0, 0])).write(o0)
+}
+use(p)
+render(o0)`)
+  assert.ok(partTime.diagnostics.some(d => d.code === 'S001' && /time/.test(d.message)))
+  assert.throws(() => compile('search synth\nscene(mesh("box", pos: [time = 1, 0, 0])).write(o0)\nrender(o0)'),
+    /Cannot assign to 'time' inside scene\(\)/)
 })

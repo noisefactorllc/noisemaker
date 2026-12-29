@@ -75,6 +75,7 @@ const SURFACE_PASSTHROUGH_CALLS = new Set(['read'])
  */
 // The scene vocabulary is what the stability registry lists.
 const SCENE_FUNCTIONS = new Set(Object.keys(SURFACE.sceneCalls))
+const SCENE_CALL_NAMES = new Set([...Object.keys(SURFACE.sceneCalls), ...Object.keys(SURFACE.sceneValues)])
 
 const validatorHooks = Object.create(null)
 
@@ -147,7 +148,7 @@ export function clamp(value, min, max) {
 // the node's other fields.
 const KEPT_COMMENTS = [
     'commentsBefore', 'commentsAtEnd', 'leadingComments', 'trailingComments', '_choiceLiteral',
-    '_positionalBeforeBinder', '_duplicateBinderKey', '_outerBinderNames'
+    '_positionalBeforeBinder', '_duplicateBinderKey', '_outerBinderNames', '_sourceExpr'
 ]
 function carrySourceInfo(from, to) {
     if (!from || typeof from !== 'object' || !to || typeof to !== 'object' || from === to) return to
@@ -577,7 +578,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'Func' && typeof node.src === 'string' && node.src) return `{${node.src.slice(0, 30)}${node.src.length > 30 ? '...' : ''}}`
         // Fallback: try to extract any name-like property
         if (node.name) return formatIdentValue(node.name)
-        if (node.value) return formatIdentValue(node.value)
+        if (node.value || (typeof node.value === 'number' && Number.isNaN(node.value))) return formatIdentValue(node.value)
         // Debug: show what we got
         const type = typeof node.type === 'string' ? node.type : 'unknown'
         return `[${type || 'unknown'}]`
@@ -1299,6 +1300,10 @@ export function validate(ast, options = {}) {
             .some(arg => arg && containsCallSite(arg, call))
     }
 
+    function isSceneNamedCall(name) {
+        return SCENE_CALL_NAMES.has(name) && (!canResolveOpName(name) || sceneProgram)
+    }
+
     function resolveCall(call, storedCall = false) {
         // console.log('Resolving call:', call.name, symbols.has(call.name));
         if (symbols.has(call.name)) {
@@ -1309,7 +1314,7 @@ export function validate(ast, options = {}) {
             // read, as a call of an effect is, it would carry each of the
             // let's arguments twice.
             const selfNamed = val.type === 'Call' && val.name === call.name &&
-                SCENE_FUNCTIONS.has(call.name) && !canResolveOpName(call.name)
+                isSceneNamedCall(call.name)
             if (selfNamed && call.letApplied) return call
             if (selfNamed && expanding.at(-1)?.name === call.name) return {...call, letApplied: true}
             // console.log('Found symbol:', val);
@@ -1398,7 +1403,7 @@ export function validate(ast, options = {}) {
         // A scene call written where no `let` of its name exists is settled
         // there: a `let` of that name declared later is not applied to it.
         if (!call.letApplied && !symbols.has(call.name) &&
-            SCENE_FUNCTIONS.has(call.name) && !canResolveOpName(call.name)) {
+            isSceneNamedCall(call.name)) {
             return {...call, letApplied: true}
         }
         return call
@@ -1651,7 +1656,11 @@ export function validate(ast, options = {}) {
                 // Inline diagnostics name the non-finite result. A saved
                 // binding still passes through the normal clone on read.
                 const value = node.op === '/' ? node.left.value / node.right.value : node.left.value % node.right.value
-                return withLiteralSource(node, {type: 'Number', value, loc: node.loc})
+                const folded = withLiteralSource(node, {type: 'Number', value, loc: node.loc})
+                if (node.op === '%') {
+                    Object.defineProperty(folded, '_sourceExpr', { value: node, enumerable: false, configurable: true, writable: true })
+                }
+                return folded
             }
             return withLiteralSource(node, {...node, left: substitute(node.left, resolving), right: substitute(node.right, resolving)})
         }

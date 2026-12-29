@@ -508,8 +508,13 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 return formatStringLiteral(ownProp(node, 'value'))
             case 'Boolean':
                 return ownProp(node, 'value') ? 'true' : 'false'
-            case 'Number':
+            case 'Number': {
+                const sourceExpr = ownProp(node, '_sourceExpr')
+                if (sourceExpr && typeof sourceExpr === 'object' && !Array.isArray(sourceExpr)) {
+                    return formatSceneAst(sourceExpr, null, searchOrder, active)
+                }
                 return formatNumber(ownProp(node, 'value'))
+            }
             case 'Color':
                 return formatColorLiteral(ownProp(node, 'value'))
             default:
@@ -1359,8 +1364,19 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const outerOp = ownProp(expr, 'op')
             const side = (node, right) => {
                 const text = formatChild(node)
-                if (ownProp(node, 'type') !== 'Binary' || ownProp(node, '_varRef')) return text
-                const inner = precedence[ownProp(node, 'op')]
+                if (ownProp(node, '_varRef')) return text
+                const nodeType = ownProp(node, 'type')
+                // Non-finite Number nodes serialize as a `/` or `%` binary
+                // (`0 / 0`, `1 / 0`, `-1 / 0`, or preserved `%` source), so
+                // they carry multiplicative precedence.
+                const sourceExpr = nodeType === 'Number' ? ownProp(node, '_sourceExpr') : undefined
+                const innerOp = nodeType === 'Binary'
+                    ? ownProp(node, 'op')
+                    : (sourceExpr && ownProp(sourceExpr, 'type') === 'Binary'
+                        ? ownProp(sourceExpr, 'op')
+                        : (nodeType === 'Number' && typeof ownProp(node, 'value') === 'number' && !Number.isFinite(ownProp(node, 'value')) ? '/' : null))
+                if (!innerOp) return text
+                const inner = precedence[innerOp]
                 const outer = precedence[outerOp]
                 // Parenthesize a lower-precedence operand, and a right operand
                 // of equal precedence, which the parser would otherwise
@@ -1373,13 +1389,21 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const arg = ownProp(expr, 'arg')
             const text = formatChild(arg)
             const op = ownProp(expr, 'op') === '+' ? '+' : '-'
-            return ownProp(arg, 'type') === 'Binary' && !ownProp(arg, '_varRef') ? `${op}(${text})` : `${op}${text}`
+            const argType = ownProp(arg, 'type')
+            const sourceExpr = argType === 'Number' ? ownProp(arg, '_sourceExpr') : undefined
+            const isSyntheticBinary = (sourceExpr && ownProp(sourceExpr, 'type') === 'Binary') ||
+                (argType === 'Number' && typeof ownProp(arg, 'value') === 'number' && !Number.isFinite(ownProp(arg, 'value')))
+            return (argType === 'Binary' || isSyntheticBinary) && !ownProp(arg, '_varRef') ? `${op}(${text})` : `${op}${text}`
         }
         case 'Color': {
             const value = ownProp(expr, 'value')
             return Array.isArray(value) ? formatColorLiteral(value) : formatValue(expr, null, options)
         }
         case 'Number': {
+            const sourceExpr = ownProp(expr, '_sourceExpr')
+            if (sourceExpr && typeof sourceExpr === 'object' && !Array.isArray(sourceExpr)) {
+                return formatChild(sourceExpr)
+            }
             const value = ownProp(expr, 'value')
             return typeof value === 'number' ? formatLosslessNumber(value) : undefined
         }

@@ -3,12 +3,16 @@ import test from 'node:test'
 
 import enums, { createIsolatedEnumStore, mergeIntoEnums, withEnumsStore } from '../src/lang/enums.js'
 import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
+import { compile } from '../src/lang/index.js'
 import { lex, scanArrowSource } from '../src/lang/lexer.js'
 import { migrate, migrateMeshAndLitCamera } from '../src/lang/migration.js'
 import { MIGRATION_REVISION } from '../src/lang/migration-entries.js'
+import { withOpsMap } from '../src/lang/ops.js'
 import { parse } from '../src/lang/parser.js'
 import { RandomCallError, resolveRandom } from '../src/lang/randomize.js'
 import { predictReplacement } from '../src/lang/transform.js'
+import { unparse } from '../src/lang/unparser.js'
+import { withStarterOps } from '../src/lang/validator.js'
 
 test('a parameter named type coexists with other enum tables', () => {
     const colorMode = { rgb: { type: 'Number', value: 1 } }
@@ -206,4 +210,41 @@ test('diagnostic coordinates start at one and Windows lines render without carri
     assert.equal(formatDslError('source', new SyntaxError('bad at line 1 column 0')), 'SyntaxError: bad')
     const error = new SyntaxError('bad at line 2 col 2')
     assert.equal(formatDslError('a\r\nbc\r\nd', error), formatDslError('a\nbc\nd', error))
+})
+
+test('unparse parenthesizes non-finite Number nodes inside Binary and Unary expressions', () => {
+    const compiled = compile('search synth\nscene(mesh("box", pos: [0, 0, 0])).write(o0)\nrender(o0)')
+    compiled.vars = [{
+        name: 'expr',
+        expr: { type: 'Binary', op: '/', left: { type: 'Number', value: 2 }, right: { type: 'Number', value: Infinity } }
+    }]
+    compiled.plans[0].chain[0].args._ast.args[0].kwargs.pos.elements = [
+        { type: 'Binary', op: '%', left: { type: 'Number', value: 2 }, right: { type: 'Number', value: Infinity } },
+        { type: 'Unary', op: '-', arg: { type: 'Number', value: Number.NaN } },
+        { type: 'Unary', op: '-', arg: { type: 'Number', value: -Infinity } }
+    ]
+    const text = unparse(compiled)
+    assert.ok(text.includes('let expr = 2 / (1 / 0)'), `expected parenthesized let expression, got:\n${text}`)
+    assert.ok(text.includes('[2 % (1 / 0), -(0 / 0), -(-1 / 0)]'), `expected parenthesized non-finite operands, got:\n${text}`)
+    assert.equal(unparse(compile(text)), text)
+})
+
+test('automation finite-number diagnostics report NaN for modulo-by-zero consistently with Infinity', () => {
+    const ops = {
+        'synth.noise': { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] }
+    }
+    const starters = new Set(['synth.noise'])
+    withOpsMap(ops, () => withStarterOps(starters, () => {
+        for (const [source, expectedPrefix] of [
+            ['search synth\nnoise(scale: osc(speed: 1 % 0)).write(o0)\nrender(o0)', 'osc() speed must resolve to a finite number'],
+            ['search synth\nnoise(scale: midi(channel: 1, min: 1 % 0)).write(o0)\nrender(o0)', 'midi() min must resolve to a finite number'],
+            ['search synth\nnoise(scale: audio(band: audioBand.low, min: 1 % 0)).write(o0)\nrender(o0)', 'audio() min must resolve to a finite number']
+        ]) {
+            const result = compile(source)
+            const diag = result.diagnostics.find(d => d.code === 'S002')
+            assert.ok(diag, `expected S002 for ${source}`)
+            assert.equal(diag.identifier, 'NaN')
+            assert.equal(diag.message, `${expectedPrefix}: 'NaN'`)
+        }
+    }))
 })
