@@ -4297,6 +4297,44 @@ export class Pipeline {
     }
 
     /**
+     * Draw ordered scenes in one non-simulation frame. Each draw owns the
+     * shared scene image until its consumer passes finish. A draw can return
+     * false if its renderer lost the context or replaced this pipeline.
+     * @internal
+     * @returns {Promise<boolean>} Whether this sequence presented its frame
+     */
+    async renderSceneSequence(time, sceneDraws, drawScene, presentationTimestamp) {
+        if (this._disposed || this.isCompiling || this.hasSimulation || sceneDraws.length < 2) return false
+        const passes = this.graph?.passes
+        if (!passes || (this.graph.sceneDraws && this.graph.sceneDraws !== sceneDraws)) return false
+        let previous = -1
+        for (const { passIndex } of sceneDraws) {
+            if (!Number.isInteger(passIndex) || passIndex <= previous || passIndex >= passes.length) {
+                throw new RangeError('Scene draws must start at increasing pass indices')
+            }
+            previous = passIndex
+        }
+        let split = this.renderBeforeScene(time, sceneDraws[0].passIndex)
+        if (!split) return false
+        try {
+            for (let i = 0; i < sceneDraws.length; i++) {
+                if (await drawScene(sceneDraws[i]) === false) return false
+                if (this._sceneSplit !== split || this._disposed || this.isCompiling ||
+                    this.graph !== split.graph || this.graph.passes !== split.passes) return false
+                const next = sceneDraws[i + 1]
+                if (!next) return this.renderAfterScene(split, presentationTimestamp)
+                // Restore the frame-start bindings before resuming. The frame
+                // maps retain all writes so far, including repeated writes.
+                this.cancelSceneSplit(split)
+                this._resumeSceneFrame()
+                split = this._runToScene(split.sceneStart, next.passIndex, time, split.passCount)
+            }
+        } finally {
+            this.cancelSceneSplit(split)
+        }
+    }
+
+    /**
      * Render the passes that come before a scene program's scene, in program
      * order, and let the scene read what they wrote: a surface that one of
      * them wrote has that write as its read buffer until renderAfterScene().
@@ -4309,24 +4347,27 @@ export class Pipeline {
      * over. If a pass throws, the backend frame is closed, no surface changes
      * its bindings and no split is open.
      * @param {number} time - Normalized loop time
+     * @param {number} [firstPass] - First expanded scene draw boundary
      * @returns {?object} The split, which renderAfterScene() and
      *   cancelSceneSplit() take, or null when none began (while compiling)
      */
-    renderBeforeScene(time) {
+    renderBeforeScene(time, firstPass) {
         if (this._disposed) return null
         this.cancelSceneSplit()
         if (this.isCompiling) return null
         this._openFrame(time)
+        return this._runToScene(0, firstPass ?? this.sceneStartIndex(), time, 0)
+    }
+
+    _runToScene(start, sceneStart, time, passCount) {
         const passes = this.graph?.passes || []
-        const sceneStart = this.sceneStartIndex()
-        let passCount
         try {
-            passCount = this._runFramePasses(0, sceneStart, time)
+            passCount += this._runFramePasses(start, sceneStart, time)
+            this.backend.endFrame()
         } catch (error) {
             this.backend.abortFrame?.()
             throw error
         }
-        this.backend.endFrame()
         // Publish this frame's writes so far, and keep the frame-start
         // bindings so the frame ends as an unsplit render does.
         const frameStart = new Map()
@@ -4340,6 +4381,13 @@ export class Pipeline {
         }
         this._sceneSplit = { graph: this.graph, time, sceneStart, passCount, frameStart, passes }
         return this._sceneSplit
+    }
+
+    _resumeSceneFrame() {
+        // A renderer that holds the view context set it to the scene image's
+        // view since the frame opened, so write it again, as draw() does.
+        this.writeViewGlobals()
+        this.backend.beginFrame(this.getFrameState())
     }
 
     /**
@@ -4365,10 +4413,7 @@ export class Pipeline {
             this.render(open.time, presentationTimestamp)
             return true
         }
-        // A renderer that holds the view context set it to the scene image's
-        // view since the frame opened, so write it again, as draw() does.
-        this.writeViewGlobals()
-        this.backend.beginFrame(this.getFrameState())
+        this._resumeSceneFrame()
         let passCount
         try {
             passCount = open.passCount + this._runFramePasses(open.sceneStart, open.passes.length, open.time)

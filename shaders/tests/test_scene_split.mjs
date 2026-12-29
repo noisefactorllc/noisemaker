@@ -15,6 +15,12 @@
  */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
+import { compile } from '../src/lang/index.js'
+import { analyzeSceneDependencies } from '../src/lang/validator.js'
+import { expandScenePlans } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
@@ -70,9 +76,9 @@ const sceneGraph = () => ({
     renderSurface: 'o0',
 })
 
-async function pipelineFor() {
+async function pipelineFor(graph = sceneGraph()) {
     const backend = new RecordingBackend()
-    const pipeline = new Pipeline(sceneGraph(), backend)
+    const pipeline = new Pipeline(graph, backend)
     pipeline.setLoopDuration(10)
     await pipeline.init(16, 16)
     backend.textures.set(SCENE_COLOR_TEXTURE, { id: SCENE_COLOR_TEXTURE, ...screen })
@@ -186,6 +192,123 @@ test('a surface that a recompile replaced keeps its new bindings when a split en
     pipeline.surfaces.set('o2', replaced)
     pipeline.cancelSceneSplit(token)
     assert.deepEqual(replaced, { read: 'new_read', write: 'new_write' })
+})
+
+test('a reversed scene → filter → scene program publishes the filtered write before drawing again', async () => {
+    await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'filter/invert')
+    const compiled = compile(`search synth, filter
+scene(mesh("plane").material(surface(o2))).write(o0)
+read(o1).invert().write(o2)
+scene(mesh("box")).write(o1)
+render(o0)`)
+    const { order, diagnostics } = analyzeSceneDependencies(compiled.plans)
+    assert.deepEqual(diagnostics, [])
+    const invert = compiled.plans[1].chain.find(step => step.op === 'filter.invert')
+    const fragment = readFileSync(new URL('../effects/filter/invert/glsl/inv.glsl', import.meta.url), 'utf8')
+    const graph = expandScenePlans(compiled, order, { shaderOverrides: { [invert.temp]: { inv: { fragment } } } })
+    assert.deepEqual(graph.errors, [])
+    const { pipeline, backend } = await pipelineFor({ ...graph, textures: new Map(Object.entries(graph.textureSpecs)) })
+    const initial = pipeline.surfaces.get('o2').read
+    const presentations = []
+    pipeline.sinkManager.submit = (id, timestamp) => presentations.push([id, timestamp])
+    const image = backend.textures.get(SCENE_COLOR_TEXTURE)
+    const draws = []
+    const presented = await pipeline.renderSceneSequence(0.2, graph.sceneDraws, async draw => {
+        assert.equal(backend.open, 0)
+        assert.equal(backend.textures.get(SCENE_COLOR_TEXTURE), image)
+        assert.equal(draw.step, compiled.plans[draw.planIndex].chain[0])
+        draws.push(draw.planIndex)
+        const ran = backend.log.filter(entry => entry.kind === 'pass')
+        assert.deepEqual(ran.map(p => p.id), graph.passes.slice(0, draw.passIndex).map(p => p.id))
+        if (draw.planIndex === 0) {
+            assert.equal(ran[0].inputs.src, SCENE_COLOR_TEXTURE)
+            assert.equal(ran[1].inputs.inputTex, pipeline.surfaces.get('o1').read)
+            assert.notEqual(pipeline.surfaces.get('o2').read, initial)
+            assert.equal(pipeline.surfaces.get('o2').read, pipeline.frameReadTextures.get('o2'))
+        }
+        assert.equal(pipeline.frameIndex, 0)
+        assert.deepEqual(presentations, [])
+    }, 123)
+    assert.equal(presented, true)
+    assert.deepEqual(draws, [2, 0])
+    assert.deepEqual(presentations, [[pipeline.frameReadTextures.get('o0'), 123]])
+    assert.equal(pipeline.frameIndex, 1)
+    assert.equal(pipeline.lastPassCount, graph.passes.length)
+    assert.equal(backend.open, 0)
+    assert.equal(pipeline._sceneSplit, null)
+})
+
+function sequenceGraph() {
+    const graph = sceneGraph()
+    graph.passes.push({ ...graph.passes[1], id: 'final' })
+    graph.sceneDraws = [{ passIndex: 1 }, { passIndex: 3 }]
+    return graph
+}
+
+test('stale boundaries and simulation graphs never open a sequence', async () => {
+    const graph = sequenceGraph()
+    const { pipeline, backend } = await pipelineFor(graph)
+    const draw = () => assert.fail('unexpected scene draw')
+    assert.equal(await pipeline.renderSceneSequence(0.1, sequenceGraph().sceneDraws, draw), false)
+    graph.sceneDraws.reverse()
+    await assert.rejects(pipeline.renderSceneSequence(0.1, graph.sceneDraws, draw), RangeError)
+    assert.deepEqual(backend.log, [])
+    const simulation = sequenceGraph()
+    simulation.passes[0].inputs = { previous: 'global_o2' }
+    const state = await pipelineFor(simulation)
+    assert.equal(state.pipeline.hasSimulation, true)
+    assert.equal(await state.pipeline.renderSceneSequence(0.1, simulation.sceneDraws, draw), false)
+    assert.deepEqual(state.backend.log, [])
+})
+
+test('a cancelled, failed or recompiled sequence restores bindings without presenting a stale frame', async () => {
+    for (const reason of ['cancel', 'throw', 'recompile', 'pass']) {
+        const graph = sequenceGraph()
+        const { pipeline, backend } = await pipelineFor(graph)
+        const start = bindings(pipeline)
+        const replacement = { read: 'fresh', write: 'spare' }
+        const sequence = () => pipeline.renderSceneSequence(0.2, graph.sceneDraws, draw => {
+            if (draw === graph.sceneDraws[0]) {
+                if (reason === 'pass') backend.failPass = 'post_o3'
+                return
+            }
+            assert.notDeepEqual(bindings(pipeline), start)
+            if (reason === 'cancel') return false
+            if (reason === 'throw') throw new Error('draw failed')
+            pipeline.graph = sceneGraph()
+            pipeline.surfaces.set('o2', replacement)
+        })
+        if (reason === 'pass' || reason === 'throw') {
+            const log = console.error
+            try {
+                console.error = () => {}
+                await assert.rejects(sequence, reason === 'pass' ? /post_o3 failed/ : /draw failed/)
+            } finally {
+                console.error = log
+            }
+        } else {
+            assert.equal(await sequence(), false)
+        }
+        if (reason === 'recompile') start.o2 = 'fresh/spare'
+        assert.deepEqual(bindings(pipeline), start)
+        assert.equal(backend.aborts, reason === 'pass' ? 1 : 0)
+        assert.equal(backend.open, 0)
+        assert.equal(pipeline.frameIndex, 0)
+        assert.equal(pipeline._sceneSplit, null)
+        assert.equal(passes(backend, 'final').length, 0)
+    }
+})
+
+test('an interrupted sequence cannot cancel a newer split', async () => {
+    const graph = sequenceGraph()
+    const { pipeline, backend } = await pipelineFor(graph)
+    let next
+    assert.equal(await pipeline.renderSceneSequence(0.1, graph.sceneDraws, () => {
+        next = pipeline.renderBeforeScene(0.2)
+    }), false)
+    assert.equal(pipeline._sceneSplit, next)
+    assert.equal(passes(backend, 'scene_blit').length, 0)
+    pipeline.cancelSceneSplit(next)
 })
 
 // A CanvasRenderer over the real pipeline, with a scene render that waits on
