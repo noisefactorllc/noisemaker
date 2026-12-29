@@ -13,7 +13,7 @@
 import { depthFormat, gBufferFormats } from './gbuffer.js'
 import { EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
 import { GI_MODE, guideView } from './gi-shaders.js'
-import { OwnPrograms } from './own-programs.js'
+import { GiLightingPrograms, OwnPrograms } from './own-programs.js'
 import { hasRayShape } from './ray-shapes.js'
 import { KeptMeans } from './still-surfaces.js'
 import { BODIES_PER_ROW, BODY_TEXELS, NODES_PER_ROW, WorldBodies } from './world-bodies.js'
@@ -111,8 +111,7 @@ export class WorldLight {
       spread: `scene_world_spread@${generation}`,
       ...Object.fromEntries(PICTURES.map(picture => [picture, `scene_world_join_${picture}@${generation}`]))
     }
-    /** The program that lights the hits. */
-    this.lightingProgram = `scene_world_lighting@${generation}`
+    this._lighting = new GiLightingPrograms(backend, 'scene_world_lighting', generation)
     this.bodies = new WorldBodies()
     this.grid = new WorldGrid()
     this.withPicture = withPicture
@@ -194,12 +193,14 @@ export class WorldLight {
    * @param {object} frame.materials
    * @param {import('./gi-emitters.js').EmitterSet} frame.emitters - Those of this frame
    * @param {LoopBoxes|null} frame.loop - What the bodies fill during the whole loop
+   * @param {number} [frame.lightCount] - Light slots of the accepted draw
    * @param {boolean} frame.shadowed - Whether a light casts shadows
    * @param {boolean} frame.environment - Whether a surface lights the scene
    * @param {number} radius - How far the gather of the picture may reach
    * @returns {number} How far it reaches here
    */
-  prepare({ meshNodes, volumeNodes, meshRenderer, materials, emitters, loop, shadowed, environment }, radius) {
+  prepare({ meshNodes, volumeNodes, meshRenderer, materials, emitters, loop, lightCount, shadowed, environment }, radius) {
+    if (this._lighting.select(lightCount)) this._holds = false
     this._surfaces.length = 0
     this.bodies.collect(meshNodes, node => meshRenderer.resolveMaterial(node, materials), emitters, this._meanOf)
     if (this.bodies.changed) this._sent = false
@@ -258,9 +259,11 @@ export class WorldLight {
     const picture = this._pictureFor(cube)
     const join = Object.values(this._joinPasses[picture].outputs).map(() => 'rgba16f')
     const names = this._names
+    const lighting = this._lighting.plan(batch, lightCount, shadowed,
+      () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed), [{ formats: ['rgba16f'] }])
+    if (lighting) batch.accept.push(() => { this._holds = false })
     const programs = [
       [names.trace, Number(shadowed), () => worldTraceShader(lang, shadowed), gBufferFormats(shadowed)],
-      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed), ['rgba16f']],
       [names[picture], 0, () => worldJoinShader(lang, view, picture), join],
       [names.gather, 0, () => worldGatherShader(lang, view, this.withPicture)],
       [names.spread, 0, () => worldSpreadShader(lang, view, this.withPicture)]
@@ -268,8 +271,7 @@ export class WorldLight {
     for (const [id, version, source, formats = ['rgba32f']] of programs) {
       if (this._programs.has(id, version)) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
-      // These two make the hits and their light.
-      if (id === names.trace || id === this.lightingProgram) batch.accept.push(() => { this._holds = false })
+      if (id === names.trace) batch.accept.push(() => { this._holds = false })
       if (id === names[picture]) batch.accept.push(() => { this._joined = false })
     }
   }
@@ -310,6 +312,10 @@ export class WorldLight {
     inputs.u_worldMeans = this._surfaces.length > 0 ? MEANS : FALLBACK
   }
 
+  get lightingProgram() {
+    return this._lighting.id
+  }
+
   /** Returns whether it had to create the texture. */
   _want(id, width, height, format, rowOrder) {
     const texture = this._textures.get(id)
@@ -333,7 +339,9 @@ export class WorldLight {
    * Give the pass that lights the hits what it reads of gi(). It has the lights of the scene
    * already. Nothing in it follows the camera.
    */
-  bind({ inputs, uniforms }) {
+  bind(pass) {
+    pass.program = this.lightingProgram
+    const { inputs, uniforms } = pass
     inputs.u_giLight = this._guide.source
     inputs.u_giNormal = this._guide.normal
     inputs.u_giEmitters = EMITTERS
@@ -444,6 +452,7 @@ export class WorldLight {
   release(releaseProgram) {
     for (const id of this._textures.keys()) this.backend.destroyTexture(id)
     this._textures.clear()
+    this._lighting.release(releaseProgram)
     this._programs.release(releaseProgram)
     this.bodies.clear()
     this._sent = false

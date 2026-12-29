@@ -636,17 +636,87 @@ test('world programs are reused only after acceptance and while the backend hold
     assert.deepEqual(needed(), all)
     for (const accept of batch.accept) accept()
     assert.equal(needed().size, 0)
-    assert.deepEqual(needed(2), new Set([lighting]))
-    assert.deepEqual(needed(1, false, true), new Set([trace, lighting]))
+    const replacement = (ids, others = []) => {
+        const fresh = [...ids].filter(id => !others.includes(id))
+        assert.equal(fresh.length, 1)
+        assert.match(fresh[0], /^scene_world_lighting@\d+$/)
+        assert.notEqual(fresh[0], lighting)
+        assert.deepEqual(ids, new Set([...others, fresh[0]]))
+        assert.equal(light.lightingProgram, lighting)
+    }
+    replacement(needed(2))
+    replacement(needed(1, false, true), [trace])
     assert.deepEqual(needed(1, true), new Set(['scene_world_join_cube@0']))
     programs.set(trace, {})
     assert.deepEqual(needed(), new Set([trace]))
     programs.delete(lighting)
-    assert.deepEqual(needed(), new Set([trace, lighting]))
+    replacement(needed(), [trace])
     const released = []
     light.release(id => released.push(id))
     assert.deepEqual(new Set(released), all)
     assert.deepEqual(needed(), all)
+})
+
+test('world hits relight on a program switch and hold only while the accepted layout stays live', () => {
+    for (const lang of ['glsl', 'wgsl']) for (const [a, b] of [[1, 2], [2, 1]]) {
+        const { light, plan, programs } = worldPrograms(lang, false)
+        Object.assign(light.backend, { createTexture() {}, destroyTexture() {}, uploadDataTexture() {} })
+        const released = new Set()
+        light.backend.releaseProgram = program => {
+            assert.ok(!released.has(program))
+            released.add(program)
+        }
+        const install = batch => {
+            for (const [id, spec] of batch.specs) programs.set(id, spec)
+            for (const accept of batch.accept) accept()
+        }
+        const tree = sceneAt(program(mesh('box')))
+        const emitters = new EmitterSet()
+        const meshNodes = tree.getMeshNodes()
+        emitters.collect(meshNodes, tree.materials, [0, 0, 0])
+        const pass = { program: light.lightingProgram, uniforms: {}, inputs: {} }
+        const frame = (lightCount, shadowed = false) => {
+            light.prepare({ lightCount, shadowed, meshNodes, meshRenderer: renderer,
+                materials: tree.materials, emitters, volumeNodes: [], loop: null }, 1)
+            light.allocate(64, 64)
+            light.bind(pass)
+            assert.equal(pass.program, light.lightingProgram)
+            const spec = programs.get(pass.program)
+            assert.ok(spec && !released.has(spec))
+            assert.equal(Number(/NUM_LIGHTS(?:: u32 =)? (\d+)/.exec(spec.fragment)[1]), lightCount)
+            assert.equal(spec.fragment.includes('u_shadowLights'), shadowed)
+            return spec
+        }
+        install(plan(a))
+        const first = frame(a)
+        light.keeps(pass)
+        light.hold()
+        // An abandoned build cannot evict the live light or invalidate its hits.
+        const proposed = plan(b)
+        assert.equal(proposed.specs.size, 1)
+        assert.equal(frame(a), first)
+        assert.equal(light.keeps(pass), true)
+        install(plan(b))
+        const second = frame(b)
+        assert.notEqual(first, second)
+        assert.equal(light.keeps(pass), false)
+        light.hold()
+        for (const [count, spec] of [[a, first], [b, second]]) {
+            const cached = plan(count)
+            assert.deepEqual([cached.specs.size, cached.accept.length], [0, 0])
+            assert.equal(frame(count), spec)
+            assert.equal(light.keeps(pass), false)
+            light.hold()
+            assert.equal(frame(count), spec)
+            assert.equal(light.keeps(pass), true)
+        }
+        install(plan(b, false, true))
+        frame(b, true)
+        assert.ok(released.has(first) && released.has(second))
+        assert.equal(light.keeps(pass), false)
+        light.release(id => programs.delete(id))
+        assert.equal(programs.size, 0)
+    }
 })
 
 test('world shader bindings follow the picture, hidden light and shadow passes', () => {
