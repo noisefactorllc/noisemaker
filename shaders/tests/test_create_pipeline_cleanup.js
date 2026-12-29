@@ -76,6 +76,8 @@ function createTrackingGL() {
                 value = () => { counts.deleteTexture++ }
             } else if (prop === 'createFramebuffer') {
                 value = () => { counts.createFramebuffer++; return { id: nextId++, kind: 'fbo' } }
+            } else if (prop === 'checkFramebufferStatus') {
+                value = () => gl.FRAMEBUFFER_COMPLETE
             } else if (prop === 'deleteFramebuffer') {
                 value = () => { counts.deleteFramebuffer++ }
             } else if (prop === 'createShader' || prop === 'createBuffer') {
