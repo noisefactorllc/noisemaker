@@ -29,7 +29,7 @@ export function compileGraph(source, options = {}) {
     return buildGraph(source, options, false)
 }
 
-/** @internal Compile current-frame scene draws without changing public admission. */
+/** @internal Compile ordered scene draws with explicit history without changing public admission. */
 export function compileSceneSequenceGraph(source, options = {}) {
     return buildGraph(source, options, true)
 }
@@ -69,10 +69,6 @@ function buildGraph(source, options, sequence) {
         }
         order = dependencies.order
         scenes = compileScenes(compilationResult, { plans, order })
-        if (scenes.some(({ ir }) => ir.environment?.previousFrame ||
-            Object.values(ir.materials).some(material => material.previousFrame))) {
-            throw new SyntaxError('previous() requires scene history bindings')
-        }
     }
     const multiple = scenes?.length > 1
     const sceneIR = sequence

@@ -4,6 +4,7 @@ import assert from 'node:assert'
 import { fileURLToPath } from 'node:url'
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { mergeIntoEnums, stdEnums } from '../src/index.js'
+import { compile, unparse } from '../src/lang/index.js'
 import { compileGraph, compileSceneSequenceGraph } from '../src/runtime/compiler.js'
 import { SCENE_COLOR_TEXTURE } from '../src/rendering/scene-compiler.js'
 
@@ -93,6 +94,30 @@ const program = (...lines) => ['search synth, filter', ...lines, 'render(o0)'].j
   assert.strictEqual(graph.passes[3].inputs.src, SCENE_COLOR_TEXTURE)
   assert.strictEqual(graph.renderSurface, 'o0')
   assert.throws(() => compileGraph(source), /Only one scene/)
+}
+
+// Prior reads cut only their own edges, even after saving a reordered program.
+for (const priorMaterial of [false, true]) {
+  const box = 'scene(mesh("box").material(surface(previous(o0)))).write(o1)'
+  const env = priorMaterial ? 'o2' : 'previous(o2)'
+  const tex = priorMaterial ? 'previous(o2)' : 'o2'
+  const plane = `scene(environment(${env}), mesh("plane").material(surface(${tex}))).write(o0)`
+  for (const lines of [
+    [box, filter, plane], [box, plane, filter], [filter, box, plane],
+    [filter, plane, box], [plane, box, filter], [plane, filter, box]
+  ]) {
+    const raw = program(...lines)
+    for (const source of [raw, unparse(compile(raw))]) {
+      const { sceneDraws } = compileSceneSequenceGraph(source)
+      assert.deepStrictEqual(sceneDraws.map(d => [d.planIndex, d.passIndex]),
+        [[lines.indexOf(box), 0], [lines.indexOf(plane), 3]])
+      const [first, last] = sceneDraws
+      assert.notStrictEqual(first.step, last.step)
+      assert.strictEqual(first.ir.materials.mat_0.previousFrame, true)
+      assert.strictEqual(Boolean(last.ir.materials.mat_0.previousFrame), priorMaterial)
+      assert.strictEqual(Boolean(last.ir.environment.previousFrame), !priorMaterial)
+    }
+  }
 }
 
 {
