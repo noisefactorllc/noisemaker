@@ -91,15 +91,29 @@ function checkLifecycle(lifecycle, provider, index) {
     const path = `capabilities.${index}`
     const name = `${provider.id} version ${provider.version}`
     if (lifecycle === null || typeof lifecycle !== 'object' || Array.isArray(lifecycle)) {
-        return [{ code: 'invalid-provider', path, message: `the provider of ${name} returned no lifecycle object` }]
+        return {
+            diagnostics: [{ code: 'invalid-provider', path, message: `the provider of ${name} returned no lifecycle object` }],
+            methods: new Map(),
+        }
     }
     const diagnostics = []
     for (const hook of LIFECYCLE) {
-        if (lifecycle[hook] !== undefined && typeof lifecycle[hook] !== 'function') {
+        const fn = lifecycle[hook]
+        if (fn !== undefined && typeof fn !== 'function') {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
         }
     }
-    const declared = Array.isArray(provider.descriptor?.methods) ? provider.descriptor.methods : []
+    const rawDeclared = ownProp(ownProp(provider, 'descriptor'), 'methods')
+    const declared = []
+    if (Array.isArray(rawDeclared)) {
+        const declaredLen = rawDeclared.length
+        for (let i = 0; i < declaredLen; i++) {
+            if (!Object.hasOwn(rawDeclared, i)) continue
+            const methodName = rawDeclared[i]
+            if (typeof methodName === 'string') declared.push(methodName)
+        }
+    }
+    const declaredSet = new Set(declared)
     const rawMethods = ownProp(lifecycle, 'methods')
     const hasMethods = rawMethods !== undefined
     const methodsObj = hasMethods && isRecord(rawMethods)
@@ -108,19 +122,23 @@ function checkLifecycle(lifecycle, provider, index) {
     if (hasMethods && !methodsObj) {
         diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave methods that is not an object` })
     }
-    const given = methodsObj ? Object.keys(methodsObj) : []
-    const givenSet = new Set(given)
+    const methodsMap = new Map()
+    if (methodsObj) {
+        for (const method of Object.keys(methodsObj)) {
+            methodsMap.set(method, methodsObj[method])
+        }
+    }
     for (const method of declared) {
-        if (!givenSet.has(method) || typeof methodsObj[method] !== 'function') {
+        if (!methodsMap.has(method) || typeof methodsMap.get(method) !== 'function') {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} does not give the method ${method} that its descriptor names` })
         }
     }
-    for (const method of given) {
-        if (!declared.includes(method)) {
+    for (const method of methodsMap.keys()) {
+        if (!declaredSet.has(method)) {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gives a method ${method} that its descriptor does not name` })
         }
     }
-    return diagnostics
+    return { diagnostics, methods: methodsMap }
 }
 
 /**
@@ -191,28 +209,22 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         resolved.forEach(({ declaration, provider }, index) => {
             const controller = new AbortController()
             controllers.push(controller)
-            const ownBindings = Object.hasOwn(declaration, 'bindings') && isRecord(declaration.bindings)
-                ? declaration.bindings
-                : {}
-            const paramBindings = Object.hasOwn(ownBindings, 'parameters') && isRecord(ownBindings.parameters)
-                ? ownBindings.parameters
-                : {}
-            const ownGlobals = Object.hasOwn(definition, 'globals') && isRecord(definition.globals)
-                ? definition.globals
-                : null
+            const rawBindings = ownProp(declaration, 'bindings')
+            const ownBindings = isRecord(rawBindings) ? rawBindings : {}
+            const rawParamBindings = ownProp(ownBindings, 'parameters')
+            const paramBindings = isRecord(rawParamBindings) ? rawParamBindings : {}
+            const rawGlobals = ownProp(definition, 'globals')
+            const ownGlobals = isRecord(rawGlobals) ? rawGlobals : null
             const uniforms = Object.fromEntries(Object.entries(paramBindings)
                 .map(([role, name]) => {
-                    const globalSpec = ownGlobals && typeof name === 'string' && Object.hasOwn(ownGlobals, name) && isRecord(ownGlobals[name])
-                        ? ownGlobals[name]
-                        : null
-                    const uniformName = globalSpec && Object.hasOwn(globalSpec, 'uniform') && globalSpec.uniform != null
-                        ? globalSpec.uniform
-                        : name
+                    const rawSpec = ownGlobals && typeof name === 'string' ? ownProp(ownGlobals, name) : undefined
+                    const globalSpec = isRecord(rawSpec) ? rawSpec : null
+                    const rawUniform = globalSpec ? ownProp(globalSpec, 'uniform') : undefined
+                    const uniformName = rawUniform != null ? rawUniform : name
                     return [role, uniformName]
                 }))
-            const ownOptions = Object.hasOwn(declaration, 'options') && declaration.options != null
-                ? declaration.options
-                : {}
+            const rawOptions = ownProp(declaration, 'options')
+            const ownOptions = rawOptions != null ? rawOptions : {}
             const lifecycle = provider.create({
                 options: structuredClone(ownOptions),
                 bindings: structuredClone(ownBindings),
@@ -220,9 +232,9 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
                 host,
                 signal: controller.signal,
             })
-            const problems = checkLifecycle(lifecycle, provider, index)
-            if (problems.length > 0) throw refuse(problems)
-            lifecycles.push(lifecycle)
+            const checked = checkLifecycle(lifecycle, provider, index)
+            if (checked.diagnostics.length > 0) throw refuse(checked.diagnostics)
+            lifecycles.push({ lifecycle, methods: checked.methods })
         })
     } catch (error) {
         for (const controller of controllers) controller.abort()
@@ -261,17 +273,19 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         config = composeHooks(lifecycles, resolved)
         const probe = new Effect({ ...fields, ...config })
         lifecycles.forEach((lifecycle, index) => {
-            const rawLifecycleMethods = ownProp(lifecycle, 'methods')
-            const lifecycleMethods = isRecord(rawLifecycleMethods) ? rawLifecycleMethods : {}
-            for (const name of Object.keys(lifecycleMethods)) {
+            for (const [name, method] of lifecycle.methods.entries()) {
                 if (name.startsWith('_') || name in probe) {
                     problems.push({ code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
                 } else if (added.has(name)) {
                     problems.push({ code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
                 } else {
                     added.set(name, index)
-                    const method = lifecycleMethods[name]
-                    methods[name] = function (...args) { return method.apply(this, args) }
+                    Object.defineProperty(methods, name, {
+                        value: function (...args) { return method.apply(this, args) },
+                        writable: true,
+                        enumerable: true,
+                        configurable: true,
+                    })
                 }
             }
         })
@@ -311,20 +325,32 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
 }
 
 function composeHooks(lifecycles, resolved) {
-    const has = hook => lifecycles.some(lifecycle => typeof lifecycle[hook] === 'function')
     const config = {}
-    if (has('onInit')) {
+    const initHooks = []
+    const updateHooks = []
+    const asyncInitHooks = []
+    const destroyHooks = []
+    for (let index = 0; index < lifecycles.length; index++) {
+        const lifecycle = lifecycles[index].lifecycle
+        const onInit = lifecycle.onInit
+        if (typeof onInit === 'function') initHooks.push(onInit)
+        const onUpdate = lifecycle.onUpdate
+        if (typeof onUpdate === 'function') updateHooks.push(onUpdate)
+        const asyncInit = lifecycle.asyncInit
+        if (typeof asyncInit === 'function') asyncInitHooks.push({ index, fn: asyncInit })
+        const onDestroy = lifecycle.onDestroy
+        if (typeof onDestroy === 'function') destroyHooks.push(onDestroy)
+    }
+    if (initHooks.length > 0) {
         config.onInit = function onInit() {
-            for (const lifecycle of lifecycles) {
-                if (typeof lifecycle.onInit === 'function') lifecycle.onInit.call(this)
-            }
+            for (const fn of initHooks) fn.call(this)
         }
     }
-    if (has('onUpdate')) {
+    if (updateHooks.length > 0) {
         config.onUpdate = function onUpdate(context) {
             const uniforms = {}
-            for (const lifecycle of lifecycles) {
-                const returned = typeof lifecycle.onUpdate === 'function' ? lifecycle.onUpdate.call(this, context) : undefined
+            for (const fn of updateHooks) {
+                const returned = fn.call(this, context)
                 if (isRecord(returned)) {
                     for (const [key, value] of Object.entries(returned)) {
                         Object.defineProperty(uniforms, key, {
@@ -339,23 +365,20 @@ function composeHooks(lifecycles, resolved) {
             return uniforms
         }
     }
-    if (has('asyncInit')) {
+    if (asyncInitHooks.length > 0) {
         config.asyncInit = async function asyncInit(context) {
-            for (const [index, lifecycle] of lifecycles.entries()) {
+            for (const { index, fn } of asyncInitHooks) {
                 // Between providers only: the first checks for itself, as an inline
                 // implementation does, so a single provider makes its own checks alone.
                 if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
-                if (typeof lifecycle.asyncInit === 'function') {
-                    await lifecycle.asyncInit.call(this, providerContext(context, resolved[index].provider.descriptor))
-                }
+                await fn.call(this, providerContext(context, resolved[index].provider.descriptor))
             }
         }
     }
-    if (has('onDestroy')) {
+    if (destroyHooks.length > 0) {
+        const reversedDestroyHooks = [...destroyHooks].reverse()
         config.onDestroy = function onDestroy() {
-            for (const lifecycle of [...lifecycles].reverse()) {
-                if (typeof lifecycle.onDestroy === 'function') lifecycle.onDestroy.call(this)
-            }
+            for (const fn of reversedDestroyHooks) fn.call(this)
         }
     }
     return config

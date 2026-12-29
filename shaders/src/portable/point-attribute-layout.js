@@ -581,6 +581,11 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
                 `attribute '${attrName}' payload '${attrAsset}' is missing from the package`))
             continue
         }
+        if (bytes.buffer?.detached) {
+            diagnostics.push(diagnostic('invalid-value', assetPath,
+                `attribute '${attrName}' payload '${attrAsset}' uses a detached buffer`))
+            continue
+        }
         const layoutWidth = ownProp(layout, 'width')
         const layoutHeight = ownProp(layout, 'height')
         const attrFormat = ownProp(attr, 'format')
@@ -662,32 +667,41 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
         if (!Object.hasOwn(currentAttributes, index)) continue
         const attr = currentAttributes[index]
         if (!isRecord(attr)) continue
-        currentByName.set(ownProp(attr, 'name'), attr)
+        const attrName = ownProp(attr, 'name')
+        if (typeof attrName !== 'string' || attrName.length === 0) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.attributes.${index}.name`,
+                `current layout attribute at index ${index} must have a non-empty string name`))
+            continue
+        }
+        currentByName.set(attrName, { name: attrName, format: ownProp(attr, 'format') })
     }
     const candidateByName = new Map()
-    for (let index = 0; index < candidateAttributes.length; index++) {
-        if (!Object.hasOwn(candidateAttributes, index)) continue
-        const attr = candidateAttributes[index]
-        if (!isRecord(attr)) continue
-        candidateByName.set(ownProp(attr, 'name'), attr)
-    }
-    for (const existing of currentByName.values()) {
-        const existingName = ownProp(existing, 'name')
-        if (!candidateByName.has(existingName)) {
-            diagnostics.push(diagnostic('missing-live-attribute', `${basePath}.attributes`,
-                `replacement layout is missing live attribute '${existingName}' (${ownProp(existing, 'format')})`))
-        }
-    }
+    const candidateEntries = []
     for (let index = 0; index < candidateAttributes.length; index++) {
         if (!Object.hasOwn(candidateAttributes, index)) continue
         const attr = candidateAttributes[index]
         if (!isRecord(attr)) continue
         const attrName = ownProp(attr, 'name')
-        const attrFormat = ownProp(attr, 'format')
-        const existing = currentByName.get(attrName)
-        if (existing && ownProp(existing, 'format') !== attrFormat) {
-            diagnostics.push(diagnostic('attribute-format-mismatch', `${basePath}.attributes.${index}.format`,
-                `attribute '${attrName}' format '${attrFormat}' does not match live resource format '${ownProp(existing, 'format')}'`))
+        if (typeof attrName !== 'string' || attrName.length === 0) {
+            diagnostics.push(diagnostic('invalid-value', `${basePath}.attributes.${index}.name`,
+                `candidate layout attribute at index ${index} must have a non-empty string name`))
+            continue
+        }
+        const entry = { index, name: attrName, format: ownProp(attr, 'format') }
+        candidateByName.set(attrName, entry)
+        candidateEntries.push(entry)
+    }
+    for (const existing of currentByName.values()) {
+        if (!candidateByName.has(existing.name)) {
+            diagnostics.push(diagnostic('missing-live-attribute', `${basePath}.attributes`,
+                `replacement layout is missing live attribute '${existing.name}' (${existing.format})`))
+        }
+    }
+    for (const entry of candidateEntries) {
+        const existing = currentByName.get(entry.name)
+        if (existing && existing.format !== entry.format) {
+            diagnostics.push(diagnostic('attribute-format-mismatch', `${basePath}.attributes.${entry.index}.format`,
+                `attribute '${entry.name}' format '${entry.format}' does not match live resource format '${existing.format}'`))
         }
     }
 
@@ -708,6 +722,9 @@ export function encodePointAttributePayload(data, format) {
         if (!(data instanceof Uint8Array)) {
             throw new TypeError('encodePointAttributePayload(rgba8) requires a Uint8Array')
         }
+        if (data.buffer?.detached) {
+            throw new TypeError('encodePointAttributePayload(rgba8) cannot read a detached buffer')
+        }
         if (data.length % 4 !== 0) {
             throw new RangeError(`encodePointAttributePayload(rgba8) requires a multiple of 4 channels, got ${data.length}`)
         }
@@ -715,6 +732,9 @@ export function encodePointAttributePayload(data, format) {
     }
     if (!(data instanceof Float32Array)) {
         throw new TypeError('encodePointAttributePayload(rgba32f) requires a Float32Array')
+    }
+    if (data.buffer?.detached) {
+        throw new TypeError('encodePointAttributePayload(rgba32f) cannot read a detached buffer')
     }
     if (data.length % 4 !== 0) {
         throw new RangeError(`encodePointAttributePayload(rgba32f) requires a multiple of 4 channels, got ${data.length}`)
@@ -744,6 +764,9 @@ export function encodePointAttributePayload(data, format) {
 export function decodePointAttributePayload(bytes, format, width, height) {
     if (!(bytes instanceof Uint8Array)) {
         throw new TypeError('decodePointAttributePayload requires a Uint8Array')
+    }
+    if (bytes.buffer?.detached) {
+        throw new TypeError('decodePointAttributePayload cannot read a detached buffer')
     }
     const expected = expectedPointAttributePayloadBytes(width, height, format)
     if (bytes.byteLength !== expected) {

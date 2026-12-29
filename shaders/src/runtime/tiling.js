@@ -168,9 +168,12 @@ function resolveParamBounds(paramName, paramValues, globals) {
             }
             return [Math.min(nLo, nHi), Math.max(nLo, nHi)]
         }
-        if (Object.hasOwn(raw, 'value') && isFiniteNumber(raw.value)) return [raw.value, raw.value]
-        if (Object.hasOwn(raw, 'min') && Object.hasOwn(raw, 'max') && isFiniteNumber(raw.min) && isFiniteNumber(raw.max)) {
-            return [Math.min(raw.min, raw.max), Math.max(raw.min, raw.max)]
+        const rawValue = ownProp(raw, 'value')
+        if (isFiniteNumber(rawValue)) return [rawValue, rawValue]
+        const rawMin = ownProp(raw, 'min')
+        const rawMax = ownProp(raw, 'max')
+        if (isFiniteNumber(rawMin) && isFiniteNumber(rawMax)) {
+            return [Math.min(rawMin, rawMax), Math.max(rawMin, rawMax)]
         }
         const ownType = Object.hasOwn(raw, 'type') ? raw.type : undefined
         const ownKind = Object.hasOwn(raw, 'kind') ? raw.kind : undefined
@@ -195,7 +198,8 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     if (!isRecord(spec) || depth > MAX_SAMPLING_RADIUS_DEPTH || seen.has(spec)) return 0
 
     if (Object.hasOwn(spec, 'px')) {
-        const base = isFiniteNumber(spec.px) && spec.px > 0 ? spec.px : 0
+        const rawPx = spec.px
+        const base = isFiniteNumber(rawPx) && rawPx > 0 ? rawPx : 0
         return ownProp(spec, 'renderScale') ? base * renderScale : base
     }
 
@@ -225,32 +229,35 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
 
     seen.add(spec)
     try {
-        if (Object.hasOwn(spec, 'max') && Array.isArray(spec.max)) {
+        const maxItems = ownProp(spec, 'max')
+        if (Array.isArray(maxItems)) {
             let maxVal = 0
-            for (let i = 0; i < spec.max.length; i++) {
-                if (!Object.hasOwn(spec.max, i)) continue
-                maxVal = Math.max(maxVal, evaluateSamplingRadiusInner(spec.max[i], paramValues, renderScale, globals, depth + 1, seen))
+            for (let i = 0; i < maxItems.length; i++) {
+                if (!Object.hasOwn(maxItems, i)) continue
+                maxVal = Math.max(maxVal, evaluateSamplingRadiusInner(maxItems[i], paramValues, renderScale, globals, depth + 1, seen))
             }
             return maxVal
         }
-        if (Object.hasOwn(spec, 'sum') && Array.isArray(spec.sum)) {
+        const sumItems = ownProp(spec, 'sum')
+        if (Array.isArray(sumItems)) {
             let sumVal = 0
-            for (let i = 0; i < spec.sum.length; i++) {
-                if (!Object.hasOwn(spec.sum, i)) continue
-                sumVal += evaluateSamplingRadiusInner(spec.sum[i], paramValues, renderScale, globals, depth + 1, seen)
+            for (let i = 0; i < sumItems.length; i++) {
+                if (!Object.hasOwn(sumItems, i)) continue
+                sumVal += evaluateSamplingRadiusInner(sumItems[i], paramValues, renderScale, globals, depth + 1, seen)
             }
             return sumVal
         }
-        if (Object.hasOwn(spec, 'prod') && Array.isArray(spec.prod)) {
-            if (spec.prod.length === 0) return 0
+        const prodItems = ownProp(spec, 'prod')
+        if (Array.isArray(prodItems)) {
+            if (prodItems.length === 0) return 0
             let product = 1
             let sawOwnItem = false
             let sawZero = false
             let sawNonFinite = false
-            for (let i = 0; i < spec.prod.length; i++) {
-                if (!Object.hasOwn(spec.prod, i)) continue
+            for (let i = 0; i < prodItems.length; i++) {
+                if (!Object.hasOwn(prodItems, i)) continue
                 sawOwnItem = true
-                const value = evaluateSamplingRadiusInner(spec.prod[i], paramValues, renderScale, globals, depth + 1, seen)
+                const value = evaluateSamplingRadiusInner(prodItems[i], paramValues, renderScale, globals, depth + 1, seen)
                 if (!Number.isFinite(value)) {
                     sawNonFinite = true
                 } else if (value === 0) {
@@ -343,9 +350,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
 
     const compiled = typeof compiledOrSource === 'string' ? compile(compiledOrSource) : compiledOrSource
     const rawShaders = ownProp(compiled, 'shaders')
+    const rawShadersValue = isRecord(rawShaders) ? ownProp(rawShaders, 'value') : undefined
     const compiledPragma = typeof rawShaders === 'string'
         ? rawShaders
-        : (isRecord(rawShaders) && typeof ownProp(rawShaders, 'value') === 'string' ? rawShaders.value : null)
+        : (typeof rawShadersValue === 'string' ? rawShadersValue : null)
     if (isLegacy1xEdition(compiledPragma)) {
         return {
             canTile: false,
@@ -681,7 +689,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             }
 
             const inferred = inferEffectTilingRestrictions(effectDef)
-            const mode = effectDef.tiling
+            const mode = ownProp(effectDef, 'tiling')
             let ownRadius = 0
 
             if (mode === undefined) {
@@ -694,7 +702,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op: step.op,
-                    reason: effectDef.tilingReason || `effect '${opLabel}' declares tiling: "none"`
+                    reason: ownProp(effectDef, 'tilingReason') || `effect '${opLabel}' declares tiling: "none"`
                 })
             } else if (inferred.requiresNone) {
                 addBlocker(inheritedBlockers, {
@@ -703,9 +711,9 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     reason: `effect '${opLabel}' declares tiling: "${formatDiagnosticValue(mode)}" but ${inferred.reasons.join('; ')}`
                 })
             } else if (mode === 'overlap') {
-                ownRadius = evaluateSamplingRadius(effectDef.samplingRadius, step.args || {}, {
+                ownRadius = evaluateSamplingRadius(ownProp(effectDef, 'samplingRadius'), ownProp(step, 'args') || {}, {
                     renderScale,
-                    globals: effectDef.globals
+                    globals: ownProp(effectDef, 'globals')
                 })
                 if (!Number.isFinite(ownRadius)) {
                     addBlocker(inheritedBlockers, {
@@ -746,22 +754,25 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             chainFinalTemp = temp
         }
 
-        const finalTemp = plan.final !== null && plan.final !== undefined ? plan.final : chainFinalTemp
+        const planFinal = ownProp(plan, 'final')
+        const finalTemp = planFinal !== null && planFinal !== undefined ? planFinal : chainFinalTemp
         if (finalTemp !== null && tempRadius.has(finalTemp)) {
             planTailRadii.push(tempRadius.get(finalTemp))
             planTailBlockers.push(tempBlockers.get(finalTemp) || [])
         }
 
-        if (plan.write && finalTemp !== null && tempRadius.has(finalTemp)) {
-            const targetKey = surfaceKeyForRef(plan.write)
+        const planWrite = ownProp(plan, 'write')
+        if (planWrite && finalTemp !== null && tempRadius.has(finalTemp)) {
+            const targetKey = surfaceKeyForRef(planWrite)
             if (targetKey && !targetKey.startsWith('feedback:')) {
                 surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
                 surfaceBlockers.set(targetKey, [...(tempBlockers.get(finalTemp) || [])])
             }
         }
-        if (isRecord(plan.write3d) && finalTemp !== null && tempRadius.has(finalTemp)) {
+        const planWrite3d = ownProp(plan, 'write3d')
+        if (isRecord(planWrite3d) && finalTemp !== null && tempRadius.has(finalTemp)) {
             for (const field of ['tex3d', 'geo']) {
-                const targetKey = surfaceKeyForRef(plan.write3d[field])
+                const targetKey = surfaceKeyForRef(ownProp(planWrite3d, field))
                 if (targetKey && !targetKey.startsWith('feedback:')) {
                     surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
                     surfaceBlockers.set(targetKey, [...(tempBlockers.get(finalTemp) || [])])
