@@ -4,6 +4,7 @@
 // cull flipping, and RGBA32F instance-stream packing shared across backends.
 
 import { mat4, quat } from '../scene/linalg.js'
+import { isVectorLike } from '../scene/node.js'
 
 export function isInstanceContainer(type) {
   return type === 'replicate' || type === 'iterate' || type === 'scatter' || type === 'echo'
@@ -96,15 +97,6 @@ function formatValue(value) {
 
 function ownProp(obj, key) {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
-function isNumericVectorLike(value) {
-  return Array.isArray(value) || (
-    ArrayBuffer.isView(value) &&
-    !(value instanceof DataView) &&
-    !(value instanceof BigInt64Array) &&
-    !(value instanceof BigUint64Array)
-  )
 }
 
 function assertBudgetInteger(value, field, minValue) {
@@ -209,7 +201,7 @@ export function flipCullMode(cullMode) {
  * @returns {number}
  */
 export function determinant3x3(m) {
-  if (!isNumericVectorLike(m) || m.length < 16) return Number.NaN
+  if (!isVectorLike(m) || m.length < 16) return Number.NaN
   if (Array.isArray(m)) {
     for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) {
       if (!Object.hasOwn(m, i)) return Number.NaN
@@ -552,7 +544,7 @@ export function instanceRecordAt(instances, k, nodeId) {
 export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
   const wm = ownProp(record, 'worldMatrix')
   if (wm !== undefined && wm !== null) {
-    if (!isNumericVectorLike(wm) || wm.length !== 16) {
+    if (!isVectorLike(wm) || wm.length !== 16) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_TRANSFORM',
         `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
@@ -575,7 +567,7 @@ export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPa
   }
 
   // Validate parent node world matrix first.
-  if (!isNumericVectorLike(nodeWorldMatrix) || nodeWorldMatrix.length !== 16) {
+  if (!isVectorLike(nodeWorldMatrix) || nodeWorldMatrix.length !== 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Node '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} returned an invalid world matrix`,
@@ -624,14 +616,14 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
   const ctx = context && typeof context === 'object' && !Array.isArray(context) ? context : {}
   const nodeId = ownProp(ctx, 'nodeId')
   const indexPath = ownProp(ctx, 'indexPath')
-  if (!isNumericVectorLike(normalMatrixOut) || normalMatrixOut.length < 16) {
+  if (!isVectorLike(normalMatrixOut) || normalMatrixOut.length < 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} normalMatrixOut must have at least 16 elements`,
       { field: 'normalMatrix', nodeId, indexPath }
     )
   }
-  if (!isNumericVectorLike(worldMatrix) || worldMatrix.length !== 16) {
+  if (!isVectorLike(worldMatrix) || worldMatrix.length !== 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,

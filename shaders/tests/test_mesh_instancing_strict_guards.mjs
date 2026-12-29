@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import {
     SceneInstancingError,
     checkedAdd,
     composeWorldMatrix,
+    determinant3x3,
     checkedMultiply,
     computeInstanceTextureLayout,
     INSTANCE_FLOATS_PER_RECORD,
@@ -26,6 +28,22 @@ const ID_MAT = new Float32Array([
     0, 0, 1, 0,
     0, 0, 0, 1,
 ])
+
+test('instance matrices distinguish foreign float buffers from non-numeric views', () => {
+    const [signed, unsigned, data, out] = runInNewContext(`[
+        new BigInt64Array(16), new BigUint64Array(16),
+        new DataView(new ArrayBuffer(64)), new Float32Array(16)
+    ]`)
+    for (const view of [signed, unsigned, data]) {
+        assert.ok(Number.isNaN(determinant3x3(view)))
+        assert.throws(
+            () => validateInstanceTransform(ID_MAT, view),
+            error => error instanceof SceneInstancingError && error.field === 'normalMatrix'
+        )
+    }
+    validateInstanceTransform(ID_MAT, out)
+    assert.equal(determinant3x3(out), 1)
+})
 
 test('inherited instance transforms cannot replace the parent or authored offsets', () => {
     const parent = ID_MAT.slice()
