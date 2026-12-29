@@ -13,6 +13,20 @@ export const MAX_INSTANCES_PER_SCENE = 65535
 export const MAX_INSTANCE_NESTING_DEPTH = 4
 export const MAX_INSTANCED_BATCH_KEYS = 256
 export const MAX_INSTANCES_PER_DRAW = 16384
+export const PREVIOUS_SURFACE_PREFIX = 'scene_prev_'
+
+/**
+ * Resolve the symbolic surface key bound through `frameState.surfaces`
+ * (`global_<key>`). Keeps the caller's original `oN` surface name intact while
+ * isolating explicit previous-frame reads from current-frame reads.
+ * @param {string|null|undefined} surface
+ * @param {boolean} [previousFrame=false]
+ * @returns {string|null}
+ */
+export function surfaceBindingKey(surface, previousFrame = false) {
+  if (typeof surface !== 'string' || surface.length === 0) return null
+  return previousFrame === true ? `${PREVIOUS_SURFACE_PREFIX}${surface}` : surface
+}
 
 // Twelve RGBA32F texels (48 floats, 192 bytes) per instance:
 //   0..3  worldMatrix columns 0..3
@@ -756,6 +770,7 @@ export function planInstancedBatches(entries, options = {}) {
     const nodeRoughness = ownProp(material, 'roughness') ?? 1
     const nodeEmission = ownProp(material, 'emission') ?? 0
     const nodeAlbedoSurface = ownProp(material, 'albedoSurface')
+    const nodePreviousFrame = ownProp(material, 'previousFrame') === true
     const blend = ownProp(material, 'blend')
     let previousRun = null
     let runStart = 0
@@ -828,9 +843,16 @@ export function planInstancedBatches(entries, options = {}) {
         ? rawMaterialShader
         : INSTANCED_MESH_PROGRAM
       const rawAlbedoSurface = ownProp(record, 'albedoSurface')
+      const rawPreviousFrame = ownProp(record, 'previousFrame')
       const albedoSurface = rawAlbedoSurface !== undefined
         ? (typeof rawAlbedoSurface === 'string' && rawAlbedoSurface.length > 0 ? rawAlbedoSurface : null)
         : nodeAlbedoSurface
+      const albedoPreviousFrame = albedoSurface !== null && (
+        rawPreviousFrame !== undefined
+          ? rawPreviousFrame === true
+          : (rawAlbedoSurface === undefined && nodePreviousFrame)
+      )
+      const albedoSurfaceKey = surfaceBindingKey(albedoSurface, albedoPreviousFrame)
       const rawCullMode = twoSided ? 'none' : ownProp(record, 'cullMode')
       const recordCullOverride = rawCullMode !== undefined && rawCullMode !== null
         ? normalizeCullMode(rawCullMode)
@@ -843,9 +865,9 @@ export function planInstancedBatches(entries, options = {}) {
       const strictBaseCull = recordCullOverride ?? 'back'
       const strictEffectiveCull = negativeDeterminant ? flipCullMode(strictBaseCull) : strictBaseCull
 
-      let groupKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurface ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
-      const activeBatchKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurface ?? ''}\0${cullForDraw}\0${reflectorClipMode}`
-      const strictBatchKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurface ?? ''}\0${strictEffectiveCull}\0${reflectorClipMode}`
+      let groupKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurfaceKey ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
+      const activeBatchKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurfaceKey ?? ''}\0${cullForDraw}\0${reflectorClipMode}`
+      const strictBatchKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurfaceKey ?? ''}\0${strictEffectiveCull}\0${reflectorClipMode}`
 
       // Only consecutive copies with identical state can share a forward
       // draw. Grouping by winding or geometry across a gap changes the image.
@@ -878,6 +900,7 @@ export function planInstancedBatches(entries, options = {}) {
           handle,
           materialShader,
           albedoSurface,
+          previousFrame: albedoPreviousFrame,
           reflectorMode,
           reflectorClipMode,
           recordCullOverride,
@@ -960,6 +983,7 @@ export function planInstancedBatches(entries, options = {}) {
       ...(group.deform && { deform: group.deform }),
       materialShader: group.materialShader,
       albedoSurface: group.albedoSurface,
+      previousFrame: group.previousFrame,
       reflectorMode: group.reflectorMode,
       recordCullOverride: group.recordCullOverride,
       start: slotCursor,
@@ -999,7 +1023,9 @@ export function planInstancedBatches(entries, options = {}) {
 export function instancedDraws(groups, baseCullMode, clipEnabled) {
   const draws = []
   const push = (group, start, count, cullMode) => {
-    const batchKey = `${group.handle.meshId}${group.deformationKey ?? ''}\0${group.materialShader}\0${group.albedoSurface ?? ''}\0${cullMode}\0${group.reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
+    const previousFrame = group.previousFrame === true
+    const albedoKey = surfaceBindingKey(group.albedoSurface, previousFrame) ?? ''
+    const batchKey = `${group.handle.meshId}${group.deformationKey ?? ''}\0${group.materialShader}\0${albedoKey}\0${cullMode}\0${group.reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
     for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
       draws.push({
         batchKey,
@@ -1008,6 +1034,7 @@ export function instancedDraws(groups, baseCullMode, clipEnabled) {
         program: group.materialShader,
         ...(group.deform && { deform: group.deform }),
         albedoSurface: group.albedoSurface,
+        ...(previousFrame && { previousFrame: true }),
         cullMode,
         instanceOffset: start + done,
         instanceCount: Math.min(count - done, MAX_INSTANCES_PER_DRAW)

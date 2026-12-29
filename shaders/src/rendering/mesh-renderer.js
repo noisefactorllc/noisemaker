@@ -13,7 +13,8 @@ import {
   flipCullMode,
   instancedDraws,
   normalizeCullMode,
-  planInstancedBatches
+  planInstancedBatches,
+  surfaceBindingKey
 } from './mesh-instancing.js'
 
 // Instanced passes are reused by draw index, which can change between frames.
@@ -620,6 +621,7 @@ export class MeshRenderer {
       : undefined
     const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
     const pbr = mat.pbr || EMPTY_PBR
+    const albedoSurface = typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0 ? mat.albedoSurface : null
     return {
       ...(ownProp(mat, 'blend') && { blend: mat.blend }),
       baseColor: finiteVector(mat.baseColor, 3, DEFAULT_COLOR),
@@ -628,7 +630,8 @@ export class MeshRenderer {
       metallic: boundedNumber(pbr.metallic, 0, 0, 1),
       roughness: boundedNumber(pbr.roughness, 1, 0.045, 1),
       emission: boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY),
-      albedoSurface: typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0 ? mat.albedoSurface : null
+      albedoSurface,
+      ...(albedoSurface && mat.previousFrame === true && { previousFrame: true })
     }
   }
 
@@ -739,8 +742,9 @@ export class MeshRenderer {
         mat4.transpose(normalMatrix, normalMatrix)
 
         let hasAlbedoTexture = 0
-        if (typeof mat.albedoSurface === 'string' && mat.albedoSurface.length > 0) {
-          inputs.u_albedoTexture = `global_${mat.albedoSurface}`
+        const albedoKey = surfaceBindingKey(mat.albedoSurface, mat.previousFrame === true)
+        if (albedoKey) {
+          inputs.u_albedoTexture = `global_${albedoKey}`
           hasAlbedoTexture = 1
         } else if (albedoFallback) {
           inputs.u_albedoTexture = albedoFallback
@@ -868,11 +872,12 @@ export class MeshRenderer {
       mat4.transpose(normalMatrix, normalMatrix)
 
       let hasAlbedoTexture = 0
-      if (resolvedMat.albedoSurface) {
+      const albedoKey = surfaceBindingKey(resolvedMat.albedoSurface, resolvedMat.previousFrame === true)
+      if (albedoKey) {
         // A DSL surface as albedo: sampled by mesh UV, from the surface's
         // read side: this frame's write when a chain before the scene wrote
         // it, the previous frame's otherwise.
-        inputs.u_albedoTexture = `global_${resolvedMat.albedoSurface}`
+        inputs.u_albedoTexture = `global_${albedoKey}`
         hasAlbedoTexture = 1
       } else if (albedoFallback) {
         inputs.u_albedoTexture = albedoFallback
@@ -946,8 +951,9 @@ export class MeshRenderer {
         inputs.u_instanceData = stream._instanceTextureId
 
         let hasAlbedoTexture = 0
-        if (draw.albedoSurface) {
-          inputs.u_albedoTexture = `global_${draw.albedoSurface}`
+        const albedoKey = surfaceBindingKey(draw.albedoSurface, draw.previousFrame === true)
+        if (albedoKey) {
+          inputs.u_albedoTexture = `global_${albedoKey}`
           hasAlbedoTexture = 1
         } else if (albedoFallback) {
           inputs.u_albedoTexture = albedoFallback

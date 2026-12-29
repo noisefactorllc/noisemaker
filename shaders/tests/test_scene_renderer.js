@@ -1,13 +1,17 @@
 import { Backend } from '../src/runtime/backend.js'
+import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import assert from 'assert'
 import { readFileSync } from 'fs'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { MeshRenderer, invertOrIdentity } from '../src/rendering/mesh-renderer.js'
+import { PREVIOUS_SURFACE_PREFIX, surfaceBindingKey } from '../src/rendering/mesh-instancing.js'
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 import { compile } from '../src/lang/index.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
+import { createReplicationPlan } from '../src/scene/replicate.js'
 
 import { SceneTree } from '../src/scene/tree.js'
 import { Clock } from '../src/scene/clock.js'
@@ -4690,6 +4694,330 @@ render(o0)`)))
 
       renderer.dispose()
       assert.strictEqual(backend.programs.size, 0)
+    }
+  }
+
+  // 6. Explicit previous-frame surface binding isolates prior and current reads of the same
+  // oN output across ordinary, instanced, forward blend, and SDR/P3 environment paths.
+  {
+    const parseGlobal = (lang, texId) => lang === 'wgsl'
+      ? WebGPUBackend.prototype.parseGlobalName(texId)
+      : WebGL2Backend.prototype.parseGlobalName(texId)
+
+    const resolveBoundHandle = (lang, texId, surfaceHandles) => {
+      const key = parseGlobal(lang, texId)
+      assert.ok(key, `${lang}: expected global_ surface input, got ${texId}`)
+      return surfaceHandles[key]
+    }
+
+    const makeHistoryBackend = (lang) => {
+      const base = makeAlternatingBackend(lang)
+      const origExecutePass = base.executePass.bind(base)
+      base.executePass = (pass, state) => {
+        origExecutePass(pass, state)
+        const snap = base.passSnapshots.at(-1)
+        snap.instanceCount = pass.instanceCount
+        snap.instanceOffset = pass.instanceOffset
+      }
+      return base
+    }
+
+    const prevKey = surfaceBindingKey('o2', true)
+    assert.strictEqual(prevKey, `${PREVIOUS_SURFACE_PREFIX}o2`)
+    assert.strictEqual(surfaceBindingKey('o2', false), 'o2')
+    assert.strictEqual(surfaceBindingKey('', true), null)
+
+    for (const lang of ['glsl', 'wgsl']) {
+      // 6a. Mixed prior/current and swapped choices across SDR and P3 environments.
+      for (const gamut of [null, 'p3']) {
+        const backend = makeHistoryBackend(lang)
+        backend.textures.set('scene_color', { handle: 'scene_color', width: 64, height: 64, format: 'rgba16f' })
+        backend.textures.set('o2_cur', { handle: 'o2_cur', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o2_prev', { handle: 'o2_prev', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o2_next_cur', { handle: 'o2_next_cur', width: 32, height: 32, format: 'rgba8' })
+        const o2Record = { read: 'o2_cur', write: 'o2_wr' }
+        const pipeline = {
+          surfaces: new Map([['o2', o2Record]]),
+          graph: { gamut }
+        }
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(64, 64)
+
+        const writerLine = 'scene(mesh("box")).write(o2)'
+        const matPrevProgram = compile(['search synth', 'scene(environment(o2, intensity: 0.75), mesh("plane", id: "quad").material(surface(previous(o2)))).write(o0)', writerLine, 'render(o0)'].join('\n'))
+        const matPrevOrder = analyzeSceneDependencies(matPrevProgram.plans)
+        assert.deepStrictEqual(matPrevOrder.diagnostics, [])
+        const matPrevIr = compileScenes(matPrevProgram, { order: matPrevOrder.order })[1].ir
+        const matPrevTree = SceneTree.fromIR(matPrevIr)
+        assert.strictEqual(matPrevTree.materials.mat_0.albedoSurface, 'o2')
+        assert.strictEqual(matPrevTree.materials.mat_0.previousFrame, true)
+        assert.strictEqual(matPrevTree.environment.surface, 'o2')
+        assert.strictEqual(matPrevTree.environment.previousFrame, undefined)
+
+        const envPrevProgram = compile(['search synth', 'scene(environment(previous(o2), intensity: 0.75), mesh("plane", id: "quad").material(surface(o2))).write(o0)', writerLine, 'render(o0)'].join('\n'))
+        const envPrevOrder = analyzeSceneDependencies(envPrevProgram.plans)
+        assert.deepStrictEqual(envPrevOrder.diagnostics, [])
+        const envPrevIr = compileScenes(envPrevProgram, { order: envPrevOrder.order })[1].ir
+        const envPrevTree = SceneTree.fromIR(envPrevIr)
+        assert.strictEqual(envPrevTree.materials.mat_0.albedoSurface, 'o2')
+        assert.strictEqual(envPrevTree.materials.mat_0.previousFrame, undefined)
+        assert.strictEqual(envPrevTree.environment.surface, 'o2')
+        assert.strictEqual(envPrevTree.environment.previousFrame, true)
+
+        const lookupCalls = []
+        let activePrevId = 'o2_prev'
+        const lookupPrev = (name) => {
+          lookupCalls.push(name)
+          return name === 'o2' ? activePrevId : undefined
+        }
+
+        // Mixed: material reads previous(o2), environment reads current o2.
+        await renderer.render(matPrevTree, { elapsed: 0 }, 'scene_color', null, null, lookupPrev)
+        assert.deepStrictEqual(lookupCalls, ['o2'])
+        assert.strictEqual(pipeline.surfaces.get('o2'), o2Record)
+        assert.deepStrictEqual(o2Record, { read: 'o2_cur', write: 'o2_wr' }, 'pipeline o2 entry is never mutated')
+        assert.strictEqual(matPrevTree.materials.mat_0.albedoSurface, 'o2', 'material albedoSurface remains o2')
+        assert.strictEqual(matPrevTree.environment.surface, 'o2', 'environment surface remains o2')
+
+        const meshPass1 = backend.passSnapshots.find(p => p.program === 'scene_mesh_gbuf')
+        assert.strictEqual(meshPass1.inputs.u_albedoTexture, `global_${prevKey}`)
+        assert.strictEqual(resolveBoundHandle(lang, meshPass1.inputs.u_albedoTexture, meshPass1.surfaceHandles), 'o2_prev')
+        assert.strictEqual(meshPass1.surfaceHandles.o2, 'o2_cur', 'current o2 stays untouched beside prior key')
+        if (gamut === 'p3') {
+          const envPass1 = backend.passSnapshots.find(p => p.id === 'scene_environment_linear')
+          assert.strictEqual(envPass1.inputs.u_texture, 'global_o2')
+          assert.strictEqual(resolveBoundHandle(lang, envPass1.inputs.u_texture, envPass1.surfaceHandles), 'o2_cur')
+          assert.strictEqual(backend.copies.length, 0)
+        } else {
+          assert.deepStrictEqual(backend.copies, [['o2_cur', 'scene_environment_filtered']])
+          assert.ok(backend.mipgenCalls.some(([id]) => id === 'scene_environment_filtered'))
+        }
+        const compiledAfterMixed = backend.compiled
+
+        // Swapped: environment reads previous(o2), material reads current o2.
+        backend.passSnapshots.length = 0
+        backend.copies.length = 0
+        backend.mipgenCalls.length = 0
+        lookupCalls.length = 0
+        await renderer.render(envPrevTree, { elapsed: 0.016 }, 'scene_color', null, null, lookupPrev)
+        assert.deepStrictEqual(lookupCalls, ['o2'])
+        assert.strictEqual(backend.compiled, compiledAfterMixed, `${lang}/${gamut ?? 'sdr'} swapped prior/current causes zero shader churn`)
+
+        const meshPass2 = backend.passSnapshots.find(p => p.program === 'scene_mesh_gbuf')
+        assert.strictEqual(meshPass2.inputs.u_albedoTexture, 'global_o2')
+        assert.strictEqual(resolveBoundHandle(lang, meshPass2.inputs.u_albedoTexture, meshPass2.surfaceHandles), 'o2_cur')
+        assert.strictEqual(meshPass2.surfaceHandles[prevKey], 'o2_prev')
+        if (gamut === 'p3') {
+          const envPass2 = backend.passSnapshots.find(p => p.id === 'scene_environment_linear')
+          assert.strictEqual(envPass2.inputs.u_texture, `global_${prevKey}`)
+          assert.strictEqual(resolveBoundHandle(lang, envPass2.inputs.u_texture, envPass2.surfaceHandles), 'o2_prev')
+          assert.strictEqual(backend.copies.length, 0)
+        } else {
+          assert.deepStrictEqual(backend.copies, [['o2_prev', 'scene_environment_filtered']])
+          assert.ok(backend.mipgenCalls.some(([id]) => id === 'scene_environment_filtered'))
+        }
+
+        // Handle rotation across frames: prior advances to previous frame's current handle.
+        o2Record.read = 'o2_next_cur'
+        activePrevId = 'o2_cur'
+        backend.passSnapshots.length = 0
+        backend.copies.length = 0
+        lookupCalls.length = 0
+        await renderer.render(envPrevTree, { elapsed: 0.032 }, 'scene_color', null, null, lookupPrev)
+        assert.deepStrictEqual(lookupCalls, ['o2'])
+        assert.strictEqual(backend.compiled, compiledAfterMixed, `${lang}/${gamut ?? 'sdr'} handle rotation causes zero shader churn`)
+        const meshPass3 = backend.passSnapshots.find(p => p.program === 'scene_mesh_gbuf')
+        assert.strictEqual(resolveBoundHandle(lang, meshPass3.inputs.u_albedoTexture, meshPass3.surfaceHandles), 'o2_next_cur')
+        assert.strictEqual(meshPass3.surfaceHandles[prevKey], 'o2_cur')
+        if (gamut === 'p3') {
+          const envPass3 = backend.passSnapshots.find(p => p.id === 'scene_environment_linear')
+          assert.strictEqual(resolveBoundHandle(lang, envPass3.inputs.u_texture, envPass3.surfaceHandles), 'o2_cur')
+        } else {
+          assert.deepStrictEqual(backend.copies, [['o2_cur', 'scene_environment_filtered']])
+        }
+
+        // Stale removal and single-scene compatibility: next draw uses only current o2.
+        const curOnlySrc = 'search synth\nscene(environment(o2, intensity: 0.75), mesh("plane", id: "quad").material(surface(o2))).write(o0)\nrender(o0)'
+        const curOnlyTree = SceneTree.fromIR(compileScene(compile(curOnlySrc)))
+        const resolvedPlain = renderer.meshRenderer.resolveMaterial(curOnlyTree.getMeshNodes()[0], curOnlyTree.materials)
+        assert.strictEqual(resolvedPlain.albedoSurface, 'o2')
+        assert.strictEqual(Object.hasOwn(resolvedPlain, 'previousFrame'), false)
+        backend.passSnapshots.length = 0
+        backend.copies.length = 0
+        lookupCalls.length = 0
+        await renderer.render(curOnlyTree, { elapsed: 0.048 }, 'scene_color', null, null, lookupPrev)
+        assert.deepStrictEqual(lookupCalls, [], 'current-only draw does not invoke previousSurface lookup')
+        const meshPass4 = backend.passSnapshots.find(p => p.program === 'scene_mesh_gbuf')
+        assert.strictEqual(Object.hasOwn(meshPass4.surfaceHandles, prevKey), false, 'stale prior key is removed from frameState.surfaces')
+        assert.strictEqual(meshPass4.surfaceHandles.o2, 'o2_next_cur')
+        assert.strictEqual(backend.compiled, compiledAfterMixed)
+
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+      }
+
+      // 6b. Simultaneous current and prior materials across ordinary, instanced (iterate + per-record),
+      // and forward blend() paths sharing o2 without batch coalescing or shader churn.
+      {
+        const combinedSrc = [
+          'search synth',
+          'scene(mesh("box")).write(o2)',
+          'scene(',
+          '  mesh("box", id: "ord_cur").material(surface(o2)),',
+          '  mesh("plane", id: "ord_prev").material(surface(previous(o2))),',
+          '  iterate(i: 2, mesh("sphere", id: "inst_cur", pos: [i.index, 0, 0]).material(surface(o2))),',
+          '  iterate(i: 2, mesh("sphere", id: "inst_prev", pos: [i.index, 2, 0]).material(surface(previous(o2)))),',
+          '  mesh("plane", id: "fwd_cur", pos: [0, 0, 1]).material(surface(o2).blend(mode: "alpha", opacity: 0.5)),',
+          '  mesh("plane", id: "fwd_prev", pos: [0, 0, 2]).material(surface(previous(o2)).blend(mode: "alpha", opacity: 0.5)),',
+          '  iterate(i: 2, mesh("box", id: "fwd_inst_cur", pos: [i.index, -2, 1]).material(surface(o2).blend(mode: "alpha", opacity: 0.5))),',
+          '  iterate(i: 2, mesh("box", id: "fwd_inst_prev", pos: [i.index, -3, 1]).material(surface(previous(o2)).blend(mode: "alpha", opacity: 0.5)))',
+          ').write(o0)',
+          'render(o0)'
+        ].join('\n')
+        const ir = compileScenes(compile(combinedSrc))[1].ir
+        // Replication plan must count current vs previous instanced leaves under distinct batch keys.
+        const samePairIr = compileScene(compile('search synth\nscene(iterate(i: 2, mesh("sphere", id: "a").material(surface(o2))), iterate(i: 2, mesh("sphere", id: "b").material(surface(o2)))).write(o0)\nrender(o0)'))
+        assert.strictEqual(createReplicationPlan(samePairIr).budget.batchKeyCount, 1)
+        const splitPairIr = compileScenes(compile('search synth\nscene(mesh("box")).write(o2)\nscene(iterate(i: 2, mesh("sphere", id: "a").material(surface(o2))), iterate(i: 2, mesh("sphere", id: "b").material(surface(previous(o2))))).write(o0)\nrender(o0)'))[1].ir
+        assert.strictEqual(createReplicationPlan(splitPairIr).budget.batchKeyCount, 2)
+
+        const tree = SceneTree.fromIR(ir)
+        const backend = makeHistoryBackend(lang)
+        backend.textures.set('scene_color', { handle: 'scene_color', width: 64, height: 64, format: 'rgba16f' })
+        backend.textures.set('o2_cur', { handle: 'o2_cur', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o2_prev', { handle: 'o2_prev', width: 32, height: 32, format: 'rgba8' })
+        const pipeline = { surfaces: new Map([['o2', { read: 'o2_cur' }]]), graph: { gamut: null } }
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(64, 64)
+
+        const lookupPrev = (name) => name === 'o2' ? 'o2_prev' : undefined
+        await renderer.render(tree, { elapsed: 0 }, 'scene_color', null, null, lookupPrev)
+
+        const ordinaryOpaque = backend.passSnapshots.filter(p => p.program === 'scene_mesh_gbuf')
+        assert.strictEqual(ordinaryOpaque.length, 2)
+        assert.deepStrictEqual(
+          ordinaryOpaque.map(p => resolveBoundHandle(lang, p.inputs.u_albedoTexture, p.surfaceHandles)),
+          ['o2_cur', 'o2_prev'],
+          `${lang} ordinary opaque meshes isolate current and prior o2`
+        )
+
+        const instancedOpaque = backend.passSnapshots.filter(p => p.program?.startsWith('scene_mesh_instanced_gbuf@'))
+        assert.strictEqual(instancedOpaque.length, 2, `${lang} instanced current and prior o2 do not coalesce`)
+        assert.deepStrictEqual(instancedOpaque.map(p => p.instanceCount), [2, 2])
+        assert.deepStrictEqual(
+          instancedOpaque.map(p => resolveBoundHandle(lang, p.inputs.u_albedoTexture, p.surfaceHandles)),
+          ['o2_cur', 'o2_prev'],
+          `${lang} instanced opaque draws resolve distinct current and prior o2`
+        )
+
+        const forwardPasses = backend.passSnapshots.filter(p => p.id === 'scene_forward')
+        const forwardOrdinary = forwardPasses.filter(p => p.instanceCount === undefined)
+        const forwardInstanced = forwardPasses.filter(p => p.instanceCount !== undefined)
+        assert.strictEqual(forwardOrdinary.length, 2)
+        assert.deepStrictEqual(
+          forwardOrdinary.map(p => resolveBoundHandle(lang, p.inputs.u_albedoTexture, p.surfaceHandles)),
+          ['o2_cur', 'o2_prev'],
+          `${lang} forward blend ordinary meshes resolve distinct current and prior o2`
+        )
+        assert.strictEqual(forwardInstanced.length, 2, `${lang} forward blend instanced draws split current vs prior o2`)
+        assert.deepStrictEqual(forwardInstanced.map(p => p.instanceCount), [2, 2])
+        assert.deepStrictEqual(
+          forwardInstanced.map(p => resolveBoundHandle(lang, p.inputs.u_albedoTexture, p.surfaceHandles)),
+          ['o2_cur', 'o2_prev'],
+          `${lang} forward blend instanced draws resolve distinct current and prior o2`
+        )
+
+        const compiledWarm = backend.compiled
+        backend.passSnapshots.length = 0
+        await renderer.render(tree, { elapsed: 0.016 }, 'scene_color', null, null, lookupPrev)
+        assert.strictEqual(backend.compiled, compiledWarm, `${lang} steady-state mixed frame compiles zero extra shaders`)
+
+        // Per-instance record previousFrame override on a single instanced node also splits cleanly.
+        const overrideIr = compileScene(compile('search synth\nscene(mesh("box", id: "rec_inst").material(surface(o2))).write(o0)\nrender(o0)'))
+        const overrideTree = SceneTree.fromIR(overrideIr)
+        const recNode = overrideTree.getMeshNodes()[0]
+        recNode.instances = [
+          { indexPath: [0], position: [0, 0, 0], albedoSurface: 'o2', previousFrame: false },
+          { indexPath: [1], position: [2, 0, 0], albedoSurface: 'o2', previousFrame: true }
+        ]
+        backend.passSnapshots.length = 0
+        await renderer.render(overrideTree, { elapsed: 0.032 }, 'scene_color', null, null, lookupPrev)
+        const recDraws = backend.passSnapshots.filter(p => p.program?.startsWith('scene_mesh_instanced_gbuf@'))
+        assert.strictEqual(recDraws.length, 2)
+        assert.deepStrictEqual(recDraws.map(p => p.instanceCount), [1, 1])
+        assert.deepStrictEqual(
+          recDraws.map(p => resolveBoundHandle(lang, p.inputs.u_albedoTexture, p.surfaceHandles)),
+          ['o2_cur', 'o2_prev']
+        )
+
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+      }
+
+      // 6c. Fail safely on unavailable prior IDs across material, forward-only, instanced,
+      // and environment reads without mutating current oN, falling back, or leaking stale keys.
+      {
+        const backend = makeHistoryBackend(lang)
+        backend.textures.set('scene_color', { handle: 'scene_color', width: 64, height: 64, format: 'rgba16f' })
+        backend.textures.set('o2_cur', { handle: 'o2_cur', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o2_prev', { handle: 'o2_prev', width: 32, height: 32, format: 'rgba8' })
+        const o2Record = { read: 'o2_cur', write: 'o2_wr' }
+        const pipeline = { surfaces: new Map([['o2', o2Record]]), graph: { gamut: null } }
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(64, 64)
+
+        const envTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(environment(o2), mesh("box")).write(o0)\nrender(o0)')))
+        envTree.environment.previousFrame = true
+
+        const fwdOnlyTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("plane").material(surface(o2).blend(mode: "alpha", opacity: 0.5))).write(o0)\nrender(o0)')))
+        fwdOnlyTree.materials.mat_0.previousFrame = true
+
+        const instTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(iterate(i: 2, mesh("box", pos: [i.index, 0, 0]).material(surface(o2)))).write(o0)\nrender(o0)')))
+        instTree.materials.mat_0.previousFrame = true
+
+        const malformedEnvTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(environment(o2), mesh("box")).write(o0)\nrender(o0)')))
+        malformedEnvTree.environment.previousFrame = true
+        malformedEnvTree.environment.surface = ''
+
+        const multiPrevTree = SceneTree.fromIR(compileScenes(compile('search synth\nscene(mesh("box")).write(o2)\nscene(mesh("box").material(surface(previous(o2))), mesh("plane").material(surface(previous(o3)))).write(o0)\nrender(o0)'))[1].ir)
+
+        // Prime renderer so scene_prev_o2 exists in frameState.surfaces before testing failure cleanup.
+        await renderer.render(envTree, { elapsed: 0 }, 'scene_color', null, null, () => 'o2_prev')
+        assert.strictEqual(renderer._frameState.surfaces[prevKey]?.handle, 'o2_prev')
+
+        const failures = [
+          [envTree, null, /requires a previousSurface lookup/],
+          [envTree, () => undefined, /is unavailable/],
+          [envTree, () => null, /is unavailable/],
+          [envTree, () => '', /is unavailable/],
+          [envTree, () => 'o2_missing', /is unavailable/],
+          [fwdOnlyTree, () => 'o2_missing', /is unavailable/],
+          [instTree, () => undefined, /is unavailable/],
+          [multiPrevTree, (name) => name === 'o2' ? 'o2_prev' : undefined, /Previous-frame surface 'o3' is unavailable/],
+          [envTree, () => { throw new Error('split inactive') }, /split inactive/],
+          [malformedEnvTree, () => 'o2_prev', /requires a surface name/]
+        ]
+        for (const [failTree, lookup, pattern] of failures) {
+          // Re-prime stale key before each check to prove every failure path prunes it.
+          await renderer.render(envTree, { elapsed: 0.016 }, 'scene_color', null, null, () => 'o2_prev')
+          assert.strictEqual(renderer._frameState.surfaces[prevKey]?.handle, 'o2_prev')
+          const framesBefore = backend.frames
+          const copiesBefore = backend.copies.length
+          await assert.rejects(
+            () => renderer.render(failTree, { elapsed: 0.032 }, 'scene_color', null, null, lookup),
+            pattern
+          )
+          assert.strictEqual(backend.frames, framesBefore, 'unavailable prior ID aborts before beginFrame()')
+          assert.strictEqual(backend.copies.length, copiesBefore, 'unavailable prior ID never copies current o2')
+          assert.strictEqual(Object.hasOwn(renderer._frameState.surfaces, prevKey), false, 'stale prior key pruned on failure')
+          assert.strictEqual(Object.hasOwn(renderer._frameState.surfaces, surfaceBindingKey('o3', true)), false, 'partial prior key pruned on failure')
+          assert.strictEqual(renderer._frameState.surfaces.o2?.handle, 'o2_cur', 'current o2 remains intact on failure')
+          assert.deepStrictEqual(o2Record, { read: 'o2_cur', write: 'o2_wr' })
+        }
+
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+      }
     }
   }
 }

@@ -9,7 +9,7 @@ import { bindSignal, evaluateSignal, hasBinderSignal, isSceneSignal } from './si
 import { createMeshGeometry } from '../geometry/primitives.js'
 import {
   MAX_INSTANCED_BATCH_KEYS, SceneInstancingError,
-  determinant3x3, validateInstanceTransform, validateSceneInstancingBudget
+  determinant3x3, surfaceBindingKey, validateInstanceTransform, validateSceneInstancingBudget
 } from '../rendering/mesh-instancing.js'
 
 export const REPLICATE_VECTORS = Object.freeze(['origin', 'translation', 'rotation', 'orientation', 'scale'])
@@ -254,6 +254,8 @@ function collectLeaves(ir, nodes, materials = null) {
       ? irMaterials[descMaterial]
       : null
     const surface = ownProp(material, 'albedoSurface') ?? ownProp(irMaterial, 'albedoSurface')
+    const previousFrame = (ownProp(material, 'previousFrame') ?? ownProp(irMaterial, 'previousFrame')) === true
+    const surfaceKey = previousFrame ? surfaceBindingKey(surface, true) : surface
     const start = chain.findIndex(part => part.echo)
     let bindings = null
     if (nodes && start >= 0) {
@@ -265,7 +267,7 @@ function collectLeaves(ir, nodes, materials = null) {
       nodeId: ownProp(desc, 'id'), chain, mesh, multipliers,
       material, hasMaterialExpr: bindings !== null || materialHasBinderSignal(material),
       meshType, params, geometryKey: JSON.stringify([meshType, geometry]),
-      batchKey: JSON.stringify([meshType, geometry, surface, ownProp(desc, 'deform'), Boolean(ownProp(desc, 'planarReflection'))])
+      batchKey: JSON.stringify([meshType, geometry, surfaceKey, ownProp(desc, 'deform'), Boolean(ownProp(desc, 'planarReflection'))])
     })
   }
   if (empty.size) {

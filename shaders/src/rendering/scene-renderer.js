@@ -10,7 +10,8 @@ import { buildForwardMeshShaders, forwardBlendState } from './forward-shaders.js
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import {
   composeWorldMatrix, DEFAULT_MAX_SUBMITTED_VERTICES, determinant3x3,
-  effectiveCullMode, INSTANCED_MESH_PROGRAM, SceneInstancingError
+  effectiveCullMode, INSTANCED_MESH_PROGRAM, PREVIOUS_SURFACE_PREFIX,
+  SceneInstancingError, surfaceBindingKey
 } from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
@@ -501,6 +502,55 @@ function mergeBatchSpec(specs, id, spec) {
   return false
 }
 
+function collectPreviousSurfaces(environment, meshNodes, forwardNodes, materials) {
+  let names = null
+  const add = (surface) => {
+    if (typeof surface !== 'string' || surface.length === 0) return
+    if (!names) names = new Set()
+    names.add(surface)
+  }
+  if (environment?.previousFrame === true) {
+    add(environment.surface)
+  }
+  const hasMaterials = materials && typeof materials === 'object'
+  for (const list of [meshNodes, forwardNodes]) {
+    if (!Array.isArray(list)) continue
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i]
+      if (!node) continue
+      const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
+        (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
+      const rawMat = (hasValidMatId && hasMaterials && Object.hasOwn(materials, node.materialId))
+        ? materials[node.materialId]
+        : undefined
+      const mat = (rawMat && typeof rawMat === 'object') ? rawMat : null
+      const nodeSurface = typeof mat?.albedoSurface === 'string' && mat.albedoSurface.length > 0
+        ? mat.albedoSurface
+        : null
+      const nodePrevious = nodeSurface !== null && mat.previousFrame === true
+      if (Array.isArray(node.instances)) {
+        for (let k = 0; k < node.instances.length; k++) {
+          const record = node.instances[k]
+          if (!record || typeof record !== 'object') continue
+          const rawRecSurface = Object.hasOwn(record, 'albedoSurface') ? record.albedoSurface : undefined
+          const recSurface = rawRecSurface !== undefined
+            ? (typeof rawRecSurface === 'string' && rawRecSurface.length > 0 ? rawRecSurface : null)
+            : nodeSurface
+          if (!recSurface) continue
+          const rawRecPrev = Object.hasOwn(record, 'previousFrame') ? record.previousFrame : undefined
+          const recPrevious = rawRecPrev !== undefined
+            ? rawRecPrev === true
+            : (rawRecSurface === undefined && nodePrevious)
+          if (recPrevious) add(recSurface)
+        }
+      } else if (nodePrevious) {
+        add(nodeSurface)
+      }
+    }
+  }
+  return names
+}
+
 export class SceneRenderer {
   constructor(backend, existingPipeline) {
     this.backend = backend
@@ -883,8 +933,13 @@ export class SceneRenderer {
    *   main view. Cubemap export passes one camera per cube face; the scene
    *   tree is left untouched so the live view survives a capture.
    */
-  render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null) {
-    return this._inTurn(() => this._renderFrame(sceneTree, clock, target, tileRegion, cameraOverride))
+  /**
+   * @param {?((name: string) => (string|null|undefined))} [previousSurface=null] -
+   *   Optional lookup returning the protected frame-start read texture ID for
+   *   an explicitly marked previous-frame surface input.
+   */
+  render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null, previousSurface = null) {
+    return this._inTurn(() => this._renderFrame(sceneTree, clock, target, tileRegion, cameraOverride, previousSurface))
   }
 
   /**
@@ -909,7 +964,7 @@ export class SceneRenderer {
     }
   }
 
-  async _renderFrame(sceneTree, clock, target, tileRegion, cameraOverride) {
+  async _renderFrame(sceneTree, clock, target, tileRegion, cameraOverride, previousSurface = null) {
     if (!this._initialized || !this.backend) return
     if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree) ||
         typeof sceneTree.getMeshNodes !== 'function' ||
@@ -1101,25 +1156,78 @@ export class SceneRenderer {
         currentNames[count++] = name
       }
     }
-    currentNames.length = count
-    for (let i = 0; i < previousNames.length; i++) {
-      const name = previousNames[i]
-      let live = false
-      for (let j = 0; j < count; j++) {
-        if (currentNames[j] === name) { live = true; break }
+
+    const pruneStaleSurfaces = (dropPrevious) => {
+      if (dropPrevious) {
+        let kept = 0
+        for (let i = 0; i < count; i++) {
+          const name = currentNames[i]
+          if (name.startsWith(PREVIOUS_SURFACE_PREFIX)) delete surfaces[name]
+          else currentNames[kept++] = name
+        }
+        count = kept
       }
-      if (!live) delete surfaces[name]
+      currentNames.length = count
+      for (let i = 0; i < previousNames.length; i++) {
+        const name = previousNames[i]
+        let live = false
+        for (let j = 0; j < count; j++) {
+          if (currentNames[j] === name) { live = true; break }
+        }
+        if (!live) delete surfaces[name]
+      }
+      // Swap rather than copy: next frame's scratch is this frame's record.
+      this._surfaceNames = currentNames
+      this._surfaceNamesScratch = previousNames
     }
-    // Swap rather than copy: next frame's scratch is this frame's record.
-    this._surfaceNames = currentNames
-    this._surfaceNamesScratch = previousNames
+
+    const environment = sceneTree.environment
+    const environmentIsPrevious = environment?.previousFrame === true
+    let previousEnvironmentId = null
+    try {
+      if (environmentIsPrevious && (typeof environment.surface !== 'string' || environment.surface.length === 0)) {
+        throw new Error('Previous-frame environment requires a surface name')
+      }
+      const requiredPrevious = collectPreviousSurfaces(environment, meshNodes, split?.forward, materials)
+      if (requiredPrevious) {
+        for (const name of requiredPrevious) {
+          if (typeof previousSurface !== 'function') {
+            throw new Error(`Previous-frame surface '${name}' requires a previousSurface lookup`)
+          }
+          const texId = previousSurface(name)
+          if (typeof texId !== 'string' || texId.length === 0) {
+            throw new Error(`Previous-frame surface '${name}' is unavailable`)
+          }
+          const tex = this.backend.textures?.get?.(texId)
+          if (!tex) {
+            throw new Error(`Previous-frame surface '${name}' texture '${texId}' is unavailable`)
+          }
+          const key = surfaceBindingKey(name, true)
+          surfaces[key] = tex
+          currentNames[count++] = key
+          if (environmentIsPrevious && environment.surface === name) {
+            previousEnvironmentId = texId
+          }
+        }
+      }
+    } catch (error) {
+      pruneStaleSurfaces(true)
+      throw error
+    }
+    pruneStaleSurfaces(false)
 
     // Scene lighting samples the environment surface's read side. Keep its author
     // surface's filtering policy intact: only this scene-owned copy receives
     // box-filtered mips for rough specular integration.
-    const environment = sceneTree.environment
-    const surface = environment && this.pipeline?.surfaces?.get(environment.surface)
-    const source = surface && this.backend.textures?.get?.(surface.read)
+    const environmentSourceId = environment
+      ? (environmentIsPrevious
+        ? previousEnvironmentId
+        : this.pipeline?.surfaces?.get(environment.surface)?.read)
+      : null
+    const source = environmentSourceId ? this.backend.textures?.get?.(environmentSourceId) : null
+    const environmentBindingKey = environment
+      ? surfaceBindingKey(environment.surface, environmentIsPrevious)
+      : null
     this._filteredEnvReady = false
     if (source) {
       const format = extended ? 'rgba16f' : source.format
@@ -1139,9 +1247,9 @@ export class SceneRenderer {
         this._filteredEnvFormat = format
       }
       if (extended) {
-        this._environmentPass.inputs.u_texture = `global_${environment.surface}`
+        this._environmentPass.inputs.u_texture = `global_${environmentBindingKey}`
       } else {
-        this.backend.copyTexture(surface.read, FILTERED_ENV_TEXTURE)
+        this.backend.copyTexture(environmentSourceId, FILTERED_ENV_TEXTURE)
         this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
       }
       this._filteredEnvReady = true
@@ -1220,7 +1328,9 @@ export class SceneRenderer {
       reflector && this._preparePlanarReflection(reflector, camera, aspect)
     )
     const envTexture = environment
-      ? (this._filteredEnvReady ? FILTERED_ENV_TEXTURE : `global_${environment.surface}`)
+      ? (this._filteredEnvReady
+        ? FILTERED_ENV_TEXTURE
+        : `global_${surfaceBindingKey(environment.surface, environment.previousFrame === true)}`)
       : 'scene_albedo_fallback'
     const envIntensity = environment ? (environment.intensity ?? 1) : 0
     const ambient = settings.ambient ?? 0.1
