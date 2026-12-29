@@ -58,8 +58,7 @@ function errorLocation(error, source, message, parseMessage = parseLocation) {
             const line = Object.hasOwn(loc, 'line') ? loc.line : undefined
             if (Number.isSafeInteger(line) && line > 0) {
                 const ownColumn = Object.hasOwn(loc, 'column') ? loc.column : undefined
-                const ownCol = Object.hasOwn(loc, 'col') ? loc.col : undefined
-                const col = ownColumn ?? ownCol
+                const col = ownColumn ?? (Object.hasOwn(loc, 'col') ? loc.col : undefined)
                 if (Number.isSafeInteger(col) && col > 0 && col <= maxColumn) return { line, col }
             }
         }
