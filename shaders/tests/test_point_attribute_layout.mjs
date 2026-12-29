@@ -442,6 +442,31 @@ test('point transforms must remain finite in the float32 resource matrix', () =>
     assert.equal(result.layout, null)
 })
 
+test('a missing attribute never becomes a duplicate through the array prototype', () => {
+    const attributes = ['xyz', 'vel', 'legacyRgba', 'ids'].map(name => ({
+        name, format: name === 'legacyRgba' ? 'rgba8' : 'rgba32f',
+    }))
+    attributes.length = 5
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, 4)
+    let result
+    try {
+        Object.defineProperty(Array.prototype, 4, { value: attributes[0], configurable: true, writable: true })
+        result = normalizePointAttributeLayout({ version: 1, kind: 'points', width: 2, height: 2, capacity: 4, attributes })
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, 4, previous)
+        else delete Array.prototype[4]
+    }
+    assert.equal(result.layout, null)
+    assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['invalid-value', 'pointAttributeLayout.attributes.4']])
+})
+
+test('an unreadable layout prototype returns a diagnostic', () => {
+    const layout = new Proxy({}, { getPrototypeOf() { throw new Error('unavailable') } })
+    const result = normalizePointAttributeLayout(layout)
+    assert.equal(result.layout, null)
+    assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['invalid-value', 'pointAttributeLayout']])
+})
+
 test('normalizePointAttributeLayout rejects malformed inputs, reserved keys, Gaussian attributes on ordinary points, and partial asset declarations', () => {
     assert.equal(normalizePointAttributeLayout(null).layout, null)
     assert.equal(normalizePointAttributeLayout([]).layout, null)

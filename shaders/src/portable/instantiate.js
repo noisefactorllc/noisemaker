@@ -228,7 +228,14 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         for (const controller of controllers) controller.abort()
         let hasDiagnostics = false
         try {
-            hasDiagnostics = Boolean(error?.diagnostics)
+            const entries = ownProp(error, 'diagnostics')
+            hasDiagnostics = Array.isArray(entries) && entries.length > 0
+            for (let i = 0; hasDiagnostics && i < entries.length; i++) {
+                const entry = Object.hasOwn(entries, i) ? entries[i] : null
+                hasDiagnostics = typeof ownProp(entry, 'code') === 'string' &&
+                    typeof ownProp(entry, 'path') === 'string' &&
+                    typeof ownProp(entry, 'message') === 'string'
+            }
         } catch {
             hasDiagnostics = false
         }

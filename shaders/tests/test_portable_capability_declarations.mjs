@@ -188,6 +188,29 @@ test('without its descriptor, a declaration passes the structural check only, an
     assert.ok(codes(malformed).includes('function-value'), 'a malformed descriptor input is a diagnostic, not a descriptor')
 })
 
+test('empty or inherited diagnostics cannot hide a failed provider', () => {
+    for (const failure of [
+        Object.create({ diagnostics: [{ code: 'ignored', path: 'other', message: 'inherited' }] }),
+        { diagnostics: [] },
+        { diagnostics: [null] },
+    ]) {
+        const capabilities = createCapabilityRegistry()
+        let signal
+        capabilities.register({
+            id: 'example/stripes', version: 1, descriptor: descriptor(),
+            create(context) {
+                signal = context.signal
+                throw failure
+            },
+        })
+        assert.throws(() => instantiatePortableEffect({ definition: pkg() }, { capabilities }), error => {
+            has(error, 'failed-provider', 'capabilities.0')
+            return true
+        })
+        assert.equal(signal.aborted, true)
+    }
+})
+
 test('provider creation is aborted if composing hooks or copying fields throws', () => {
     for (const stage of ['fields', 'hooks']) {
         const capabilities = createCapabilityRegistry()

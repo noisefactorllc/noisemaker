@@ -143,9 +143,13 @@ function diagnostic(code, path, message) {
 }
 
 function isPlainRecord(value) {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-    const proto = Object.getPrototypeOf(value)
-    return proto === Object.prototype || proto === null
+    try {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+        const proto = Object.getPrototypeOf(value)
+        return proto === Object.prototype || proto === null
+    } catch {
+        return false
+    }
 }
 
 function formatValue(value) {
@@ -377,10 +381,9 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
         } else {
             const rawEntries = readOwnArrayValues(attrsProp.value, `${basePath}.attributes`, diagnostics)
             for (let index = 0; index < rawEntries.values.length; index++) {
+                if (!Object.hasOwn(rawEntries.values, index)) continue
                 const entryPath = `${basePath}.attributes.${index}`
                 const rawEntry = rawEntries.values[index]
-                if (rawEntry === undefined && !Object.hasOwn(attrsProp.value, index)) continue
-                if (Object.getOwnPropertyDescriptor(attrsProp.value, index)?.get || Object.getOwnPropertyDescriptor(attrsProp.value, index)?.set) continue
                 if (!isPlainRecord(rawEntry)) {
                     diagnostics.push(diagnostic('invalid-value', entryPath, `${entryPath} must be an attribute declaration object`))
                     continue
