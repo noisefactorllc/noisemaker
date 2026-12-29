@@ -51,10 +51,12 @@ function errorLocation(error, source, message, parseMessage = parseLocation) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
         const loc = error.diagnostic?.location
-        const line = loc?.line
-        if (Number.isSafeInteger(line) && line > 0) {
-            const col = loc.column
-            if (Number.isSafeInteger(col) && col > 0 && col <= maxColumn) return { line, col }
+        if (loc && typeof loc === 'object' && !Array.isArray(loc)) {
+            const line = loc.line
+            if (Number.isSafeInteger(line) && line > 0) {
+                const col = loc.column ?? loc.col
+                if (Number.isSafeInteger(col) && col > 0 && col <= maxColumn) return { line, col }
+            }
         }
     } catch {
         // A caller-supplied error can have an unreadable diagnostic.

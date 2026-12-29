@@ -105,6 +105,10 @@ export function containsRandom(node, active = new Set()) {
                 return containsRandom(ownProp(node, 'arg'), active)
             case 'ArrayLiteral':
                 return containsRandom(ownProp(node, 'elements'), active)
+            case 'Object': {
+                const props = ownProp(node, 'properties')
+                return isPlainRecord(props) && Object.values(props).some(value => containsRandom(value, active))
+            }
             case 'Chain':
                 return false
             case 'Call': {
@@ -342,6 +346,21 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                 const position = ownProp(node, 'position')
                 if (position) Object.defineProperty(resolved, 'position', { value: position, enumerable: false })
                 return resolved
+            }
+            case 'Object': {
+                const rawProps = ownProp(node, 'properties')
+                const properties = {}
+                if (isPlainRecord(rawProps)) {
+                    for (const [key, value] of Object.entries(rawProps)) {
+                        Object.defineProperty(properties, key, {
+                            value: resolveRandom(value, safeCtx, [...safePath, pathSegment.named(key)], active),
+                            writable: true,
+                            enumerable: true,
+                            configurable: true,
+                        })
+                    }
+                }
+                return { ...node, properties }
             }
             case 'Call': {
                 if (!isVectorCall(node)) return node

@@ -136,9 +136,14 @@ function isLegacy1xProgram(compiled) {
 }
 
 function normalizeSearchOrder(optionsOrder, compiledOrder) {
-    if (Array.isArray(optionsOrder)) return optionsOrder
-    if (Array.isArray(compiledOrder)) return compiledOrder
-    return []
+    const raw = Array.isArray(optionsOrder) ? optionsOrder
+        : (Array.isArray(compiledOrder) ? compiledOrder : null)
+    if (!raw) return []
+    const out = []
+    for (let i = 0; i < raw.length; i++) {
+        if (Object.hasOwn(raw, i) && typeof raw[i] === 'string') out.push(raw[i])
+    }
+    return out
 }
 
 function formatValue(value) {
@@ -1474,7 +1479,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 if (!producerChain) continue
                 const entryIdx = isChainProducer ? chainOffset : 0
                 const entry = producerChain[entryIdx]
-                if (!entry || seenSteps.has(entry.step) || entry.step.builtin) continue
+                if (!entry || seenSteps.has(entry.step) || entry.step.builtin || isBuiltinOp(entry.step.op)) continue
                 seenSteps.add(entry.step)
                 letStepUpdates.push({
                     plan,

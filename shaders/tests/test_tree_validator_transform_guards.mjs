@@ -98,3 +98,23 @@ test('transform listSteps, replaceEffect, and predictReplacement reject Array co
     const pred = predictReplacement('synth.noise', { args: [] }, ['not-named-args'], null)
     assert.deepEqual(pred.arguments.unknown, [])
 })
+
+test('transform ignores sparse searchOrder holes under Array.prototype pollution', () => {
+    const compiled = { plans: [{ chain: [
+        { op: '_scene.scene', temp: 0, args: { _ast: { type: 'Call', name: 'scene', args: [] } } },
+        { op: 'filter.blur', temp: 1, args: { amount: 0.5 } },
+    ] }] }
+    withOpsMap({}, () => {
+        registerOp('leaked.invert', { args: [] })
+        registerOp('filter.blur', { args: [{ name: 'amount', type: 'float', default: 0.5 }] })
+        const sparseOrder = new Array(1)
+        withArrayPrototypePollution({ 0: 'leaked' }, () => {
+            const res = replaceEffect(compiled, 1, 'invert', {}, { searchOrder: sparseOrder })
+            assert.equal(res.success, false)
+            assert.match(res.error, /not found/i)
+            const sceneRes = replaceEffect(compiled, 0, 'filter.blur', {}, { searchOrder: sparseOrder })
+            assert.equal(sceneRes.success, false)
+            assert.match(sceneRes.error, /builtin '_scene\.scene'/)
+        })
+    })
+})

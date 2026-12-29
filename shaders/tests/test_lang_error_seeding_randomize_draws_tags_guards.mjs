@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { formatDslError } from '../src/lang/error-formatter.js'
+import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
 import {
     compiledRecompileKey,
     partInstanceCount,
@@ -160,4 +160,84 @@ test('tags registerNamespace requires own description and validateTags skips spa
         sparseTags.length = 1
         assert.deepEqual(validateTags(sparseTags), { valid: true, invalidTags: [] })
     })
+})
+
+test('error-formatter accepts diagnostic.location { line, col } and ignores Array locations', () => {
+    const src = 'search synth\nscene(foo()).write(o0)'
+    const colErr = Object.assign(new SyntaxError('Unknown scene child'), {
+        diagnostic: { location: { line: 2, col: 7 } },
+    })
+    assert.equal(isDslSyntaxError(colErr), true)
+    const formatted = formatDslError(src, colErr, { contextLines: 0 })
+    assert.match(formatted, /--> line 2, column 7/)
+    assert.match(formatted, /\^-- error here/)
+
+    const arrayLocErr = Object.assign(new SyntaxError('Bad loc'), {
+        diagnostic: { location: Object.assign([], { line: 2, column: 7 }) },
+    })
+    assert.equal(isDslSyntaxError(arrayLocErr), false)
+    assert.equal(formatDslError(src, arrayLocErr), 'SyntaxError: Bad loc')
+})
+
+test('seeding compiledRecompileKey skips sparse scene/automation array holes and skips getEffect for _scene.scene', () => {
+    const getEffectCalls = []
+    withArrayPrototypePollution('0', { type: 'Oscillator', oscType: 0 }, () => {
+        const sparseArgs = []
+        sparseArgs.length = 1
+        const sparseAuto = []
+        sparseAuto.length = 1
+        const compiled = {
+            plans: [{
+                chain: [
+                    { op: '_scene.scene', args: { _ast: { type: 'Call', name: 'scene', args: sparseArgs } } },
+                    { op: 'filter.blur', args: { amount: { type: 'Oscillator', extra: sparseAuto }, weights: sparseAuto } },
+                ],
+            }],
+        }
+        const key = compiledRecompileKey(compiled, {
+            getEffect(op) {
+                getEffectCalls.push(op)
+                return null
+            },
+        })
+        assert.equal(typeof key, 'string')
+        assert.ok(!key.includes('oscType'), `unexpected prototype leak in recompile key: ${key}`)
+        assert.ok(!key.includes('"weights"'), `sparse arg array leaked as automation: ${key}`)
+    })
+    assert.deepEqual(getEffectCalls, ['filter.blur'])
+})
+
+test('randomize resolves random calls and modulo/division expressions inside Object literals deterministically', () => {
+    const objNode = {
+        type: 'Object',
+        properties: {
+            offset: {
+                type: 'Binary',
+                op: '+',
+                left: {
+                    type: 'Binary',
+                    op: '%',
+                    left: { type: 'Random', fn: 'randInt', args: [{ type: 'Number', value: 1 }, { type: 'Number', value: 10 }] },
+                    right: { type: 'Number', value: 4 },
+                },
+                right: {
+                    type: 'Binary',
+                    op: '/',
+                    left: { type: 'Number', value: 1 },
+                    right: { type: 'Number', value: 4 },
+                },
+            },
+            scale: { type: 'Random', fn: 'rand', args: [{ type: 'Number', value: 0 }, { type: 'Number', value: 1 }] },
+        },
+    }
+    assert.equal(containsRandom(objNode), true)
+    const a = resolveRandom(objNode, { seed: 42, key: 'cfg' })
+    const b = resolveRandom(objNode, { seed: 42, key: 'cfg' })
+    const c = resolveRandom(objNode, { seed: 99, key: 'cfg' })
+    assert.equal(a.type, 'Object')
+    assert.equal(a.properties.offset.type, 'Number')
+    assert.equal(a.properties.scale.type, 'Number')
+    assert.deepEqual(a, b)
+    assert.notDeepEqual(a, c)
+    assert.equal(containsRandom({ type: 'Object', properties: { x: { type: 'Number', value: 1 } } }), false)
 })

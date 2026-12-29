@@ -486,12 +486,26 @@ function isAutomationValue(value) {
     )
 }
 
+function hasOwnAutomation(arr) {
+    if (!Array.isArray(arr)) return false
+    for (let i = 0; i < arr.length; i++) {
+        if (Object.hasOwn(arr, i) && isAutomationValue(arr[i])) return true
+    }
+    return false
+}
+
 function normalizeAstValue(node, active = new Set()) {
     if (!node || typeof node !== 'object') return node
     if (active.has(node)) return '[Circular]'
     active.add(node)
     try {
-        if (Array.isArray(node)) return node.map(item => normalizeAstValue(item, active))
+        if (Array.isArray(node)) {
+            const out = []
+            for (let i = 0; i < node.length; i++) {
+                out.push(Object.hasOwn(node, i) ? normalizeAstValue(node[i], active) : null)
+            }
+            return out
+        }
         const out = {}
         for (const key of Object.keys(node).sort()) {
             if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
@@ -508,7 +522,13 @@ function normalizeAutomation(value, active = new Set()) {
     if (active.has(value)) return '[Circular]'
     active.add(value)
     try {
-        if (Array.isArray(value)) return value.map(item => normalizeAutomation(item, active))
+        if (Array.isArray(value)) {
+            const out = []
+            for (let i = 0; i < value.length; i++) {
+                out.push(Object.hasOwn(value, i) ? normalizeAutomation(value[i], active) : null)
+            }
+            return out
+        }
         const out = {}
         for (const key of Object.keys(value).sort()) {
             if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
@@ -540,14 +560,14 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     const val = args[key]
                     // A vector with a bound component is an automation binding too:
                     // a change to its binding needs a recompile, as a scalar's does.
-                    if (isAutomationValue(val) || (Array.isArray(val) && val.some(isAutomationValue))) {
+                    if (isAutomationValue(val) || hasOwnAutomation(val)) {
                         automations.push([key, normalizeAutomation(val)])
                     } else if (val && typeof val === 'object' && Object.hasOwn(val, 'type') && val.type === 'subchain' && Object.hasOwn(val, 'steps') && Array.isArray(val.steps)) {
                         subchains.push([key, summarizeSteps(val.steps, getEffect, active)])
                     }
                 }
                 const defines = []
-                if (typeof getEffect === 'function' && !step.builtin) {
+                if (typeof getEffect === 'function' && !step.builtin && !(typeof step.op === 'string' && step.op.startsWith('_'))) {
                     const namespace = step.namespace?.resolved ?? step.namespace?.name ?? step.namespace?.namespace ?? null
                     const effectDef = getEffect(step.op, namespace)
                     if (effectDef?.globals) {
