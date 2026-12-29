@@ -68,23 +68,58 @@ test('software-rendering.js tolerates throwing createCanvas and malformed debug 
     assert.equal(throwingReport.software, false)
 
     const RENDERER = 0x1F01
-    const malformedDebugExtReport = detectSoftwareRendering({
+    for (const badEnum of [undefined, Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5]) {
+        let reads = 0
+        const report = detectSoftwareRendering({
+            createCanvas: () => ({
+                getContext: () => ({
+                    RENDERER,
+                    getExtension(name) {
+                        if (name !== 'WEBGL_debug_renderer_info') return null
+                        return {
+                            get UNMASKED_RENDERER_WEBGL() {
+                                reads++
+                                return badEnum
+                            },
+                        }
+                    },
+                    getParameter(param) {
+                        return param === RENDERER ? 'ANGLE (Apple, Apple M4)' : null
+                    },
+                }),
+            }),
+        })
+        assert.equal(reads, 1)
+        assert.equal(report.webgl2, true)
+        assert.equal(report.renderer, 'ANGLE (Apple, Apple M4)')
+        assert.equal(report.software, false)
+    }
+
+    let validReads = 0
+    const UNMASKED = 0x9246
+    const validExtReport = detectSoftwareRendering({
         createCanvas: () => ({
             getContext: () => ({
                 RENDERER,
                 getExtension(name) {
-                    if (name === 'WEBGL_debug_renderer_info') return {}
-                    return null
+                    if (name !== 'WEBGL_debug_renderer_info') return null
+                    return Object.create({
+                        get UNMASKED_RENDERER_WEBGL() {
+                            validReads++
+                            return UNMASKED
+                        },
+                    })
                 },
                 getParameter(param) {
-                    return param === RENDERER ? 'ANGLE (Apple, Apple M4)' : null
+                    return param === UNMASKED ? 'ANGLE (Apple, Apple M4)' : null
                 },
             }),
         }),
     })
-    assert.equal(malformedDebugExtReport.webgl2, true)
-    assert.equal(malformedDebugExtReport.renderer, 'ANGLE (Apple, Apple M4)')
-    assert.equal(malformedDebugExtReport.software, false)
+    assert.equal(validReads, 1)
+    assert.equal(validExtReport.webgl2, true)
+    assert.equal(validExtReport.renderer, 'ANGLE (Apple, Apple M4)')
+    assert.equal(validExtReport.software, false)
 })
 
 test('draws.js pickIndex rejects unsafe integer lengths', () => {

@@ -81,8 +81,9 @@ function rendererName(gl) {
     if (!gl || typeof gl.getParameter !== 'function') return null
     try {
         const info = typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_debug_renderer_info') : null
-        const param = info && typeof info === 'object' && typeof info.UNMASKED_RENDERER_WEBGL === 'number'
-            ? info.UNMASKED_RENDERER_WEBGL
+        const unmasked = info && typeof info === 'object' ? info.UNMASKED_RENDERER_WEBGL : undefined
+        const param = Number.isInteger(unmasked) && unmasked >= 0
+            ? unmasked
             : gl.RENDERER
         return gl.getParameter(param) ?? null
     } catch {
