@@ -153,6 +153,25 @@ test('draws randColorFrom ignores prototype-inherited h/s/v options', () => {
     assert.equal(randColorFrom(42, inherited), randColorFrom(42, {}))
 })
 
+test('namespace registration stores the validated description', () => {
+    let reads = 0
+    const id = 'probeSnapshotNs'
+    try {
+        const record = registerNamespace(id, { get description() { return ++reads < 3 ? 'probe' : null } })
+        assert.equal(record.description, 'probe')
+        assert.equal(reads, 1)
+    } finally {
+        unregisterNamespace(id)
+    }
+})
+
+test('tag diagnostics retain the rejected value after a single read', () => {
+    let reads = 0
+    const tags = Object.defineProperty([], 0, { get() { return reads++ ? 'color' : 'unknown' } })
+    assert.deepEqual(validateTags(tags), { valid: false, invalidTags: ['unknown'] })
+    assert.equal(reads, 1)
+})
+
 test('tags registerNamespace requires own description and validateTags skips sparse holes', () => {
     const nsId = 'probeInheritedDescNs'
     try {

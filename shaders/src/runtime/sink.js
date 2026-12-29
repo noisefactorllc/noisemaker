@@ -70,6 +70,7 @@ export class SinkManager {
         }
 
         validateSink(sink)
+        if (this._closed) throw new Error('SinkManager is closed')
 
         if (this._registrationsBySink.has(sink) || this._pendingAdds.has(sink)) {
             throw new Error('Sink is already registered')

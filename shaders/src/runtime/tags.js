@@ -346,17 +346,18 @@ export function registerNamespace(id, descriptor) {
     if (descriptor === null || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
         throw new Error(`Invalid descriptor for namespace '${id}': must be an object`)
     }
-    if (!Object.hasOwn(descriptor, 'description') || typeof descriptor.description !== 'string' || descriptor.description.length === 0) {
+    const description = Object.hasOwn(descriptor, 'description') ? descriptor.description : undefined
+    if (typeof description !== 'string' || description.length === 0) {
         throw new Error(`Invalid descriptor for namespace '${id}': 'description' must be a non-empty string`)
     }
     const existing = _namespaces.get(id)
     if (existing) {
-        if (existing.description !== descriptor.description) {
+        if (existing.description !== description) {
             throw new Error(`Cannot re-register namespace '${id}' with a different description`)
         }
         return existing
     }
-    const frozen = Object.freeze({ id, description: descriptor.description })
+    const frozen = Object.freeze({ id, description })
     _namespaces.set(id, frozen)
     VALID_NAMESPACES.push(id)
     return frozen
@@ -394,7 +395,8 @@ export function validateTags(tags) {
     const invalidTags = []
     for (let i = 0; i < tags.length; i++) {
         if (!Object.hasOwn(tags, i)) continue
-        if (!isValidTag(tags[i])) invalidTags.push(tags[i])
+        const tag = tags[i]
+        if (!isValidTag(tag)) invalidTags.push(tag)
     }
     return {
         valid: invalidTags.length === 0,

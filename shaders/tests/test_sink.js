@@ -429,6 +429,17 @@ test('SinkManager isolates a failing deferRender lookup and checks the next sink
     assert.equal(reads, 1)
 })
 
+test('SinkManager rejects registration when validation closes the manager', () => {
+    const manager = new SinkManager()
+    const sink = {
+        get configure() { manager.close(); return () => {} },
+        submit() { return true },
+        close() {},
+    }
+    assert.throws(() => manager.add(sink), /SinkManager is closed/)
+    assert.equal(manager.stats.size, 0)
+})
+
 test('SinkManager.add rejects registration and closes sink if configure re-entrantly closes manager', () => {
     const manager = new SinkManager()
     manager.configure({ width: 16, height: 16 })

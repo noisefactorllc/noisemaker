@@ -19,6 +19,15 @@ import {
 } from '../src/runtime/tiling.js'
 import { directionToFaceUV } from '../src/renderer/cubeCamera.js'
 
+test('invert3 computes from the indexed entries it validated', () => {
+    const matrix = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    let reads = 0
+    Object.defineProperty(matrix[0], 0, { get() { return ++reads === 1 ? 1 : 3 } })
+    matrix[0][Symbol.iterator] = function* () { yield* [2, 0, 0] }
+    assert.equal(invert3(matrix)[0][0], 1)
+    assert.equal(reads, 1)
+})
+
 test('display-p3-conversion rejects sparse matrices with RangeError and zeroes decodePhotoRgba8 scratch canvas in finally', () => {
     assert.throws(() => invert3(new Array(3)), RangeError)
     assert.throws(() => invert3([[1, 0, 0], new Array(3), [0, 0, 1]]), RangeError)
@@ -78,6 +87,14 @@ test('display-p3-conversion rejects sparse matrices with RangeError and zeroes d
         assert.equal(created.length, 2)
         assert.equal(created[1].width, 0)
         assert.equal(created[1].height, 0)
+
+        const partial = {
+            width: 0,
+            set height(value) { if (value) throw new Error('resize failed') },
+        }
+        const resizeFailure = new FakeImage({ createElement: () => partial })
+        assert.throws(() => decodePhotoRgba8(resizeFailure, 4, 4, 'display-p3'), /resize failed/)
+        assert.equal(partial.width, 0)
     } finally {
         if (origHTMLImage === undefined) delete globalThis.HTMLImageElement
         else globalThis.HTMLImageElement = origHTMLImage

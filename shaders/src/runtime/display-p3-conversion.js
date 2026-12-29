@@ -96,17 +96,21 @@ export function invert3(m) {
     if (!Array.isArray(m) || m.length !== 3) {
         throw new RangeError('invert3 requires a 3x3 matrix of finite numbers')
     }
+    const entries = []
     for (let r = 0; r < 3; r++) {
-        if (!Object.hasOwn(m, r) || !Array.isArray(m[r]) || m[r].length !== 3) {
+        const row = Object.hasOwn(m, r) ? m[r] : undefined
+        if (!Array.isArray(row) || row.length !== 3) {
             throw new RangeError('invert3 requires a 3x3 matrix of finite numbers')
         }
         for (let c = 0; c < 3; c++) {
-            if (!Object.hasOwn(m[r], c) || typeof m[r][c] !== 'number' || !Number.isFinite(m[r][c])) {
+            const value = Object.hasOwn(row, c) ? row[c] : undefined
+            if (!Number.isFinite(value)) {
                 throw new RangeError('invert3 requires finite numeric entries')
             }
+            entries.push(value)
         }
     }
-    const [[a, b, c], [d, e, f], [g, h, i]] = m
+    const [a, b, c, d, e, f, g, h, i] = entries
     const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
     if (!Number.isFinite(det) || det === 0) {
         throw new RangeError('invert3 matrix is singular or non-finite')
@@ -479,9 +483,9 @@ export function decodePhotoRgba8(source, width, height, colorSpace) {
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return null
     if (typeof source.ownerDocument?.createElement !== 'function') return null
     const canvas = source.ownerDocument.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
     try {
+        canvas.width = width
+        canvas.height = height
         const context = canvas.getContext('2d', { colorSpace, willReadFrequently: true })
         if (!context || (colorSpace === 'display-p3' && context.getContextAttributes?.()?.colorSpace !== colorSpace)) return null
         context.drawImage(source, 0, 0, width, height)
