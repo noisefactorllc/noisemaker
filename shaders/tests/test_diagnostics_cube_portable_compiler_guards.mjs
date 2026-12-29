@@ -114,6 +114,19 @@ test('backend diagnostics reattach JSDoc blocks and enforce own/non-array/sparse
     assert.equal(diagFromArrayCtx.program, undefined)
 })
 
+test('cube projection uses the vector that passed validation', () => {
+    const values = [1, -2, 4]
+    const reads = [0, 0, 0]
+    const direction = []
+    for (const [index, value] of values.entries()) {
+        Object.defineProperty(direction, index, {
+            get() { return ++reads[index] === 1 ? value : NaN }
+        })
+    }
+    assert.deepEqual(directionToFaceUV(direction), directionToFaceUV(values))
+    assert.deepEqual(reads, [1, 1, 1])
+})
+
 test('cubeCamera directionToFaceUV rejects plain array-like objects, DataView, and BigInt views', () => {
     assert.throws(() => directionToFaceUV({ 0: 1, 1: 0, 2: 0, length: 3 }), RangeError)
     const dv = Object.assign(new DataView(new ArrayBuffer(12)), { length: 3, 0: 1, 1: 0, 2: 0 })

@@ -23,7 +23,7 @@ const cross = (a, b) => [
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ]
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const dot = (x, y, z, b) => x * b[0] + y * b[1] + z * b[2]
 const normalize = (v) => {
   const maxAbs = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]))
   if (maxAbs > 1e150) {
@@ -106,12 +106,12 @@ export function directionToFaceUV(dir) {
   }
   let best = 0, bestDot = -Infinity
   for (let face = 0; face < 6; face++) {
-    const d = dot(dir, CUBE_FACES[face].forward)
+    const d = dot(dx, dy, dz, CUBE_FACES[face].forward)
     if (d > bestDot) { bestDot = d; best = face }
   }
   const f = CUBE_FACES[best]
   const r = faceRight(best)
-  return { face: best, u: dot(dir, r) / bestDot, v: dot(dir, f.up) / bestDot }
+  return { face: best, u: dot(dx, dy, dz, r) / bestDot, v: dot(dx, dy, dz, f.up) / bestDot }
 }
 
 // Column-major [right | up | forward] for a mat3 uniform. The shader computes
