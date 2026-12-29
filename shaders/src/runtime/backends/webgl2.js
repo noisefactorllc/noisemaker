@@ -972,7 +972,7 @@ ${DISPLAY_P3_GLSL}
             // Check FBO status
             const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
             if (status !== gl.FRAMEBUFFER_COMPLETE) {
-                console.error(`FBO incomplete for texture ${id}: ${status}`)
+                throw new Error(`FBO incomplete for texture ${safeFormatString(id)}: ${status}`)
             }
 
             // Clear FBO to transparent black to initialize it
@@ -1775,11 +1775,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (!tex) throw new Error(`Texture ${safeFormatString(textureId)} not found`)
         const { handle, width, height, glFormat } = tex
 
+        const out = new Uint8Array(width * height * 4)
         const fbo = gl.createFramebuffer()
         if (fbo === null) {
             throw new Error(`Failed to create framebuffer for readPixels(${safeFormatString(textureId)})`)
         }
-        const out = new Uint8Array(width * height * 4)
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
@@ -2501,10 +2501,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
 
             // Clean up shaders
-            gl.deleteShader(vertShader)
+            const linkedVert = vertShader
             vertShader = null
-            gl.deleteShader(fragShader)
+            gl.deleteShader(linkedVert)
+            const linkedFrag = fragShader
             fragShader = null
+            gl.deleteShader(linkedFrag)
 
             // Extract uniforms and attribute locations
             const uniforms = this.extractUniforms(program)
@@ -2528,14 +2530,22 @@ ${MEDIA_DISPLAY_P3_GLSL}
             return compiledProgram
         } catch (error) {
             batch.failure ??= error
+            const release = (remove, handle) => {
+                if (!handle) return
+                try {
+                    remove.call(gl, handle)
+                } catch {
+                    // Preserve the build diagnostic and continue releasing the other handles.
+                }
+            }
             if (!batch.linking?.has(program)) {
-                if (fragShader) gl.deleteShader(fragShader)
-                if (vertShader) gl.deleteShader(vertShader)
-                if (program) gl.deleteProgram(program)
+                release(gl.deleteShader, fragShader)
+                release(gl.deleteShader, vertShader)
+                release(gl.deleteProgram, program)
             }
             if (Array.isArray(uniformBlocks)) {
                 for (const block of uniformBlocks) {
-                    if (block?.buffer) gl.deleteBuffer(block.buffer)
+                    release(gl.deleteBuffer, block?.buffer)
                 }
             }
             throw error

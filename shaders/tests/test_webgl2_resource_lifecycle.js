@@ -47,6 +47,7 @@ function createTrackingGL(options = {}) {
         onBindFramebuffer = null,
         onBindRenderbuffer = null,
         onFramebufferTexture2D = null,
+        onCheckFramebufferStatus = null,
         onDrawBuffers = null,
         onRenderbufferStorage = null,
         onFramebufferRenderbuffer = null,
@@ -113,7 +114,7 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'FRAMEBUFFER_COMPLETE') {
                 value = 0x8cd6
             } else if (prop === 'checkFramebufferStatus') {
-                value = () => 0x8cd6
+                value = onCheckFramebufferStatus ?? (() => gl.FRAMEBUFFER_COMPLETE)
             } else if (prop === 'getError') {
                 value = () => 0
             } else if (prop === 'getExtension') {
@@ -758,6 +759,21 @@ test('destroy frees mipmap FBOs and remaining fbos regardless of skipTextures', 
     assertAllReleased(live, doubleDeletes, 'mipmap + orphan FBOs + destroy(skipTextures)')
 })
 
+test('readPixels releases temporary resources when the output length is invalid', () => {
+    const { gl, live, doubleDeletes } = createTrackingGL()
+    const backend = new WebGL2Backend(gl, null)
+    backend.textures.set('oversized', { handle: {}, width: Number.MAX_SAFE_INTEGER, height: 1 })
+    let error
+    try {
+        backend.readPixels('oversized')
+    } catch (err) {
+        error = err
+    }
+    assert(error instanceof RangeError, 'expected invalid array length')
+    backend.textures.delete('oversized')
+    assertAllReleased(live, doubleDeletes, 'failed readback allocation')
+})
+
 test('readPixels deletes its temporary FBO even when gl.readPixels throws', () => {
     const { gl, live, counts, doubleDeletes } = createTrackingGL({ failReadPixels: true })
     const backend = new WebGL2Backend(gl, null)
@@ -1020,6 +1036,30 @@ test('updateTextureFromSource and _uploadDisplayP3 clean up staged resources and
         globalThis.HTMLImageElement = origImage
         globalThis.ImageBitmap = origBitmap
     }
+})
+
+test('an incomplete replacement framebuffer preserves the original render target', () => {
+    let incomplete = false
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onCheckFramebufferStatus: () => incomplete ? 0x8cdd : gl.FRAMEBUFFER_COMPLETE
+    })
+    const backend = new WebGL2Backend(gl, null)
+    const spec = { width: 4, height: 4, format: 'rgba8', usage: ['render'] }
+    const texture = backend.createTexture('rt', spec)
+    const fbo = backend.fbos.get('rt')
+    incomplete = true
+    let error
+    try {
+        backend.createTexture('rt', { ...spec, width: 8 })
+    } catch (err) {
+        error = err
+    }
+    assert(/FBO incomplete/.test(error?.message), 'expected incomplete framebuffer error')
+    assertEqual(backend.textures.get('rt').handle, texture, 'original texture')
+    assertEqual(backend.fbos.get('rt'), fbo, 'original framebuffer')
+    assert(live.textures.has(texture) && live.framebuffers.has(fbo), 'original render target is live')
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'incomplete replacement framebuffer')
 })
 
 test('createTexture, createTexture3D, createCubeTexture, createFBO, createMRTFBO, and ensureDepthBuffer clean up and preserve state on error', async () => {
@@ -1681,6 +1721,20 @@ test('init, probeColorBytesPerSample, createDefaultTexture, createFullscreenVAO,
         const res = failLinkBackend.createPresentProgram()
         assertEqual(res, null, '!LINK_STATUS must return null even if deleteProgram throws')
         assertAllReleased(liveFailLink, ddFailLink, '_linkPresentProgram !LINK_STATUS throwing deleteProgram')
+    }
+
+    for (const failLink of [true, false]) {
+        const { gl, live, doubleDeletes } = createTrackingGL({ failLink })
+        const backend = new WebGL2Backend(wrapGL(gl, {
+            deleteShader(shader) {
+                gl.deleteShader(shader)
+                throw new Error('mock shader deletion error')
+            }
+        }), null)
+        const error = await backend.compileProgram('cleanup', VALID_SPEC).catch(err => err)
+        if (failLink) assertEqual(error.code, 'ERR_SHADER_LINK', 'cleanup must preserve the link diagnostic')
+        else assertEqual(error.message, 'mock shader deletion error', 'cleanup propagates the first failure')
+        assertAllReleased(live, doubleDeletes, 'program build with throwing deleteShader')
     }
 
     // 5. compileShader: deletes shader if shaderSource throws and rejects null shader without double-delete on !COMPILE_STATUS.
