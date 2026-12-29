@@ -68,6 +68,10 @@ export function resolveTile(region, width, height) {
     return { x, y, width, height, fullWidth, fullHeight }
 }
 
+function validViewportSize(width, height) {
+    return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+}
+
 function matrixSet() {
     return { projection: mat4.create(), viewProjection: mat4.create(), inverseViewProjection: mat4.create() }
 }
@@ -228,9 +232,13 @@ export class ViewContext {
                 }
             }
         }
+        const { width, height } = view
+        if (!validViewportSize(width, height)) {
+            throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+        }
         this.camera = view.camera
-        this.width = view.width
-        this.height = view.height
+        this.width = width
+        this.height = height
         this.aspect = view.aspect
         this.tileRegion = view.tileRegion
         this.tile = view.tile
@@ -270,8 +278,7 @@ export class ViewContext {
     latch(width, height, tileRegion = null, camera = this.camera) {
         const activeCamera = camera ?? this.camera ?? new ProgramCamera()
         const state = programCameraState(activeCamera)
-        const validSize = typeof width === 'number' && typeof height === 'number' &&
-            Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+        const validSize = validViewportSize(width, height)
         const tile = resolveTile(tileRegion, width, height)
         const frameAspect = validSize ? width / height : 1
         const aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
@@ -409,7 +416,7 @@ export class ViewContext {
         const bottom = tile ? tile.y : 0
         const width = tile ? tile.width : this.width
         const height = tile ? tile.height : this.height
-        if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+        if (!validViewportSize(width, height)) {
             out[0] = 0
             out[1] = 0
             out[2] = 0

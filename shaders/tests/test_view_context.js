@@ -862,7 +862,12 @@ check('ViewContext.copyFrom validates before mutating receiver and latch normali
     const prevPos = [...vc.position]
     const prevView = Array.from(vc.viewMatrix)
 
+    const otherSize = new ViewContext().latch(300, 100)
     for (const badView of [
+        { ...otherSize, width: 0 },
+        { ...otherSize, height: -1 },
+        { ...otherSize, width: Infinity },
+        { ...otherSize, height: NaN },
         { _sets: {}, width: 999, height: 999, camera: null },
         { _sets: { webgl2: {}, webgpu: {} }, position: [1, 2, 3], target: [0, 0, 0], up: [0, 1, 0], viewMatrix: new Float32Array(16), width: 999 },
         { _sets: { webgl2: { perspective: { projection: new Float32Array(4) } } }, position: [1, 2, 3], target: [0, 0, 0], up: [0, 1, 0], viewMatrix: new Float32Array(16), width: 999 },
