@@ -252,6 +252,16 @@ for (const direction of [1, -1]) {
   }
 }
 
+// Adding the same offset to the field and threshold must not flatten smooth normals.
+{
+  const samples = [-1, 1, 1, 1, 1, 1, 1, 1]
+  const reference = marchingCubes(Float64Array.from(samples), 2, 2, 2, 0)
+  const shifted = marchingCubes(Float64Array.from(samples, n => 1 + n * 2 ** -40), 2, 2, 2, 1)
+  assert.notDeepStrictEqual(reference.normals.subarray(0, 3), reference.normals.subarray(3, 6))
+  assert.deepStrictEqual(shifted.positions, reference.positions)
+  assert.deepStrictEqual(shifted.normals, reference.normals)
+}
+
 // Reject NaN field length and preserve scale-invariant edge interpolation and gradients on huge finite fields (GAP-353)
 {
   assert.throws(

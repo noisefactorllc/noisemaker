@@ -424,11 +424,12 @@ function interpolateEdgeNormal(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes, 
   ) {
     const len = Math.hypot(interp[0], interp[1], interp[2])
     if (Number.isFinite(len)) {
-      if (len > 1e-10) {
+      // A small gradient on a large constant offset still has a direction.
+      // Only subnormal lengths need rescaling before division.
+      if (len >= 2 ** -1022) {
         return [interp[0] / len, interp[1] / len, interp[2] / len]
       }
       if (len === 0) return null
-      // Rescale tiny nonzero gradients just like overflowing ones.
     }
   }
   const sampleScale = maxFiniteStencilScale(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes)
