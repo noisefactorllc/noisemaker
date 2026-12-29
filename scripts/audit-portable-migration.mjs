@@ -1136,8 +1136,10 @@ export const ENTRY_SOURCES = Object.freeze(['runtime'])
  * An environment for git commands that must not see the caller's git state:
  * no GIT_* variable (GIT_DIR, GIT_INDEX_FILE, GIT_DIFF_OPTS and the others),
  * and no system, global or XDG configuration, ignore or attributes file.
- * The global configuration is an empty file in `home`, which must be an
- * empty directory: git for Windows cannot read the null device as one.
+ * The global configuration is a file in `home` (which must be an empty
+ * directory, since git for Windows cannot read the null device as one) that
+ * disables background auto-gc so temporary fixture repositories cannot race
+ * cleanup with a detached maintenance process.
  */
 export function isolatedGitEnv(home) {
     if (typeof home !== 'string' || !home.trim() || home.includes('\0')) {
@@ -1146,7 +1148,7 @@ export function isolatedGitEnv(home) {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
     const global = path.join(home, 'gitconfig')
     if (fs.readdirSync(home).length > 0) throw new Error(`isolatedGitEnv needs an empty directory, and ${home} is not empty`)
-    fs.writeFileSync(global, '', { flag: 'wx' })
+    fs.writeFileSync(global, '[gc]\n\tauto = 0\n\tautoDetach = false\n', { flag: 'wx' })
     return { ...env, GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: '1', HOME: home, XDG_CONFIG_HOME: home }
 }
 

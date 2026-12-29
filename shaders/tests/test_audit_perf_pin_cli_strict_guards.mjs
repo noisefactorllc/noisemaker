@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -380,4 +381,32 @@ test('audit-portable-migration.mjs validates compareCatalog awaiting, readPackag
     assert.throws(() => parseArgs(['--record', '--reference', '1.5.0\0bad']), /NUL/)
     assert.throws(() => parseArgs(['--record', '--effects', 'synth/noise\0bad', '--commit', 'a'.repeat(40)]), /NUL/)
     assert.throws(() => parseArgs(['--realms', '--versions', '1.5.0\0bad']), /NUL/)
+})
+
+test('isolatedGitEnv disables background auto-gc in its isolated gitconfig', t => {
+    const home = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'isolated-git-gc-'))
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+    const savedGitDir = process.env.GIT_DIR
+    try {
+        process.env.GIT_DIR = path.join(home, 'elsewhere.git')
+        const env = isolatedGitEnv(home)
+        assert.equal(env.GIT_DIR, undefined)
+        assert.equal(env.GIT_CONFIG_NOSYSTEM, '1')
+        assert.equal(env.HOME, home)
+        assert.equal(env.XDG_CONFIG_HOME, home)
+        assert.equal(env.GIT_CONFIG_GLOBAL, path.join(home, 'gitconfig'))
+        assert.equal(
+            fs.readFileSync(env.GIT_CONFIG_GLOBAL, 'utf8'),
+            '[gc]\n\tauto = 0\n\tautoDetach = false\n',
+        )
+        assert.throws(() => isolatedGitEnv(home), /needs an empty directory/)
+
+        const repo = path.join(home, 'repo')
+        execFileSync('git', ['init', '-q', '--initial-branch=2.x', '--template=', repo], { env })
+        assert.equal(execFileSync('git', ['config', '--get', 'gc.auto'], { cwd: repo, env, encoding: 'utf8' }).trim(), '0')
+        assert.equal(execFileSync('git', ['config', '--get', 'gc.autoDetach'], { cwd: repo, env, encoding: 'utf8' }).trim(), 'false')
+    } finally {
+        if (savedGitDir === undefined) delete process.env.GIT_DIR
+        else process.env.GIT_DIR = savedGitDir
+    }
 })
