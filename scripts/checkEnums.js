@@ -152,6 +152,7 @@ const RESERVED_JS_IDENTS = new Set([
   'interface', 'let', 'new', 'null', 'package', 'private', 'protected', 'public',
   'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try',
   'typeof', 'var', 'void', 'while', 'with', 'yield', '__proto__',
+  'eval', 'arguments', 'Object', // Strict bindings and the generated Object.freeze initializer.
 ])
 
 export function generateEnums(pyEnums) {

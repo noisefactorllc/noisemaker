@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { runInNewContext } from 'node:vm'
 
 import * as tiling from '../../scripts/check-w25-tiling.mjs'
 import { parseDiscreteIntArgs } from '../../scripts/check-w25-discrete-ints.mjs'
@@ -85,6 +86,19 @@ test('loop terms retain source lines across nested and line comments', () => {
             [6, 'raw-time-bitcast'],
         ])
     }
+})
+
+test('tiling validates pixel buffer types across realms', () => {
+    const { views, big, unsigned, bytes } = runInNewContext(`({
+        views: [1, 2].map(x => new DataView(Uint8Array.of(x).buffer)),
+        big: new BigInt64Array(0),
+        unsigned: new BigUint64Array(0),
+        bytes: Uint8Array.of(1, 0, 0, 255)
+    })`)
+    assert.throws(() => tiling.comparePixels(...views), TypeError)
+    assert.throws(() => tiling.comparePixels(big, big), TypeError)
+    assert.throws(() => tiling.comparePixels(unsigned, unsigned), TypeError)
+    assert.deepEqual(tiling.comparePixels(bytes, [2, 0, 0, 255]), { count: 1, max: 1 })
 })
 
 test('check-w25-tiling.mjs rejects NaN pixels in comparePixels and malformed --effects entries', () => {

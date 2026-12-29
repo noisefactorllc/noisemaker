@@ -12,6 +12,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { types } from 'node:util'
 
 import { readPortableCatalog } from './lib/portable-catalog.mjs'
 import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
@@ -280,7 +281,8 @@ export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
 }
 
 function isPixelBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+    return Array.isArray(value) || (types.isTypedArray(value) &&
+        !types.isBigInt64Array(value) && !types.isBigUint64Array(value))
 }
 
 export function comparePixels(a, b) {
