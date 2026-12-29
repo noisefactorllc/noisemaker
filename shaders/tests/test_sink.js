@@ -338,6 +338,30 @@ test('SinkManager terminal close forwards one loss descriptor to every sink', ()
     assert.deepEqual(received, [options, options])
 })
 
+test('a sink removed during a backlog probe cannot defer the frame', () => {
+    for (const phase of ['lookup', 'call', 'shutdown']) {
+        const manager = new SinkManager()
+        let probes = 0
+        let next = 0
+        const remove = manager.add({
+            configure() {}, submit() {}, close() {},
+            get deferRender() {
+                if (phase === 'lookup') remove()
+                return () => {
+                    probes++
+                    if (phase === 'shutdown') manager.close()
+                    else remove()
+                    return true
+                }
+            }
+        })
+        manager.add({ configure() {}, submit() {}, close() {}, deferRender() { next++; return false } })
+        assert.equal(manager.shouldDeferRender(), false, phase)
+        assert.equal(probes, phase === 'lookup' ? 0 : 1)
+        assert.equal(next, phase === 'shutdown' ? 0 : 1)
+    }
+})
+
 test('SinkManager defers rendering only when an active sink asks with true', () => {
     const manager = new SinkManager()
     let backlog = false
