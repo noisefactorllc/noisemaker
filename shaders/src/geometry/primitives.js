@@ -9,7 +9,9 @@ const strips = new Map([
 ])
 
 export function isTwoSidedMesh(node) {
-  return strips.has(node.meshType) || Boolean(node.meshParams && Object.hasOwn(node.meshParams, 'wireframe'))
+  if (strips.has(node.meshType)) return true
+  const params = node.meshParams
+  return Boolean(params && Object.hasOwn(params, 'wireframe'))
 }
 
 // The strip builders return triangle lists. Use the same texture packing
@@ -20,13 +22,14 @@ function triangleList(attributes) {
   return { geo: new Geometry({ ...attributes, indices }), vertexCount: attributes.vertexCount }
 }
 
-function trianglePositions(geo) {
-  if (typeof geo.deindex === 'function') return geo.deindex().positions
+function trianglePositions(geo, vertexCount) {
+  const deindex = geo.deindex
+  if (typeof deindex === 'function') return Reflect.apply(deindex, geo, []).positions
   // Loaded slots expose an immutable generation through their packer.
-  const { texWidth, texHeight } = meshTextureSize(geo.vertexCount)
-  const { positionData } = packLoadedMesh(geo, geo.vertexCount, texWidth, texHeight)
-  const positions = new Float32Array(geo.vertexCount * 3)
-  for (let i = 0; i < geo.vertexCount; i++) {
+  const { texWidth, texHeight } = meshTextureSize(vertexCount)
+  const { positionData } = packLoadedMesh(geo, vertexCount, texWidth, texHeight)
+  const positions = new Float32Array(vertexCount * 3)
+  for (let i = 0; i < vertexCount; i++) {
     if (positionData[i * 4 + 3] !== 1) throw new RangeError('Loaded wireframe contains an invalid vertex')
     for (let k = 0; k < 3; k++) positions[i * 3 + k] = positionData[i * 4 + k]
   }
@@ -52,6 +55,7 @@ export function createMeshGeometry(meshType, meshParams) {
   const build = strips.get(meshType)
   if (build) return triangleList(build(meshParams))
   let geo
+  let loadedCount
   switch (meshType) {
     case 'sphere': geo = createSphere(meshParams); break
     case 'box': geo = createBox(meshParams); break
@@ -66,7 +70,8 @@ export function createMeshGeometry(meshType, meshParams) {
       if (!meshParams || typeof meshParams !== 'object' || Array.isArray(meshParams)) {
         throw new TypeError('Loaded mesh requires a resolved geometry descriptor object')
       }
-      if (!Object.hasOwn(meshParams, 'vertexCount') || typeof meshParams.vertexCount !== 'number' || !Number.isSafeInteger(meshParams.vertexCount) || meshParams.vertexCount < 1) {
+      loadedCount = Object.hasOwn(meshParams, 'vertexCount') ? meshParams.vertexCount : undefined
+      if (!Number.isSafeInteger(loadedCount) || loadedCount < 1) {
         throw new RangeError('Loaded mesh requires a positive safe integer vertexCount')
       }
       geo = meshParams
@@ -74,11 +79,11 @@ export function createMeshGeometry(meshType, meshParams) {
     default: return null
   }
   if (meshParams && Object.hasOwn(meshParams, 'wireframe')) {
-    const attributes = buildWireframeEdgesGeometry({ positions: trianglePositions(geo), width: meshParams.wireframe })
+    const attributes = buildWireframeEdgesGeometry({ positions: trianglePositions(geo, loadedCount), width: meshParams.wireframe })
     if (!attributes.vertexCount) throw new RangeError('wireframe() requires at least one non-degenerate edge')
     return triangleList(attributes)
   }
-  const vertexCount = meshType === 'loaded' ? geo.vertexCount : geo.indices.length
+  const vertexCount = loadedCount ?? geo.indices.length
   return { geo, vertexCount }
 }
 

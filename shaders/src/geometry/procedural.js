@@ -1,4 +1,5 @@
-import { Geometry } from './geometry.js'
+import { Geometry, isNumericArray } from './geometry.js'
+import { numericViewLength } from '../scene/linalg.js'
 
 // Standard marching cubes edge table (Paul Bourke)
 // For each of the 256 cube configurations, a 12-bit number indicating which edges are intersected.
@@ -484,14 +485,11 @@ function formatDiagnosticArg(value) {
  * @returns {Geometry} The extracted triangle mesh
  */
 export function marchingCubes(field, xRes, yRes, zRes, threshold) {
-  if (
-    field == null ||
-    typeof field !== 'object' ||
-    typeof field.length !== 'number' ||
-    field instanceof DataView ||
-    field instanceof BigInt64Array ||
-    field instanceof BigUint64Array
-  ) {
+  const isView = ArrayBuffer.isView(field)
+  const length = isView
+    ? numericViewLength(field)
+    : field !== null && typeof field === 'object' && Object.hasOwn(field, 'length') ? field.length : undefined
+  if (typeof length !== 'number' || (isView && !isNumericArray(field))) {
     throw new TypeError('marchingCubes field must be a numeric array-like scalar buffer')
   }
   if (
@@ -504,18 +502,23 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
     )
   }
   const expectedLength = xRes * yRes * zRes
-  if (!Number.isSafeInteger(expectedLength) || !Number.isFinite(field.length) || field.length < expectedLength) {
-    throw new RangeError(`marchingCubes field length ${field.length} is smaller than required ${expectedLength} (${xRes}x${yRes}x${zRes})`)
+  if (!Number.isSafeInteger(expectedLength) || !Number.isSafeInteger(length) || length < expectedLength) {
+    throw new RangeError(`marchingCubes field length ${length} is smaller than required ${expectedLength} (${xRes}x${yRes}x${zRes})`)
   }
   if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
     throw new RangeError(`marchingCubes threshold must be a finite number, got ${formatDiagnosticArg(threshold)}`)
   }
-  if (!ArrayBuffer.isView(field)) {
+  if (!isView) {
+    // Gradients and adjacent cells must use the same samples as the threshold test.
+    const samples = []
     for (let i = 0; i < expectedLength; i++) {
-      if (!Object.hasOwn(field, i) || typeof field[i] !== 'number') {
+      const value = Object.hasOwn(field, i) ? field[i] : undefined
+      if (typeof value !== 'number') {
         throw new TypeError(`marchingCubes field[${i}] must be a number`)
       }
+      samples.push(value)
     }
+    field = samples
   }
 
   const positions = []

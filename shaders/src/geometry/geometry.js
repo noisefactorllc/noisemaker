@@ -7,6 +7,10 @@
  * one packing entry point.
  */
 
+import { numericViewLength } from '../scene/linalg.js'
+
+const typedArrayTag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get
+
 /**
  * Texel grid dimensions for a de-indexed vertex count.
  * Mesh textures store one vertex per texel in a square-ish 2D grid.
@@ -26,40 +30,54 @@ export function meshTextureSize(vertexCount) {
   return { texWidth, texHeight }
 }
 
+function assertTextureSize(texWidth, texHeight) {
+  if (!Number.isSafeInteger(texWidth) || texWidth <= 0 ||
+      !Number.isSafeInteger(texHeight) || texHeight <= 0 ||
+      !Number.isSafeInteger(texWidth * texHeight * 4)) {
+    throw new RangeError('Mesh texture dimensions must be positive finite integers')
+  }
+}
+
+function attributeLength(values) {
+  return Array.isArray(values) ? values.length : numericViewLength(values)
+}
+
 // A loaded generation must be drawn in full, including when rebuilding its wireframe.
 export function packLoadedMesh(geometry, count, width, height) {
-  if (!count || count % 3) throw new RangeError('Mesh must contain complete triangles')
+  assertTextureSize(width, height)
+  if (!Number.isSafeInteger(count) || count < 1 || count % 3) throw new RangeError('Mesh must contain complete triangles')
   if (count > width * height) throw new RangeError('Mesh exceeds the loaded mesh slot capacity')
   const packed = geometry.toPackedTextures(width, height)
   // The backend uploads the full RGBA grid, including padding after the final triangle.
   const length = width * height * 4
-  if (packed?.vertexCount !== count || packed.positionData?.length !== length ||
-      packed.normalData?.length !== length || packed.uvData?.length !== length) {
+  const vertexCount = ownProp(packed, 'vertexCount')
+  const positionData = ownProp(packed, 'positionData')
+  const normalData = ownProp(packed, 'normalData')
+  const uvData = ownProp(packed, 'uvData')
+  if (vertexCount !== count || attributeLength(positionData) !== length ||
+      attributeLength(normalData) !== length || attributeLength(uvData) !== length) {
     throw new Error('Incomplete mesh packing')
   }
-  return packed
+  return { vertexCount, positionData, normalData, uvData }
 }
 
-function isNumericArray(value) {
-  return Array.isArray(value) || (
-    ArrayBuffer.isView(value) &&
-    !(value instanceof DataView) &&
-    !(value instanceof BigInt64Array) &&
-    !(value instanceof BigUint64Array)
-  )
+export function isNumericArray(value) {
+  if (Array.isArray(value)) return true
+  const tag = typedArrayTag.call(value)
+  return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
 }
 
 function copyFloat32FromArray(input) {
   const out = new Float32Array(input.length)
-  for (let i = 0; i < input.length; i++) {
+  for (let i = 0; i < out.length; i++) {
     out[i] = Object.hasOwn(input, i) ? input[i] : Number.NaN
   }
   return out
 }
 
 function copyIndices(input) {
-  const out = new Uint32Array(input.length)
-  for (let i = 0; i < input.length; i++) {
+  const out = new Uint32Array(attributeLength(input))
+  for (let i = 0; i < out.length; i++) {
     const index = Object.hasOwn(input, i) ? input[i] : undefined
     // Keep invalid references out of bounds instead of wrapping to a real vertex.
     out[i] = Number.isInteger(index) && index >= 0 && index <= 0xffffffff ? index : 0xffffffff
@@ -72,7 +90,7 @@ function toFloat32Attribute(input, label) {
   if (!isNumericArray(input)) {
     throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
   }
-  if (input instanceof Float32Array) return input
+  if (typedArrayTag.call(input) === 'Float32Array') return input
   return Array.isArray(input) ? copyFloat32FromArray(input) : new Float32Array(input)
 }
 
@@ -81,21 +99,19 @@ function toUint32Attribute(input, label) {
   if (!isNumericArray(input)) {
     throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
   }
-  if (input instanceof Uint32Array) return input
-  if (input instanceof Uint16Array || input instanceof Uint8Array) return new Uint32Array(input)
+  const tag = typedArrayTag.call(input)
+  if (tag === 'Uint32Array') return input
+  if (tag === 'Uint16Array' || tag === 'Uint8Array') return new Uint32Array(input)
   return copyIndices(input)
 }
 
 function padFloat32Attribute(input, expectedLength, label) {
   if (input === undefined || input === null) return new Float32Array(expectedLength)
-  if (!isNumericArray(input)) {
-    throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
+  if (ArrayBuffer.isView(input) && isNumericArray(input) && numericViewLength(input) === 0) {
+    return new Float32Array(expectedLength)
   }
-  if (!input.length) return new Float32Array(expectedLength)
-  const src = input instanceof Float32Array
-    ? input
-    : (Array.isArray(input) ? copyFloat32FromArray(input) : new Float32Array(input))
-  if (src.length >= expectedLength) return src
+  const src = toFloat32Attribute(input, label)
+  if (numericViewLength(src) >= expectedLength) return src
   const padded = new Float32Array(expectedLength)
   padded.set(src)
   return padded
@@ -125,18 +141,18 @@ export class Geometry {
     const uvs = ownProp(attrs, 'uvs')
     const indices = ownProp(attrs, 'indices')
     this.positions = toFloat32Attribute(positions, 'positions')
-    const vertexCount = Math.floor(this.positions.length / 3)
+    const vertexCount = Math.floor(numericViewLength(this.positions) / 3)
     this.normals = padFloat32Attribute(normals, vertexCount * 3, 'normals')
     this.uvs = padFloat32Attribute(uvs, vertexCount * 2, 'uvs')
     this.indices = toUint32Attribute(indices, 'indices')
   }
 
   get vertexCount() {
-    return Math.floor(this.positions.length / 3)
+    return Math.floor(numericViewLength(this.positions) / 3)
   }
 
   get triangleCount() {
-    return Math.floor(this.indices.length / 3)
+    return Math.floor(numericViewLength(this.indices) / 3)
   }
 
   /**
@@ -152,8 +168,10 @@ export class Geometry {
    */
   deindex() {
     const { positions, normals, uvs, indices } = this
-    const vertexCount = indices.length
-    const sourceVertexCount = Math.floor(positions.length / 3)
+    const vertexCount = numericViewLength(indices)
+    const sourceVertexCount = Math.floor(numericViewLength(positions) / 3)
+    const normalLength = numericViewLength(normals)
+    const uvLength = numericViewLength(uvs)
     const expandedPos = new Float32Array(vertexCount * 3)
     const expandedNorm = new Float32Array(vertexCount * 3)
     const expandedUv = new Float32Array(vertexCount * 2)
@@ -166,12 +184,12 @@ export class Geometry {
       expandedPos[i * 3] = positions[p3]
       expandedPos[i * 3 + 1] = positions[p3 + 1]
       expandedPos[i * 3 + 2] = positions[p3 + 2]
-      if (p3 + 2 < normals.length) {
+      if (p3 + 2 < normalLength) {
         expandedNorm[i * 3] = normals[p3]
         expandedNorm[i * 3 + 1] = normals[p3 + 1]
         expandedNorm[i * 3 + 2] = normals[p3 + 2]
       }
-      if (p2 + 1 < uvs.length) {
+      if (p2 + 1 < uvLength) {
         expandedUv[i * 2] = uvs[p2]
         expandedUv[i * 2 + 1] = uvs[p2 + 1]
       }
@@ -201,11 +219,7 @@ export class Geometry {
    * }}
    */
   toPackedTextures(texWidth, texHeight) {
-    if (!Number.isSafeInteger(texWidth) || texWidth <= 0 ||
-        !Number.isSafeInteger(texHeight) || texHeight <= 0 ||
-        !Number.isSafeInteger(texWidth * texHeight * 4)) {
-      throw new RangeError('Mesh texture dimensions must be positive finite integers')
-    }
+    assertTextureSize(texWidth, texHeight)
     const { positions, normals, uvs, vertexCount } = this.deindex()
     const pixelCount = texWidth * texHeight
 

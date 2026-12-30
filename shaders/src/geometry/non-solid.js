@@ -1,5 +1,6 @@
 import { buildGeometryPathFrames } from '../scene/path-frame.js'
 import { Geometry } from './geometry.js'
+import { numericViewLength } from '../scene/linalg.js'
 
 const Y = [0, 1, 0]
 const Z = [0, 0, 1]
@@ -11,6 +12,14 @@ function dimension(value, fallback) {
 
 function ownElement(values, index) {
   return values != null && Object.hasOwn(values, index) ? values[index] : undefined
+}
+
+function sourceLength(values) {
+  if (values === undefined) return 0
+  if (values === null) throw new TypeError('Expected an array of coordinates')
+  const length = ArrayBuffer.isView(values) ? numericViewLength(values) : ownElement(values, 'length')
+  if (!Number.isSafeInteger(length) || length < 0) throw new RangeError('Expected a finite array length')
+  return length
 }
 
 function pointAt(values, offset) {
@@ -73,7 +82,9 @@ function stripMesh(sections, segments) {
   }
 }
 
-export function buildBillboardQuad({ width, height } = {}) {
+export function buildBillboardQuad(options = {}) {
+  const width = ownElement(options, 'width')
+  const height = ownElement(options, 'height')
   const half = dimension(width, 1) / 2
   const h = dimension(height, 1)
   const mesh = stripMesh(2, 1)
@@ -82,16 +93,26 @@ export function buildBillboardQuad({ width, height } = {}) {
   return mesh.finish()
 }
 
-export function buildLineStripGeometry({ points, width, closed } = {}) {
-  return buildRibbonGeometry({ points, width, closed })
+export function buildLineStripGeometry(options = {}) {
+  return buildRibbonGeometry({
+    points: ownElement(options, 'points'),
+    width: ownElement(options, 'width'),
+    closed: ownElement(options, 'closed')
+  })
 }
 
 // Widths are full local-space widths at the original point indices.
 // Twist is the total angle in radians along the centerline.
-export function buildRibbonGeometry({ points = [], width, widths, closed = false, twist = 0 } = {}) {
+export function buildRibbonGeometry(options = {}) {
+  const points = ownElement(options, 'points')
+  const width = ownElement(options, 'width')
+  const widths = ownElement(options, 'widths')
+  const closed = ownElement(options, 'closed')
+  const twist = ownElement(options, 'twist')
   const path = []
   const base = dimension(width, 1)
-  for (let i = 0; i < points.length; i++) {
+  const length = sourceLength(points)
+  for (let i = 0; i < length; i++) {
     const point = pointAt(ownElement(points, i), 0)
     if (path.length && same(path[path.length - 1].point, point)) continue
     path.push({ point, width: dimension(ownElement(widths, i), base) })
@@ -114,10 +135,13 @@ export function buildRibbonGeometry({ points = [], width, widths, closed = false
 
 // Share an edge across triangles even when the source split the vertices
 // for different face normals or texture coordinates.
-export function buildWireframeEdgesGeometry({ positions = [], width } = {}) {
-  if (positions.length % 9 !== 0) throw new RangeError('Expected de-indexed XYZ triangles')
+export function buildWireframeEdgesGeometry(options = {}) {
+  const positions = ownElement(options, 'positions')
+  const width = ownElement(options, 'width')
+  const length = sourceLength(positions)
+  if (length % 9 !== 0) throw new RangeError('Expected de-indexed XYZ triangles')
   const edges = new Map()
-  for (let i = 0; i < positions.length; i += 9) {
+  for (let i = 0; i < length; i += 9) {
     const triangle = [pointAt(positions, i), pointAt(positions, i + 3), pointAt(positions, i + 6)]
     const keys = triangle.map(point => point.join(','))
     for (let j = 0; j < 3; j++) {

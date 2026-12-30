@@ -60,6 +60,10 @@ const NORMALIZE_DIVISOR = {
 }
 const NORMALIZE_SIGNED = { 5120: true, 5122: true }
 
+const arrayBufferLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
+
 /**
  * Normalize a binary buffer entry into `{ buffer, byteOffset, byteLength }`,
  * or `null` when absent. Rejects non-buffer objects so callers cannot pass a
@@ -69,13 +73,17 @@ function normalizeBuffer(chunk, index) {
   if (chunk === null || chunk === undefined) {
     return null
   }
-  if (chunk instanceof ArrayBuffer) {
-    return { buffer: chunk, byteOffset: 0, byteLength: chunk.byteLength }
-  }
   if (ArrayBuffer.isView(chunk)) {
-    return { buffer: chunk.buffer, byteOffset: chunk.byteOffset, byteLength: chunk.byteLength }
+    const prototype = typedArrayTag.call(chunk) === undefined ? DataView.prototype : typedArrayPrototype
+    const read = key => Object.getOwnPropertyDescriptor(prototype, key).get.call(chunk)
+    return { buffer: read('buffer'), byteOffset: read('byteOffset'), byteLength: read('byteLength') }
   }
-  throw new TypeError(`glTF buffer ${index} must be an ArrayBuffer or ArrayBufferView`)
+  try {
+    return { buffer: chunk, byteOffset: 0, byteLength: arrayBufferLength.call(chunk) }
+  } catch {
+    const label = index === undefined ? 'GLB data' : `glTF buffer ${index}`
+    throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`)
+  }
 }
 
 /**
@@ -97,20 +105,14 @@ export function parseGLTF(json, buffers) {
  * @returns {{ meshes: Array, toGeometries: function }}
  */
 export function parseGLB(data) {
-  if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) {
-    throw new TypeError('GLB data must be an ArrayBuffer or ArrayBufferView')
-  }
-  const buffer = data instanceof ArrayBuffer
-    ? data
-    : (data.buffer.byteLength === data.byteLength
-      ? data.buffer
-      : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
-
-  if (buffer.byteLength < 12) {
-    throw new Error(`GLB header truncated: expected at least 12 bytes, got ${buffer.byteLength}`)
+  const range = normalizeBuffer(data)
+  if (!range) throw new TypeError('GLB data must be an ArrayBuffer or ArrayBufferView')
+  const { buffer, byteOffset, byteLength } = range
+  if (byteLength < 12) {
+    throw new Error(`GLB header truncated: expected at least 12 bytes, got ${byteLength}`)
   }
 
-  const headerView = new DataView(buffer)
+  const headerView = new DataView(buffer, byteOffset, byteLength)
 
   // 12-byte header
   const magic = headerView.getUint32(0, true)
@@ -122,7 +124,7 @@ export function parseGLB(data) {
     throw new Error(`Unsupported glTF version: ${version}`)
   }
   // A view may include trailing bytes beyond the last GLB chunk.
-  const end = Math.min(headerView.getUint32(8, true), buffer.byteLength)
+  const end = Math.min(headerView.getUint32(8, true), byteLength)
 
   // Parse chunks
   let offset = 12
@@ -144,11 +146,11 @@ export function parseGLB(data) {
 
     if (chunkType === 0x4E4F534A) {
       if (offset !== 12) throw new Error('GLB JSON chunk must be first and unique')
-      const jsonBytes = new Uint8Array(buffer, chunkDataOffset, chunkLength)
+      const jsonBytes = new Uint8Array(buffer, byteOffset + chunkDataOffset, chunkLength)
       jsonChunk = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(jsonBytes))
     } else if (chunkType === 0x004E4942) {
       if (binChunk !== null) throw new Error('GLB duplicate BIN chunk')
-      binChunk = buffer.slice(chunkDataOffset, chunkDataOffset + chunkLength)
+      binChunk = new Uint8Array(buffer, byteOffset + chunkDataOffset, chunkLength).slice()
     }
 
     offset = chunkDataOffset + chunkLength
@@ -199,7 +201,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     throw new TypeError('glTF JSON must be a non-null plain object')
   }
   const normalizedBuffers = []
-  for (let i = 0; i < bufferChunks.length; i++) {
+  for (let i = 0, end = bufferChunks.length; i < end; i++) {
     normalizedBuffers.push(Object.hasOwn(bufferChunks, i) ? normalizeBuffer(bufferChunks[i], i) : null)
   }
   const accessors = ownProp(jsonChunk, 'accessors')
@@ -236,9 +238,10 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     // "When bufferView is undefined, the accessor MUST be initialized with
     // zeros" (glTF 2.0 5.1.1). Sparse accessors then substitute into that
     // base; we do not read sparse, so the zeros stand.
+    const decoded = raw => ({ raw, componentType, accessorType, normalized: ownProp(accessor, 'normalized') })
     const bufferViewIdx = ownProp(accessor, 'bufferView')
     if (bufferViewIdx === undefined) {
-      return new TypedArrayCtor(accessorCount * numComponents)
+      return decoded(new TypedArrayCtor(accessorCount * numComponents))
     }
 
     const bufferView = getArrayElement(bufferViews, bufferViewIdx)
@@ -305,7 +308,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         return new TypedArrayCtor(binChunk.buffer, absOffset, length)
       }
       const byteLen = length * TypedArrayCtor.BYTES_PER_ELEMENT
-      return new TypedArrayCtor(binChunk.buffer.slice(absOffset, absOffset + byteLen), 0, length)
+      return new TypedArrayCtor(new Uint8Array(binChunk.buffer, absOffset, byteLen).slice().buffer)
     }
 
     if (isStrided) {
@@ -316,10 +319,10 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         const src = readSlice(srcOffset, numComponents)
         result.set(src, i * numComponents)
       }
-      return result
+      return decoded(result)
     }
 
-    return readSlice(baseByteOffset, count)
+    return decoded(readSlice(baseByteOffset, count))
   }
 
   /**
@@ -333,10 +336,8 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
    * attribute rather than only for uvs.
    */
   function readAttributeAsFloat(accessorIndex, attribute, expectedType) {
-    const raw = readAccessor(accessorIndex, attribute, expectedType)
-    const accessor = getArrayElement(accessors, accessorIndex)
-    const componentType = ownProp(accessor, 'componentType')
-    const divisor = ownProp(accessor, 'normalized') && Object.hasOwn(NORMALIZE_DIVISOR, componentType)
+    const { raw, componentType, normalized } = readAccessor(accessorIndex, attribute, expectedType)
+    const divisor = normalized && Object.hasOwn(NORMALIZE_DIVISOR, componentType)
       ? NORMALIZE_DIVISOR[componentType]
       : 0
     if (!divisor) return new Float32Array(raw)
@@ -356,12 +357,12 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   const rawMeshes = ownProp(jsonChunk, 'meshes')
 
   if (Array.isArray(rawMeshes)) {
-    for (let m = 0; m < rawMeshes.length; m++) {
+    for (let m = 0, end = rawMeshes.length; m < end; m++) {
       if (!Object.hasOwn(rawMeshes, m)) continue
       const mesh = rawMeshes[m]
       const primitives = ownProp(mesh, 'primitives')
       if (!Array.isArray(primitives)) continue
-      for (let p = 0; p < primitives.length; p++) {
+      for (let p = 0, end = primitives.length; p < end; p++) {
         if (!Object.hasOwn(primitives, p)) continue
         const primitive = primitives[p]
         if (!isRecord(primitive)) continue
@@ -396,9 +397,8 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         // Indices (optional but common)
         const indicesIdx = ownProp(primitive, 'indices')
         if (indicesIdx !== undefined) {
-          const rawIndices = readAccessor(indicesIdx)
-          const accessor = getArrayElement(accessors, indicesIdx)
-          if (ownProp(accessor, 'type') !== 'SCALAR' || ownProp(accessor, 'normalized') ||
+          const { raw: rawIndices, accessorType, normalized } = readAccessor(indicesIdx)
+          if (accessorType !== 'SCALAR' || normalized ||
               !(rawIndices instanceof Uint8Array || rawIndices instanceof Uint16Array || rawIndices instanceof Uint32Array)) {
             throw new Error('glTF indices must use an unnormalized unsigned SCALAR accessor')
           }
@@ -422,8 +422,9 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         const normals = mesh.normals || generateNormals(positions, indices)
         // glTF puts the image origin at the upper left. Surface textures
         // and generated UVs use the lower left. Keep the parsed mesh intact.
-        const uvs = mesh.uvs ? mesh.uvs.slice() : generateUVs(positions)
-        if (mesh.uvs) {
+        const sourceUVs = mesh.uvs
+        const uvs = sourceUVs ? sourceUVs.slice() : generateUVs(positions)
+        if (sourceUVs) {
           for (let i = 1; i < uvs.length; i += 2) uvs[i] = 1 - uvs[i]
         }
 
