@@ -2089,10 +2089,11 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             continue
         }
         if (literal && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
-            if (direct && ownProp(node, 'name') === 'map') {
-                const mapped = resolvedReturnMap(node)
-                if (!mapped) return null
-                properties[key] = visibleLets === null ? { ...mapped, _varRef: ownProp(node, '_varRef') } : mapped
+            const name = ownProp(node, 'name')
+            if (direct && (name === 'map' || name === 'colorMix')) {
+                const call = name === 'map' ? resolvedReturnMap(node) : resolvedReturnColorMix(node)
+                if (!call) return null
+                properties[key] = visibleLets === null ? { ...call, _varRef: ownProp(node, '_varRef') } : call
                 continue
             }
             const call = resolvedReturnNumericCall(node, direct)
@@ -2203,6 +2204,21 @@ function resolvedReturnNumericCall(resolved, allowSignal = false) {
 
 function resolvedReturnVector(resolved) {
     return resolvedReturnNumericCall(resolved, false)
+}
+
+function resolvedReturnColorMix(resolved) {
+    const args = denseArray(ownProp(resolved, 'args'))
+    if (args.length !== 3 || ownProp(resolved, 'kwargs')
+        || !arrayEvery(args, arg => !ownProp(arg, '_varRef'))) return null
+    const amount = ownProp(args[2], 'value')
+    if (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount)) return null
+    for (let i = 0; i < 2; i++) {
+        const value = returnColorComponents(ownProp(args[i], 'value'))
+        if (ownProp(args[i], 'type') !== 'Color' || !value) return null
+        args[i] = { type: 'Color', value }
+    }
+    args[2] = { type: 'Number', value: amount }
+    return { type: 'Call', name: 'colorMix', args }
 }
 
 function resolvedReturnMap(resolved) {

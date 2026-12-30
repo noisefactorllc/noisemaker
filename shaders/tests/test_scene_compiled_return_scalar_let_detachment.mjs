@@ -1110,3 +1110,75 @@ describe('numeric array leaves in nested return literals', () => {
         }
     })
 })
+
+describe('positional colorMix aliases in direct object returns', () => {
+    for (const [scope, body] of [
+        ['compiled', 'RETURN'],
+        ['branch', 'if (true) { RETURN }'],
+        ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'],
+        ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('retains the colorMix call in ' + scope + ' returns', () => {
+            const statement = 'return /* root */ {/* mix */ tint: v, weight: w /* end */}'
+            const program = compile('search synth\nlet v = colorMix(#0080ff80, #112233, 0.25)\nlet w = 2\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            const read = source => {
+                const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(active.diagnostics, [])
+                const { tint, weight } = findReturnPlan(active).value.properties
+                assert.equal(tint.type, 'Call')
+                assert.equal(tint.name, 'colorMix')
+                assert.deepEqual(tint.args.map(arg => arg.type), ['Color', 'Color', 'Number'])
+                assert.equal(weight.type, 'Number')
+                return [tint.args[0].value[3], tint.args[1].value[0], tint.args[2].value, weight.value]
+            }
+            const live = unparse(program)
+            assert.deepEqual(read(live.replace('0.25', '0.5')), [128 / 255, 17 / 255, 0.5, 2])
+            const keep = name => unparse({ ...program, vars: program.vars.filter(variable => variable.name === name) })
+            assert.deepEqual(read(keep('w').replace('w = 2', 'w = 4')), [128 / 255, 17 / 255, 0.25, 4])
+            assert.deepEqual(read(keep('v').replace('0.25', '0.75')), [128 / 255, 17 / 255, 0.75, 2])
+            const saved = unparse({ ...program, vars: [] })
+            assert.deepEqual(read(saved), [128 / 255, 17 / 255, 0.25, 2])
+            for (const marker of ['/* root */', '/* mix */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+            if (scope === 'compiled') {
+                const clone = structuredClone(program)
+                const copy = unparse({ ...clone, vars: [], plans: clone.plans.map(plan => ({ ...plan, source: undefined })) })
+                assert.deepEqual(read(copy), read(saved))
+            }
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+            assert.equal(unparse(reopened), saved)
+            assert.equal(unparse(program), live)
+        })
+    }
+
+    it('requires agreement per property across shared uses', () => {
+        const save = literal => {
+            const program = compile('search synth\nlet v = colorMix(#000, #fff, 0.25)\nlet w = 3\n' +
+                'part p { if (true) { return {tint: v, weight: w} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = colorMix(#000, #fff, ' + literal + ')\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save('0.25'), /tint: colorMix\(#000000, #ffffff, 0\.25\), weight: 3/)
+        assert.match(save('0.5'), /tint: v, weight: 3/)
+    })
+
+    it('leaves nonliteral, local and unsupported mixes alone', () => {
+        for (const body of [
+            'let v = colorMix(#000, #fff, amount: 0.5)\nreturn {tint: v}',
+            'let v = colorMix(#000, #fff, 0.5, "hsl")\nreturn {tint: v}',
+            'let t = 0.5\nlet v = colorMix(#000, #fff, t)\nreturn {tint: v}',
+            'let a = #000\nlet v = colorMix(a, #fff, 0.5)\nreturn {tint: v}',
+            'let v = colorMix(#000, #fff, 0.5)\nreturn {outer: {tint: v}}',
+            'let v = 0\nmaybe(1) { let v = colorMix(#000, #fff, 0.5)\nreturn {tint: v} }'
+        ]) {
+            const program = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /tint: v\b/)
+        }
+    })
+})
