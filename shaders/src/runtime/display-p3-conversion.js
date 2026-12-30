@@ -49,12 +49,64 @@ const GAMMA = 2.4
 
 export { DECODE_EDGE, GAMMA, LINEAR_SLOPE, OFFSET, SCALE }
 
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (proto === null || typeof proto !== 'object') return false
+    let parent
+    try {
+        parent = Object.getPrototypeOf(proto)
+    } catch {
+        return false
+    }
+    if (parent !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    if (!ctorDesc || !Object.hasOwn(ctorDesc, 'value') || typeof ctorDesc.value !== 'function') return false
+    return Object.hasOwn(proto, 'hasOwnProperty') && Object.hasOwn(proto, 'isPrototypeOf')
+}
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function readObjectProperty(target, key) {
+    if (!isRecord(target)) return undefined
+    let current = target
+    let depth = 0
+    const seen = new Set()
+    while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
+        seen.add(current)
+        if (Object.hasOwn(current, key)) return Reflect.get(current, key, target)
+        try {
+            current = Object.getPrototypeOf(current)
+        } catch {
+            return undefined
+        }
+        depth += 1
+    }
+    return undefined
+}
+
+function appendOwnArrayItem(arr, value) {
+    Object.defineProperty(arr, arr.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
 function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
 }
 
@@ -107,10 +159,18 @@ export function invert3(m) {
             if (!Number.isFinite(value)) {
                 throw new RangeError('invert3 requires finite numeric entries')
             }
-            entries.push(value)
+            appendOwnArrayItem(entries, value)
         }
     }
-    const [a, b, c, d, e, f, g, h, i] = entries
+    const a = entries[0]
+    const b = entries[1]
+    const c = entries[2]
+    const d = entries[3]
+    const e = entries[4]
+    const f = entries[5]
+    const g = entries[6]
+    const h = entries[7]
+    const i = entries[8]
     const minor = (x, y, z, w, canScale) => {
         const left = x * y
         const right = z * w
@@ -118,29 +178,33 @@ export function invert3(m) {
             // Scale before the products underflow, using the smaller factor to avoid overflow.
             const scale = 2 ** 1023
             const product = (u, v) => Math.abs(u) < Math.abs(v) ? (u * scale) * v : u * (v * scale)
-            return [product(x, y) - product(z, w), scale]
+            return { value: product(x, y) - product(z, w), scale }
         }
-        return [left - right, 1]
+        return { value: left - right, scale: 1 }
     }
     const term = (factor, x, y, z, w) => {
-        const [value, scale] = minor(x, y, z, w, Math.abs(factor) > 1)
-        return (factor / scale) * value
+        const mRes = minor(x, y, z, w, Math.abs(factor) > 1)
+        return (factor / mRes.scale) * mRes.value
     }
     const det = term(a, e, i, f, h) - term(b, d, i, f, g) + term(c, d, h, e, g)
     if (!Number.isFinite(det) || det === 0) {
         throw new RangeError('invert3 matrix is singular or non-finite')
     }
     const entry = (x, y, z, w) => {
-        const [value, scale] = minor(x, y, z, w, Math.abs(det) < 1)
-        return value / (det * scale)
+        const mRes = minor(x, y, z, w, Math.abs(det) < 1)
+        return mRes.value / (det * mRes.scale)
     }
     const inv = [
         [entry(e, i, f, h), entry(c, h, b, i), entry(b, f, c, e)],
         [entry(f, g, d, i), entry(a, i, c, g), entry(c, d, a, f)],
         [entry(d, h, e, g), entry(b, g, a, h), entry(a, e, b, d)]
     ]
-    if (!inv.every(row => row.every(Number.isFinite))) {
-        throw new RangeError('invert3 produced non-finite inverse entries')
+    for (let r = 0; r < 3; r++) {
+        for (let col = 0; col < 3; col++) {
+            if (!Number.isFinite(inv[r][col])) {
+                throw new RangeError('invert3 produced non-finite inverse entries')
+            }
+        }
     }
     return inv
 }
@@ -156,6 +220,9 @@ const clamp01 = v => Math.min(1, Math.max(0, v))
 const OVERFLOW_SCALE_THRESHOLD = 1e100
 
 const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayAt = typedArrayProto.at
+const typedArraySet = typedArrayProto.set
+const typedArraySubarray = typedArrayProto.subarray
 
 function readColorVec(vec, minLen, fnName) {
     const tag = ArrayBuffer.isView(vec) ? Reflect.get(typedArrayProto, Symbol.toStringTag, vec) : undefined
@@ -164,47 +231,79 @@ function readColorVec(vec, minLen, fnName) {
     if (!(length >= minLen)) {
         throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
     }
-    const channels = new Array(minLen)
+    const channels = []
     for (let i = 0; i < minLen; i++) {
-        const value = Object.hasOwn(vec, i) ? vec[i] : undefined
+        let value
+        if (numeric) {
+            try {
+                value = typedArrayAt.call(vec, i)
+            } catch {
+                throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
+            }
+        } else {
+            value = Object.hasOwn(vec, i) ? vec[i] : undefined
+        }
         if (typeof value !== 'number') {
             throw new TypeError(`${fnName} requires numeric color channels`)
         }
         if (!Number.isFinite(value)) throw new RangeError(`${fnName} requires finite color channels`)
-        channels[i] = value
+        appendOwnArrayItem(channels, value)
     }
     return channels
 }
 
 function convertScaledRgb(matrix, rgb, alpha = 1, premultiply = false) {
-    const straight = rgb.map(c => c / alpha)
+    const s0 = rgb[0] / alpha
+    const s1 = rgb[1] / alpha
+    const s2 = rgb[2] / alpha
     const factor = premultiply ? alpha : 1
-    if (straight.every(c => Math.abs(c) < OVERFLOW_SCALE_THRESHOLD)) {
-        const linear = straight.map(decodeSrgb)
-        return matrix.map(row => encodeSrgb(dot3(row, linear)) * factor)
+    if (Math.abs(s0) < OVERFLOW_SCALE_THRESHOLD &&
+        Math.abs(s1) < OVERFLOW_SCALE_THRESHOLD &&
+        Math.abs(s2) < OVERFLOW_SCALE_THRESHOLD) {
+        const linear = [decodeSrgb(s0), decodeSrgb(s1), decodeSrgb(s2)]
+        return [
+            encodeSrgb(dot3(matrix[0], linear)) * factor,
+            encodeSrgb(dot3(matrix[1], linear)) * factor,
+            encodeSrgb(dot3(matrix[2], linear)) * factor,
+        ]
     }
 
     // Normalize each row using only its contributing channels. A huge blue
     // component has zero weight in the red and green rows of both matrices.
-    return matrix.map(row => {
-        const channels = rgb.map((c, i) => row[i] === 0 ? 0 : c)
-        const peak = Math.max(...channels.map(Math.abs))
+    const out = []
+    for (let r = 0; r < 3; r++) {
+        const row = matrix[r]
+        const c0 = row[0] === 0 ? 0 : rgb[0]
+        const c1 = row[1] === 0 ? 0 : rgb[1]
+        const c2 = row[2] === 0 ? 0 : rgb[2]
+        const peak = Math.max(Math.abs(c0), Math.abs(c1), Math.abs(c2))
+        let result
         if (peak / alpha < OVERFLOW_SCALE_THRESHOLD) {
-            return encodeSrgb(dot3(row, channels.map(c => decodeSrgb(c / alpha)))) * factor
+            result = encodeSrgb(dot3(row, [decodeSrgb(c0 / alpha), decodeSrgb(c1 / alpha), decodeSrgb(c2 / alpha)])) * factor
+        } else {
+            // Factor out the peak before the power curve. Cancel alpha before
+            // dividing so subnormal alpha never overflows premultiplied RGB.
+            const scaled = [
+                Math.sign(c0) * (((Math.abs(c0) + OFFSET * alpha) / peak) ** GAMMA),
+                Math.sign(c1) * (((Math.abs(c1) + OFFSET * alpha) / peak) ** GAMMA),
+                Math.sign(c2) * (((Math.abs(c2) + OFFSET * alpha) / peak) ** GAMMA),
+            ]
+            const w = dot3(row, scaled)
+            if (w === 0) {
+                result = 0
+            } else {
+                const magnitude = peak * Math.abs(w) ** (1 / GAMMA)
+                result = Math.sign(w) * (premultiply ? magnitude - OFFSET * alpha : magnitude / alpha - OFFSET)
+            }
         }
-        // Factor out the peak before the power curve. Cancel alpha before
-        // dividing so subnormal alpha never overflows premultiplied RGB.
-        const scaled = channels.map(c =>
-            Math.sign(c) * (((Math.abs(c) + OFFSET * alpha) / peak) ** GAMMA))
-        const w = dot3(row, scaled)
-        if (w === 0) return 0
-        const magnitude = peak * Math.abs(w) ** (1 / GAMMA)
-        return Math.sign(w) * (premultiply ? magnitude - OFFSET * alpha : magnitude / alpha - OFFSET)
-    })
+        appendOwnArrayItem(out, result)
+    }
+    return out
 }
 
 function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
-    return convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb, alpha, premultiply).map(clamp01)
+    const converted = convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb, alpha, premultiply)
+    return [clamp01(converted[0]), clamp01(converted[1]), clamp01(converted[2])]
 }
 
 /**
@@ -215,15 +314,23 @@ function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
  * @returns {number[]} Premultiplied Display P3
  */
 export function presentDisplayP3(rgba, options = {}) {
-    const [r, g, b, a] = readColorVec(rgba, 4, 'presentDisplayP3')
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const vec = readColorVec(rgba, 4, 'presentDisplayP3')
+    const r = vec[0]
+    const g = vec[1]
+    const b = vec[2]
+    const a = vec[3]
+    const opts = isRecord(options) ? options : {}
     const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
     const clampToSrgb = rawClamp === undefined ? true : rawClamp
     const alpha = clamp01(a)
     const first = clampToSrgb ? clamp01 : c => c
     const rawRgb = [first(r), first(g), first(b)]
-    if (alpha <= 0) return [...convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb).map(clamp01), 0]
-    return [...convertPremultipliedToDisplayP3(rawRgb, alpha, true), alpha]
+    if (alpha <= 0) {
+        const shown = convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb)
+        return [clamp01(shown[0]), clamp01(shown[1]), clamp01(shown[2]), 0]
+    }
+    const conv = convertPremultipliedToDisplayP3(rawRgb, alpha, true)
+    return [conv[0], conv[1], conv[2], alpha]
 }
 
 /**
@@ -361,8 +468,12 @@ fn nmPresentDisplayP3Extended(c: vec4<f32>) -> vec4<f32> {
  * @returns {number[]} Display P3 RGBA in the requested alpha mode, 0 to 1
  */
 export function exportDisplayP3(rgba, options = {}) {
-    const [r, g, b, a] = readColorVec(rgba, 4, 'exportDisplayP3')
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const vec = readColorVec(rgba, 4, 'exportDisplayP3')
+    const r = vec[0]
+    const g = vec[1]
+    const b = vec[2]
+    const a = vec[3]
+    const opts = isRecord(options) ? options : {}
     const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
     const clampToSrgb = rawClamp === undefined ? true : rawClamp
     const rawAlphaMode = Object.hasOwn(opts, 'alphaMode') ? opts.alphaMode : undefined
@@ -374,14 +485,15 @@ export function exportDisplayP3(rgba, options = {}) {
     const first = clampToSrgb ? clamp01 : c => c
     const rawRgb = [first(r), first(g), first(b)]
     if (alpha <= 0) {
-        const shown = convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb).map(clamp01)
-        return [...shown, alphaMode === 'opaque' ? 1 : 0]
+        const shown = convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb)
+        return [clamp01(shown[0]), clamp01(shown[1]), clamp01(shown[2]), alphaMode === 'opaque' ? 1 : 0]
     }
     if (alphaMode === 'straight') {
-        return [...convertPremultipliedToDisplayP3(rawRgb, alpha, false), alpha]
+        const straight = convertPremultipliedToDisplayP3(rawRgb, alpha, false)
+        return [straight[0], straight[1], straight[2], alpha]
     }
     const premultiplied = convertPremultipliedToDisplayP3(rawRgb, alpha, true)
-    return [...premultiplied, alphaMode === 'opaque' ? 1 : alpha]
+    return [premultiplied[0], premultiplied[1], premultiplied[2], alphaMode === 'opaque' ? 1 : alpha]
 }
 
 /**
@@ -483,9 +595,15 @@ fn nmDisplayP3ToSrgb(p3: vec3<f32>) -> vec3<f32> {
  */
 export function decodesInDisplayP3(source, context2d) {
     if (typeof VideoFrame === 'function' && source instanceof VideoFrame) return false
-    if (context2d && context2d.canvas === source) {
+    if (isRecord(context2d)) {
         try {
-            return context2d.getContextAttributes?.()?.colorSpace === 'display-p3'
+            if (readObjectProperty(context2d, 'canvas') === source) {
+                const getContextAttributes = readObjectProperty(context2d, 'getContextAttributes')
+                const attrs = typeof getContextAttributes === 'function'
+                    ? Reflect.apply(getContextAttributes, context2d, [])
+                    : null
+                return readObjectProperty(attrs, 'colorSpace') === 'display-p3'
+            }
         } catch {
             return false
         }
@@ -502,8 +620,8 @@ export function isCanvasSource(source) {
 export function decodePhotoRgba8(source, width, height, colorSpace) {
     if (typeof HTMLImageElement !== 'function' || !(source instanceof HTMLImageElement)) return null
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return null
-    const owner = source.ownerDocument
-    const createElement = owner?.createElement
+    const owner = readObjectProperty(source, 'ownerDocument')
+    const createElement = readObjectProperty(owner, 'createElement')
     if (typeof createElement !== 'function') return null
     const canvas = Reflect.apply(createElement, owner, ['canvas'])
     try {
@@ -545,7 +663,7 @@ export function rgba8UploadBytes(pixels, width, height, flipY) {
     const flipped = new Uint8Array(requiredBytes)
     for (let row = 0; row < height; row++) {
         const from = (height - 1 - row) * rowBytes
-        flipped.set(bytes.subarray(from, from + rowBytes), row * rowBytes)
+        typedArraySet.call(flipped, typedArraySubarray.call(bytes, from, from + rowBytes), row * rowBytes)
     }
     return flipped
 }
