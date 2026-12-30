@@ -18,6 +18,8 @@ const SET_ADD = Set.prototype.add
 const SET_DELETE = Set.prototype.delete
 const SET_VALUES = Set.prototype.values
 const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
 
 function formatValue(value) {
     if (typeof value === 'string') return value
@@ -566,10 +568,10 @@ function stepReader(allowArrays = false) {
     return (obj, key) => {
         if (!obj || typeof obj !== 'object' || ArrayBuffer.isView(obj)) return undefined
         if (!allowArrays && (Array.isArray(obj) || (typeof key !== 'string' && typeof key !== 'symbol'))) return undefined
-        let fields = values.get(obj)
+        let fields = WEAK_MAP_GET.call(values, obj)
         if (!fields) {
             fields = new Map()
-            values.set(obj, fields)
+            WEAK_MAP_SET.call(values, obj, fields)
         }
         if (!MAP_HAS.call(fields, key)) MAP_SET.call(fields, key, Object.hasOwn(obj, key) ? obj[key] : undefined)
         return MAP_GET.call(fields, key)
