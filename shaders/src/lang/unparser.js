@@ -2251,6 +2251,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
             }
             case 'Read':
             case 'Read3D':
+                if (edit?.readerSkip !== undefined && el._skip?.type === 'Ident'
+                    && !safeSetHas(ownProp(options, 'visibleLets'), el._skip.name)) {
+                    el = editedSurfaceNode(el, { _skip: edit.readerSkip })
+                }
                 return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
             case 'MaybeTail':
                 return `maybe(${expr(el.probability)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
@@ -2409,7 +2413,8 @@ function editedSurfaceNode(source, override) {
 function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPlans = null, planChains = null) {
     const entriesByCall = new Map()
     const recordStep = (step, stepIndex, inStructured) => {
-        const source = step.sourceCall ?? (Object.hasOwn(overrides, stepIndex) && isSurfaceStep(step) ? step.source : null)
+        const boundSkip = (step.op === '_read' || step.op === '_read3d') && ownProp(step.sourceArgValues, '_skip') !== undefined
+        const source = step.sourceCall ?? ((boundSkip || Object.hasOwn(overrides, stepIndex)) && isSurfaceStep(step) ? step.source : null)
         if (!source) return
         let list = MAP_GET.call(entriesByCall, source)
         if (!list) {
@@ -2439,6 +2444,16 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
 
     MAP_FOR_EACH.call(entriesByCall, (entries, sourceCall) => {
+        // A shared part may use the common resolved flag, never an override
+        // from just one of its instances.
+        let readerSkip
+        if ((sourceCall.type === 'Read' || sourceCall.type === 'Read3D') && sourceCall._skip?.type === 'Ident') {
+            const value = ownProp(entries[0].step.args, '_skip') === true
+            if (arrayEvery(entries, e => (ownProp(e.step.args, '_skip') === true) === value)) {
+                readerSkip = value
+                MAP_SET.call(editsByCall, sourceCall, { readerSkip })
+            }
+        }
         if (entries.length !== 1) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
@@ -2450,7 +2465,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (safeMapGet(ownProp(options, 'sourceCallEdits'), sourceCall)?.surfaceNode) return
             const override = snapshotStepOverride(ownProp(overrides, idx))
             const surfaceNode = override && editedSurfaceNode(sourceCall, override)
-            if (surfaceNode) MAP_SET.call(editsByCall, sourceCall, { surfaceNode })
+            if (surfaceNode) MAP_SET.call(editsByCall, sourceCall, { surfaceNode, readerSkip })
             return
         }
 
