@@ -14,6 +14,21 @@
 
 const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
+function safeArrayLength(arr) {
+    const length = arr.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function writeOwnUniform(uniforms, name, value) {
+    if (Object.hasOwn(uniforms, name)) {
+        uniforms[name] = value
+    } else {
+        Object.defineProperty(uniforms, name, {
+            value, writable: true, enumerable: true, configurable: true
+        })
+    }
+}
+
 function passUniforms(pass) {
     if (!pass || typeof pass !== 'object' || Array.isArray(pass) || !Object.hasOwn(pass, 'uniforms')) return null
     const { uniforms } = pass
@@ -36,7 +51,7 @@ export function writeUniformAliases(pass, paramName, uniformName, value, options
     return writeAliases(pass, uniforms, paramName, uniformName, value, options)
 }
 
-function writeAliases(pass, uniforms, paramName, uniformName, value, options, edits) {
+function writeAliases(pass, uniforms, paramName, uniformName, value, options, edits, valueLength) {
     const aliases = Object.hasOwn(pass, 'uniformAliases') ? pass.uniformAliases : undefined
     if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return false
     const hasParam = typeof paramName === 'string' && paramName.length > 0
@@ -46,6 +61,9 @@ function writeAliases(pass, uniforms, paramName, uniformName, value, options, ed
     const componentsOnly = hasOptions && Object.hasOwn(options, 'componentsOnly') && options.componentsOnly === true
     const skip = hasOptions && Object.hasOwn(options, 'shouldSkip') ? options.shouldSkip : null
     const shouldSkip = typeof skip === 'function' ? skip : null
+    const isArrayValue = Array.isArray(value)
+    let resolvedLength = valueLength
+    let arraySnapshot = null
     let wrote = false
     for (const shaderName of Object.keys(aliases)) {
         if (UNSAFE_ALIAS_KEYS.has(shaderName) || !Object.hasOwn(aliases, shaderName)) continue
@@ -56,21 +74,27 @@ function writeAliases(pass, uniforms, paramName, uniformName, value, options, ed
             const currentValue = Object.hasOwn(uniforms, shaderName) ? uniforms[shaderName] : undefined
             if (shouldSkip(currentValue)) continue
         }
+        if (isArrayValue && resolvedLength === undefined) {
+            resolvedLength = safeArrayLength(value)
+        }
         if (componentsOnly) {
+            if (!isArrayValue || resolvedLength < 0) continue
             edits ??= Object.create(null)
-            wrote = updateComponents(uniforms, shaderName, value, edits) || wrote
+            wrote = updateComponents(uniforms, shaderName, value, edits, resolvedLength) || wrote
             continue
         }
-        const next = Array.isArray(value)
-            ? Array.from({ length: value.length }, (_, i) => (Object.hasOwn(value, i) ? value[i] : undefined))
-            : value
-        if (Object.hasOwn(uniforms, shaderName)) {
-            uniforms[shaderName] = next
-        } else {
-            Object.defineProperty(uniforms, shaderName, {
-                value: next, writable: true, enumerable: true, configurable: true
-            })
+        let next = value
+        if (isArrayValue) {
+            if (resolvedLength < 0) continue
+            if (arraySnapshot === null) {
+                arraySnapshot = new Array(resolvedLength)
+                for (let i = 0; i < resolvedLength; i++) {
+                    arraySnapshot[i] = Object.hasOwn(value, i) ? value[i] : undefined
+                }
+            }
+            next = arraySnapshot.slice()
         }
+        writeOwnUniform(uniforms, shaderName, next)
         wrote = true
     }
     return wrote
@@ -78,34 +102,44 @@ function writeAliases(pass, uniforms, paramName, uniformName, value, options, ed
 
 // The editor can hold just a variable name where the compiled uniform has
 // the full descriptor. Only numbers on both sides are live component edits.
-function updateComponents(uniforms, name, value, edits) {
-    if (!Object.hasOwn(uniforms, name)) return false
+function updateComponents(uniforms, name, value, edits, valueLength) {
+    if (valueLength < 0 || !Object.hasOwn(uniforms, name)) return false
     const current = uniforms[name]
-    if (!Array.isArray(current) || !Array.isArray(value) || current.length !== value.length) return false
-    let next
-    for (let i = 0; i < current.length; i++) {
-        if (!Object.hasOwn(current, i)) continue
-        if (!Object.hasOwn(edits, i) && !Object.hasOwn(value, i)) continue
-        const previous = current[i]
+    if (!Array.isArray(current)) return false
+    const currentLength = safeArrayLength(current)
+    if (currentLength !== valueLength) return false
+    const snapshot = new Array(currentLength)
+    for (let i = 0; i < currentLength; i++) {
+        snapshot[i] = Object.hasOwn(current, i) ? current[i] : undefined
+    }
+    let changed = false
+    for (let i = 0; i < currentLength; i++) {
+        const previous = snapshot[i]
         if (typeof previous !== 'number') continue
         // Read each edit lazily so bound slots stay untouched across aliases.
-        if (!Object.hasOwn(edits, i)) edits[i] = value[i]
+        if (!Object.hasOwn(edits, i)) {
+            if (!Object.hasOwn(value, i)) continue
+            edits[i] = value[i]
+        }
         const component = edits[i]
         if (!Number.isFinite(component) || previous === component) continue
-        next ??= Array.from({ length: current.length }, (_, j) => (Object.hasOwn(current, j) ? current[j] : undefined))
-        next[i] = component
+        snapshot[i] = component
+        changed = true
     }
-    if (next) uniforms[name] = next
-    return Boolean(next)
+    if (!changed) return false
+    writeOwnUniform(uniforms, name, snapshot)
+    return true
 }
 
 export function writeBoundVectorComponents(pass, paramName, uniformName, value) {
     if (!Array.isArray(value)) return
     const uniforms = passUniforms(pass)
     if (!uniforms) return
+    const valueLength = safeArrayLength(value)
+    if (valueLength < 0) return
     const edits = Object.create(null)
     if (typeof uniformName === 'string' && uniformName && !UNSAFE_ALIAS_KEYS.has(uniformName)) {
-        updateComponents(uniforms, uniformName, value, edits)
+        updateComponents(uniforms, uniformName, value, edits, valueLength)
     }
-    writeAliases(pass, uniforms, paramName, uniformName, value, { componentsOnly: true }, edits)
+    writeAliases(pass, uniforms, paramName, uniformName, value, { componentsOnly: true }, edits, valueLength)
 }

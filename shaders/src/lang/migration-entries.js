@@ -259,14 +259,50 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-function entryList(entries) {
+function safeArrayLength(arr) {
+    const length = arr.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function snapshotEntries(entries, { needParam = false, needSplit = false, needSplitParam = false } = {}) {
     if (!Array.isArray(entries)) return []
+    const length = safeArrayLength(entries)
     const out = []
-    const length = entries.length
     for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(entries, i)) continue
         const entry = entries[i]
-        if (isRecord(entry)) out.push(entry)
+        if (!isRecord(entry)) continue
+        const kind = ownProp(entry, 'kind')
+        if (kind === 'renameEffect' || kind === 'mergeEffect') {
+            const snap = Object.create(null)
+            snap.kind = kind
+            snap.from = ownProp(entry, 'from')
+            snap.to = ownProp(entry, 'to')
+            out.push(snap)
+        } else if (needParam && kind === 'renameParam') {
+            const snap = Object.create(null)
+            snap.kind = kind
+            snap.op = ownProp(entry, 'op')
+            snap.from = ownProp(entry, 'from')
+            snap.to = ownProp(entry, 'to')
+            out.push(snap)
+        } else if (needParam && kind === 'rule') {
+            const snap = Object.create(null)
+            snap.kind = kind
+            snap.revision = ownProp(entry, 'revision')
+            snap.name = ownProp(entry, 'name')
+            out.push(snap)
+        } else if (needSplit && (kind === 'splitParam' || kind === 'splitEffect')) {
+            const snap = Object.create(null)
+            snap.kind = kind
+            snap.fromOp = ownProp(entry, 'fromOp')
+            snap.toOp = ownProp(entry, 'toOp')
+            if (needSplitParam && kind === 'splitParam') {
+                snap.toParam = ownProp(entry, 'toParam')
+                snap.fromParam = ownProp(entry, 'fromParam')
+            }
+            out.push(snap)
+        }
     }
     return out
 }
@@ -281,16 +317,20 @@ export function isValidMigrationRevision(revision) {
  * @returns {number}
  */
 export function revisionOf(entries) {
-    return entryList(entries).reduce((max, e) => {
-        const rev = ownProp(e, 'revision')
-        return isValidMigrationRevision(rev) ? Math.max(max, rev) : max
-    }, 0)
+    if (!Array.isArray(entries)) return 0
+    const length = safeArrayLength(entries)
+    let max = 0
+    for (let i = 0; i < length; i++) {
+        if (!Object.hasOwn(entries, i)) continue
+        const entry = entries[i]
+        if (!isRecord(entry)) continue
+        const rev = ownProp(entry, 'revision')
+        if (isValidMigrationRevision(rev) && rev > max) max = rev
+    }
+    return max
 }
 
-const renamesEffect = e => {
-    const kind = ownProp(e, 'kind')
-    return kind === 'renameEffect' || kind === 'mergeEffect'
-}
+const renamesEffect = e => e.kind === 'renameEffect' || e.kind === 'mergeEffect'
 
 // The one entry that leads to `name`, or null. Where two entries lead to one
 // name, as two effects merged into one, the name is its own first name.
@@ -313,7 +353,7 @@ function onlyFromList(list, test) {
  * @returns {string}
  */
 export function drawKeyEffectName(op, entries = MIGRATION_ENTRIES) {
-    return opChainFromList(op, entryList(entries)).at(-1)
+    return opChainFromList(op, snapshotEntries(entries)).at(-1)
 }
 
 function drawKeyParamNameFromList(op, param, list) {
@@ -321,13 +361,13 @@ function drawKeyParamNameFromList(op, param, list) {
     let name = param
     const seen = new Set([name])
     for (;;) {
-        const entry = onlyFromList(list, e => ownProp(e, 'kind') === 'renameParam' && ops.has(ownProp(e, 'op')) && ownProp(e, 'to') === name)
+        const entry = onlyFromList(list, e => e.kind === 'renameParam' && ops.has(e.op) && e.to === name)
         // A unit conversion cannot be a parameter alias. It still draws
         // under the saved input's name when its rule is present.
-        let from = ownProp(entry, 'from')
+        let from = entry ? entry.from : undefined
         if (typeof from !== 'string' || !from) from = undefined
         if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && TILE_TURN_OPS.some(tileOp => ops.has(tileOp)) &&
-            onlyFromList(list, e => ownProp(e, 'kind') === 'rule' && ownProp(e, 'revision') === 12 && ownProp(e, 'name') === 'collectionInputs')) {
+            onlyFromList(list, e => e.kind === 'rule' && e.revision === 12 && e.name === 'collectionInputs')) {
             from = TILE_TURN_INPUTS[name]
         }
         if (!from || seen.has(from)) return name
@@ -345,7 +385,7 @@ function drawKeyParamNameFromList(op, param, list) {
  * @returns {string}
  */
 export function drawKeyParamName(op, param, entries = MIGRATION_ENTRIES) {
-    return drawKeyParamNameFromList(op, param, entryList(entries))
+    return drawKeyParamNameFromList(op, param, snapshotEntries(entries, { needParam: true }))
 }
 
 // An op and the names before it, newest first.
@@ -353,8 +393,8 @@ function opChainFromList(op, list) {
     const chain = [op]
     for (;;) {
         const name = chain.at(-1)
-        const entry = onlyFromList(list, e => renamesEffect(e) && ownProp(e, 'to') === name)
-        const from = ownProp(entry, 'from')
+        const entry = onlyFromList(list, e => renamesEffect(e) && e.to === name)
+        const from = entry ? entry.from : undefined
         if (!entry || typeof from !== 'string' || !from || chain.includes(from)) return chain
         chain.push(from)
     }
@@ -364,11 +404,12 @@ function isMergeOrRenameOriginFromList(originOp, op, list) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
     const visited = new Set([originOp])
     const queue = [originOp]
-    while (queue.length > 0) {
-        const current = queue.shift()
-        for (const entry of list) {
-            if (!renamesEffect(entry) || ownProp(entry, 'from') !== current) continue
-            const to = ownProp(entry, 'to')
+    for (let head = 0; head < queue.length; head++) {
+        const current = queue[head]
+        for (let i = 0; i < list.length; i++) {
+            const entry = list[i]
+            if (!renamesEffect(entry) || entry.from !== current) continue
+            const to = entry.to
             if (typeof to !== 'string' || !to) continue
             if (to === op) return true
             if (!visited.has(to)) {
@@ -389,15 +430,17 @@ function isMergeOrRenameOriginFromList(originOp, op, list) {
  */
 export function isMergeOrRenameOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    return isMergeOrRenameOriginFromList(originOp, op, entryList(entries))
+    return isMergeOrRenameOriginFromList(originOp, op, snapshotEntries(entries))
 }
 
 const matchesSplitTarget = (entry, originOp, op, list) => {
-    const kind = ownProp(entry, 'kind')
-    const fromOp = ownProp(entry, 'fromOp')
-    const toOp = ownProp(entry, 'toOp')
-    return Boolean(
-        (kind === 'splitParam' || kind === 'splitEffect') &&
+    if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
+    const kind = entry.kind
+    if (kind !== 'splitParam' && kind !== 'splitEffect') return false
+    const fromOp = entry.fromOp
+    const toOp = entry.toOp
+    if (typeof fromOp !== 'string' || !fromOp || typeof toOp !== 'string' || !toOp) return false
+    return (
         (fromOp === originOp || isMergeOrRenameOriginFromList(originOp, fromOp, list)) &&
         (toOp === op || isMergeOrRenameOriginFromList(toOp, op, list))
     )
@@ -417,7 +460,7 @@ function isValidSplitOriginFromList(originOp, op, list) {
  */
 export function isValidSplitOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    return isValidSplitOriginFromList(originOp, op, entryList(entries))
+    return isValidSplitOriginFromList(originOp, op, snapshotEntries(entries, { needSplit: true }))
 }
 
 /**
@@ -430,7 +473,7 @@ export function isValidSplitOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
  */
 export function isValidDrawOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    const list = entryList(entries)
+    const list = snapshotEntries(entries, { needSplit: true })
     return isMergeOrRenameOriginFromList(originOp, op, list) || isValidSplitOriginFromList(originOp, op, list)
 }
 
@@ -444,8 +487,10 @@ export function isValidDrawOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
  * @returns {string}
  */
 export function drawKeySplitParamName(originOp, op, param, entries = MIGRATION_ENTRIES) {
-    const list = entryList(entries)
-    const entry = list.find(e => ownProp(e, 'kind') === 'splitParam' && matchesSplitTarget(e, originOp, op, list) && ownProp(e, 'toParam') === param)
-    const fromParam = ownProp(entry, 'fromParam')
-    return entry && typeof fromParam === 'string' && fromParam ? drawKeyParamNameFromList(originOp, fromParam, list) : drawKeyParamNameFromList(originOp, param, list)
+    const list = snapshotEntries(entries, { needParam: true, needSplit: true, needSplitParam: true })
+    const entry = list.find(e => e.kind === 'splitParam' && e.toParam === param && matchesSplitTarget(e, originOp, op, list))
+    const fromParam = entry ? entry.fromParam : undefined
+    return entry && typeof fromParam === 'string' && fromParam
+        ? drawKeyParamNameFromList(originOp, fromParam, list)
+        : drawKeyParamNameFromList(originOp, param, list)
 }
