@@ -1,5 +1,5 @@
 // shaders/src/scene/camera.js
-import { SceneNode, formatNodeId, hasId, hasOwnVec3Elements, ownOption } from './node.js'
+import { SceneNode, copyOwnVec3, formatNodeId, hasId, ownOption } from './node.js'
 import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix, orthographicMatrix, tileOrthographicMatrix } from './math.js'
 
 /**
@@ -24,8 +24,8 @@ export class CameraNode extends SceneNode {
     this.orthoHeight = 2
     this.near = near
     this.far = far
-    this.target = hasOwnVec3Elements(target) ? [target[0], target[1], target[2]] : [0, 0, 0]
-    this.up = hasOwnVec3Elements(up) ? [up[0], up[1], up[2]] : [0, 1, 0]
+    this.target = copyOwnVec3(target) ?? [0, 0, 0]
+    this.up = copyOwnVec3(up) ?? [0, 1, 0]
     this._warnedParenting = false
     /**
      * Tile rectangle for tiled hi-res export, or null for a full frame.
@@ -62,8 +62,10 @@ export class CameraNode extends SceneNode {
     // Only complain when a parent would actually have moved us: an unparented
     // camera, or one under an identity transform, loses nothing. Warn once —
     // this sits on the per-frame path.
-    if (!this._warnedParenting && this.parent && typeof this.parent.getWorldMatrix === 'function') {
-      const parentWorld = this.parent.getWorldMatrix()
+    const parent = this._warnedParenting ? null : this.parent
+    const getWorldMatrix = parent?.getWorldMatrix
+    if (typeof getWorldMatrix === 'function') {
+      const parentWorld = Reflect.apply(getWorldMatrix, parent, [])
       let identity = true
       if (parentWorld && typeof parentWorld === 'object' && parentWorld.length >= 16) {
         const isArr = Array.isArray(parentWorld)
@@ -93,13 +95,15 @@ export class CameraNode extends SceneNode {
    *   every call. See _projectionMatrix.
    */
   getProjectionMatrix(aspect) {
-    if (this.projection === 'orthographic') {
-      return this.tile
-        ? tileOrthographicMatrix(this._projectionMatrix, this.orthoHeight, this.near, this.far, this.tile)
+    const orthographic = this.projection === 'orthographic'
+    const tile = this.tile
+    if (orthographic) {
+      return tile
+        ? tileOrthographicMatrix(this._projectionMatrix, this.orthoHeight, this.near, this.far, tile)
         : orthographicMatrix(this._projectionMatrix, this.orthoHeight, aspect, this.near, this.far)
     }
-    if (this.tile) {
-      return tileFrustumMatrix(this._projectionMatrix, this.fov, this.near, this.far, this.tile)
+    if (tile) {
+      return tileFrustumMatrix(this._projectionMatrix, this.fov, this.near, this.far, tile)
     }
     return perspectiveMatrix(this._projectionMatrix, this.fov, aspect, this.near, this.far)
   }

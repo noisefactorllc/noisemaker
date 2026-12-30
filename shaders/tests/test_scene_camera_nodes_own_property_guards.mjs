@@ -20,6 +20,80 @@ import {
     validateProgramCamera,
 } from '../src/scene/camera-contract.js'
 
+test('CameraNode uses a single parent and method when checking the view', () => {
+    const camera = new CameraNode({ position: [0, 0, 5] })
+    const parent = new SceneNode()
+    let parents = 0
+    let methods = 0
+    Object.defineProperty(camera, 'parent', { get: () => ++parents === 1 ? parent : null })
+    Object.defineProperty(parent, 'getWorldMatrix', { get: () => ++methods === 1 ? SceneNode.prototype.getWorldMatrix : null })
+    assert.ok(camera.getViewMatrix().every(Number.isFinite))
+    assert.equal(parents, 1)
+    assert.equal(methods, 1)
+})
+
+test('CameraNode selects one tile per projection', () => {
+    const tile = { x: 0, y: 0, width: 20, height: 20, fullWidth: 40, fullHeight: 40 }
+    for (const projection of ['perspective', 'orthographic']) {
+        const camera = new CameraNode()
+        camera.projection = projection
+        camera.tile = tile
+        const expected = camera.getProjectionMatrix(1).slice()
+        let reads = 0
+        Object.defineProperty(camera, 'tile', { get: () => ++reads === 1 ? tile : null })
+        assert.deepEqual(camera.getProjectionMatrix(1), expected)
+        assert.equal(reads, 1)
+    }
+})
+
+test('LightNode uses the same group and matrix method for each transform', () => {
+    for (const field of ['worldPosition', 'worldDirection']) {
+        const light = new LightNode({ position: [1, 2, 3] })
+        const group = new SceneNode({ position: [4, 5, 6] })
+        let groups = 0
+        let methods = 0
+        Object.defineProperty(light, 'group', { get: () => ++groups === 1 ? group : null })
+        Object.defineProperty(group, 'getWorldMatrix', { get: () => ++methods === 1 ? SceneNode.prototype.getWorldMatrix : null })
+        assert.deepEqual(light[field], field === 'worldPosition' ? [5, 7, 9] : [0, -1, 0])
+        assert.equal(groups, 1)
+        assert.equal(methods, 1)
+    }
+})
+
+test('camera and light vectors fall back if a getter removes the next component', () => {
+    function vector() {
+        const value = [1, 2, 3]
+        const proto = Object.create(Array.prototype)
+        Object.defineProperty(proto, 1, { get: () => assert.fail('inherited vector component') })
+        Object.setPrototypeOf(value, proto)
+        Object.defineProperty(value, 0, { get() { delete value[1]; return 1 } })
+        return value
+    }
+    const camera = new CameraNode({ target: vector(), up: vector() })
+    assert.deepEqual(camera.target, [0, 0, 0])
+    assert.deepEqual(camera.up, [0, 1, 0])
+    const light = new LightNode({ color: vector(), direction: vector() })
+    assert.deepEqual(light.color, [1, 1, 1])
+    assert.deepEqual(light.direction, [0, -1, 0])
+})
+
+test('camera and light vectors ignore spoofed lengths on detached or shrunk views', () => {
+    const detached = new Float32Array([1, 2, 3])
+    structuredClone(detached.buffer, { transfer: [detached.buffer] })
+    const buffer = new ArrayBuffer(12, { maxByteLength: 24 })
+    const shrunk = new Float32Array(buffer, 0, 3)
+    buffer.resize(4)
+    for (const view of [detached, shrunk]) {
+        Object.defineProperty(view, 'length', { value: 3 })
+        const camera = new CameraNode({ target: view, up: view })
+        const light = new LightNode({ color: view, direction: view })
+        assert.deepEqual(camera.target, [0, 0, 0])
+        assert.deepEqual(camera.up, [0, 1, 0])
+        assert.deepEqual(light.color, [1, 1, 1])
+        assert.deepEqual(light.direction, [0, -1, 0])
+    }
+})
+
 test('WebGPU clip conversion keeps finite depth midpoints at both numeric extremes', () => {
     const m = new Float64Array(16)
     m[2] = m[3] = Number.MAX_VALUE

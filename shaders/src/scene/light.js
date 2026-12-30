@@ -1,5 +1,5 @@
 // shaders/src/scene/light.js
-import { SceneNode, formatNodeId, hasOwnVec3Elements, ownOption } from './node.js'
+import { SceneNode, copyOwnVec3, formatNodeId, ownOption } from './node.js'
 import { worldDirection, worldPoint } from './hierarchy.js'
 
 /** How many lights of a scene can cast shadows. Each of them has a depth map of its own. */
@@ -18,9 +18,9 @@ export class LightNode extends SceneNode {
     const shadow = ownOption(options, 'shadow')
     super({ id: `light_${formatNodeId(type)}`, position })
     this.lightType = type
-    this.color = hasOwnVec3Elements(color) ? [color[0], color[1], color[2]] : [1, 1, 1]
+    this.color = copyOwnVec3(color) ?? [1, 1, 1]
     this.intensity = intensity
-    this.direction = hasOwnVec3Elements(direction) ? [direction[0], direction[1], direction[2]] : [0, -1, 0]
+    this.direction = copyOwnVec3(direction) ?? [0, -1, 0]
     this.group = null
     this._worldPosition = [0, 0, 0]
     this._worldDirection = [0, -1, 0]
@@ -35,14 +35,18 @@ export class LightNode extends SceneNode {
   }
 
   get worldPosition() {
-    return this.group && typeof this.group.getWorldMatrix === 'function'
-      ? worldPoint(this._worldPosition, this.group.getWorldMatrix(), this.position)
+    const group = this.group
+    const getWorldMatrix = group?.getWorldMatrix
+    return typeof getWorldMatrix === 'function'
+      ? worldPoint(this._worldPosition, Reflect.apply(getWorldMatrix, group, []), this.position)
       : this.position
   }
 
   get worldDirection() {
-    return this.group && typeof this.group.getWorldMatrix === 'function'
-      ? worldDirection(this._worldDirection, this.group.getWorldMatrix(), this.direction)
+    const group = this.group
+    const getWorldMatrix = group?.getWorldMatrix
+    return typeof getWorldMatrix === 'function'
+      ? worldDirection(this._worldDirection, Reflect.apply(getWorldMatrix, group, []), this.direction)
       : this.direction
   }
 }

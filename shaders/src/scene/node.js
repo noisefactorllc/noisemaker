@@ -48,6 +48,16 @@ export function hasOwnVec3Elements(v) {
   return ArrayBuffer.isView(v) || (Object.hasOwn(v, 0) && Object.hasOwn(v, 1) && Object.hasOwn(v, 2))
 }
 
+export function copyOwnVec3(v) {
+  if (!hasOwnVec3Elements(v)) return null
+  const result = [0, 0, 0]
+  for (let i = 0; i < 3; i++) {
+    if (!Object.hasOwn(v, i)) return null
+    result[i] = v[i]
+  }
+  return result
+}
+
 function assertVec3(v, label) {
   if (!hasOwnVec3Elements(v)) {
     throw new TypeError(`${label} requires a 3-element vector`)
