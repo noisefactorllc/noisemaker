@@ -4868,14 +4868,38 @@ export function validate(ast, options = {}) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             } else if (skippingMaybe && stmt.value?.type === 'Object'
-                && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident'
-                    || (field?.type === 'Object' && someOwnArray(Object.values(field.properties || {}), leaf => leaf?.type === 'Ident'))
-                    || (field?.type === 'Call'
-                        && ((isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                && someOwnArray(Object.keys(stmt.value.properties || {}), propKey => {
+                    const field = ownProp(stmt.value.properties, propKey)
+                    if (field?.type === 'Ident') return true
+                    if (field?.type === 'Object') {
+                        return someOwnArray(OBJECT_VALUES(field.properties || {}), leaf => leaf?.type === 'Ident')
+                    }
+                    if (field?.type === 'Call') {
+                        return (isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
                             && someOwnArray(field.args, arg => arg?.type === 'Ident'))
                             || (!field.kwargs && safeArrayLength(field.args) === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
-                                && Object.hasOwn(field.args, 0) && field.args[0]?.type === 'Ident'))))) {
+                                && Object.hasOwn(field.args, 0) && field.args[0]?.type === 'Ident')
+                    }
+                    if (field?.type === 'Audio' || field?.type === 'Oscillator' || field?.type === 'Midi') {
+                        const resField = ownProp(node.value?.properties, propKey)
+                        if (ownProp(resField, 'type') !== field.type) return false
+                        const fields = field.type === 'Audio'
+                            ? ['min', 'max', 'channel']
+                            : field.type === 'Oscillator'
+                                ? ['min', 'max', 'speed', 'offset', 'seed']
+                                : ['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members']
+                        return someOwnArray(fields, control => {
+                            const srcControl = ownProp(field, control)
+                            const resControl = ownProp(resField, control)
+                            return srcControl?.type === 'Ident'
+                                && ownProp(resControl, '_varRef') === srcControl.name
+                                && ownProp(resControl, 'type') === 'Number'
+                                && Number.isFinite(ownProp(resControl, 'value'))
+                        })
+                    }
+                    return false
+                })) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
                 && ownProp(stmt.value.kwargs, 'amount')?.type === 'Ident'

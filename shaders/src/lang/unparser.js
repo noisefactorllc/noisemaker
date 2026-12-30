@@ -2165,7 +2165,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets, options, direct = true) {
+function returnObjectExpression(expression, resolved, visibleLets, options, direct = true, hasSource = true) {
     // Nested properties have already been normalized with their enclosing literal.
     const normalized = direct ? resolvedReturnObject(resolved, visibleLets, true) : resolved
     if (!normalized) return expression
@@ -2178,9 +2178,18 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
         if (direct && isReturnObjectLiteral(node) && isReturnObjectLiteral(propValue)) {
-            const nested = returnObjectExpression(node, propValue, visibleLets, options, false)
+            const nested = returnObjectExpression(node, propValue, visibleLets, options, false, hasSource)
             properties[key] = nested === node ? node : { ...nested, commentsBefore: commentsBefore(node) }
             if (nested !== node) changed = true
+        } else if (direct && isAutomationNodeType(ownProp(node, 'type')) && !ownProp(node, '_varRef')
+            && ownProp(propValue, 'type') === ownProp(node, 'type') && !ownProp(propValue, '_varRef')) {
+            const updated = directAutomationReturnExpression(node, propValue, visibleLets, hasSource, options, sceneFormat, true)
+            if (updated !== node) {
+                properties[key] = { ...updated, commentsBefore: commentsBefore(node) }
+                changed = true
+            } else {
+                properties[key] = node
+            }
         } else if (direct && ownProp(node, 'type') === 'Call' && !ownProp(node, '_varRef')
             && ownProp(propValue, 'type') === 'Call' && !ownProp(propValue, '_varRef')
             && ownProp(node, 'name') === ownProp(propValue, 'name')) {
@@ -2598,7 +2607,7 @@ function resolvedAutomationEnumNode(resField, names, srcField) {
     return base ? { ...base, commentsBefore: commentsBefore(srcField) } : null
 }
 
-function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression)) {
+function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), numericOnly = false) {
     const resolvedType = ownProp(resolved, 'type')
     if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
     if (!isNativeSet(visibleLets) || (hasSource && ownProp(expression, 'type') !== resolvedType)) return expression
@@ -2620,7 +2629,7 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (!Number.isFinite(num) || !detached) continue
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
-        } else if (isAutomationNodeType(resFieldType)) {
+        } else if (!numericOnly && isAutomationNodeType(resFieldType)) {
             if (detached) {
                 if (sceneFormat) {
                     const stripped = { ...resField, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
@@ -2641,24 +2650,26 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             }
         }
     }
-    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[resolvedType]
-    const enumFields = Object.keys(enumSpecs)
-    for (let i = 0; i < enumFields.length; i++) {
-        const field = enumFields[i]
-        const srcField = ownProp(expression, field)
-        const resField = ownProp(resolved, field)
-        if (!resField) continue
-        const detached = hasSource
-            ? (ownProp(srcField, 'type') === 'Ident'
-                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
-                && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
-            : (typeof ownProp(srcField, '_varRef') === 'string'
-                && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
-        if (!detached) continue
-        const replacement = resolvedAutomationEnumNode(resField, enumSpecs[field], srcField)
-        if (!replacement) continue
-        if (next === expression) next = { ...expression }
-        next[field] = replacement
+    if (!numericOnly) {
+        const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[resolvedType]
+        const enumFields = Object.keys(enumSpecs)
+        for (let i = 0; i < enumFields.length; i++) {
+            const field = enumFields[i]
+            const srcField = ownProp(expression, field)
+            const resField = ownProp(resolved, field)
+            if (!resField) continue
+            const detached = hasSource
+                ? (ownProp(srcField, 'type') === 'Ident'
+                    && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
+                    && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
+                : (typeof ownProp(srcField, '_varRef') === 'string'
+                    && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
+            if (!detached) continue
+            const replacement = resolvedAutomationEnumNode(resField, enumSpecs[field], srcField)
+            if (!replacement) continue
+            if (next === expression) next = { ...expression }
+            next[field] = replacement
+        }
     }
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
 }
@@ -3779,6 +3790,24 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                         const field = current.properties[key]
                         if (direct && isReturnObjectLiteral(field) && isReturnObjectLiteral(previous)) {
                             retainShared(field, previous, false)
+                        } else if (direct && isAutomationNodeType(ownProp(field, 'type')) && !ownProp(field, '_varRef')
+                            && ownProp(previous, 'type') === ownProp(field, 'type') && !ownProp(previous, '_varRef')) {
+                            const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[ownProp(field, 'type')]
+                            const merged = { ...field }
+                            for (let j = 0; j < fields.length; j++) {
+                                const control = fields[j]
+                                const fVal = ownProp(field, control)
+                                const pVal = ownProp(previous, control)
+                                const fNum = ownProp(fVal, 'value')
+                                const pNum = ownProp(pVal, 'value')
+                                if (ownProp(fVal, 'type') !== 'Number' || !Number.isFinite(fNum)
+                                    || ownProp(pVal, 'type') !== 'Number' || !Number.isFinite(pNum)
+                                    || !Object.is(fNum, pNum)
+                                    || ownProp(fVal, '_varRef') !== ownProp(pVal, '_varRef')) {
+                                    merged[control] = undefined
+                                }
+                            }
+                            current.properties[key] = merged
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
                             && ownProp(field, 'name') !== 'colorMix'
@@ -4187,7 +4216,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         } else if (detachedRef && resolvedType === 'Object') {
             text = `return ${formatLetBinding(resolvedReturnObject(resolved, visibleLets) ?? value, options)}`
         } else if (resolvedType === 'Object' && value?.type === 'Object' && !ref && isNativeSet(visibleLets)) {
-            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets, options), options)}`
+            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets, options, true, Boolean(source)), options)}`
         } else if (detachedRef && resolvedType === 'ArrayLiteral') {
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
