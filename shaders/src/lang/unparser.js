@@ -802,7 +802,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
             }
             case 'Binary':
             case 'Unary':
-                return formatLetExpr(node, {}, undefined, child => formatSceneAst(child, null, searchOrder, active, snapped))
+                return formatLetExpr(node, {}, undefined, child => formatSceneAst(child, indent, searchOrder, active, snapped))
             case 'Member': {
                 const segs = denseArray(ownProp(node, 'path'))
                 const tokens = []

@@ -125,6 +125,23 @@ programTest('nested stateful signals retain their own identities and operand ord
   ])
 })
 
+programTest('scene arithmetic preserves comments inside signal operands across saves', () => {
+  const source = `search synth
+scene(mesh("box", pos: [
+  time * (2 + sin(/* angle */ time)),
+  -sin(time /* phase */),
+  smooth(
+    // track time
+    time, tau: 0.1, _id: "slide"
+  ) * 2
+])).write(o0)
+render(o0)`
+  const { text } = roundTrip(source)
+  for (const comment of ['/* angle */', '/* phase */', '// track time']) {
+    assert.equal(text.split(comment).length, 2, comment)
+  }
+})
+
 const layer = `search synth, filter
 migration 12
 let offset = 9
