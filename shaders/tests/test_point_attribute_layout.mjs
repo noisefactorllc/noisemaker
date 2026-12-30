@@ -467,6 +467,43 @@ test('an unreadable layout prototype returns a diagnostic', () => {
     assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['invalid-value', 'pointAttributeLayout']])
 })
 
+test('normalizePointAttributeLayout diagnoses impossible attribute array lengths before allocation', () => {
+    const { layout } = buildLayoutV1RoundtripFixture()
+    for (const length of [-1, 1.5, 2 ** 32]) {
+        const attributes = new Proxy(layout.attributes, {
+            get(target, key, receiver) {
+                return key === 'length' ? length : Reflect.get(target, key, receiver)
+            },
+        })
+        const result = normalizePointAttributeLayout({ ...layout, attributes })
+        assert.equal(result.layout, null)
+        assert.ok(result.diagnostics.some(d => d.path === 'pointAttributeLayout.attributes' && d.code === 'invalid-value'))
+    }
+})
+
+test('normalizePointAttributeLayout copies the checked transform, attribute and tuple lengths', () => {
+    const { layout } = buildLayoutV1RoundtripFixture()
+    const expected = normalizePointAttributeLayout(layout)
+    assert.deepEqual(expected.diagnostics, [])
+    function shrinking(values) {
+        let reads = 0
+        return new Proxy(values, {
+            get(target, key, receiver) {
+                if (key === 'length' && ++reads > 1) return 0
+                return Reflect.get(target, key, receiver)
+            },
+        })
+    }
+    const attributes = layout.attributes.map(a => ({ ...a, defaultValue: shrinking(a.defaultValue) }))
+    const result = normalizePointAttributeLayout({
+        ...layout,
+        localTransform: shrinking(layout.localTransform),
+        attributes: shrinking(attributes),
+    })
+    assert.deepEqual(result.diagnostics, [])
+    assert.deepEqual(result.layout, expected.layout)
+})
+
 test('normalizePointAttributeLayout rejects malformed inputs, reserved keys, Gaussian attributes on ordinary points, and partial asset declarations', () => {
     assert.equal(normalizePointAttributeLayout(null).layout, null)
     assert.equal(normalizePointAttributeLayout([]).layout, null)

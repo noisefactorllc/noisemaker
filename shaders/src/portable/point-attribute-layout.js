@@ -250,8 +250,7 @@ function readOwnValue(record, key, path, diagnostics) {
     return { present: true, accessor: false, value: desc.value }
 }
 
-function readOwnArrayValues(arr, path, diagnostics) {
-    const length = arr.length
+function readOwnArrayValues(arr, length, path, diagnostics) {
     const out = new Array(length)
     let ok = true
     for (let i = 0; i < length; i++) {
@@ -417,10 +416,11 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
     const transformProp = readOwnValue(rawLayout, 'localTransform', `${basePath}.localTransform`, diagnostics)
     let localTransform
     if (transformProp.present && !transformProp.accessor && transformProp.value !== undefined) {
-        if (!Array.isArray(transformProp.value) || transformProp.value.length !== 16) {
+        const transformLength = Array.isArray(transformProp.value) ? transformProp.value.length : 0
+        if (transformLength !== 16) {
             diagnostics.push(diagnostic('invalid-value', `${basePath}.localTransform`, `${basePath}.localTransform must be a 16-element finite number array`))
         } else {
-            const items = readOwnArrayValues(transformProp.value, `${basePath}.localTransform`, diagnostics)
+            const items = readOwnArrayValues(transformProp.value, transformLength, `${basePath}.localTransform`, diagnostics)
             if (items.ok) {
                 if (items.values.some(v => typeof v !== 'number' || !Number.isFinite(Math.fround(v)))) {
                     diagnostics.push(diagnostic('invalid-value', `${basePath}.localTransform`, `${basePath}.localTransform must contain 16 finite float32 values`))
@@ -449,10 +449,11 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
     const omittedAssetIndices = []
 
     if (!attrsProp.accessor) {
-        if (!Array.isArray(attrsProp.value) || attrsProp.value.length === 0) {
+        const attributeCount = Array.isArray(attrsProp.value) ? attrsProp.value.length : 0
+        if (!Number.isInteger(attributeCount) || attributeCount < 1 || attributeCount > 0xFFFFFFFF) {
             diagnostics.push(diagnostic('invalid-value', `${basePath}.attributes`, `${basePath}.attributes must be a non-empty array of attribute declarations`))
         } else {
-            const rawEntries = readOwnArrayValues(attrsProp.value, `${basePath}.attributes`, diagnostics)
+            const rawEntries = readOwnArrayValues(attrsProp.value, attributeCount, `${basePath}.attributes`, diagnostics)
             for (let index = 0; index < rawEntries.values.length; index++) {
                 if (!Object.hasOwn(rawEntries.values, index)) continue
                 const entryPath = `${basePath}.attributes.${index}`
@@ -528,11 +529,12 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                 const defaultProp = readOwnValue(rawEntry, 'defaultValue', `${entryPath}.defaultValue`, diagnostics)
                 let defaultValue = builtinSpec ? [...builtinSpec.defaultValue] : [0, 0, 0, 0]
                 if (defaultProp.present && !defaultProp.accessor && defaultProp.value !== undefined) {
-                    if (!Array.isArray(defaultProp.value) || defaultProp.value.length !== 4) {
+                    const tupleLength = Array.isArray(defaultProp.value) ? defaultProp.value.length : 0
+                    if (tupleLength !== 4) {
                         diagnostics.push(diagnostic('invalid-default-value', `${entryPath}.defaultValue`,
                             `${entryPath}.defaultValue must be a 4-element numeric tuple`))
                     } else if (format !== null) {
-                        const tupleItems = readOwnArrayValues(defaultProp.value, `${entryPath}.defaultValue`, diagnostics)
+                        const tupleItems = readOwnArrayValues(defaultProp.value, tupleLength, `${entryPath}.defaultValue`, diagnostics)
                         let tupleValid = tupleItems.ok
                         if (tupleItems.ok) {
                             for (let c = 0; c < 4; c++) {
