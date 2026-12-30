@@ -40,12 +40,12 @@ export function stepAt(compiled, stepIndex) {
     let index = 0
     const rawPlans = ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? rawPlans : []
-    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+    for (let planIndex = 0, count = plans.length; planIndex < count; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
         const chain = ownProp(plan, 'chain')
         if (!Array.isArray(chain)) continue
-        for (let stepPos = 0; stepPos < chain.length; stepPos++) {
+        for (let stepPos = 0, count = chain.length; stepPos < count; stepPos++) {
             if (!Object.hasOwn(chain, stepPos)) continue
             const step = chain[stepPos]
             if (!step || typeof step !== 'object' || Array.isArray(step)) continue
@@ -105,14 +105,15 @@ function letFor(compiled, name, planIndex) {
     let found = null
     const rawVars = ownProp(compiled, 'vars')
     const vars = Array.isArray(rawVars) ? rawVars : []
-    for (let i = 0; i < vars.length; i++) {
+    for (let i = 0, count = vars.length; i < count; i++) {
         if (!Object.hasOwn(vars, i)) continue
         const v = vars[i]
         if (!v || typeof v !== 'object' || Array.isArray(v)) continue
         if (ownProp(v, 'name') === name && (ownProp(v, 'planIndex') ?? 0) <= planIndex) found = v
     }
     const letSources = ownProp(compiled, 'letSources')
-    return found && letSources instanceof Map && letSources.has(found) ? found : null
+    if (!found || !(letSources instanceof Map) || !letSources.has(found)) return null
+    return { decl: found, written: ownProp(found, 'expr'), drawn: letSources.get(found), useKey: null, scope: null }
 }
 
 // The random `let` binding visible to `step` (or to an enclosing let's `scope`),
@@ -120,12 +121,10 @@ function letFor(compiled, name, planIndex) {
 function letBindingFor(compiled, step, name, planIndex, scope = null) {
     if (scope instanceof Map) return scope.get(name) || null
     if (step && Object.hasOwn(step, 'letBindings')) {
-        return step.letBindings instanceof Map ? (step.letBindings.get(name) || null) : null
+        const bindings = step.letBindings
+        return bindings instanceof Map ? (bindings.get(name) || null) : null
     }
-    const v = letFor(compiled, name, planIndex)
-    if (!v) return null
-    const letSources = ownProp(compiled, 'letSources')
-    return { decl: v, written: ownProp(v, 'expr'), drawn: letSources.get(v), useKey: null, scope: null }
+    return letFor(compiled, name, planIndex)
 }
 
 // Pairs of (node to write, node that drew) for every random call a value
@@ -134,10 +133,11 @@ function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets,
     if (!written || typeof written !== 'object' || seenNodes.has(written)) return
     seenNodes.add(written)
     if (Array.isArray(written)) {
-        for (let i = 0; i < written.length; i++) {
+        for (let i = 0, count = written.length; i < count; i++) {
             if (!Object.hasOwn(written, i)) continue
-            const drawnItem = Array.isArray(drawn) && Object.hasOwn(drawn, i) ? drawn[i] : undefined
-            randomCalls(compiled, step, written[i], drawnItem, planIndex, pairs, seenLets, scope, useKey, seenNodes)
+            const item = written[i]
+            const drawnItem = written === drawn ? item : Array.isArray(drawn) && Object.hasOwn(drawn, i) ? drawn[i] : undefined
+            randomCalls(compiled, step, item, drawnItem, planIndex, pairs, seenLets, scope, useKey, seenNodes)
         }
         return
     }
@@ -156,9 +156,9 @@ function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets,
         pairs.push({ written, drawn: drawn || written, origin: ownProp(written, '_origin') || written, useKey })
     }
     for (const key of Object.keys(written)) {
-        if (key === 'loc' || key === '_varRef') continue
-        const child = written[key]
-        const drawnChild = drawn && typeof drawn === 'object' && Object.hasOwn(drawn, key) ? drawn[key] : undefined
+        if (key === 'loc' || key === '_varRef' || !Object.hasOwn(written, key)) continue
+        const child = key === 'type' ? writtenType : written[key]
+        const drawnChild = written === drawn ? child : drawn && typeof drawn === 'object' && Object.hasOwn(drawn, key) ? drawn[key] : undefined
         if (child && typeof child === 'object') randomCalls(compiled, step, child, drawnChild, planIndex, pairs, seenLets, scope, useKey, seenNodes)
     }
 }
@@ -192,14 +192,14 @@ function containsNode(root, target, seen = new Set()) {
     if (seen.has(root)) return false
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0; i < root.length; i++) {
+        for (let i = 0, count = root.length; i < count; i++) {
             if (!Object.hasOwn(root, i)) continue
             if (containsNode(root[i], target, seen)) return true
         }
         return false
     }
     for (const key of Object.keys(root)) {
-        if (key === 'loc') continue
+        if (key === 'loc' || !Object.hasOwn(root, key)) continue
         if (containsNode(root[key], target, seen)) return true
     }
     return false
@@ -244,19 +244,21 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
     if (Array.isArray(node)) {
-        for (let i = 0; i < node.length; i++) {
+        for (let i = 0, count = node.length; i < count; i++) {
             if (Object.hasOwn(node, i)) collectReferencedPartNames(node[i], partNames, out, seen)
         }
         return
     }
     const nodeName = ownProp(node, 'name')
-    if (ownProp(node, 'type') === 'Ident' && partNames.has(nodeName)) {
+    const nodeType = ownProp(node, 'type')
+    if (nodeType === 'Ident' && partNames.has(nodeName)) {
         out.add(nodeName)
         return
     }
     for (const key of Object.keys(node)) {
-        if (key === 'loc') continue
-        collectReferencedPartNames(node[key], partNames, out, seen)
+        if (key === 'loc' || !Object.hasOwn(node, key)) continue
+        const child = key === 'type' ? nodeType : key === 'name' ? nodeName : node[key]
+        collectReferencedPartNames(child, partNames, out, seen)
     }
 }
 
@@ -264,21 +266,23 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
     if (Array.isArray(node)) {
-        for (let i = 0; i < node.length; i++) {
+        for (let i = 0, count = node.length; i < count; i++) {
             if (Object.hasOwn(node, i)) collectUseCounts(node[i], partNames, counts, seen)
         }
         return
     }
     const nodeType = ownProp(node, 'type')
     if (nodeType === 'PartDecl') return
+    const target = nodeType === 'Use' ? ownProp(node, 'target') : undefined
     if (nodeType === 'Use') {
         const targets = new Set()
-        collectReferencedPartNames(ownProp(node, 'target'), partNames, targets)
+        collectReferencedPartNames(target, partNames, targets)
         for (const name of targets) counts.set(name, (counts.get(name) || 0) + 1)
     }
     for (const key of Object.keys(node)) {
-        if (key === 'loc') continue
-        collectUseCounts(node[key], partNames, counts, seen)
+        if (key === 'loc' || !Object.hasOwn(node, key)) continue
+        const child = key === 'type' ? nodeType : key === 'target' && nodeType === 'Use' ? target : node[key]
+        collectUseCounts(child, partNames, counts, seen)
     }
 }
 
@@ -287,8 +291,8 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
  */
 export function owningPart(compiled, target) {
     const parts = ownProp(compiled, 'parts')
-    if (!target || !Array.isArray(parts) || !parts.length) return null
-    for (let i = 0; i < parts.length; i++) {
+    if (!target || !Array.isArray(parts)) return null
+    for (let i = 0, count = parts.length; i < count; i++) {
         if (!Object.hasOwn(parts, i)) continue
         const part = parts[i]
         if (!part || typeof part !== 'object' || Array.isArray(part)) continue
@@ -323,7 +327,7 @@ export function partInstanceCount(compiled, partName) {
         ? planOrder
         : (Array.isArray(plans) ? plans : [])
     const sources = []
-    for (let i = 0; i < planList.length; i++) {
+    for (let i = 0, count = planList.length; i < count; i++) {
         if (!Object.hasOwn(planList, i)) continue
         const src = ownProp(planList[i], 'source')
         if (src) sources.push(src)
@@ -407,7 +411,7 @@ export function pinParameter(compiled, stepIndex, param) {
         const denseCopy = (arr) => {
             const out = []
             if (Array.isArray(arr)) {
-                for (let i = 0; i < arr.length; i++) {
+                for (let i = 0, count = arr.length; i < count; i++) {
                     if (Object.hasOwn(arr, i)) out.push(arr[i])
                 }
             }
@@ -466,13 +470,14 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     const kept = new Set()
     const recordKeepEntry = (entry) => {
         if (!Array.isArray(entry) || entry.length < 2) return
-        if (!Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1)) return
+        if (!Object.hasOwn(entry, 0)) return
         const index = entry[0]
+        if (!Object.hasOwn(entry, 1)) return
         const name = entry[1]
         for (const { origin } of callsOf(compiled, index, name).pairs) kept.add(origin)
     }
     if (Array.isArray(keep)) {
-        for (let i = 0; i < keep.length; i++) {
+        for (let i = 0, count = keep.length; i < count; i++) {
             if (!Object.hasOwn(keep, i)) continue
             recordKeepEntry(keep[i])
         }
@@ -495,19 +500,31 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     return changed
 }
 
-function isAutomationValue(value) {
-    if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'type')) return false
-    return (
-        value.type === 'Oscillator' ||
-        value.type === 'Midi' ||
-        value.type === 'Audio'
-    )
+// Detection, normalization and compile-time defines share reads within a step.
+// Read lazily so unrelated getters on non-automation values stay untouched.
+function stepReader() {
+    const values = new WeakMap()
+    return (obj, key) => {
+        if (!obj || typeof obj !== 'object') return undefined
+        let fields = values.get(obj)
+        if (!fields) {
+            fields = new Map()
+            values.set(obj, fields)
+        }
+        if (!fields.has(key)) fields.set(key, Object.hasOwn(obj, key) ? obj[key] : undefined)
+        return fields.get(key)
+    }
 }
 
-function hasOwnAutomation(arr) {
+function isAutomationType(type) {
+    return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
+}
+
+function hasOwnAutomation(arr, read) {
     if (!Array.isArray(arr)) return false
-    for (let i = 0; i < arr.length; i++) {
-        if (Object.hasOwn(arr, i) && isAutomationValue(arr[i])) return true
+    const count = read(arr, 'length')
+    for (let i = 0; i < count; i++) {
+        if (isAutomationType(read(read(arr, i), 'type'))) return true
     }
     return false
 }
@@ -519,7 +536,7 @@ function normalizeAstValue(node, active = new Set()) {
     try {
         if (Array.isArray(node)) {
             const out = []
-            for (let i = 0; i < node.length; i++) {
+            for (let i = 0, count = node.length; i < count; i++) {
                 out.push(Object.hasOwn(node, i) ? normalizeAstValue(node[i], active) : null)
             }
             return out
@@ -527,7 +544,7 @@ function normalizeAstValue(node, active = new Set()) {
         const out = {}
         for (const key of Object.keys(node).sort()) {
             if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
-            defineOwnDataProp(out, key, normalizeAstValue(node[key], active))
+            if (Object.hasOwn(node, key)) defineOwnDataProp(out, key, normalizeAstValue(node[key], active))
         }
         return out
     } finally {
@@ -535,24 +552,26 @@ function normalizeAstValue(node, active = new Set()) {
     }
 }
 
-function normalizeAutomation(value, active = new Set()) {
+function normalizeAutomation(value, read, active = new Set()) {
     if (!value || typeof value !== 'object') return value
     if (active.has(value)) return '[Circular]'
     active.add(value)
     try {
         if (Array.isArray(value)) {
             const out = []
-            for (let i = 0; i < value.length; i++) {
-                out.push(Object.hasOwn(value, i) ? normalizeAutomation(value[i], active) : null)
+            const count = read(value, 'length')
+            for (let i = 0; i < count; i++) {
+                out.push(normalizeAutomation(read(value, i), read, active))
             }
             return out
         }
         const out = {}
         for (const key of Object.keys(value).sort()) {
             if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
+            const field = read(value, key)
             defineOwnDataProp(out, key, key === '_ast'
-                ? normalizeAstValue(value._ast, active)
-                : normalizeAutomation(value[key], active))
+                ? normalizeAstValue(field, active)
+                : normalizeAutomation(field, read, active))
         }
         return out
     } finally {
@@ -565,7 +584,7 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
     active.add(steps)
     const out = []
     try {
-        for (let stepIdx = 0; stepIdx < steps.length; stepIdx++) {
+        for (let stepIdx = 0, count = steps.length; stepIdx < count; stepIdx++) {
             if (!Object.hasOwn(steps, stepIdx)) continue
             const step = steps[stepIdx]
             if (!step || typeof step !== 'object' || Array.isArray(step) || active.has(step)) continue
@@ -573,16 +592,19 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
             try {
                 const rawArgs = ownProp(step, 'args')
                 const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) ? rawArgs : {}
+                const read = stepReader()
                 const automations = []
                 const subchains = []
                 for (const key of Object.keys(args).sort()) {
-                    const val = args[key]
+                    const val = read(args, key)
+                    const type = read(val, 'type')
                     // A vector with a bound component is an automation binding too:
                     // a change to its binding needs a recompile, as a scalar's does.
-                    if (isAutomationValue(val) || hasOwnAutomation(val)) {
-                        automations.push([key, normalizeAutomation(val)])
-                    } else if (val && typeof val === 'object' && !Array.isArray(val) && Object.hasOwn(val, 'type') && val.type === 'subchain' && Object.hasOwn(val, 'steps') && Array.isArray(val.steps)) {
-                        subchains.push([key, summarizeSteps(val.steps, getEffect, active)])
+                    if (isAutomationType(type) || hasOwnAutomation(val, read)) {
+                        automations.push([key, normalizeAutomation(val, read)])
+                    } else if (type === 'subchain' && !Array.isArray(val)) {
+                        const nested = read(val, 'steps')
+                        if (Array.isArray(nested)) subchains.push([key, summarizeSteps(nested, getEffect, active)])
                     }
                 }
                 const stepOp = ownProp(step, 'op')
@@ -595,30 +617,29 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     const effectGlobals = ownProp(effectDef, 'globals')
                     if (effectGlobals && typeof effectGlobals === 'object' && !Array.isArray(effectGlobals)) {
                         for (const name of Object.keys(effectGlobals).sort()) {
-                            const spec = effectGlobals[name]
+                            const spec = ownProp(effectGlobals, name)
                             if (!ownProp(spec, 'define')) continue
-                            const raw = Object.prototype.hasOwnProperty.call(args, name) && args[name] !== undefined
-                                ? args[name]
-                                : ownProp(spec, 'default')
-                            defines.push([name, normalizeAutomation(raw)])
+                            const arg = read(args, name)
+                            const raw = arg === undefined ? ownProp(spec, 'default') : arg
+                            defines.push([name, normalizeAutomation(raw, read)])
                         }
                     }
                 }
                 const entry = {
                     op: stepOp,
                     builtin: stepBuiltin,
-                    id: ownProp(args, '_id') ?? null,
-                    skip: ownProp(args, '_skip') === true,
+                    id: read(args, '_id') ?? null,
+                    skip: read(args, '_skip') === true,
                     defines,
                     automations,
                     subchains,
                 }
                 if (stepBuiltin) {
-                    entry.tex = ownProp(args, 'tex') ?? null
-                    entry.tex3d = ownProp(args, 'tex3d') ?? null
-                    entry.geo = ownProp(args, 'geo') ?? null
+                    entry.tex = read(args, 'tex') ?? null
+                    entry.tex3d = read(args, 'tex3d') ?? null
+                    entry.geo = read(args, 'geo') ?? null
                 }
-                const sceneAst = ownProp(args, '_ast')
+                const sceneAst = read(args, '_ast')
                 if (stepOp === '_scene.scene' && sceneAst !== undefined) {
                     entry.scene = normalizeAstValue(sceneAst)
                 }
@@ -638,7 +659,7 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
     active.add(plans)
     const out = []
     try {
-        for (let planIdx = 0; planIdx < plans.length; planIdx++) {
+        for (let planIdx = 0, count = plans.length; planIdx < count; planIdx++) {
             if (!Object.hasOwn(plans, planIdx)) continue
             const plan = plans[planIdx]
             if (!plan || typeof plan !== 'object' || Array.isArray(plan) || active.has(plan)) continue
@@ -649,7 +670,7 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                     const elifArms = []
                     const planElif = ownProp(plan, 'elif')
                     if (Array.isArray(planElif)) {
-                        for (let i = 0; i < planElif.length; i++) {
+                        for (let i = 0, count = planElif.length; i < count; i++) {
                             if (!Object.hasOwn(planElif, i)) continue
                             const branch = planElif[i]
                             if (branch && typeof branch === 'object' && !Array.isArray(branch)) {
@@ -697,10 +718,12 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
     active.add(value)
     try {
         let target = value
+        let toJSON
         try {
-            if (typeof value.toJSON === 'function') {
+            toJSON = value.toJSON
+            if (typeof toJSON === 'function') {
                 if (toJsonDepth >= MAX_TO_JSON_DEPTH) return '[Circular]'
-                target = value.toJSON()
+                target = Reflect.apply(toJSON, value, [])
             }
         } catch {
             return '[Unserializable]'
@@ -708,7 +731,7 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
         if (target !== value) return sanitizeForKey(target, active, toJsonDepth + 1)
         if (Array.isArray(target)) {
             const arr = []
-            for (let i = 0; i < target.length; i++) {
+            for (let i = 0, count = target.length; i < count; i++) {
                 arr.push(Object.hasOwn(target, i) ? sanitizeForKey(target[i], active, toJsonDepth) : null)
             }
             return arr
@@ -723,7 +746,8 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
         for (const key of keys) {
             let prop
             try {
-                prop = target[key]
+                if (!Object.hasOwn(target, key)) continue
+                prop = key === 'toJSON' ? toJSON : target[key]
             } catch {
                 defineOwnDataProp(out, key, '[Unserializable]')
                 continue
