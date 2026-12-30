@@ -100,7 +100,7 @@ function slotAt(stream, slot, physical) {
   const point = [position[i], position[i + 1], position[i + 2]]
   const speed = physical && velocity ? [velocity[i], velocity[i + 1], velocity[i + 2]] : [0, 0, 0]
   if (!point.every(Number.isFinite) || !speed.every(Number.isFinite)) return { skip: 'invalid' }
-  return { point, speed, life, age, birthOrdinal: stream.birth?.[slot] ?? 0 }
+  return { point, speed, life, age, skip: null, tile: null, birthOrdinal: stream.birth?.[slot] ?? 0 }
 }
 
 function coordinateSpace(options) {

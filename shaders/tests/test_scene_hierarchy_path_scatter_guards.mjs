@@ -236,6 +236,57 @@ test('hierarchy.js worldPoint and worldDirection enforce live intrinsic TypedArr
   assert.deepEqual([...sabOut], [2, 3, 4])
 })
 
+test('path-frame.js keeps the initial knot count through option getters', () => {
+  const knots = [...buildPathFrames([[0, 0, 0], [2, 0, 0]]).knots]
+  const path = { knots, get closed() { knots.push({ ...knots[1], distance: 10 }); return false } }
+  assert.equal(samplePathAt(path, 0.5).arcLength, 1)
+})
+
+test('path-frame.js reads each sampled knot and its distance once', () => {
+  const path = buildPathFrames([[0, 0, 0], [2, 0, 0], [4, 0, 0]])
+  for (const sample of [p => samplePathKnot(p, 2), p => samplePathAt(p, 0.75)]) {
+    const knots = []
+    for (const [index, knot] of path.knots.entries()) {
+      let reads = 0, distances = 0
+      Object.defineProperty(knots, index, { get() {
+        assert.equal(++reads, 1)
+        return { ...knot, get distance() { assert.equal(++distances, 1); return knot.distance } }
+      } })
+    }
+    assert.deepEqual(sample({ knots }), sample(path))
+  }
+})
+
+test('path-frame.js interpolates own vectors without caller iteration or map overrides', () => {
+  const path = buildPathFrames([[0, 0, 0], [2, 0, 0]])
+  const position = [...path.knots[0].position]
+  position.map = () => { throw new Error('caller map') }
+  const knots = [{ ...path.knots[0], position }, path.knots[1]]
+  assert.deepEqual(samplePathAt({ knots }, 0.5), samplePathAt(path, 0.5))
+  delete position[1]
+  Object.setPrototypeOf(position, { 1: 0 })
+  assert.throws(() => samplePathAt({ knots }, 0), TypeError)
+})
+
+test('scatter-stream.js owns skip and wrap state for each live sample', () => {
+  const source = { xyz0: new Float32Array([2, 0, 0, 1]) }
+  const options = { source, space: 'world', owner: 'stream', boundary: 'wrap' }
+  const prior = Object.getOwnPropertyDescriptors(Object.prototype)
+  const tile = [0, 0, 0]
+  try {
+    Object.defineProperty(Object.prototype, 'tile', { value: tile, configurable: true, writable: true })
+    scatterStream(options)
+    assert.deepEqual(tile, [0, 0, 0])
+    Object.defineProperty(Object.prototype, 'skip', { value: 'dead', configurable: true, writable: true })
+    assert.equal(scatterStream(options).instances.length, 1)
+  } finally {
+    for (const key of ['tile', 'skip']) {
+      if (Object.hasOwn(prior, key)) Object.defineProperty(Object.prototype, key, prior[key])
+      else delete Object.prototype[key]
+    }
+  }
+})
+
 test('path-frame.js rejects detached/OOB/spoofed-length TypedArray points and guards samplePathKnot/samplePathAt', () => {
   const origin = [0, 0, 0]
   const badPoints = [

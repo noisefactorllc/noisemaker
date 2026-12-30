@@ -33,15 +33,19 @@ function scalar(value) {
 }
 
 function point(value) {
+  return readVector(value, x => Math.fround(scalar(x)))
+}
+
+function readVector(value, convert = scalar) {
   if (Array.isArray(value)) {
     if (value.length !== 3) throw new TypeError('Expected an XYZ point')
     return [0, 1, 2].map(i => {
       if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ point')
-      return Math.fround(scalar(value[i]))
+      return convert(value[i])
     })
   }
   if (liveNumericTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ point')
-  return [0, 1, 2].map(i => Math.fround(scalar(TYPED_ARRAY_AT.call(value, i))))
+  return [0, 1, 2].map(i => convert(TYPED_ARRAY_AT.call(value, i)))
 }
 
 function unit(v) {
@@ -167,7 +171,8 @@ function validatePath(path) {
     throw new TypeError('Expected a prepared path')
   }
   const knots = ownOption(path, 'knots')
-  if (!Array.isArray(knots) || knots.length === 0) {
+  const count = Array.isArray(knots) ? knots.length : 0
+  if (!count) {
     throw new TypeError('Expected a prepared path')
   }
   const closed = ownOption(path, 'closed', false)
@@ -182,7 +187,7 @@ function validatePath(path) {
   if (typeof correction !== 'number' || !Number.isFinite(correction)) {
     throw new RangeError('Expected finite path correction')
   }
-  return { knots, count: knots.length, closed, twist, correction }
+  return { knots, count, closed, twist, correction }
 }
 
 function readKnot(knots, index) {
@@ -191,7 +196,7 @@ function readKnot(knots, index) {
   if (!knot || typeof knot !== 'object' || Array.isArray(knot)) {
     throw new TypeError('Expected a path knot object')
   }
-  return knot
+  return { knot, distance: scalar(ownOption(knot, 'distance')) }
 }
 
 /** Preserve the exact knot frame when neighboring distances share a ratio. */
@@ -201,8 +206,10 @@ export function samplePathKnot(path, index) {
   if (!Number.isInteger(index) || index < 0 || index >= count || !Object.hasOwn(knots, index)) {
     throw new RangeError('Path knot index out of bounds')
   }
-  const { distance, tangent, normal } = readKnot(knots, index)
-  const length = readKnot(knots, count - 1).distance
+  const { knot, distance } = readKnot(knots, index)
+  const tangent = readVector(ownOption(knot, 'tangent'))
+  const normal = readVector(ownOption(knot, 'normal'))
+  const length = index === count - 1 ? distance : readKnot(knots, count - 1).distance
   const u = length ? distance / length : 0
   return { ...frameAxes(validated, tangent, normal, u), arcLength: Math.fround(distance), u: Math.fround(u) }
 }
@@ -216,25 +223,38 @@ export function samplePathAt(path, u) {
   else u = Math.max(0, Math.min(1, u))
   // Search in the caller's normalized space. Multiplying a knot ratio by
   // the length can round to the incoming side of a reversal.
-  const length = readKnot(knots, count - 1).distance
+  const last = readKnot(knots, count - 1)
+  const length = last.distance
+  // Keep the two bounding samples so the search and interpolation agree
+  // even when a knot or distance comes from an accessor.
   let low = 0, high = count - 1
+  let a = count === 1 ? last : null, b = null
   while (low < high) {
     const mid = Math.ceil((low + high) / 2)
-    if (readKnot(knots, mid).distance / length > u) high = mid - 1
-    else low = mid
+    const sample = mid === count - 1 ? last : readKnot(knots, mid)
+    if (sample.distance / length > u) {
+      high = mid - 1
+      b = sample
+    } else {
+      low = mid
+      a = sample
+    }
   }
-  const a = readKnot(knots, low)
-  const b = low + 1 < count ? readKnot(knots, low + 1) : null
+  a ??= readKnot(knots, 0)
   const distance = length && u === a.distance / length ? a.distance : length * u
-  let { position, tangent, normal } = a
+  let position = readVector(ownOption(a.knot, 'position'))
+  let tangent = readVector(ownOption(a.knot, 'tangent'))
+  let normal = readVector(ownOption(a.knot, 'normal'))
   if (b && distance > a.distance) {
     const t = (distance - a.distance) / (b.distance - a.distance)
-    position = mix(a.position, b.position, t)
+    position = mix(position, readVector(ownOption(b.knot, 'position')), t)
     // A reversal changes direction at the knot, not halfway along the span.
-    const end = ownOption(b, 'incoming', b.tangent)
-    if (dot(a.tangent, end) > -1 + 1e-12) {
-      tangent = unit(mix(a.tangent, end, t))
-      normal = transport(a.normal, a.tangent, tangent)
+    const incoming = ownOption(b.knot, 'incoming')
+    const end = readVector(incoming === undefined ? ownOption(b.knot, 'tangent') : incoming)
+    if (dot(tangent, end) > -1 + 1e-12) {
+      const from = tangent
+      tangent = unit(mix(from, end, t))
+      normal = transport(normal, from, tangent)
     }
   }
   return {
