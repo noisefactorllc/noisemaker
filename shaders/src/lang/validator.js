@@ -4624,7 +4624,10 @@ export function validate(ast, options = {}) {
                     }
                 }
                 if (skippingMaybe && step.from != null) {
-                    const boundValue = someOwnArray(bindings, ({ def, node }) => {
+                    const boundSkip = !step.letCall && Boolean(step.sourceArgValues
+                        && Object.hasOwn(step.sourceArgValues, '_skip')
+                        && typeof ownProp(args, '_skip') === 'boolean')
+                    const boundValue = boundSkip || someOwnArray(bindings, ({ def, node }) => {
                         const key = def.name
                         if (node?.type === 'Oscillator' && node.speed?.type === 'Ident') {
                             return Number.isFinite(ownProp(ownProp(args, key), 'speed'))
