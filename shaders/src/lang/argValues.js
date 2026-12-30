@@ -335,6 +335,12 @@ export function isReturnAutomationMath(type, field, call, count, mathArity) {
     return allowed && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
 }
 
+export function isNestedReturnSignal(outer, outerCount, inner, innerCount, parameters, mathArity) {
+    return isReturnMathCall(inner, innerCount, mathArity)
+        || (inner.name === 'snoise' && isReturnMathCall(outer, outerCount, mathArity)
+            && isNumericReturnSignal(inner, innerCount, parameters, mathArity))
+}
+
 export function isNumericReturnSignal(call, count, parameters, mathArity) {
     if (call.kwargs) return false
     if (call.name === 'snoise') return count > 0 && count <= parameters.snoise.length

@@ -162,7 +162,7 @@ render(o0)`)
             ['nested object property math', 'search synth\nlet v = 0.4\nreturn {outer: {c: abs(sin(v))}}\nrender(o0)', /abs\(sin\(v\)\)/],
             ['vector outer call with nested math', 'search synth\nlet v = 0.4\nreturn vec2(sin(v), 1)\nrender(o0)', /vec2\(sin\(0\.4\), 1\)/],
             ['snoise outer call with nested math', 'search synth\nlet v = 0.4\nreturn snoise(sin(v))\nrender(o0)', /snoise\(sin\(0\.4\)\)/],
-            ['snoise inner call inside math', 'search synth\nlet v = 0.4\nreturn abs(snoise(v))\nrender(o0)', /abs\(snoise\(v\)\)/],
+            ['snoise inner call inside math', 'search synth\nlet v = 0.4\nreturn abs(snoise(v))\nrender(o0)', /abs\(snoise\(0\.4\)\)/],
             ['automation arg inside nested math', 'search synth\nlet m = midi(channel: 3)\nreturn abs(sin(m))\nrender(o0)', /abs\(sin\(m\)\)/],
             ['vector arg inside nested math', 'search synth\nlet v = vec2(1, 2)\nreturn abs(sin(v))\nrender(o0)', /abs\(sin\(v\)\)/],
             ['named control in outer math', 'search synth\nlet v = 0.4\nreturn abs(x: sin(v))\nrender(o0)', /sin\(v\)/],
@@ -262,3 +262,78 @@ describe('detached math arguments in direct vector returns', () => {
         assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /sin\(v\)/)
     })
 })
+
+for (const inline of [false, true]) {
+    const wrap = expr => inline ? '{ /* prop */ c: ' + expr + ' }' : expr
+    const read = text => {
+        const value = readReturnValue(text)
+        return inline ? value.properties.c : value
+    }
+    const program = src => {
+        const compiled = compile('search synth\nlet v = 0.4\nlet u = 2\n' + src + '\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+
+    describe('detached snoise inputs in ' + (inline ? 'inline' : 'direct') + ' math returns', () => {
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores both arguments in ' + name + ' returns', () => {
+                const statement = 'return /* root */ ' + wrap('pow(2, /* call */ snoise(/* base */ v, u))')
+                const compiled = program(body.replace('RETURN', statement))
+                const values = text => read(text).args[1].args.map(arg => arg.value)
+                const live = unparse(compiled)
+                assert.deepEqual(values(live.replace('v = 0.4', 'v = 0.7')), [0.7, 2])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                assert.deepEqual(values(partial.replace('u = 2', 'u = 3')), [0.4, 3])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(values(saved), [0.4, 2])
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+
+        it('restores only agreed arguments across skipped and active uses', () => {
+            const save = value => {
+                const compiled = program('part p { if (true) { return ' + wrap('abs(snoise(v, u, 1))') + ' } }\n' +
+                    'maybe(0) { use(p, _id: "first") }\nlet u = ' + value + '\nuse(p, _id: "last")')
+                return unparse({ ...compiled, vars: [] })
+            }
+            assert.match(save(2), /abs\(snoise\(0\.4, 2, 1\)\)/)
+            assert.match(save(3), /abs\(snoise\(0\.4, u, 1\)\)/)
+        })
+
+        it('retains inputs in source-free plans and respects visible bindings', () => {
+            const compiled = program('return ' + wrap('sin(snoise(v))'))
+            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+            const saved = unparse({ ...compiled, plans, vars: [], ast: undefined })
+            assert.equal(read(saved).args[0].args[0].value, 0.4)
+            assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(v\)/)
+        })
+
+        it('detaches finite inputs only and retains the original name of a reference', () => {
+            const compiled = program('let bad = 1 / 0\nreturn ' + wrap('sin(snoise(v, u, bad, v))'))
+            assert.match(unparse({ ...compiled, vars: [] }), /sin\(snoise\(0\.4, 2, bad, 0\.4\)\)/)
+            const aliased = program('let s = snoise(v)\nreturn ' + wrap('abs(s)'))
+            assert.match(unparse({ ...aliased, vars: [] }), /abs\(s\)/)
+        })
+
+        it('preserves local bindings, unsupported math and deeper expressions', () => {
+            for (const body of [
+                'if (true) { let v = 0.7\nreturn ' + wrap('abs(snoise(v))') + ' }',
+                'return ' + wrap('abs(sin(snoise(v)))'), 'return ' + wrap('abs(snoise(x: v))'),
+                'return ' + wrap('sin(x: snoise(v))'), 'return ' + wrap('sin(snoise(v), 2)'),
+                'return ' + wrap('sin(snoise(v, 2, 3, 4, 5, 6))'), 'return ' + wrap('unknown(snoise(v))')
+            ]) {
+                assert.match(unparse({ ...program(body), vars: [] }), /snoise\((?:x: )?v\b/)
+            }
+        })
+    })
+}

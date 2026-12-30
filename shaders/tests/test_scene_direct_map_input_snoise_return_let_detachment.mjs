@@ -306,7 +306,7 @@ describe('detached numeric arguments in snoise inputs to direct and inline map r
             ['deeper snoise in math in map', 'let v = 0.4\nreturn map(sin(snoise(v)), vec2(0, 1), vec2(0, 10))', /sin\(snoise\(v\)\)/],
             ['snoise inside vec2', 'let v = 0.4\nreturn vec2(snoise(v), 1)', /snoise\(v\)/],
             ['snoise inside rgb', 'let v = 0.4\nreturn rgb(snoise(v), 0.2, 0.3)', /snoise\(v\)/],
-            ['snoise inside math', 'let v = 0.4\nreturn sin(snoise(v))', /snoise\(v\)/],
+            ['snoise inside named math', 'let v = 0.4\nreturn sin(x: snoise(v))', /snoise\(v\)/],
             ['snoise inside map from range', 'let v = 0.4\nreturn map(0.5, vec2(snoise(v), 1), vec2(0, 1))', /snoise\(v\)/],
             ['snoise inside map to range', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(v))) }', /snoise\(v\)/],
             ['2-arg map direct', 'let v = 0.4\nreturn map(snoise(v), vec2(0, 1))', /snoise\(v\)/],

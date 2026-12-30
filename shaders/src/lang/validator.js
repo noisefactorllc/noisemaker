@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4895,7 +4895,7 @@ export function validate(ast, options = {}) {
                         return (isInlineReturnPropertyCall(field, fieldCount, SIGNAL_PARAMETERS, MATH_ARITY)
                             && someOwnArray(field.args, arg => arg?.type === 'Ident'
                                 || (allowInlineMath && arg?.type === 'Call'
-                                    && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
+                                    && isNestedReturnSignal(field, fieldCount, arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                                     && someOwnArray(arg.args, inner => inner?.type === 'Ident'))))
                             || hasColorMixMathReference(field)
                             || (!field.kwargs && fieldCount === 3
@@ -4983,7 +4983,7 @@ export function validate(ast, options = {}) {
                 const numericSignal = isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY)
                 if ((vector || color || numericSignal)
                     && someOwnArray(args, arg => arg?.type === 'Ident'
-                        || (arg?.type === 'Call' && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
+                        || (arg?.type === 'Call' && isNestedReturnSignal(stmt.value, count, arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                             && someOwnArray(arg.args, inner => inner?.type === 'Ident')))) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
