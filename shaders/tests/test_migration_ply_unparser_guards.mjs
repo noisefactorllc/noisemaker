@@ -205,6 +205,29 @@ test('migration bounds the original report before invoking report getters', () =
     assert.deepEqual(result.report, ['original'])
 })
 
+test('migration rotation uses the intrinsic vector length across realms', () => {
+    const degrees = runInNewContext('new Float32Array([12, 34, 56])')
+    Object.defineProperty(degrees, 'length', { get() { throw new Error('read shadow length') } })
+    assert.deepEqual(rotationMatrix(degrees), rotationMatrix([12, 34, 56]))
+    const longer = new Float32Array(4)
+    Object.defineProperty(longer, 'length', { value: 3 })
+    assert.throws(() => rotationMatrix(longer), TypeError)
+    const view = runInNewContext('new DataView(new ArrayBuffer(4))')
+    Object.assign(view, { length: 3, 0: 12, 1: 34, 2: 56 })
+    assert.throws(() => rotationMatrix(view), TypeError)
+})
+
+test('migration ignores buffer views as rules and rejects them as rule results', () => {
+    const src = 'search synth\nscene(mesh("box")).write(o0)\nrender(o0)'
+    const view = Object.assign(new DataView(new ArrayBuffer(4)), {
+        kind: 'rule', revision: 1, apply() { assert.fail('called a buffer view') },
+    })
+    assert.equal(migrate(src, { entries: [view] }).source, src)
+    const result = Object.assign(new Uint8Array(1), { source: src })
+    const rule = { kind: 'rule', revision: 1, apply() { return result } }
+    assert.throws(() => migrate(src, { entries: [rule] }), /apply must return an object/)
+})
+
 test('migration rotation vectors require own numeric components', () => {
     const degrees = [0, 0]
     degrees.length = 3

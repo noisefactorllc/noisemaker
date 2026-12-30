@@ -32,6 +32,7 @@ import { parse } from './parser.js'
 import { ops } from './ops.js'
 import { evaluateOscillator } from '../runtime/pipeline.js'
 import { cameraPointsCoincide, viewMatrix } from '../scene/camera-contract.js'
+import { numericViewLength } from '../scene/linalg.js'
 import { MIGRATION_ENTRIES, MIGRATION_REVISION, TILE_TURN_OPS, TILE_TURN_INPUTS, drawKeyEffectName, drawKeyParamName, isValidMigrationRevision, revisionOf } from './migration-entries.js'
 import { coerceDiscreteInt } from './discrete-int.js'
 import { enumArguments, bareMemberName } from './enumPaths.js'
@@ -190,7 +191,7 @@ function formatDiagnosticValue(value) {
 // ------------------------------------------------------------------ migrate
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -674,10 +675,8 @@ function normalize(v) {
 
 // Rows of R = Rz·Ry·Rx, from X, then Y, then Z degrees.
 export function rotationMatrix(degrees) {
-    if (
-        (!Array.isArray(degrees) && (!ArrayBuffer.isView(degrees) || degrees instanceof DataView))
-        || degrees.length !== 3
-    ) {
+    const length = Array.isArray(degrees) ? degrees.length : numericViewLength(degrees)
+    if (length !== 3) {
         throw new TypeError(`rotationMatrix() requires a 3-element numeric vector, got ${formatDiagnosticValue(degrees)}`)
     }
     const dx = Object.hasOwn(degrees, 0) ? degrees[0] : undefined
