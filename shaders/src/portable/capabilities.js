@@ -35,12 +35,75 @@
 
 import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from './descriptor.js'
 
+const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (proto === null || typeof proto !== 'object') return false
+    if (Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    if (!ctorDesc || !Object.hasOwn(ctorDesc, 'value') || typeof ctorDesc.value !== 'function') return false
+    return Object.hasOwn(proto, 'hasOwnProperty') && Object.hasOwn(proto, 'isPrototypeOf')
+}
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function readObjectProperty(obj, key) {
+    if (!isRecord(obj)) return undefined
+    if (Object.hasOwn(obj, key)) return obj[key]
+    let proto = Object.getPrototypeOf(obj)
+    let depth = 0
+    const seen = new Set([obj])
+    while (proto !== null && !isObjectPrototype(proto) && depth < MAX_PROTO_DEPTH) {
+        if (seen.has(proto)) return undefined
+        seen.add(proto)
+        if (Object.hasOwn(proto, key)) return obj[key]
+        proto = Object.getPrototypeOf(proto)
+        depth += 1
+    }
+    return undefined
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_SAFE_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(arr, value) {
+    Object.defineProperty(arr, arr.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function joinOwnStrings(items, sep) {
+    let out = ''
+    for (let i = 0, len = items.length; i < len; i++) {
+        if (i > 0) out += sep
+        out += formatValue(items[i])
+    }
+    return out
+}
+
 function diagnostic(code, path, message) {
     return { code, path, message }
 }
 
 function refuse(diagnostics) {
-    const error = new Error(`Portable capability: ${diagnostics.map(entry => entry.path ? `${entry.message} (${entry.path})` : entry.message).join('; ')}`)
+    const parts = []
+    const len = safeArrayLength(diagnostics)
+    for (let i = 0; i < len; i++) {
+        if (!Object.hasOwn(diagnostics, i)) continue
+        const entry = diagnostics[i]
+        appendOwnArrayItem(parts, entry.path ? `${entry.message} (${entry.path})` : entry.message)
+    }
+    const error = new Error(`Portable capability: ${joinOwnStrings(parts, '; ')}`)
     error.diagnostics = diagnostics
     return error
 }
@@ -73,24 +136,34 @@ export function createCapabilityRegistry() {
     const providers = new Map()
     return Object.freeze({
         register(providerRecord = {}) {
-            const rec = providerRecord && typeof providerRecord === 'object' && !Array.isArray(providerRecord)
-                ? providerRecord
-                : {}
+            const rec = isRecord(providerRecord) ? providerRecord : {}
             const id = Object.hasOwn(rec, 'id') ? rec.id : undefined
             const version = Object.hasOwn(rec, 'version') ? rec.version : undefined
             const descriptor = Object.hasOwn(rec, 'descriptor') ? rec.descriptor : undefined
-            const create = rec.create
+            const create = readObjectProperty(rec, 'create')
             const read = normalizeCapabilityDescriptor(descriptor)
-            if (!read.descriptor) throw refuse(read.diagnostics.map(entry => ({ ...entry, path: entry.path ? `descriptor.${entry.path}` : 'descriptor' })))
+            if (!read.descriptor) {
+                const prefixed = []
+                const diagCount = safeArrayLength(read.diagnostics)
+                for (let i = 0; i < diagCount; i++) {
+                    if (!Object.hasOwn(read.diagnostics, i)) continue
+                    const entry = read.diagnostics[i]
+                    appendOwnArrayItem(prefixed, {
+                        ...entry,
+                        path: entry.path ? `descriptor.${entry.path}` : 'descriptor',
+                    })
+                }
+                throw refuse(prefixed)
+            }
             const diagnostics = []
             if (read.descriptor.id !== id || read.descriptor.version !== version) {
-                diagnostics.push(diagnostic('invalid-descriptor', 'descriptor',
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-descriptor', 'descriptor',
                     `the descriptor describes ${read.descriptor.id} version ${read.descriptor.version}, not ${formatValue(id)} version ${formatValue(version)}`))
             }
-            if (typeof create !== 'function') diagnostics.push(diagnostic('invalid-provider', 'create', 'create must be a function'))
+            if (typeof create !== 'function') appendOwnArrayItem(diagnostics, diagnostic('invalid-provider', 'create', 'create must be a function'))
             const key = keyOf(id, version)
             if (key !== null && providers.has(key)) {
-                diagnostics.push(diagnostic('duplicate-provider', 'id', `a provider of ${formatValue(id)} version ${formatValue(version)} is already registered`))
+                appendOwnArrayItem(diagnostics, diagnostic('duplicate-provider', 'id', `a provider of ${formatValue(id)} version ${formatValue(version)} is already registered`))
             }
             if (diagnostics.length > 0) throw refuse(diagnostics)
             const provider = Object.freeze({ id, version, descriptor: Object.freeze(read.descriptor), create })
@@ -103,10 +176,22 @@ export function createCapabilityRegistry() {
         },
         versions(id) {
             if (typeof id !== 'string') return []
-            return [...providers.values()].filter(provider => provider.id === id).map(provider => provider.version)
+            const out = []
+            const iter = Map.prototype.values.call(providers)
+            for (let step = iter.next(); !step.done; step = iter.next()) {
+                const provider = step.value
+                if (provider.id === id) appendOwnArrayItem(out, provider.version)
+            }
+            return out
         },
         list() {
-            return [...providers.values()].map(({ id, version, descriptor }) => ({ id, version, descriptor }))
+            const out = []
+            const iter = Map.prototype.values.call(providers)
+            for (let step = iter.next(); !step.done; step = iter.next()) {
+                const { id, version, descriptor } = step.value
+                appendOwnArrayItem(out, { id, version, descriptor })
+            }
+            return out
         },
     })
 }
@@ -137,21 +222,20 @@ export function getPortableCapability(id, version) {
  */
 export function resolvePortableCapabilities(definition, registry = defaultCapabilityRegistry) {
     const activeRegistry = registry == null ? defaultCapabilityRegistry : registry
-    const get = activeRegistry && typeof activeRegistry === 'object' && !Array.isArray(activeRegistry)
-        ? activeRegistry.get : undefined
+    const get = isRecord(activeRegistry) ? readObjectProperty(activeRegistry, 'get') : undefined
     if (typeof get !== 'function') {
         throw new TypeError('resolvePortableCapabilities requires a capability registry')
     }
-    const rawCapabilities = definition && typeof definition === 'object' && !Array.isArray(definition) && Object.hasOwn(definition, 'capabilities')
+    const rawCapabilities = isRecord(definition) && Object.hasOwn(definition, 'capabilities')
         ? definition.capabilities
         : null
-    const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
+    const declCount = safeArrayLength(rawCapabilities)
     const resolved = []
     const diagnostics = []
-    for (let index = 0, count = declarations.length; index < count; index++) {
-        const declaration = Object.hasOwn(declarations, index) ? declarations[index] : undefined
-        if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration)) {
-            diagnostics.push(diagnostic('invalid-capability', `capabilities.${index}`, 'capability declaration must be an object'))
+    for (let index = 0; index < declCount; index++) {
+        const declaration = Object.hasOwn(rawCapabilities, index) ? rawCapabilities[index] : undefined
+        if (!isRecord(declaration)) {
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-capability', `capabilities.${index}`, 'capability declaration must be an object'))
             continue
         }
         const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
@@ -159,36 +243,49 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
         const provider = Reflect.apply(get, activeRegistry, [declId, declVersion])
         if (provider) {
             const snapshot = { id: declId, version: declVersion }
-            for (const key of ['options', 'bindings']) {
-                if (!Object.hasOwn(declaration, key)) continue
-                Object.defineProperty(snapshot, key, {
-                    value: declaration[key], writable: true, enumerable: true, configurable: true,
+            if (Object.hasOwn(declaration, 'options')) {
+                Object.defineProperty(snapshot, 'options', {
+                    value: declaration.options, writable: true, enumerable: true, configurable: true,
                 })
             }
-            resolved.push({ declaration: snapshot, provider })
+            if (Object.hasOwn(declaration, 'bindings')) {
+                Object.defineProperty(snapshot, 'bindings', {
+                    value: declaration.bindings, writable: true, enumerable: true, configurable: true,
+                })
+            }
+            appendOwnArrayItem(resolved, { declaration: snapshot, provider })
             continue
         }
-        const versionsOf = activeRegistry.versions
+        const versionsOf = readObjectProperty(activeRegistry, 'versions')
         const rawVersions = typeof versionsOf === 'function' ? Reflect.apply(versionsOf, activeRegistry, [declId]) : []
         const versions = []
-        if (Array.isArray(rawVersions)) {
-            const length = rawVersions.length
-            for (let i = 0; i < length; i++) {
-                if (Object.hasOwn(rawVersions, i)) versions.push(rawVersions[i])
-            }
+        const versionCount = safeArrayLength(rawVersions)
+        for (let i = 0; i < versionCount; i++) {
+            if (Object.hasOwn(rawVersions, i)) appendOwnArrayItem(versions, rawVersions[i])
         }
-        diagnostics.push(versions.length > 0
+        appendOwnArrayItem(diagnostics, versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
-                `${formatValue(declId)} is provided for version ${versions.join(', ')}, not ${formatValue(declVersion)}`)
+                `${formatValue(declId)} is provided for version ${joinOwnStrings(versions, ', ')}, not ${formatValue(declVersion)}`)
             : diagnostic('missing-provider', `capabilities.${index}`,
                 `no provider is registered for capability ${formatValue(declId)} version ${formatValue(declVersion)}`))
     }
     if (diagnostics.length === 0) {
+        const checkedCapabilities = []
+        const descriptors = []
+        for (let i = 0, len = resolved.length; i < len; i++) {
+            const entry = resolved[i]
+            appendOwnArrayItem(checkedCapabilities, entry.declaration)
+            appendOwnArrayItem(descriptors, entry.provider.descriptor)
+        }
         const checked = {
-            capabilities: resolved.map(entry => entry.declaration),
+            capabilities: checkedCapabilities,
             globals: ownRecordProp(definition, 'globals'),
         }
-        diagnostics.push(...checkCapabilityDeclarations(checked, resolved.map(entry => entry.provider.descriptor)).diagnostics)
+        const checkDiags = checkCapabilityDeclarations(checked, descriptors).diagnostics
+        const checkCount = safeArrayLength(checkDiags)
+        for (let i = 0; i < checkCount; i++) {
+            if (Object.hasOwn(checkDiags, i)) appendOwnArrayItem(diagnostics, checkDiags[i])
+        }
     }
     return { resolved: diagnostics.length === 0 ? resolved : [], diagnostics }
 }
@@ -206,19 +303,23 @@ const capabilityUse = new WeakMap()
  *   allocation does
  */
 export function setCapabilityUse(effect, use) {
-    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) {
+    if (!isRecord(effect)) {
         throw new TypeError('setCapabilityUse requires an effect object')
     }
-    if (!use || typeof use !== 'object' || Array.isArray(use)) {
+    if (!isRecord(use)) {
         throw new TypeError('setCapabilityUse requires a usage object')
     }
     const dependencies = Object.hasOwn(use, 'dependencies') ? use.dependencies : undefined
     const resources = Object.hasOwn(use, 'resources') ? use.resources : undefined
     const copyIterable = (items, name) => {
         if (Array.isArray(items)) {
+            const count = safeArrayLength(items)
+            if (count < 0) {
+                throw new TypeError(`setCapabilityUse requires iterable ${name}`)
+            }
             const out = []
-            for (let i = 0, count = items.length; i < count; i++) {
-                if (Object.hasOwn(items, i)) out.push(items[i])
+            for (let i = 0; i < count; i++) {
+                if (Object.hasOwn(items, i)) appendOwnArrayItem(out, items[i])
             }
             return Object.freeze(out)
         }
@@ -226,7 +327,12 @@ export function setCapabilityUse(effect, use) {
         if (typeof items === 'string' || typeof iterator !== 'function') {
             throw new TypeError(`setCapabilityUse requires iterable ${name}`)
         }
-        return Object.freeze(Array.from({ [Symbol.iterator]: () => Reflect.apply(iterator, items, []) }))
+        const out = []
+        const iter = Reflect.apply(iterator, items, [])
+        for (let step = iter.next(); !step.done; step = iter.next()) {
+            appendOwnArrayItem(out, step.value)
+        }
+        return Object.freeze(out)
     }
     capabilityUse.set(effect, Object.freeze({
         dependencies: copyIterable(dependencies, 'dependencies'),
@@ -242,7 +348,7 @@ export function setCapabilityUse(effect, use) {
  * @returns {{dependencies: string[], resources: string[]}|null}
  */
 export function capabilityUseOf(effect) {
-    return (effect && typeof effect === 'object' && !Array.isArray(effect) ? capabilityUse.get(effect) : null) ?? null
+    return (isRecord(effect) ? capabilityUse.get(effect) : null) ?? null
 }
 
 // Cross-realm marker stamped on effects that declare noisemaker/program-camera@1.
@@ -255,7 +361,7 @@ const PROGRAM_CAMERA_SYMBOL = Symbol.for('noisemaker.portable.programCamera')
  * @param {object} effect
  */
 export function markProgramCamera(effect) {
-    if (!effect || (typeof effect !== 'object' && typeof effect !== 'function') || Array.isArray(effect)) {
+    if (!effect || (typeof effect !== 'object' && typeof effect !== 'function') || Array.isArray(effect) || ArrayBuffer.isView(effect)) {
         throw new TypeError('markProgramCamera requires an effect object')
     }
     Object.defineProperty(effect, PROGRAM_CAMERA_SYMBOL, {
@@ -274,7 +380,7 @@ export function markProgramCamera(effect) {
  * @returns {boolean}
  */
 export function usesProgramCamera(effect) {
-    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) return false
+    if (!isRecord(effect)) return false
     const marker = Object.getOwnPropertyDescriptor(effect, PROGRAM_CAMERA_SYMBOL)
     return marker?.enumerable === false && Object.hasOwn(marker, 'value') && marker.value === true
 }
@@ -289,10 +395,10 @@ export function usesProgramCamera(effect) {
  * @returns {object}
  */
 export function providerContext(context, descriptor) {
-    if (!context || typeof context !== 'object' || Array.isArray(context)) {
+    if (!isRecord(context)) {
         throw new TypeError('providerContext requires an asyncInit context object')
     }
-    const orientation = descriptor && typeof descriptor === 'object' && !Array.isArray(descriptor) &&
+    const orientation = isRecord(descriptor) &&
         Object.hasOwn(descriptor, 'uploadOrientation')
         ? (descriptor.uploadOrientation ?? 'flipY')
         : 'flipY'
@@ -303,9 +409,9 @@ export function providerContext(context, descriptor) {
 }
 
 function ownRecordProp(obj, key) {
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !Object.hasOwn(obj, key)) return null
+    if (!isRecord(obj) || !Object.hasOwn(obj, key)) return null
     const value = obj[key]
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+    return isRecord(value) ? value : null
 }
 
 /**
@@ -317,14 +423,14 @@ function ownRecordProp(obj, key) {
 export function dependencyGlobals(declaration, descriptor) {
     const deps = ownRecordProp(descriptor, 'dependencies')
     const roles = deps && Object.hasOwn(deps, 'parameters') ? deps.parameters : null
-    const count = Array.isArray(roles) ? roles.length : 0
+    const count = safeArrayLength(roles)
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'parameters') ?? {}
     const out = []
     for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(roles, i)) continue
         const role = roles[i]
-        if (typeof role === 'string' && Object.hasOwn(bound, role)) out.push(bound[role])
+        if (typeof role === 'string' && Object.hasOwn(bound, role)) appendOwnArrayItem(out, bound[role])
     }
     return out
 }
@@ -338,14 +444,14 @@ export function dependencyGlobals(declaration, descriptor) {
 export function dependencyTextures(declaration, descriptor) {
     const deps = ownRecordProp(descriptor, 'dependencies')
     const roles = deps && Object.hasOwn(deps, 'resources') ? deps.resources : null
-    const count = Array.isArray(roles) ? roles.length : 0
+    const count = safeArrayLength(roles)
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'textures') ?? {}
     const out = []
     for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(roles, i)) continue
         const role = roles[i]
-        if (typeof role === 'string' && Object.hasOwn(bound, role)) out.push(bound[role])
+        if (typeof role === 'string' && Object.hasOwn(bound, role)) appendOwnArrayItem(out, bound[role])
     }
     return out
 }

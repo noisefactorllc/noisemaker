@@ -24,6 +24,61 @@ import {
 // registration fails after create() ran.
 const creations = new WeakMap()
 const applyMethod = Reflect.apply
+const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (proto === null || typeof proto !== 'object') return false
+    if (Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    if (!ctorDesc || !Object.hasOwn(ctorDesc, 'value') || typeof ctorDesc.value !== 'function') return false
+    return Object.hasOwn(proto, 'hasOwnProperty') && Object.hasOwn(proto, 'isPrototypeOf')
+}
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function readObjectProperty(obj, key) {
+    if (!isRecord(obj)) return undefined
+    if (Object.hasOwn(obj, key)) return obj[key]
+    let proto = Object.getPrototypeOf(obj)
+    let depth = 0
+    const seen = new Set([obj])
+    while (proto !== null && !isObjectPrototype(proto) && depth < MAX_PROTO_DEPTH) {
+        if (seen.has(proto)) return undefined
+        seen.add(proto)
+        if (Object.hasOwn(proto, key)) return obj[key]
+        proto = Object.getPrototypeOf(proto)
+        depth += 1
+    }
+    return undefined
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_SAFE_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(arr, value) {
+    Object.defineProperty(arr, arr.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function joinOwnStrings(items, sep) {
+    let out = ''
+    for (let i = 0, len = items.length; i < len; i++) {
+        if (i > 0) out += sep
+        out += formatValue(items[i])
+    }
+    return out
+}
 
 /**
  * Abort the create() signals of an effect whose registration failed after
@@ -31,7 +86,11 @@ const applyMethod = Reflect.apply
  * @param {object} effect
  */
 export function abortPortableEffect(effect) {
-    for (const controller of creations.get(effect) ?? []) controller.abort()
+    const list = creations.get(effect)
+    const count = safeArrayLength(list)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(list, i)) list[i].abort()
+    }
     creations.delete(effect)
 }
 
@@ -40,10 +99,6 @@ export function abortPortableEffect(effect) {
 export const CATALOG_CONTEXT = Object.freeze({ catalog: true })
 
 const LIFECYCLE = ['onInit', 'onUpdate', 'asyncInit', 'onDestroy']
-
-function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
 
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
@@ -81,7 +136,14 @@ function formatProviderError(error) {
 }
 
 function refuse(diagnostics) {
-    const error = new Error(`Portable effect: ${diagnostics.map(entry => entry.path ? `${entry.message} (${entry.path})` : entry.message).join('; ')}`)
+    const parts = []
+    const len = safeArrayLength(diagnostics)
+    for (let i = 0; i < len; i++) {
+        if (!Object.hasOwn(diagnostics, i)) continue
+        const entry = diagnostics[i]
+        appendOwnArrayItem(parts, entry.path ? `${entry.message} (${entry.path})` : entry.message)
+    }
+    const error = new Error(`Portable effect: ${joinOwnStrings(parts, '; ')}`)
     error.diagnostics = diagnostics
     return error
 }
@@ -90,7 +152,7 @@ function refuse(diagnostics) {
 function checkLifecycle(lifecycle, provider, index) {
     const path = `capabilities.${index}`
     const name = `${provider.id} version ${provider.version}`
-    if (lifecycle === null || typeof lifecycle !== 'object' || Array.isArray(lifecycle)) {
+    if (!isRecord(lifecycle)) {
         return {
             diagnostics: [{ code: 'invalid-provider', path, message: `the provider of ${name} returned no lifecycle object` }],
             hooks: {},
@@ -99,49 +161,59 @@ function checkLifecycle(lifecycle, provider, index) {
     }
     const diagnostics = []
     const hooks = {}
-    for (const hook of LIFECYCLE) {
-        const fn = lifecycle[hook]
+    for (let i = 0; i < LIFECYCLE.length; i++) {
+        const hook = LIFECYCLE[i]
+        const fn = readObjectProperty(lifecycle, hook)
         if (fn !== undefined) {
             if (typeof fn !== 'function') {
-                diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
+                appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
             } else {
-                hooks[hook] = fn
+                Object.defineProperty(hooks, hook, {
+                    value: fn,
+                    writable: true,
+                    enumerable: true,
+                    configurable: true,
+                })
             }
         }
     }
     const rawDeclared = ownProp(ownProp(provider, 'descriptor'), 'methods')
     const declared = []
-    if (Array.isArray(rawDeclared)) {
-        const declaredLen = rawDeclared.length
-        for (let i = 0; i < declaredLen; i++) {
-            if (!Object.hasOwn(rawDeclared, i)) continue
-            const methodName = rawDeclared[i]
-            if (typeof methodName === 'string') declared.push(methodName)
-        }
+    const declaredLen = safeArrayLength(rawDeclared)
+    for (let i = 0; i < declaredLen; i++) {
+        if (!Object.hasOwn(rawDeclared, i)) continue
+        const methodName = rawDeclared[i]
+        if (typeof methodName === 'string') appendOwnArrayItem(declared, methodName)
     }
-    const declaredSet = new Set(declared)
+    const declaredSet = new Set()
+    for (let i = 0; i < declared.length; i++) declaredSet.add(declared[i])
     const rawMethods = ownProp(lifecycle, 'methods')
     const hasMethods = rawMethods !== undefined
     const methodsObj = hasMethods && isRecord(rawMethods)
         ? rawMethods
         : null
     if (hasMethods && !methodsObj) {
-        diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave methods that is not an object` })
+        appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} gave methods that is not an object` })
     }
     const methodsMap = new Map()
     if (methodsObj) {
-        for (const method of Object.keys(methodsObj)) {
+        const methodKeys = Object.keys(methodsObj)
+        for (let i = 0; i < methodKeys.length; i++) {
+            const method = methodKeys[i]
             methodsMap.set(method, ownProp(methodsObj, method))
         }
     }
-    for (const method of declared) {
+    for (let i = 0; i < declared.length; i++) {
+        const method = declared[i]
         if (!methodsMap.has(method) || typeof methodsMap.get(method) !== 'function') {
-            diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} does not give the method ${method} that its descriptor names` })
+            appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} does not give the method ${method} that its descriptor names` })
         }
     }
-    for (const method of methodsMap.keys()) {
+    const keyIter = Map.prototype.keys.call(methodsMap)
+    for (let step = keyIter.next(); !step.done; step = keyIter.next()) {
+        const method = step.value
         if (!declaredSet.has(method)) {
-            diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gives a method ${method} that its descriptor does not name` })
+            appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} gives a method ${method} that its descriptor does not name` })
         }
     }
     return { diagnostics, hooks, methods: methodsMap }
@@ -163,7 +235,7 @@ export function instantiatePortableEffect(packageData, options = {}) {
     const host = ownProp(options, 'host') ?? {}
     const definition = ownProp(packageData, 'definition')
     const shaders = ownProp(packageData, 'shaders')
-    if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
+    if (!isRecord(definition)) {
         throw refuse([{ code: 'not-an-object', path: '', message: 'a package definition is an object' }])
     }
     const declaredNamespace = ownProp(definition, 'namespace')
@@ -178,7 +250,11 @@ export function instantiatePortableEffect(packageData, options = {}) {
         effect = new Effect(config)
         composed.attach(effect)
     } catch (error) {
-        for (const controller of composed.controllers ?? []) controller.abort()
+        const ctrs = composed.controllers
+        const cLen = safeArrayLength(ctrs)
+        for (let i = 0; i < cLen; i++) {
+            if (Object.hasOwn(ctrs, i)) ctrs[i].abort()
+        }
         throw error
     }
     return effect
@@ -197,7 +273,7 @@ export function instantiatePortableEffect(packageData, options = {}) {
  * @param {object} definition - A catalog definition in the runtime form
  */
 export function composeCatalogCapabilities(definition) {
-    if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
+    if (!isRecord(definition)) {
         throw refuse([{ code: 'not-an-object', path: '', message: 'a package definition is an object' }])
     }
     const { fields, hooks, methods, attach } = composeCapabilities(definition, { capabilities: defaultCapabilityRegistry, host: {}, recordEmptyUse: false })
@@ -213,24 +289,41 @@ function composeCapabilities(definition, options) {
     // order. A failure aborts the signals of the providers created before it.
     const controllers = []
     const lifecycles = []
+    let hasCachedGlobals = false
+    let cachedGlobalsValue
+    let ownGlobals = null
     try {
-        resolved.forEach(({ declaration, provider }, index) => {
+        for (let index = 0, len = resolved.length; index < len; index++) {
+            const { declaration, provider } = resolved[index]
             const controller = new AbortController()
-            controllers.push(controller)
+            appendOwnArrayItem(controllers, controller)
             const rawBindings = ownProp(declaration, 'bindings')
             const ownBindings = isRecord(rawBindings) ? rawBindings : {}
             const rawParamBindings = ownProp(ownBindings, 'parameters')
             const paramBindings = isRecord(rawParamBindings) ? rawParamBindings : {}
-            const rawGlobals = ownProp(definition, 'globals')
-            const ownGlobals = isRecord(rawGlobals) ? rawGlobals : null
-            const uniforms = Object.fromEntries(Object.entries(paramBindings)
-                .map(([role, name]) => {
-                    const rawSpec = ownGlobals && typeof name === 'string' ? ownProp(ownGlobals, name) : undefined
-                    const globalSpec = isRecord(rawSpec) ? rawSpec : null
-                    const rawUniform = globalSpec ? ownProp(globalSpec, 'uniform') : undefined
-                    const uniformName = rawUniform != null ? rawUniform : name
-                    return [role, uniformName]
-                }))
+            if (!hasCachedGlobals) {
+                hasCachedGlobals = true
+                if (Object.hasOwn(definition, 'globals')) {
+                    cachedGlobalsValue = definition.globals
+                    ownGlobals = isRecord(cachedGlobalsValue) ? cachedGlobalsValue : null
+                }
+            }
+            const uniforms = {}
+            const paramRoles = Object.keys(paramBindings)
+            for (let i = 0; i < paramRoles.length; i++) {
+                const role = paramRoles[i]
+                const name = paramBindings[role]
+                const rawSpec = ownGlobals && typeof name === 'string' ? ownProp(ownGlobals, name) : undefined
+                const globalSpec = isRecord(rawSpec) ? rawSpec : null
+                const rawUniform = globalSpec ? ownProp(globalSpec, 'uniform') : undefined
+                const uniformName = rawUniform != null ? rawUniform : name
+                Object.defineProperty(uniforms, role, {
+                    value: uniformName,
+                    writable: true,
+                    enumerable: true,
+                    configurable: true,
+                })
+            }
             const rawOptions = ownProp(declaration, 'options')
             const ownOptions = rawOptions != null ? rawOptions : {}
             const lifecycle = provider.create({
@@ -242,14 +335,14 @@ function composeCapabilities(definition, options) {
             })
             const checked = checkLifecycle(lifecycle, provider, index)
             if (checked.diagnostics.length > 0) throw refuse(checked.diagnostics)
-            lifecycles.push({ lifecycle, hooks: checked.hooks, methods: checked.methods })
-        })
+            appendOwnArrayItem(lifecycles, { lifecycle, hooks: checked.hooks, methods: checked.methods })
+        }
     } catch (error) {
-        for (const controller of controllers) controller.abort()
+        for (let i = 0; i < controllers.length; i++) controllers[i].abort()
         let hasDiagnostics = false
         try {
             const entries = ownProp(error, 'diagnostics')
-            const count = Array.isArray(entries) ? entries.length : 0
+            const count = safeArrayLength(entries)
             hasDiagnostics = count > 0
             for (let i = 0; hasDiagnostics && i < count; i++) {
                 const entry = Object.hasOwn(entries, i) ? entries[i] : null
@@ -277,10 +370,18 @@ function composeCapabilities(definition, options) {
         // Keep the package namespace checked before provider creation. Copy
         // the other enumerable fields here so a failed read still aborts creation.
         fields = {}
-        for (const key of Reflect.ownKeys(definition)) {
+        const defKeys = Reflect.ownKeys(definition)
+        for (let i = 0; i < defKeys.length; i++) {
+            const key = defKeys[i]
             if (!Object.getOwnPropertyDescriptor(definition, key)?.enumerable) continue
-            const value = key === 'namespace' && Object.hasOwn(options, 'declaredNamespace')
-                ? options.declaredNamespace : definition[key]
+            let value
+            if (key === 'namespace' && Object.hasOwn(options, 'declaredNamespace')) {
+                value = options.declaredNamespace
+            } else if (key === 'globals' && hasCachedGlobals) {
+                value = cachedGlobalsValue
+            } else {
+                value = definition[key]
+            }
             Object.defineProperty(fields, key, { value, enumerable: true, writable: true, configurable: true })
         }
         delete fields.capabilities
@@ -289,12 +390,16 @@ function composeCapabilities(definition, options) {
         delete fields.starter
         config = composeHooks(lifecycles, resolved)
         const probe = new Effect({ ...fields, ...config })
-        lifecycles.forEach((lifecycle, index) => {
-            for (const [name, method] of lifecycle.methods.entries()) {
+        for (let index = 0; index < lifecycles.length; index++) {
+            const lifecycle = lifecycles[index]
+            const entryIter = Map.prototype.entries.call(lifecycle.methods)
+            for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
+                const name = step.value[0]
+                const method = step.value[1]
                 if (name.startsWith('_') || name in probe) {
-                    problems.push({ code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
+                    appendOwnArrayItem(problems, { code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
                 } else if (added.has(name)) {
-                    problems.push({ code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
+                    appendOwnArrayItem(problems, { code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
                 } else {
                     added.set(name, index)
                     Object.defineProperty(methods, name, {
@@ -305,7 +410,7 @@ function composeCapabilities(definition, options) {
                     })
                 }
             }
-        })
+        }
         if (problems.length > 0) {
             throw refuse(problems)
         }
@@ -314,12 +419,37 @@ function composeCapabilities(definition, options) {
         // without one, a change of any parameter draws an asyncInit again. A
         // catalog effect records one only when it depends on something, as its
         // module did before it was generated.
-        const dependencies = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyGlobals(declaration, provider.descriptor)))]
-        const resources = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyTextures(declaration, provider.descriptor)))]
+        const depSet = new Set()
+        const dependencies = []
+        const resSet = new Set()
+        const resources = []
+        for (let i = 0; i < resolved.length; i++) {
+            const entry = resolved[i]
+            const decl = entry.declaration
+            const desc = entry.provider.descriptor
+            const depList = dependencyGlobals(decl, desc)
+            for (let j = 0; j < depList.length; j++) {
+                const item = depList[j]
+                if (!depSet.has(item)) {
+                    depSet.add(item)
+                    appendOwnArrayItem(dependencies, item)
+                }
+            }
+            const resList = dependencyTextures(decl, desc)
+            for (let j = 0; j < resList.length; j++) {
+                const item = resList[j]
+                if (!resSet.has(item)) {
+                    resSet.add(item)
+                    appendOwnArrayItem(resources, item)
+                }
+            }
+            if (!hasProgramCamera && ownProp(decl, 'id') === 'noisemaker/program-camera' && ownProp(decl, 'version') === 1) {
+                hasProgramCamera = true
+            }
+        }
         use = resolved.length > 0 && (recordEmptyUse || dependencies.length || resources.length) ? { dependencies, resources } : null
-        hasProgramCamera = resolved.some(({ declaration }) => ownProp(declaration, 'id') === 'noisemaker/program-camera' && ownProp(declaration, 'version') === 1)
     } catch (error) {
-        for (const controller of controllers) controller.abort()
+        for (let i = 0; i < controllers.length; i++) controllers[i].abort()
         throw error
     }
     return {
@@ -328,13 +458,21 @@ function composeCapabilities(definition, options) {
         methods,
         controllers,
         attach(effect) {
-            if (effect === null || (typeof effect !== 'object' && typeof effect !== 'function')) {
+            if (effect === null || (typeof effect !== 'object' && typeof effect !== 'function') || Array.isArray(effect) || ArrayBuffer.isView(effect)) {
                 throw new TypeError('attach requires an effect object')
             }
-            for (const [name, method] of Object.entries(methods)) {
-                if (!(name in effect)) effect[name] = method
+            const methodNames = Object.keys(methods)
+            for (let i = 0; i < methodNames.length; i++) {
+                const name = methodNames[i]
+                if (!(name in effect)) effect[name] = methods[name]
             }
-            if (use) setCapabilityUse(effect, { dependencies: [...use.dependencies], resources: [...use.resources] })
+            if (use) {
+                const depsCopy = []
+                for (let i = 0; i < use.dependencies.length; i++) appendOwnArrayItem(depsCopy, use.dependencies[i])
+                const resCopy = []
+                for (let i = 0; i < use.resources.length; i++) appendOwnArrayItem(resCopy, use.resources[i])
+                setCapabilityUse(effect, { dependencies: depsCopy, resources: resCopy })
+            }
             if (hasProgramCamera) markProgramCamera(effect)
             creations.set(effect, controllers)
         },
@@ -345,7 +483,7 @@ function resolveHook(lifecycle, hooks, name) {
     if (Object.hasOwn(hooks, name)) return hooks[name]
     // Preserve compose-stage property access for abort-on-throw callers without
     // adopting a hook that was absent during checkLifecycle().
-    if (lifecycle[name] !== undefined) return undefined
+    if (readObjectProperty(lifecycle, name) !== undefined) return undefined
     return undefined
 }
 
@@ -358,28 +496,30 @@ function composeHooks(lifecycles, resolved) {
     for (let index = 0; index < lifecycles.length; index++) {
         const { lifecycle, hooks } = lifecycles[index]
         const onInit = resolveHook(lifecycle, hooks, 'onInit')
-        if (typeof onInit === 'function') initHooks.push(onInit)
+        if (typeof onInit === 'function') appendOwnArrayItem(initHooks, onInit)
         const onUpdate = resolveHook(lifecycle, hooks, 'onUpdate')
-        if (typeof onUpdate === 'function') updateHooks.push(onUpdate)
+        if (typeof onUpdate === 'function') appendOwnArrayItem(updateHooks, onUpdate)
         const asyncInit = resolveHook(lifecycle, hooks, 'asyncInit')
-        if (typeof asyncInit === 'function') asyncInitHooks.push({ index, fn: asyncInit })
+        if (typeof asyncInit === 'function') appendOwnArrayItem(asyncInitHooks, { index, fn: asyncInit })
         const onDestroy = resolveHook(lifecycle, hooks, 'onDestroy')
-        if (typeof onDestroy === 'function') destroyHooks.push(onDestroy)
+        if (typeof onDestroy === 'function') appendOwnArrayItem(destroyHooks, onDestroy)
     }
     if (initHooks.length > 0) {
         config.onInit = function onInit() {
-            for (const fn of initHooks) applyMethod(fn, this, [])
+            for (let i = 0; i < initHooks.length; i++) applyMethod(initHooks[i], this, [])
         }
     }
     if (updateHooks.length > 0) {
         config.onUpdate = function onUpdate(context) {
             const uniforms = {}
-            for (const fn of updateHooks) {
-                const returned = applyMethod(fn, this, [context])
+            for (let i = 0; i < updateHooks.length; i++) {
+                const returned = applyMethod(updateHooks[i], this, [context])
                 if (isRecord(returned)) {
-                    for (const [key, value] of Object.entries(returned)) {
+                    const keys = Object.keys(returned)
+                    for (let j = 0; j < keys.length; j++) {
+                        const key = keys[j]
                         Object.defineProperty(uniforms, key, {
-                            value,
+                            value: returned[key],
                             writable: true,
                             enumerable: true,
                             configurable: true,
@@ -392,7 +532,8 @@ function composeHooks(lifecycles, resolved) {
     }
     if (asyncInitHooks.length > 0) {
         config.asyncInit = async function asyncInit(context) {
-            for (const { index, fn } of asyncInitHooks) {
+            for (let i = 0; i < asyncInitHooks.length; i++) {
+                const { index, fn } = asyncInitHooks[i]
                 // Between providers only: the first checks for itself, as an inline
                 // implementation does, so a single provider makes its own checks alone.
                 if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
@@ -401,9 +542,8 @@ function composeHooks(lifecycles, resolved) {
         }
     }
     if (destroyHooks.length > 0) {
-        const reversedDestroyHooks = [...destroyHooks].reverse()
         config.onDestroy = function onDestroy() {
-            for (const fn of reversedDestroyHooks) applyMethod(fn, this, [])
+            for (let i = destroyHooks.length - 1; i >= 0; i--) applyMethod(destroyHooks[i], this, [])
         }
     }
     return config
