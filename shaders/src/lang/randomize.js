@@ -243,7 +243,7 @@ export function sourceCallsRandom(src) {
         if (token === ')') {
             const top = depth > 0 ? groups[--depth] : undefined
             random = top && random
-        } else if (token !== '?.') random = !member && RANDOM_FUNCTIONS.has(token)
+        } else if (token !== '?.') random = !member && SET_HAS.call(RANDOM_FUNCTIONS, token)
         member = token === '.' || token === '?.'
     })
     return found
