@@ -2077,14 +2077,15 @@ function formatSourceStatement(node, options = {}, indent = '') {
         return `${call.name}(${joinOwnStrings(parts, ', ')})`
     }
     const element = (el, lineIndent) => {
-        switch (el.type) {
-            case 'Use': {
-                const snapped = new WeakMap()
-                if (hasSceneComments(el, new Set(), snapped)) {
-                    return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'), new Set(), snapped)
-                }
-                return callText({ name: 'use', args: [el.target], kwargs: el.kwargs })
+        if (el.type === 'Use' || el.type === 'Read' || el.type === 'Read3D') {
+            const snapped = new WeakMap()
+            if (hasSceneComments(el, new Set(), snapped)) {
+                return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'), new Set(), snapped)
             }
+        }
+        switch (el.type) {
+            case 'Use':
+                return callText({ name: 'use', args: [el.target], kwargs: el.kwargs })
             case 'Write': {
                 const id = idPart(el)
                 const surface = el.surface?.name ?? el.surface

@@ -57,6 +57,42 @@ render(o0)`)
     })
 }
 
+for (const read of [
+    'read(o1)',
+    'read3d(vol0, geo0)',
+    `read(
+      // history
+      o1
+      // end
+    )`,
+    `read3d(
+      // identity
+      _id: "model",
+      // volume
+      tex3d: vol0,
+      // geometry
+      geo: geo0
+      // end
+    )`
+]) {
+    test(`a scene part keeps its input declaration ${read}`, () => {
+        const program = compile(`search synth
+part layer {
+    scene(mesh("box")).write(o1)
+    ${read}.write(o0)
+}
+use(layer)
+render(o0)`)
+        assert.deepEqual(program.diagnostics, [])
+        const saved = unparse(program)
+        assert.ok(saved.includes(read), saved)
+        const reopened = compile(saved)
+        assert.deepEqual(reopened.diagnostics, [])
+        assert.deepEqual(compileScene(reopened), compileScene(program))
+        assert.equal(unparse(reopened), saved)
+    })
+}
+
 for (const comment of ['/* kept */', '// kept', '']) {
     test(`a local scene binding in a part round-trips with ${comment || 'no comment'}`, () => {
         const value = comment ? `sin(${comment}\ntime)` : 'sin(time)'
