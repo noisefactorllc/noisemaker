@@ -33,11 +33,11 @@ function snapshotVec(v, minLen, label) {
       if (!Object.hasOwn(v, i)) {
         throw new TypeError(`${label} requires a ${minLen}-element vector`)
       }
-      snap[i] = v[i]
+      writeOutAt(snap, true, i, v[i])
     }
     return snap
   }
-  for (let i = 0; i < minLen; i++) snap[i] = typedArrayAt.call(v, i)
+  for (let i = 0; i < minLen; i++) writeOutAt(snap, true, i, typedArrayAt.call(v, i))
   return snap
 }
 
@@ -59,6 +59,7 @@ function prepareOutBuffer(out, minLen) {
 function writeOutAt(out, isArr, index, value) {
   if (isArr && !Object.hasOwn(out, index)) {
     Object.defineProperty(out, index, {
+      __proto__: null,
       value,
       writable: true,
       enumerable: true,
@@ -145,12 +146,12 @@ export function decomposeTransform(source) {
     for (let i = 0; i < 16; i++) {
       if (i % 4 === 3) continue
       if (!Object.hasOwn(source, i)) throw new TypeError('decomposeTransform requires a 16-element vector')
-      matrix[i] = source[i]
+      writeOutAt(matrix, true, i, source[i])
     }
   } else if (ArrayBuffer.isView(source) && numericViewLength(source) >= 16) {
     for (let i = 0; i < 16; i++) {
       if (i % 4 === 3) continue
-      matrix[i] = typedArrayAt.call(source, i)
+      writeOutAt(matrix, true, i, typedArrayAt.call(source, i))
     }
   } else {
     throw new TypeError('decomposeTransform requires a 16-element vector')
@@ -589,11 +590,11 @@ export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
       if (!Object.hasOwn(worldMatrix, idx)) {
         throw new TypeError('planeFromWorldMatrix worldMatrix requires a 16-element vector')
       }
-      vals[j] = worldMatrix[idx]
+      writeOutAt(vals, true, j, worldMatrix[idx])
     }
   } else if (ArrayBuffer.isView(worldMatrix) && numericViewLength(worldMatrix) >= 16) {
     for (let j = 0; j < PLANE_WORLD_INDICES.length; j++) {
-      vals[j] = typedArrayAt.call(worldMatrix, PLANE_WORLD_INDICES[j])
+      writeOutAt(vals, true, j, typedArrayAt.call(worldMatrix, PLANE_WORLD_INDICES[j]))
     }
   } else {
     throw new TypeError('planeFromWorldMatrix worldMatrix requires a 16-element vector')

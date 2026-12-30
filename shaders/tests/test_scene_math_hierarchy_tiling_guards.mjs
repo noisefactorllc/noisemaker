@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url'
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import {
     composeTransform, decomposeTransform, degToRad, eulerToQuat, quatToEuler, radToDeg,
-    lookAtMatrix, perspectiveMatrix, tileFrustumMatrix,
+    lookAtMatrix, perspectiveMatrix, planeFromWorldMatrix, tileFrustumMatrix,
     reflectDirectionAcrossPlane, reflectPointAcrossPlane,
 } from '../src/scene/math.js'
 import { mat4 } from '../src/scene/linalg.js'
+import { scatterStream } from '../src/scene/scatter-stream.js'
 import { evaluateSamplingRadius } from '../src/runtime/tiling.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -186,4 +187,58 @@ test('sampling radius uses own variable bounds when a global inherits a larger m
     assert.equal(evaluateSamplingRadius({ param: 'radius' }, params, opts), 16)
     radius.max = 32
     assert.equal(evaluateSamplingRadius({ param: 'radius' }, params, opts), 32)
+})
+
+function withInheritedArraySetter(fn) {
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, '0', original)
+        else delete Array.prototype[0]
+        Array.prototype.length = length
+    }
+}
+
+for (const typed of [false, true]) {
+    const kind = typed ? 'typed array' : 'array'
+    const pack = values => typed ? Float32Array.from(values) : Array.from(values)
+
+    test('composeTransform snapshots ' + kind + ' components into own slots', () => {
+        const position = pack([5, 6, 7])
+        const rotation = pack([0, 0, 0])
+        const scale = pack([1, 1, 1])
+        const result = withInheritedArraySetter(() => composeTransform(position, rotation, scale))
+        assert.deepEqual(Array.from(result.slice(12)), [5, 6, 7, 1])
+    })
+
+    test('decomposeTransform snapshots ' + kind + ' components into own slots', () => {
+        const matrix = pack(mat4.create())
+        matrix[12] = 3
+        matrix[5] = 2
+        const expected = decomposeTransform(matrix)
+        const result = withInheritedArraySetter(() => decomposeTransform(matrix))
+        assert.deepEqual(result, expected)
+    })
+
+    test('planeFromWorldMatrix snapshots ' + kind + ' components into own slots', () => {
+        const matrix = pack(mat4.create())
+        matrix[12] = 3
+        const point = [], normal = []
+        withInheritedArraySetter(() => planeFromWorldMatrix(point, normal, matrix))
+        assert.deepEqual(point, [3, 0, 0])
+        assert.deepEqual(normal, [0, 1, 0])
+    })
+}
+
+test('scatterStream composes particle transforms without invoking an inherited first slot', () => {
+    const source = { xyz0: new Float32Array([1, 2, 0, 3]) }
+    const result = withInheritedArraySetter(() =>
+        scatterStream({ space: 'world', owner: 'stream', boundary: 'open', source }))
+    assert.deepEqual(Array.from(result.instances[0].worldMatrix.slice(12)), [1, 2, 0, 1])
 })
