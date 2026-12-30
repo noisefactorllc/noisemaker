@@ -536,6 +536,11 @@ function someOwnArray(array, test) {
 
 function hasColorMixSignalReference(call) {
     if (call.name !== 'colorMix' || call.kwargs || safeArrayLength(call.args) !== 3) return false
+    for (let i = 0; i < 2; i++) {
+        const color = Object.hasOwn(call.args, i) && call.args[i]
+        if (color?.type === 'Call' && isReturnColorCall(color, safeArrayLength(color.args))
+            && someOwnArray(color.args, arg => arg?.type === 'Ident')) return true
+    }
     const amount = Object.hasOwn(call.args, 2) && call.args[2]
     return amount?.type === 'Call' && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
         && someOwnArray(amount.args, arg => arg?.type === 'Ident')

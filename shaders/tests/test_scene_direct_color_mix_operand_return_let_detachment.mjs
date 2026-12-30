@@ -335,3 +335,92 @@ describe('detached color operands in direct colorMix returns', () => {
         assert.match(spaceSaved, /space: sp/)
     })
 })
+
+describe('scalar inputs to returned colorMix operands', () => {
+    for (const [label, wrap] of [['direct', expr => expr], ['inline', expr => '{c: ' + expr + '}']]) {
+        for (const [expr, index, channel] of [
+            ['colorMix(rgb(v, 0, 1), #ffffff, 0.5)', 0, 0],
+            ['colorMix(rgba(0, 1, 0, v), #ffffff, 0.5)', 0, 3],
+            ['colorMix(#ffffff, hsl(0, v, 1), 0.5)', 1, 1]
+        ]) {
+            for (const [name, body] of [
+                ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'],
+                ['active', 'maybe(1) { RETURN }'], ['skipped', 'maybe(0) { RETURN }'],
+                ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('retains ' + expr + ' in ' + label + ' ' + name + ' returns', () => {
+                    const source = 'search synth\nlet v = 0.4\n' + body.replace('RETURN', 'return ' + wrap(expr)) + '\nrender(o0)'
+                    const compiled = program(source)
+                    const read = text => {
+                        const node = findReturn(program(text.replace('maybe(0)', 'maybe(1)'))).value
+                        const mix = node.properties?.c ?? node
+                        assert.equal(mix.args[2].value, 0.5)
+                        const input = mix.args[index].args[channel]
+                        assert.equal(input.type, 'Number')
+                        return input.value
+                    }
+                    const live = unparse(compiled)
+                    assert.equal(read(live.replace('v = 0.4', 'v = 0.7')), 0.7)
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.equal(read(saved), 0.4)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                })
+            }
+        }
+        it('keeps ' + label + ' mix controls independent across local and shared bindings', () => {
+            const stmt = 'return ' + wrap('colorMix(rgb(v, u, 0), b, a)')
+            const build = body => program('search synth\nlet v = 0.4\nlet u = 0.2\nlet b = #ffffff\nlet a = 0.5\n' + body + '\nrender(o0)')
+            const save = body => unparse({ ...build(body), vars: [] })
+            const compiled = build(stmt)
+            assert.match(unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') }),
+                /colorMix\(rgb\(0\.4, u, 0\), #ffffff, 0\.5\)/)
+            assert.match(save('if (true) { let v = 0.7\n' + stmt + ' }'), /rgb\(v, 0\.2, 0\)/)
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => save(part + 'let ' + decl + '\nuse(p, _id: "last")')
+            assert.match(shared('v = 0.4'), /colorMix\(rgb\(0\.4, 0\.2, 0\), #ffffff, 0\.5\)/)
+            assert.match(shared('v = 0.8'), /colorMix\(rgb\(v, 0\.2, 0\), #ffffff, 0\.5\)/)
+            assert.match(shared('b = #000000'), /colorMix\(rgb\(0\.4, 0\.2, 0\), b, 0\.5\)/)
+            assert.match(shared('a = 0.8'), /colorMix\(rgb\(0\.4, 0\.2, 0\), #ffffff, a\)/)
+        })
+
+        it('retains ' + label + ' component comments and signal amounts', () => {
+            for (const fn of ['sin', 'snoise']) {
+                const expr = 'colorMix(/* a */ hsl(0, v, 1), rgba(0, 1, 0, /* alpha */ v), /* amount */ ' + fn + '(v))'
+                const compiled = program('search synth\nlet v = 0.4\nreturn ' + wrap(expr) + '\nrender(o0)')
+                const saved = unparse({ ...compiled, vars: [] })
+                for (const marker of ['/* a */', '/* alpha */', '/* amount */']) assert.equal(saved.split(marker).length, 2)
+                const reopened = program(saved)
+                const node = findReturn(reopened).value
+                const args = (node.properties?.c ?? node).args
+                assert.deepEqual([args[0].args[1].value, args[1].args[3].value, args[2].args[0].value], [0.4, 0.4, 0.4])
+                assert.equal(args[2].name, fn)
+                assert.equal(unparse(reopened), saved)
+            }
+        })
+
+        it('preserves ' + label + ' named, malformed and deeper inputs', () => {
+            for (const expr of [
+                'colorMix(rgb(r: v, g: 0, b: 1), #ffffff, 0.5)',
+                'colorMix(a: rgb(v, 0, 1), b: #ffffff, amount: 0.5)',
+                'colorMix(rgb(v, 0), #ffffff, 0.5)',
+                'colorMix(rgb(v, 0, 1), #ffffff, 0.5, rgb)',
+                'colorMix(rgb(abs(v), 0, 1), #ffffff, 0.5)'
+            ]) {
+                const compiled = program('search synth\nlet v = 0.4\nreturn ' + wrap(expr) + '\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /\bv\b/)
+            }
+        })
+        it('limits ' + label + ' color inputs to finite scalars, including source-free returns', () => {
+            const expr = wrap('colorMix(rgb(v, bad, m), #ffffff, 0.5)')
+            const compiled = program('search synth\nlet v = 0.4\nlet bad = 1 / 0\nlet m = midi(channel: 3)\nreturn ' + expr + '\nrender(o0)')
+            assert.match(unparse({ ...compiled, vars: [] }), /rgb\(0\.4, bad, m\)/)
+            const simple = program('search synth\nlet v = 0.4\nreturn ' + wrap('colorMix(#ffffff, rgb(0, v, 1), 0.5)') + '\nrender(o0)')
+            const plans = simple.plans.map(plan => ({ ...plan, source: undefined }))
+            const saved = unparse({ ...simple, plans, ast: undefined, vars: [] })
+            assert.match(saved, /rgb\(0, 0\.4, 1\)/)
+            assert.equal(unparse(program(saved)), saved)
+        })
+    }
+})

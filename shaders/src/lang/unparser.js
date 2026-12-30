@@ -2229,8 +2229,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const mapRange = ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count)
                     if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
                         && arg.name === entry.name && count === safeArrayLength(entry.args)
-                        && ((ownProp(node, 'name') === 'colorMix' && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
-                                && isNumericReturnSignal(arg, count, SIGNAL_PARAMETERS, MATH_ARITY))
+                        && ((ownProp(node, 'name') === 'colorMix' && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
+                                && (j < 2 ? isReturnColorCall(arg, count) : isNumericReturnSignal(arg, count, SIGNAL_PARAMETERS, MATH_ARITY)))
                             || mapRange
                             || (ownProp(node, 'name') === 'map' && j === 0 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
                                 && isNumericReturnSignal(arg, count, SIGNAL_PARAMETERS, MATH_ARITY))
@@ -2331,6 +2331,12 @@ function resolvedReturnVector(resolved) {
     return resolvedReturnNumericCall(resolved, false)
 }
 
+function resolvedMixColorCall(node) {
+    if (ownProp(node, 'type') !== 'Call' || ownProp(node, '_varRef')
+        || !isReturnColorCall(node, safeArrayLength(ownProp(node, 'args')))) return null
+    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, null, false) }
+}
+
 function resolvedReturnColorMix(resolved, inline = false) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')) return null
@@ -2339,17 +2345,24 @@ function resolvedReturnColorMix(resolved, inline = false) {
     const amount = ownProp(args[2], 'value')
     const signal = inline && !ref && ownProp(args[2], 'type') === 'Call'
         && isNumericReturnSignal(args[2], safeArrayLength(ownProp(args[2], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-    if (!signal && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
+    const colors = inline && [resolvedMixColorCall(args[0]), resolvedMixColorCall(args[1])]
+    const nested = inline && (colors[0] || colors[1])
+    // Shared part uses leave null in slots with conflicting values.
+    if (!signal && !(nested && args[2] === null) && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
     for (let i = 0; i < 2; i++) {
+        if (nested && (colors[i] || args[i] === null)) {
+            args[i] = colors[i]
+            continue
+        }
         const colorRef = ownProp(args[i], '_varRef')
-        if (colorRef && (!inline || ref || typeof colorRef !== 'string')) return null
+        if (colorRef && (!inline || (ref && !nested) || typeof colorRef !== 'string')) return null
         const value = returnColorComponents(ownProp(args[i], 'value'))
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = colorRef ? { type: 'Color', value, _varRef: colorRef } : { type: 'Color', value }
     }
     if (signal) {
         args[2] = { type: 'Call', name: args[2].name, args: inlineReturnArguments(args[2], null, false) }
-    } else {
+    } else if (args[2] !== null) {
         args[2] = inline && typeof ref === 'string'
             ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
     }
@@ -2532,8 +2545,19 @@ function colorMixReturnOperands(call, resolved, prior) {
     const fromPlan = call === resolved
     const positional = []
     for (let i = 0; i < Math.min(count, 2); i++) {
-        const color = sameArgs ? colorReturnValue(ownArrayItem(call.args, i), ownArrayItem(resArgs, i), fromPlan) : undefined
+        const arg = ownArrayItem(call.args, i)
+        const component = sameArgs && ownArrayItem(resArgs, i)
         const priorColor = prior ? ownArrayItem(prior.positional, i) : undefined
+        if (sameArgs && count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
+            && arg?.type === 'Call' && !ownProp(arg, '_varRef') && isReturnColorCall(arg, safeArrayLength(arg.args))
+            && (!prior || Array.isArray(priorColor))) {
+            const nested = resolvedMixColorCall(component)
+            if (nested && arg.name === nested.name) {
+                appendOwnArrayItem(positional, numericReturnComponents(fromPlan ? nested : arg, nested, nested.args.length, priorColor, false, false))
+                continue
+            }
+        }
+        const color = sameArgs ? colorReturnValue(arg, component, fromPlan) : undefined
         const matches = color !== undefined && (!prior || (priorColor && argValueKey(priorColor) === argValueKey(color)))
         appendOwnArrayItem(positional, matches ? color : undefined)
     }
@@ -2578,7 +2602,7 @@ function applyColorMixReturnOperands(expression, operands, visible, options) {
         for (let i = 0; i < operands.positional.length && i < args.length; i++) {
             const operand = ownArrayItem(operands.positional, i)
             const arg = args[i]
-            if (i === 2 && Array.isArray(operand) && arg?.type === 'Call') {
+            if (Array.isArray(operand) && arg?.type === 'Call') {
                 const nested = applyReturnComponents(arg, operand, visible, options)
                 if (nested !== arg) {
                     args[i] = { ...nested, commentsBefore: commentsBefore(arg) }
@@ -4064,7 +4088,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             current.properties[key] = merged
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
-                            && ownProp(field, 'name') !== 'colorMix'
+                            && (ownProp(field, 'name') !== 'colorMix' || field.args[0]?.type === 'Call' || field.args[1]?.type === 'Call')
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {
                             const args = denseArray(ownProp(field, 'args'))
                             const prevArgs = denseArray(ownProp(previous, 'args'))
