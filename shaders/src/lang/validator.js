@@ -4879,7 +4879,7 @@ export function validate(ast, options = {}) {
                             && someOwnArray(field.args, arg => arg?.type === 'Ident'))
                             || (!field.kwargs && safeArrayLength(field.args) === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
-                                && Object.hasOwn(field.args, 0) && field.args[0]?.type === 'Ident')
+                                && someOwnArray(field.args, arg => arg?.type === 'Ident'))
                     }
                     if (field?.type === 'Audio' || field?.type === 'Oscillator' || field?.type === 'Midi') {
                         const resField = ownProp(node.value?.properties, propKey)

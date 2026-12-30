@@ -2111,7 +2111,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
         if (direct && type === 'Call' && !ownProp(node, '_varRef')) {
             const name = ownProp(node, 'name')
             if (name === 'map') {
-                const mapped = resolvedReturnMap(node, true, visibleLets)
+                const mapped = resolvedReturnMap(node, true, visibleLets, true)
                 if (!mapped) return null
                 properties[key] = mapped
                 continue
@@ -2203,13 +2203,16 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const argRef = ownProp(arg, 'type') === 'Ident' ? ownProp(arg, 'name') : ownProp(arg, '_varRef')
                     if (!entry || typeof argRef !== 'string') continue
                     const mix = ownProp(node, 'name') === 'colorMix'
-                    if (mix && ownProp(entry, '_varRef') !== argRef) continue
-                    if (mix && j < 2 && ownProp(entry, 'type') === 'Color') {
+                    const range = ownProp(node, 'name') === 'map' && j > 0
+                    if ((mix || range) && ownProp(entry, '_varRef') !== argRef) continue
+                    if (range || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
                         if (safeSetHas(visibleLets, argRef)) {
                             if (ownProp(arg, 'type') === 'Ident') continue
                             nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
                         } else {
-                            nodeArgs[j] = { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
+                            nodeArgs[j] = range
+                                ? { ...entry, _varRef: undefined, commentsBefore: commentsBefore(arg) }
+                                : { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         }
                         argsChanged = true
                         continue
@@ -2318,7 +2321,8 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     for (let i = 1; i < args.length; i++) {
-        if (!allowRangeRefs && ownProp(args[i], '_varRef')) return null
+        const ref = ownProp(args[i], '_varRef')
+        if (ref && (!allowRangeRefs || ownProp(x, '_varRef'))) return null
         const range = resolvedReturnVector(args[i])
         if (range?.name !== 'vec2') return null
         for (let j = 0; j < range.args.length; j++) {
@@ -2326,7 +2330,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             if (ownProp(component, '_varRef')) return null
             range.args[j] = { type: 'Number', value: ownProp(component, 'value') }
         }
-        args[i] = range
+        args[i] = allowInputRef && typeof ref === 'string' ? { ...range, _varRef: ref } : range
     }
     return { type: 'Call', name: 'map', args }
 }
@@ -3835,7 +3839,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             current.properties[key] = merged
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
-                            && ownProp(field, 'name') !== 'colorMix'
+                            && ownProp(field, 'name') !== 'colorMix' && ownProp(field, 'name') !== 'map'
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {
                             const args = denseArray(ownProp(field, 'args'))
                             const prevArgs = denseArray(ownProp(previous, 'args'))

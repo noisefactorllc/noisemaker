@@ -1364,3 +1364,88 @@ describe('detached positional range references in direct map returns', () => {
         }
     })
 })
+
+describe('inline map range aliases in direct object returns', () => {
+    for (const [scope, body] of [
+        ['compiled', 'RETURN'],
+        ['branch', 'if (true) { RETURN }'],
+        ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'],
+        ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('recovers map ranges in ' + scope + ' returns', () => {
+            const statement = 'return {/* field */ c: map(0.4, /* from */ a, /* to */ b), fixed: map(0, vec2(0, 1), vec2(1, 2))}'
+            const program = compile('search synth\nlet a = vec2(0, 1)\nlet b = vec2(2, 5)\n' +
+                body.replace('RETURN', statement) + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            const read = source => {
+                const reopened = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(reopened.diagnostics, [])
+                const { c, fixed } = findReturnPlan(reopened).value.properties
+                assert.equal(c.name, 'map')
+                assert.equal(c.args[0].value, 0.4)
+                assert.equal(fixed.args[1].name, 'vec2')
+                return c.args.slice(1).map(range => {
+                    assert.equal(range.type, 'Call')
+                    assert.equal(range.name, 'vec2')
+                    return range.args.map(arg => arg.value)
+                })
+            }
+            const live = unparse(program)
+            assert.deepEqual(read(live.replace('0, 1', '3, 4')), [[3, 4], [2, 5]])
+            const keep = name => unparse({ ...program, vars: program.vars.filter(variable => variable.name === name) })
+            assert.deepEqual(read(keep('a').replace('0, 1', '0, 6')), [[0, 6], [2, 5]])
+            assert.deepEqual(read(keep('b').replace('2, 5', '2, 9')), [[0, 1], [2, 9]])
+            const saved = unparse({ ...program, vars: [] })
+            assert.deepEqual(read(saved), [[0, 1], [2, 5]])
+            for (const marker of ['/* field */', '/* from */', '/* to */']) assert.equal(saved.split(marker).length, 2)
+            if (scope === 'compiled') {
+                const clone = structuredClone(program)
+                const noSource = { ...clone, plans: clone.plans.map(plan => ({ ...plan, source: undefined })) }
+                assert.deepEqual(read(unparse(noSource).replace('2, 5', '2, 6')), [[0, 1], [2, 6]])
+                const copy = unparse({ ...noSource, vars: [] })
+                assert.deepEqual(read(copy), read(saved))
+            }
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+            assert.equal(unparse(reopened), saved)
+            assert.equal(unparse(program), live)
+        })
+    }
+
+    it('retains agreed properties across skipped and active uses', () => {
+        const save = endpoint => {
+            const program = compile('search synth\nlet a = vec2(0, 1)\nlet w = 2\n' +
+                'part p { if (true) { return {c: map(0.4, a, vec2(2, 5)), weight: w} } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet a = vec2(0, ' + endpoint + ')\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save(1), /c: map\(0\.4, vec2\(0, 1\), vec2\(2, 5\)\), weight: 2/)
+        assert.match(save(3), /c: map\(0\.4, a, vec2\(2, 5\)\), weight: 2/)
+    })
+
+    it('does not replace a range with another binding', () => {
+        const program = compile('search synth\nlet a = vec2(2, 5)\nreturn {c: map(0.4, vec2(0, 1), a)}\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        assert.match(unparse({ ...program, vars: [] }), /c: map\(0\.4, vec2\(0, 1\), vec2\(2, 5\)\)/)
+        findReturnPlan(program).value.properties.c.args[2]._varRef = 'other'
+        assert.match(unparse({ ...program, vars: [] }), /c: map\(0\.4, vec2\(0, 1\), a\)/)
+    })
+
+    it('leaves local names, other shapes, nested objects and extra controls alone', () => {
+        for (const body of [
+            'let a = vec2(1, 2)\nreturn {c: map(0.4, a, vec2(2, 5), true)}',
+            'let a = vec2(1, 2)\nreturn {outer: {c: map(0.4, a, vec2(2, 5))}}',
+            'let a = vec3(1, 2, 3)\nreturn {c: map(0.4, a, vec2(2, 5))}',
+            'let a = midi(channel: 2)\nreturn {c: map(0.4, a, vec2(2, 5))}',
+            'let a = vec2(1, 2)\nif (true) { let a = vec2(3, 4)\nreturn {c: map(0.4, a, vec2(2, 5))} }'
+        ]) {
+            const program = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /map\(0\.4, a, vec2/)
+        }
+    })
+})
