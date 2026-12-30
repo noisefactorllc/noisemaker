@@ -4963,10 +4963,10 @@ export function validate(ast, options = {}) {
                 const count = safeArrayLength(args)
                 const vector = isReturnVectorCall(stmt.value, count)
                 const color = isReturnColorCall(stmt.value, count)
-                const nestedMath = vector || color || isReturnMathCall(stmt.value, count, MATH_ARITY)
-                if ((vector || color || isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
+                const numericSignal = isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY)
+                if ((vector || color || numericSignal)
                     && someOwnArray(args, arg => arg?.type === 'Ident'
-                        || (nestedMath && arg?.type === 'Call' && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
+                        || (arg?.type === 'Call' && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
                             && someOwnArray(arg.args, inner => inner?.type === 'Ident')))) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }

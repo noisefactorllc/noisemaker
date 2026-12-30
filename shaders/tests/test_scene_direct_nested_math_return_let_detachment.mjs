@@ -161,7 +161,7 @@ render(o0)`)
             ['deeper nesting abs(sin(cos(v)))', 'search synth\nlet v = 0.4\nreturn abs(sin(cos(v)))\nrender(o0)', /cos\(v\)/],
             ['nested object property math', 'search synth\nlet v = 0.4\nreturn {outer: {c: abs(sin(v))}}\nrender(o0)', /abs\(sin\(v\)\)/],
             ['vector outer call with nested math', 'search synth\nlet v = 0.4\nreturn vec2(sin(v), 1)\nrender(o0)', /vec2\(sin\(0\.4\), 1\)/],
-            ['snoise outer call with nested math', 'search synth\nlet v = 0.4\nreturn snoise(sin(v))\nrender(o0)', /snoise\(sin\(v\)\)/],
+            ['snoise outer call with nested math', 'search synth\nlet v = 0.4\nreturn snoise(sin(v))\nrender(o0)', /snoise\(sin\(0\.4\)\)/],
             ['snoise inner call inside math', 'search synth\nlet v = 0.4\nreturn abs(snoise(v))\nrender(o0)', /abs\(snoise\(v\)\)/],
             ['automation arg inside nested math', 'search synth\nlet m = midi(channel: 3)\nreturn abs(sin(m))\nrender(o0)', /abs\(sin\(m\)\)/],
             ['vector arg inside nested math', 'search synth\nlet v = vec2(1, 2)\nreturn abs(sin(v))\nrender(o0)', /abs\(sin\(v\)\)/],
