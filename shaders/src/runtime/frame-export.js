@@ -1,5 +1,5 @@
 function validateAdapter(adapter) {
-    if (!adapter ||
+    if (!adapter || Array.isArray(adapter) || ArrayBuffer.isView(adapter) ||
         typeof adapter.createSlot !== 'function' ||
         typeof adapter.begin !== 'function' ||
         typeof adapter.poll !== 'function' ||
@@ -12,7 +12,7 @@ function validateAdapter(adapter) {
 export class FrameExportQueue {
     constructor(adapter, options = {}) {
         validateAdapter(adapter)
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options) ? options : {}
         const rawSlots = Object.hasOwn(opts, 'slots') ? opts.slots : undefined
         const slots = rawSlots === undefined ? 3 : rawSlots
         const onError = Object.hasOwn(opts, 'onError') ? opts.onError : undefined
@@ -22,20 +22,17 @@ export class FrameExportQueue {
 
         this.adapter = adapter
         this._onError = onError
-        this._slots = new Array(slots)
-        for (let i = 0; i < slots; i++) {
-            this._slots[i] = {
-                adapterSlot: null,
-                created: false,
-                pending: false,
-                busy: false,
-                sequence: 0,
-                textureId: null,
-                timestamp: undefined,
-                onFrame: null,
-                context: undefined
-            }
-        }
+        this._slots = Array.from({ length: slots }, () => ({
+            adapterSlot: null,
+            created: false,
+            pending: false,
+            busy: false,
+            sequence: 0,
+            textureId: null,
+            timestamp: undefined,
+            onFrame: null,
+            context: undefined
+        }))
         this._configured = false
         this._closed = false
         this._closing = false
@@ -49,7 +46,7 @@ export class FrameExportQueue {
         if (!this._configured || this._closed) return false
 
         for (let i = 0; i < this._slots.length; i++) {
-            if (!this._slots[i].pending) return true
+            if (Object.hasOwn(this._slots, i) && !this._slots[i].pending) return true
         }
         return false
     }
@@ -66,6 +63,7 @@ export class FrameExportQueue {
 
         try {
             for (let i = 0; i < this._slots.length; i++) {
+                if (!Object.hasOwn(this._slots, i)) continue
                 const record = this._slots[i]
                 const adapterSlot = adapter.createSlot(i, descriptor)
                 if (this._closed || this._generation !== gen) {
@@ -103,8 +101,10 @@ export class FrameExportQueue {
 
         let record = null
         for (let i = 0; i < this._slots.length; i++) {
-            if (!this._slots[i].pending) {
-                record = this._slots[i]
+            if (!Object.hasOwn(this._slots, i)) continue
+            const slot = this._slots[i]
+            if (!slot.pending) {
+                record = slot
                 break
             }
         }
@@ -149,6 +149,7 @@ export class FrameExportQueue {
         while (visited < last) {
             let record = null
             for (let i = 0; i < this._slots.length; i++) {
+                if (!Object.hasOwn(this._slots, i)) continue
                 const slot = this._slots[i]
                 if (!slot.pending || slot.sequence <= visited || slot.sequence > last) continue
                 if (!record || slot.sequence < record.sequence) record = slot
@@ -203,7 +204,7 @@ export class FrameExportQueue {
     close(options = {}) {
         if (this._closed && !this._closing) return
 
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options) ? options : {}
         const backendLost = Object.hasOwn(opts, 'backendLost') && opts.backendLost === true
         if (this._closed) {
             // A destroySlot callback can report loss while teardown is in progress.
@@ -253,6 +254,7 @@ export class FrameExportQueue {
 
         for (let i = 0; i < this._slots.length; i++) {
             if (expectedGen !== undefined && this._generation !== expectedGen) break
+            if (!Object.hasOwn(this._slots, i)) continue
             const record = this._slots[i]
             if (!record.created) continue
 
@@ -274,6 +276,7 @@ export class FrameExportQueue {
 
     _abandonSlots() {
         for (let i = 0; i < this._slots.length; i++) {
+            if (!Object.hasOwn(this._slots, i)) continue
             const record = this._slots[i]
             record.created = false
             record.adapterSlot = null

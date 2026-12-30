@@ -1155,3 +1155,49 @@ test('GAP-829: validateDefineEntry tolerates null options and requires own check
         delete Object.prototype.checkInt32
     }
 })
+
+test('GPU diagnostics bound live entry counts and keep WebIDL fields without Object.prototype defaults', () => {
+    let reads = 0
+    const entries = new Proxy([{ type: 'warning', message: 'warning' }], {
+        get(target, key) {
+            if (key === 'length' && ++reads > 1) throw new Error('live length')
+            return target[key]
+        }
+    })
+    const saved = Object.getOwnPropertyDescriptor(Object.prototype, 'lineNum')
+    let parsed
+    try {
+        Object.defineProperty(Object.prototype, 'lineNum', { value: 33, configurable: true })
+        parsed = parseWebGPUCompilationMessages(entries)
+    } finally {
+        if (saved) Object.defineProperty(Object.prototype, 'lineNum', saved)
+        else delete Object.prototype.lineNum
+    }
+    assert.equal(reads, 1)
+    assert.equal(parsed[0].line, undefined)
+    const invalid = new Proxy([], { get(_, key) {
+        if (key === 'length') return 1.5
+        throw new Error('invalid index')
+    }, getOwnPropertyDescriptor() { throw new Error('invalid slot') } })
+    assert.deepEqual(parseWebGPUCompilationMessages(invalid), [])
+    const view = Object.assign(new Uint8Array(1), { message: 'ignored' })
+    assert.deepEqual(parseWebGPUCompilationMessages([view]), [])
+})
+
+test('GLSL log parsing and capped diagnostics use own slots without inherited list operations', () => {
+    const collector = new DiagnosticCollector(1)
+    const original = Array.prototype[Symbol.iterator]
+    let messages
+    try {
+        Array.prototype[Symbol.iterator] = () => { throw new Error('inherited log iterator') }
+        messages = parseGLSLInfoLog('ERROR: 0:7: first\r\nWARNING: 0:8: second')
+    } finally {
+        Array.prototype[Symbol.iterator] = original
+    }
+    const fail = () => { throw new Error('inherited diagnostic operation') }
+    collector.records.push = collector.records.shift = fail
+    collector.add(messages[0])
+    collector.add(messages[1])
+    assert.equal(collector.records.length, 1)
+    assert.equal(collector.records[0].line, 8)
+})

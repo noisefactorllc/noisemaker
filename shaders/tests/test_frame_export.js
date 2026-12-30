@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
@@ -1009,4 +1010,24 @@ test('GAP-795: FrameExportQueue.close requires own backendLost option property',
     const own = run({ backendLost: true })
     assert.equal(own.backendLost, true)
     assert.equal(own.destroyed, 0)
+})
+
+test('frame slots bypass inherited setters and ignore foreign view options on creation and close', () => {
+    const adapter = new FakeAdapter()
+    const options = runInNewContext('Object.assign(new Uint8Array(1), { slots: 2, backendLost: true })')
+    const saved = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    let queue
+    try {
+        Object.defineProperty(Array.prototype, 0, {
+            configurable: true, set() { throw new Error('inherited slot') }
+        })
+        queue = new FrameExportQueue(adapter, options)
+    } finally {
+        if (saved) Object.defineProperty(Array.prototype, 0, saved)
+        else delete Array.prototype[0]
+    }
+    assert.equal(queue._slots.length, 3)
+    queue.configure({})
+    queue.close(options)
+    assert.equal(queue._backendLost, false)
 })

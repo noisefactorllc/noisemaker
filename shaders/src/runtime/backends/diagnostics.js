@@ -45,11 +45,29 @@ export const DIAGNOSTIC_CODES = Object.freeze({
 })
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+// WebIDL exposes compilation messages through prototype accessors.
+function compilationField(entry, key) {
+    let current = entry
+    for (let depth = 0; current !== null && depth < 64; depth++) {
+        const next = Object.getPrototypeOf(current)
+        if (current !== entry && next === null) break
+        if (Object.hasOwn(current, key)) return Reflect.get(current, key, entry)
+        current = next
+    }
+    return undefined
+}
+
+function writeRecord(records, index, record) {
+    Object.defineProperty(records, index, {
+        value: record, writable: true, configurable: true, enumerable: true
+    })
 }
 
 const DEFAULT_COLLECTOR_CAP = 64
@@ -69,8 +87,16 @@ export class DiagnosticCollector {
     }
 
     add(record) {
-        this.records.push(record)
-        while (this.records.length > this.cap) this.records.shift()
+        const records = this.records
+        const length = records.length
+        if (length >= this.cap) {
+            let write = 0
+            for (let i = length - this.cap + 1; i < length; i++) {
+                if (Object.hasOwn(records, i)) writeRecord(records, write++, records[i])
+            }
+            records.length = write
+        }
+        writeRecord(records, records.length, record)
         return record
     }
 
@@ -148,18 +174,20 @@ export function parseGLSLInfoLog(log) {
     if (typeof log !== 'string' || log.length === 0) return []
 
     const messages = []
-    for (const line of log.split(/\r\n|\r|\n/)) {
+    const lines = log.split(/\r\n|\r|\n/)
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]
         if (line.length === 0) continue
         const match = /^(ERROR|WARNING):\s*\d+:(\d+):\s*(.*)$/.exec(line)
         if (match) {
-            messages.push({
+            writeRecord(messages, messages.length, {
                 severity: match[1].toLowerCase(),
                 line: parseSafeNonNegativeInt(match[2]),
                 column: undefined,
                 message: match[3]
             })
         } else {
-            messages.push({
+            writeRecord(messages, messages.length, {
                 severity: 'info',
                 line: undefined,
                 column: undefined,
@@ -179,18 +207,20 @@ export function parseGLSLInfoLog(log) {
 export function parseWebGPUCompilationMessages(entries) {
     if (!Array.isArray(entries)) return []
 
+    const length = entries.length
+    if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) return []
     const messages = []
-    for (let i = 0; i < entries.length; i++) {
+    for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(entries, i)) continue
         const entry = entries[i]
         if (!isRecord(entry)) continue
-        const line = entry.lineNum
-        const column = entry.linePos
-        messages.push({
-            severity: entry.type,
+        const line = compilationField(entry, 'lineNum')
+        const column = compilationField(entry, 'linePos')
+        writeRecord(messages, messages.length, {
+            severity: compilationField(entry, 'type'),
             line: Number.isSafeInteger(line) && line >= 0 ? line : undefined,
             column: Number.isSafeInteger(column) && column >= 0 ? column : undefined,
-            message: entry.message
+            message: compilationField(entry, 'message')
         })
     }
     return messages

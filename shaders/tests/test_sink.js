@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { CanvasSink, SinkManager } from '../src/runtime/sink.js'
 
@@ -757,4 +758,18 @@ test('GAP-784: SinkManager ignores prototype-inherited onError option', () => {
     })
     ownManager.submit({}, 0)
     assert.equal(ownCalls, 1)
+})
+
+test('sink registration bypasses list hooks and ignores typed options and handles', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(8))')
+    Object.assign(view, { onError() {}, present() {}, configure() {}, submit() {}, close() {} })
+    const manager = new SinkManager(view)
+    assert.equal(manager._onError, undefined)
+    assert.throws(() => new CanvasSink(view), TypeError)
+    assert.throws(() => manager.add(view), TypeError)
+    manager._registrations.push = () => { throw new Error('inherited registration operation') }
+    let submitted
+    manager.add(new CanvasSink({ present(id) { submitted = id } }))
+    manager.submit('image', 0)
+    assert.equal(submitted, 'image')
 })

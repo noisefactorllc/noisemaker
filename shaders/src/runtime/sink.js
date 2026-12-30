@@ -4,8 +4,15 @@ function normalizeDescriptor(descriptor) {
     return descriptor === undefined ? EMPTY_DESCRIPTOR : descriptor
 }
 
+function writeRegistration(registrations, index, registration) {
+    Object.defineProperty(registrations, index, {
+        value: registration, writable: true, configurable: true, enumerable: true
+    })
+}
+
 function validateSink(sink) {
-    if (!sink || typeof sink.configure !== 'function' || typeof sink.submit !== 'function' || typeof sink.close !== 'function') {
+    if (!sink || Array.isArray(sink) || ArrayBuffer.isView(sink) ||
+        typeof sink.configure !== 'function' || typeof sink.submit !== 'function' || typeof sink.close !== 'function') {
         throw new TypeError('Sink must implement configure, submit, and close')
     }
 }
@@ -16,7 +23,7 @@ export class CanvasSink {
      * @param {function(): (string|null)} [gamutOf] - The current program's gamut directive, which present reads
      */
     constructor(backend, gamutOf = () => null) {
-        if (!backend || typeof backend.present !== 'function') {
+        if (!backend || Array.isArray(backend) || ArrayBuffer.isView(backend) || typeof backend.present !== 'function') {
             throw new TypeError('CanvasSink requires a backend with present()')
         }
         this.backend = backend
@@ -44,7 +51,7 @@ export class CanvasSink {
 
 export class SinkManager {
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options) ? options : {}
         const onError = Object.hasOwn(opts, 'onError') ? opts.onError : undefined
         this._onError = onError
         this._registrations = []
@@ -105,7 +112,7 @@ export class SinkManager {
             active: true,
             configuredGeneration
         }
-        this._registrations.push(registration)
+        writeRegistration(this._registrations, this._registrations.length, registration)
         this._registrationsBySink.set(sink, registration)
         this._stats.set(sink, registration.stats)
 
@@ -148,9 +155,10 @@ export class SinkManager {
 
         let writeIndex = 0
         for (let readIndex = 0; readIndex < this._registrations.length; readIndex++) {
+            if (!Object.hasOwn(this._registrations, readIndex)) continue
             const registration = this._registrations[readIndex]
             if (registration.active) {
-                this._registrations[writeIndex] = registration
+                writeRegistration(this._registrations, writeIndex, registration)
                 writeIndex++
             }
         }
@@ -171,6 +179,7 @@ export class SinkManager {
         try {
             for (let i = 0; i < end; i++) {
                 if (this._closed || this._configGeneration !== generation) break
+                if (!Object.hasOwn(this._registrations, i)) continue
                 const registration = this._registrations[i]
                 if (!registration.active || registration.configuredGeneration >= generation) continue
                 const sink = registration.sink
@@ -214,6 +223,7 @@ export class SinkManager {
         this._iterationDepth++
         try {
             for (let i = 0; i < end && !this._closed; i++) {
+                if (!Object.hasOwn(this._registrations, i)) continue
                 const registration = this._registrations[i]
                 if (!registration.active) continue
                 const sink = registration.sink
@@ -248,6 +258,7 @@ export class SinkManager {
         this._iterationDepth++
         try {
             for (let i = 0; i < end && !this._closed; i++) {
+                if (!Object.hasOwn(this._registrations, i)) continue
                 const registration = this._registrations[i]
                 if (!registration.active) continue
                 const sink = registration.sink
@@ -292,6 +303,7 @@ export class SinkManager {
         let firstError
 
         for (let i = 0; i < this._registrations.length; i++) {
+            if (!Object.hasOwn(this._registrations, i)) continue
             const registration = this._registrations[i]
             if (!registration.active) continue
             const sink = registration.sink
