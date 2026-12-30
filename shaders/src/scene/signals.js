@@ -61,10 +61,10 @@ function diagnostic(ErrorType, message, loc) {
 }
 
 function compute(op, args, loc) {
-    const a = args.length > 0 ? args[0] : undefined
-    const b = args.length > 1 ? args[1] : undefined
-    const c = args.length > 2 ? args[2] : undefined
-    const d = args.length > 3 ? args[3] : undefined
+    const a = Object.hasOwn(args, 0) ? args[0] : undefined
+    const b = Object.hasOwn(args, 1) ? args[1] : undefined
+    const c = Object.hasOwn(args, 2) ? args[2] : undefined
+    const d = Object.hasOwn(args, 3) ? args[3] : undefined
     switch (op) {
         case 'negate': return -a
         case '+': return a + b
@@ -121,6 +121,13 @@ function hasOwnFiniteNumbers(arr) {
     return true
 }
 
+function parameterIndex(keys, name) {
+    for (let i = 0; i < keys.length; i++) {
+        if (Object.hasOwn(keys, i) && keys[i] === name) return i
+    }
+    return -1
+}
+
 function someOwnElement(arr, predicate) {
     const length = arr.length
     for (let i = 0; i < length; i++) {
@@ -136,7 +143,7 @@ function mapOwnElements(arr, fn) {
 
 function mapDense(arr, fn, length = arr.length) {
     return Array.from({ __proto__: null, length }, (_, i) =>
-        fn(Object.hasOwn(arr, i) ? arr[i] : undefined))
+        fn(Object.hasOwn(arr, i) ? arr[i] : undefined, i))
 }
 
 function checked(op, args, loc) {
@@ -255,10 +262,12 @@ export function sampleStateful(nodes, clock, phase, cache) {
         const op = Object.hasOwn(args, 1) ? args[1] : undefined
         const node = { _id, op }
         const resolve = arg => isSceneSignal(arg) ? evaluateSignal(arg, time, stepCache) : arg
-        STATEFUL_PARAMETERS[op].forEach((key, i) => {
+        const keys = STATEFUL_PARAMETERS[op]
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i]
             const arg = Object.hasOwn(args, i + 2) ? args[i + 2] : undefined
             if (arg != null) node[key] = Array.isArray(arg) ? mapOwnElements(arg, resolve) : resolve(arg)
-        })
+        }
         return node
     })
     cache.set(HISTORY, id => clock.get(id))
@@ -344,11 +353,11 @@ export function compileSignal(node, read, anchor) {
     for (let j = 0; j < names.length; j++) {
         const key = names[j]
         if (stateful && key === '_id') continue
-        const i = keys.indexOf(key)
+        const i = parameterIndex(keys, key)
         if (i < 0) fail(`Unknown ${name}() argument '${key}'`, kwargs[key])
         if (i < argCount) fail(`Duplicate ${name}() argument '${key}'`, kwargs[key])
     }
-    const fields = keys.map((k, i) => (i < argCount && Object.hasOwn(args, i) ? args[i] : undefined) ?? ownProp(kwargs, k))
+    const fields = mapDense(keys, (k, i) => (i < argCount && Object.hasOwn(args, i) ? args[i] : undefined) ?? ownProp(kwargs, k))
     const at = (i, fallback) => {
         if (fields[i]) return number(fields[i])
         if (fallback !== undefined) return fallback
@@ -356,7 +365,7 @@ export function compileSignal(node, read, anchor) {
     }
     const vector = (arg, width) => {
         if (!arg) fail(`${name}() requires a vector`)
-        if (arg.type === 'Color' && width === 3 && arg.value[3] === 1 && !arg.hasAlpha) {
+        if (arg.type === 'Color' && width === 3 && Object.hasOwn(arg.value, 3) && arg.value[3] === 1 && !arg.hasAlpha) {
             return Object.freeze(hexRgb(arg.value))
         }
         const value = arg.type === 'Call' && arg.name === 'vec' + width && !arg.kwargs
@@ -370,10 +379,10 @@ export function compileSignal(node, read, anchor) {
         if (typeof idValue !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(idValue)) {
             fail(name + '() requires a literal _id', id)
         }
-        const values = fields.map((field, i) => {
+        const values = mapDense(fields, (field, i) => {
             const key = keys[i]
             if (!field) {
-                if (['initial', 'step', 'curve', 'edge', 'min', 'max', 'wrap', 'reset'].includes(key)) return null
+                if (parameterIndex(['initial', 'step', 'curve', 'edge', 'min', 'max', 'wrap', 'reset'], key) >= 0) return null
                 fail(name + '() requires ' + key)
             }
             if (key === 'values') {
@@ -412,11 +421,11 @@ export function compileSignal(node, read, anchor) {
         color = expression(name, [at(0, 0), at(1, 1), at(2, 0.5)], loc)
     } else {
         const space = fields[3]?.value ?? 'linear'
-        if (!['linear', 'srgb', 'hsl'].includes(space) || (fields[3] && fields[3].type !== 'String')) {
+        if (parameterIndex(['linear', 'srgb', 'hsl'], space) < 0 || (fields[3] && fields[3].type !== 'String')) {
             fail('colorMix() space must be "linear", "srgb" or "hsl"', fields[3])
         }
         color = expression(name, [vector(fields[0], 3), vector(fields[1], 3), at(2, 0.5), space], loc)
     }
     // Component bindings share the vector evaluation for the current sample.
-    return isSceneSignal(color) ? [0, 1, 2].map(i => expression('component', [color, i], loc)) : color
+    return isSceneSignal(color) ? mapDense([0, 1, 2], i => expression('component', [color, i], loc)) : color
 }

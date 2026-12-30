@@ -72,6 +72,15 @@ function appendOwnArrayItem(arr, item) {
   })
 }
 
+function joinParts(parts, separator) {
+  let result = ''
+  for (let i = 0; i < parts.length; i++) {
+    if (i > 0) result += separator
+    result += parts[i]
+  }
+  return result
+}
+
 function copyMatrix16(out, src) {
   if (Array.isArray(src)) {
     for (let i = 0; i < 16; i++) {
@@ -289,7 +298,7 @@ export function invertOrIdentity(out, modelMatrix, node, kind) {
       for (let i = 0; i < scaleLen; i++) {
         appendOwnArrayItem(parts, Object.hasOwn(rawScale, i) ? formatDiagnosticText(rawScale[i]) : '')
       }
-      scale = parts.join(', ')
+      scale = joinParts(parts, ', ')
     }
     const rawId = hasNodeObj && Object.hasOwn(node, 'id') ? node.id : undefined
     const id = rawId !== undefined ? formatDiagnosticText(rawId) : 'unknown'
@@ -315,7 +324,7 @@ function serializeMeshParams(value, seen = new WeakSet()) {
       for (let i = 0; i < length; i++) {
         appendOwnArrayItem(items, Object.hasOwn(value, i) ? serializeMeshParams(value[i], seen) : 'null')
       }
-      return '[' + items.join(',') + ']'
+      return '[' + joinParts(items, ',') + ']'
     }
     const keys = Object.keys(value)
     const entries = []
@@ -326,7 +335,7 @@ function serializeMeshParams(value, seen = new WeakSet()) {
       if (prop === undefined || typeof prop === 'function' || typeof prop === 'symbol') continue
       appendOwnArrayItem(entries, `${JSON.stringify(k)}:${serializeMeshParams(prop, seen)}`)
     }
-    return '{' + entries.join(',') + '}'
+    return '{' + joinParts(entries, ',') + '}'
   } finally {
     seen.delete(value)
   }
@@ -398,9 +407,14 @@ function vertexBounds({ positionData, vertexCount }) {
     if (z < low[2]) low[2] = z
     if (z > high[2]) high[2] = z
   }
-  return hasFinite
-    ? { middle: low.map((v, i) => (v + high[i]) / 2), half: low.map((v, i) => (high[i] - v) / 2) }
-    : { middle: [0, 0, 0], half: [0, 0, 0] }
+  if (!hasFinite) return { middle: [0, 0, 0], half: [0, 0, 0] }
+  const middle = []
+  const half = []
+  for (let axis = 0; axis < 3; axis++) {
+    appendOwnArrayItem(middle, (low[axis] + high[axis]) / 2)
+    appendOwnArrayItem(half, (high[axis] - low[axis]) / 2)
+  }
+  return { middle, half }
 }
 
 function destroySafe(backend, id) {
@@ -1004,7 +1018,11 @@ export class MeshRenderer {
     let instancedPlan = null
     if (planned) {
       const draws = instancedDraws(last.plan.groups, cullMode, clipEnabled)
-      instancedPlan = { ...last.plan, draws, batchKeyCount: new Set(draws.map(draw => draw.batchKey)).size, dirty: false }
+      const batchKeys = new Set()
+      for (let i = 0, count = safeArrayLength(draws); i < count; i++) {
+        if (Object.hasOwn(draws, i)) batchKeys.add(draws[i].batchKey)
+      }
+      instancedPlan = { ...last.plan, draws, batchKeyCount: batchKeys.size, dirty: false }
     } else if (instancedEntries.length > 0) {
       instancedPlan = planInstancedBatches(instancedEntries, {
         cullMode,
@@ -1096,7 +1114,7 @@ export class MeshRenderer {
     if (instancedPlan && instancedPlan.draws.length > 0) {
       // Materialize validated geometries now that validation succeeded.
       const realHandleByKey = new Map()
-      for (const [key, prepared] of preparedByKey) {
+      for (const { 0: key, 1: prepared } of preparedByKey) {
         realHandleByKey.set(key, this._materializeGeometry(prepared))
       }
 
