@@ -339,6 +339,15 @@ export function revisionOf(entries) {
     return max
 }
 
+function firstMatch(list, matches) {
+    for (let i = 0; i < list.length; i++) {
+        if (!Object.hasOwn(list, i)) continue
+        const item = list[i]
+        if (matches(item)) return item
+    }
+    return undefined
+}
+
 const renamesEffect = e => e.kind === 'renameEffect' || e.kind === 'mergeEffect'
 
 // The one entry that leads to `name`, or null. Where two entries lead to one
@@ -362,20 +371,23 @@ function onlyFromList(list, test) {
  * @returns {string}
  */
 export function drawKeyEffectName(op, entries = MIGRATION_ENTRIES) {
-    return opChainFromList(op, snapshotEntries(entries)).at(-1)
+    const chain = opChainFromList(op, snapshotEntries(entries))
+    return chain[chain.length - 1]
 }
 
 function drawKeyParamNameFromList(op, param, list) {
-    const ops = new Set(opChainFromList(op, list))
+    const chain = opChainFromList(op, list)
+    const ops = new Set()
+    for (let i = 0; i < chain.length; i++) ops.add(chain[i])
     let name = param
-    const seen = new Set([name])
+    const seen = new Set().add(name)
     for (;;) {
         const entry = onlyFromList(list, e => e.kind === 'renameParam' && ops.has(e.op) && e.to === name)
         // A unit conversion cannot be a parameter alias. It still draws
         // under the saved input's name when its rule is present.
         let from = entry ? entry.from : undefined
         if (typeof from !== 'string' || !from) from = undefined
-        if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && TILE_TURN_OPS.some(tileOp => ops.has(tileOp)) &&
+        if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && firstMatch(TILE_TURN_OPS, tileOp => ops.has(tileOp)) &&
             onlyFromList(list, e => e.kind === 'rule' && e.revision === 12 && e.name === 'collectionInputs')) {
             from = TILE_TURN_INPUTS[name]
         }
@@ -401,17 +413,17 @@ export function drawKeyParamName(op, param, entries = MIGRATION_ENTRIES) {
 function opChainFromList(op, list) {
     const chain = [op]
     for (;;) {
-        const name = chain.at(-1)
+        const name = chain[chain.length - 1]
         const entry = onlyFromList(list, e => renamesEffect(e) && e.to === name)
         const from = entry ? entry.from : undefined
-        if (!entry || typeof from !== 'string' || !from || chain.includes(from)) return chain
+        if (!entry || typeof from !== 'string' || !from || firstMatch(chain, item => item === from)) return chain
         appendOwnArrayItem(chain, from)
     }
 }
 
 function isMergeOrRenameOriginFromList(originOp, op, list) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    const visited = new Set([originOp])
+    const visited = new Set().add(originOp)
     const queue = [originOp]
     for (let head = 0; head < queue.length; head++) {
         const current = queue[head]
@@ -457,7 +469,7 @@ const matchesSplitTarget = (entry, originOp, op, list) => {
 
 function isValidSplitOriginFromList(originOp, op, list) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    return list.some(entry => matchesSplitTarget(entry, originOp, op, list))
+    return firstMatch(list, entry => matchesSplitTarget(entry, originOp, op, list)) !== undefined
 }
 
 /**
@@ -497,7 +509,7 @@ export function isValidDrawOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
  */
 export function drawKeySplitParamName(originOp, op, param, entries = MIGRATION_ENTRIES) {
     const list = snapshotEntries(entries, { needParam: true, needSplit: true, needSplitParam: true })
-    const entry = list.find(e => e.kind === 'splitParam' && e.toParam === param && matchesSplitTarget(e, originOp, op, list))
+    const entry = firstMatch(list, e => e.kind === 'splitParam' && e.toParam === param && matchesSplitTarget(e, originOp, op, list))
     const fromParam = entry ? entry.fromParam : undefined
     return entry && typeof fromParam === 'string' && fromParam
         ? drawKeyParamNameFromList(originOp, fromParam, list)

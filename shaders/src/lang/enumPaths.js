@@ -4,7 +4,12 @@ import { descriptorEnumFields, isBareName } from './descriptorEnums.js'
 import { ops } from './ops.js'
 import { getParamAliases } from './paramAliases.js'
 
-const ARRAY_SLICE = Array.prototype.slice
+function* ownArrayItems(array) {
+    const count = arrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) yield array[i]
+    }
+}
 
 function appendOwnArrayItem(list, item) {
     Object.defineProperty(list, list.length, {
@@ -35,11 +40,7 @@ export function normalizeMemberPath(value) {
         return parts.length ? parts : null
     }
     if (typeof value === 'string') {
-        const parts = value
-            .split('.')
-            .map(seg => seg.trim())
-            .filter(Boolean)
-        return parts.length ? parts : null
+        return normalizeMemberPath(value.split('.'))
     }
     return null
 }
@@ -59,11 +60,17 @@ export function pathStartsWith(path, prefix) {
     return true
 }
 
-function ownElements(arr, length) {
+function ownElements(arr, length, start = 0) {
     const out = []
-    for (let i = 0; i < length; i++) {
+    for (let i = start; i < length; i++) {
         if (Object.hasOwn(arr, i)) appendOwnArrayItem(out, arr[i])
     }
+    return out
+}
+
+function prependSegments(prefix, count, path) {
+    const out = ownElements(prefix, count)
+    for (const segment of ownArrayItems(path)) appendOwnArrayItem(out, segment)
     return out
 }
 
@@ -77,12 +84,12 @@ export function applyEnumPrefix(path, prefix) {
     if (!densePrefix.length) { return densePath }
     if (pathStartsWith(densePath, densePrefix)) { return densePath }
     for (let i = 1; i < densePrefix.length; i++) {
-        const suffix = ARRAY_SLICE.call(densePrefix, i)
+        const suffix = ownElements(densePrefix, densePrefix.length, i)
         if (pathStartsWith(densePath, suffix)) {
-            return ARRAY_SLICE.call(densePrefix, 0, i).concat(densePath)
+            return prependSegments(densePrefix, i, densePath)
         }
     }
-    return densePrefix.concat(densePath)
+    return prependSegments(densePrefix, densePrefix.length, densePath)
 }
 
 export function stripEnumPrefix(path, prefix) {
@@ -91,12 +98,12 @@ export function stripEnumPrefix(path, prefix) {
     if (!normalizedPath || !normalizedPath.length) { return normalizedPath }
     if (!normalizedPrefix || !normalizedPrefix.length) { return normalizedPath }
     if (pathStartsWith(normalizedPath, normalizedPrefix)) {
-        return ARRAY_SLICE.call(normalizedPath, normalizedPrefix.length)
+        return ownElements(normalizedPath, normalizedPath.length, normalizedPrefix.length)
     }
     for (let i = 1; i < normalizedPrefix.length; i++) {
-        const suffix = ARRAY_SLICE.call(normalizedPrefix, i)
+        const suffix = ownElements(normalizedPrefix, normalizedPrefix.length, i)
         if (pathStartsWith(normalizedPath, suffix)) {
-            return ARRAY_SLICE.call(normalizedPath, suffix.length)
+            return ownElements(normalizedPath, normalizedPath.length, suffix.length)
         }
     }
     return normalizedPath
@@ -122,7 +129,7 @@ function choicesAtPath(choices, path, registry) {
     if (!path) return choices
     let table = isPlainRecord(registry) && Object.hasOwn(registry, path[0]) ? registry
         : Object.hasOwn(enums, path[0]) ? enums : stdEnums
-    for (const segment of path) {
+    for (const segment of ownArrayItems(path)) {
         const type = ownProp(table, 'type')
         if (!isPlainRecord(table) || typeof type === 'string' || !Object.hasOwn(table, segment)) {
             return choices
@@ -172,7 +179,10 @@ export function bareMemberName(node, spec) {
     const value = matches && table === standard ? direct : choiceValue(standard, name)
     if (value === undefined) return undefined
     if (table === standard || (!matches && choiceValue(table, name) === value)) return name
-    return Object.keys(table).find(key => key !== name && choiceValue(table, key) === value && isBareName(key))
+    for (const key of ownArrayItems(Object.keys(table))) {
+        if (key !== name && choiceValue(table, key) === value && isBareName(key)) return key
+    }
+    return undefined
 }
 
 // Identify typed slots before let substitution and when writing source.
@@ -209,7 +219,9 @@ export function enumArguments(call, searchOrder, fallback) {
     const callType = ownProp(call, 'type')
     const callName = ownProp(call, 'name')
     if (typeof callType === 'string' && Object.hasOwn(descriptorEnumFields, callType)) {
-        for (const [key, name] of Object.entries(descriptorEnumFields[callType])) add(ownProp(call, key), { enum: name })
+        for (const { 0: key, 1: name } of ownArrayItems(Object.entries(descriptorEnumFields[callType]))) {
+            add(ownProp(call, key), { enum: name })
+        }
     } else if (callType === 'Call' && typeof callName === 'string') {
         const callNamespace = ownProp(call, 'namespace')
         const nsOrder = ownProp(callNamespace, 'searchOrder')
@@ -239,7 +251,7 @@ export function enumArguments(call, searchOrder, fallback) {
             const filled = new Set()
             const callKwargs = ownProp(call, 'kwargs')
             if (isPlainRecord(callKwargs)) {
-                for (const [key, value] of Object.entries(callKwargs)) {
+                for (const { 0: key, 1: value } of ownArrayItems(Object.entries(callKwargs))) {
                     const name = Object.hasOwn(aliases, key) ? aliases[key] : key
                     filled.add(name)
                     let matchedSpec

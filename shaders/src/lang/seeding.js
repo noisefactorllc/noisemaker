@@ -8,6 +8,8 @@
  */
 import { pinSeed } from './draws.js'
 
+const ARRAY_SORT = Array.prototype.sort
+
 function formatValue(value) {
     if (typeof value === 'string') return value
     try {
@@ -38,6 +40,13 @@ function safeArrayLength(value, read) {
 
 function appendOwnArrayItem(list, item) {
     defineOwnDataProp(list, list.length, item)
+}
+
+function* ownArrayItems(array) {
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) yield array[i]
+    }
 }
 
 function isRecord(value) {
@@ -169,7 +178,7 @@ function randomCalls(compiled, read, step, written, drawn, planIndex, pairs, see
     if (writtenType === 'Random') {
         appendOwnArrayItem(pairs, { written, drawn: drawn || written, origin: read(written, '_origin') || written, useKey })
     }
-    for (const key of Object.keys(written)) {
+    for (const key of ownArrayItems(Object.keys(written))) {
         if (key === 'loc' || key === '_varRef' || !Object.hasOwn(written, key)) continue
         const child = read(written, key)
         const drawnChild = Array.isArray(drawn)
@@ -214,7 +223,7 @@ function containsNode(root, target, seen = new Set()) {
         }
         return false
     }
-    for (const key of Object.keys(root)) {
+    for (const key of ownArrayItems(Object.keys(root))) {
         if (key === 'loc' || !Object.hasOwn(root, key)) continue
         if (containsNode(root[key], target, seen)) return true
     }
@@ -271,7 +280,7 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
         out.add(nodeName)
         return
     }
-    for (const key of Object.keys(node)) {
+    for (const key of ownArrayItems(Object.keys(node))) {
         if (key === 'loc' || !Object.hasOwn(node, key)) continue
         const child = key === 'type' ? nodeType : key === 'name' && nodeType === 'Ident' ? nodeName : node[key]
         collectReferencedPartNames(child, partNames, out, seen)
@@ -295,7 +304,7 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
         collectReferencedPartNames(target, partNames, targets)
         for (const name of targets) counts.set(name, (counts.get(name) || 0) + 1)
     }
-    for (const key of Object.keys(node)) {
+    for (const key of ownArrayItems(Object.keys(node))) {
         if (key === 'loc' || !Object.hasOwn(node, key)) continue
         const child = key === 'type' ? nodeType : key === 'target' && nodeType === 'Use' ? target : node[key]
         collectUseCounts(child, partNames, counts, seen)
@@ -333,7 +342,8 @@ export function partInstanceCount(compiled, partName) {
         if (typeof name === 'string') appendOwnArrayItem(parts, { name, part: p })
     }
     if (!parts.length) return 0
-    const partNames = new Set(parts.map(p => p.name))
+    const partNames = new Set()
+    for (const part of ownArrayItems(parts)) partNames.add(part.name)
     if (!partNames.has(partName)) return 0
 
     const topCounts = new Map()
@@ -351,7 +361,7 @@ export function partInstanceCount(compiled, partName) {
     collectUseCounts(sources, partNames, topCounts)
 
     const partCounts = new Map()
-    for (const { name, part } of parts) {
+    for (const { name, part } of ownArrayItems(parts)) {
         const counts = new Map()
         collectUseCounts(ownProp(part, 'body'), partNames, counts)
         partCounts.set(name, counts)
@@ -363,7 +373,7 @@ export function partInstanceCount(compiled, partName) {
         if (visiting.has(name)) return 0
         visiting.add(name)
         let total = topCounts.get(name) || 0
-        for (const [outerName, innerCounts] of partCounts) {
+        for (const { 0: outerName, 1: innerCounts } of partCounts) {
             const direct = innerCounts.get(name) || 0
             if (direct > 0) total += direct * countOf(outerName, visiting)
         }
@@ -386,22 +396,22 @@ function sharedByUses(compiled, read, origin) {
         if (read(step, 'sourceCall') === origin) uses.add(stepUseKey ?? '')
         const randomSources = read(step, 'randomSources')
         const stepArgs = read(step, 'args')
-        for (const param of Object.keys(isRecord(randomSources) ? randomSources : {})) {
+        for (const param of ownArrayItems(Object.keys(isRecord(randomSources) ? randomSources : {}))) {
             const source = read(randomSources, param)
             const found = []
             randomCalls(compiled, read, step, source, source, planIndex, found, new Set(), null, stepUseKey)
-            for (const pair of found) {
+            for (const pair of ownArrayItems(found)) {
                 if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
             }
         }
-        for (const param of Object.keys(isRecord(stepArgs) ? stepArgs : {})) {
+        for (const param of ownArrayItems(Object.keys(isRecord(stepArgs) ? stepArgs : {}))) {
             if (read(randomSources, param)) continue
             const value = read(stepArgs, param)
             const varRef = read(value, '_varRef')
             if (varRef) {
                 const found = []
                 randomCalls(compiled, read, step, { type: 'Ident', name: varRef }, null, planIndex, found, new Set(), null, stepUseKey)
-                for (const pair of found) {
+                for (const pair of ownArrayItems(found)) {
                     if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
                 }
             }
@@ -413,7 +423,7 @@ function sharedByUses(compiled, read, origin) {
 function copyKwargs(kwargs, read, omit) {
     const copy = {}
     if (!isRecord(kwargs)) return copy
-    for (const key of Reflect.ownKeys(kwargs)) {
+    for (const key of ownArrayItems(Reflect.ownKeys(kwargs))) {
         if (key === omit || !Object.prototype.propertyIsEnumerable.call(kwargs, key)) continue
         defineOwnDataProp(copy, key, read(kwargs, key))
     }
@@ -437,20 +447,21 @@ export function pinParameter(compiled, stepIndex, param) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
         delete inheritedSeeds[param]
-        const denseCopy = (arr) => {
+        const withParam = (arr) => {
             const out = []
             if (Array.isArray(arr)) {
                 for (let i = 0, count = safeArrayLength(arr); i < count; i++) {
                     if (Object.hasOwn(arr, i)) appendOwnArrayItem(out, arr[i])
                 }
             }
+            appendOwnArrayItem(out, param)
             return out
         }
         const authoredSeeds = read(step, 'authoredSeeds')
         const pinnedSeeds = read(step, 'pinnedSeeds')
-        step.authoredSeeds = [...denseCopy(authoredSeeds), param]
+        step.authoredSeeds = withParam(authoredSeeds)
         // Pinned here, on this element: a save writes it where a let is called.
-        step.pinnedSeeds = [...denseCopy(pinnedSeeds), param]
+        step.pinnedSeeds = withParam(pinnedSeeds)
         if (isRecord(sourceCall)) {
             const rawKwargs = read(sourceCall, 'kwargs')
             const kwargs = copyKwargs(rawKwargs, read, param)
@@ -459,7 +470,7 @@ export function pinParameter(compiled, stepIndex, param) {
         }
         return true
     }
-    for (const { origin } of pairs) {
+    for (const { origin } of ownArrayItems(pairs)) {
         if (sharedByUses(compiled, read, origin)) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
@@ -467,16 +478,16 @@ export function pinParameter(compiled, stepIndex, param) {
     // Validate and compute every pin seed before mutating any AST node so a
     // failed pin leaves the compiled program untouched.
     const updates = []
-    for (const { written, drawn, origin } of pairs) {
+    for (const { written, drawn, origin } of ownArrayItems(pairs)) {
         if (read(read(written, 'kwargs'), 'seed') !== undefined) continue
         const draw = read(drawn, '_draw')
         if (draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
         appendOwnArrayItem(updates, { written, origin, seed: pinSeed(draw) })
     }
-    for (const { written, origin, seed } of updates) {
+    for (const { written, origin, seed } of ownArrayItems(updates)) {
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
-        for (const node of new Set([written, origin])) {
+        for (const node of new Set().add(written).add(origin)) {
             if (!isRecord(node)) continue
             const rawKwargs = read(node, 'kwargs')
             const kwargs = copyKwargs(rawKwargs, read, 'seed')
@@ -502,7 +513,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
         const index = entry[0]
         if (!Object.hasOwn(entry, 1)) return
         const name = entry[1]
-        for (const { origin } of callsOf(compiled, read, index, name).pairs) kept.add(origin)
+        for (const { origin } of ownArrayItems(callsOf(compiled, read, index, name).pairs)) kept.add(origin)
     }
     if (Array.isArray(keep)) {
         for (let i = 0, count = safeArrayLength(keep); i < count; i++) {
@@ -517,9 +528,9 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
         }
     }
     let changed = false
-    for (const { written, origin } of pairs) {
+    for (const { written, origin } of ownArrayItems(pairs)) {
         if (kept.has(origin)) continue
-        for (const node of new Set([written, origin])) {
+        for (const node of new Set().add(written).add(origin)) {
             const kwargs = read(node, 'kwargs')
             if (!isRecord(node) || read(kwargs, 'seed') === undefined) continue
             const rest = copyKwargs(kwargs, read, 'seed')
@@ -574,7 +585,7 @@ function normalizeAstValue(node, active = new Set()) {
             return out
         }
         const out = {}
-        for (const key of Object.keys(node).sort()) {
+        for (const key of ownArrayItems(ARRAY_SORT.call(Object.keys(node)))) {
             if (key === 'loc' || key === '_origin' || key === '_draw' || key === '_varRef') continue
             if (Object.hasOwn(node, key)) defineOwnDataProp(out, key, normalizeAstValue(node[key], active))
         }
@@ -598,7 +609,7 @@ function normalizeAutomation(value, read, active = new Set()) {
             return out
         }
         const out = {}
-        for (const key of Object.keys(value).sort()) {
+        for (const key of ownArrayItems(ARRAY_SORT.call(Object.keys(value)))) {
             if (key === '_varRef' || key === 'loc' || key === '_origin' || key === '_draw') continue
             const field = read(value, key)
             defineOwnDataProp(out, key, key === '_ast'
@@ -627,7 +638,7 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                 const read = stepReader(true)
                 const automations = []
                 const subchains = []
-                for (const key of Object.keys(args).sort()) {
+                for (const key of ownArrayItems(ARRAY_SORT.call(Object.keys(args)))) {
                     const val = read(args, key)
                     const type = read(val, 'type')
                     // A vector with a bound component is an automation binding too:
@@ -648,7 +659,7 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     const effectDef = getEffect(stepOp, namespace)
                     const effectGlobals = ownProp(effectDef, 'globals')
                     if (isRecord(effectGlobals)) {
-                        for (const name of Object.keys(effectGlobals).sort()) {
+                        for (const name of ownArrayItems(ARRAY_SORT.call(Object.keys(effectGlobals)))) {
                             const spec = ownProp(effectGlobals, name)
                             if (!ownProp(spec, 'define')) continue
                             const arg = read(args, name)
@@ -712,10 +723,10 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                     }
                     const arms = [
                         [ownProp(plan, 'cond'), ownProp(plan, 'then')],
-                        ...elifArms,
+                        ...ownArrayItems(elifArms),
                         [true, ownProp(plan, 'else')],
                     ]
-                    for (const [cond, body] of arms) {
+                    for (const { 0: cond, 1: body } of ownArrayItems(arms)) {
                         if (cond === false) continue
                         appendOwnArrayItem(reachable, summarizeActivePlans(body, getEffect, active))
                         if (cond === true) break
@@ -775,7 +786,7 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
             return '[Unserializable]'
         }
         const out = {}
-        for (const key of keys) {
+        for (const key of ownArrayItems(keys)) {
             let prop
             try {
                 if (!Object.hasOwn(target, key)) continue
