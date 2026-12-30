@@ -22,6 +22,18 @@ const UNUSED_OKAY = [
   'voronoiInverse',
 ]
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)?.get
+
+function isNumericTypedArray(value) {
+  if (!ArrayBuffer.isView(value)) return false
+  const tag = typedArrayTag ? typedArrayTag.call(value) : undefined
+  if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return false
+  return !value.buffer?.detached
+}
+
 function formatComposerValue(value) {
   if (typeof value === 'symbol') return value.toString()
   try {
@@ -90,7 +102,8 @@ function resolveValue(
     }
     const out = []
     seen.set(v, out)
-    for (let i = 0; i < v.length; i++) {
+    const len = v.length
+    for (let i = 0; i < len; i++) {
       const item = Object.hasOwn(v, i) ? v[i] : undefined
       out.push(resolveValue(item, settings, seen, fnSeen, 0, containerDepth + 1))
     }
@@ -150,10 +163,10 @@ function valueToArray(value) {
   if (Array.isArray(value)) {
     return value
   }
-  if (ArrayBuffer.isView(value)) {
+  if (isNumericTypedArray(value)) {
     return Array.from(value)
   }
-  if (value === undefined) {
+  if (ArrayBuffer.isView(value) || value === undefined) {
     return []
   }
   return [value]
@@ -167,13 +180,18 @@ function cloneStageParams(params = {}) {
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue
     if (Array.isArray(value)) {
-      const copy = new Array(value.length)
-      for (let i = 0; i < value.length; i++) {
+      const len = value.length
+      const copy = new Array(len)
+      for (let i = 0; i < len; i++) {
         copy[i] = Object.hasOwn(value, i) ? value[i] : undefined
       }
       defineOwnProp(out, key, copy)
     } else if (ArrayBuffer.isView(value)) {
-      defineOwnProp(out, key, Array.from(value))
+      if (isNumericTypedArray(value)) {
+        defineOwnProp(out, key, Array.from(value))
+      } else if (!value.buffer?.detached) {
+        defineOwnProp(out, key, value)
+      }
     } else {
       defineOwnProp(out, key, value)
     }
@@ -203,17 +221,24 @@ function gatherStageSnapshots(preset) {
 
   for (const [key, category] of buckets) {
     const effects = Object.hasOwn(preset, key) && Array.isArray(preset[key]) ? preset[key] : []
-    for (let i = 0; i < effects.length; i++) {
+    const effectCount = effects.length
+    for (let i = 0; i < effectCount; i++) {
       if (!Object.hasOwn(effects, i)) continue
       const effect = effects[i]
       let name = 'anonymous'
       let params = {}
-      if (typeof effect === 'function' && effect.__effectName) {
-        name = effect.__effectName
-        params = cloneStageParams(effect.__params || {})
+      if (typeof effect === 'function') {
+        const effectName = Object.hasOwn(effect, '__effectName') ? effect.__effectName : undefined
+        if (effectName) {
+          name = effectName
+          const rawParams = Object.hasOwn(effect, '__params') ? effect.__params : undefined
+          params = cloneStageParams(rawParams || {})
+        }
       } else if (effect && typeof effect === 'object') {
-        name = effect.name || 'nested'
-        params = cloneStageParams(effect.params || {})
+        const effectName = Object.hasOwn(effect, 'name') ? effect.name : undefined
+        name = effectName || 'nested'
+        const rawParams = Object.hasOwn(effect, 'params') ? effect.params : undefined
+        params = cloneStageParams(rawParams || {})
       }
       stages.push({
         signature: `${category}:${formatComposerValue(name)}`,
@@ -260,52 +285,73 @@ function normalizeUniformComponents(primary, secondary, fallback, components, bo
 }
 
 function writeUniformLayout(view, layout, params, defaults) {
-  if (!view || !layout || !Array.isArray(layout.fields)) {
+  if (!view || typeof view !== 'object' || view.buffer?.detached) {
     return
   }
-  const maxViewSlots = Math.floor(view.byteLength / 4)
-  for (let f = 0; f < layout.fields.length; f += 1) {
-    if (!Object.hasOwn(layout.fields, f)) {
+  const byteLength = view.byteLength
+  if (!Number.isSafeInteger(byteLength) || byteLength < 4) {
+    return
+  }
+  if (!layout || typeof layout !== 'object' || Array.isArray(layout)) {
+    return
+  }
+  const fields = Object.hasOwn(layout, 'fields') ? layout.fields : undefined
+  if (!Array.isArray(fields)) {
+    return
+  }
+  const maxViewSlots = Math.floor(byteLength / 4)
+  const fieldCount = fields.length
+  for (let f = 0; f < fieldCount; f += 1) {
+    if (!Object.hasOwn(fields, f)) {
       continue
     }
-    const field = layout.fields[f]
-    if (!field || typeof field !== 'object' || Array.isArray(field) || typeof field.name !== 'string') {
+    const field = fields[f]
+    if (!field || typeof field !== 'object' || Array.isArray(field)) {
       continue
     }
-    if (typeof field.size !== 'number' || !Number.isFinite(field.size) || field.size < 0) {
+    const fieldName = Object.hasOwn(field, 'name') ? field.name : undefined
+    if (typeof fieldName !== 'string') {
       continue
     }
-    const baseOffset = field.offset
-    if (!Number.isSafeInteger(baseOffset) || baseOffset < 0 || baseOffset + 4 > view.byteLength) {
+    const fieldSize = Object.hasOwn(field, 'size') ? field.size : undefined
+    if (typeof fieldSize !== 'number' || !Number.isFinite(fieldSize) || fieldSize < 0) {
       continue
     }
-    const paramVal = params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, field.name)
-      ? params[field.name]
+    const baseOffset = Object.hasOwn(field, 'offset') ? field.offset : undefined
+    if (!Number.isSafeInteger(baseOffset) || baseOffset < 0 || baseOffset + 4 > byteLength) {
+      continue
+    }
+    const paramVal = params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, fieldName)
+      ? params[fieldName]
       : undefined
-    const defaultVal = defaults && typeof defaults === 'object' && !Array.isArray(defaults) && Object.hasOwn(defaults, field.name)
-      ? defaults[field.name]
+    const defaultVal = defaults && typeof defaults === 'object' && !Array.isArray(defaults) && Object.hasOwn(defaults, fieldName)
+      ? defaults[fieldName]
       : undefined
+    const fieldDefaultValue = Object.hasOwn(field, 'defaultValue') ? field.defaultValue : undefined
+    const fieldComponents = Object.hasOwn(field, 'components') ? field.components : undefined
+    const fieldBool = Boolean(Object.hasOwn(field, 'bool') ? field.bool : false)
+    const fieldScalarType = !fieldBool && Object.hasOwn(field, 'scalarType') ? field.scalarType : undefined
     const values = normalizeUniformComponents(
       paramVal,
       defaultVal,
-      field.defaultValue,
-      field.components,
-      Boolean(field.bool),
+      fieldDefaultValue,
+      fieldComponents,
+      fieldBool,
     )
-    const slots = Math.min(Math.max(1, Math.floor(field.size / 4)), maxViewSlots)
+    const slots = Math.min(Math.max(1, Math.floor(fieldSize / 4)), maxViewSlots)
     for (let i = 0; i < slots; i += 1) {
       const offset = baseOffset + i * 4
-      if (offset + 4 > view.byteLength) {
+      if (offset + 4 > byteLength) {
         break
       }
       let value = values[i] !== undefined ? values[i] : 0
-      if (field.bool) {
+      if (fieldBool) {
         value = value ? 1 : 0
         view.setUint32(offset, value >>> 0, true)
-      } else if (field.scalarType === 'u32') {
+      } else if (fieldScalarType === 'u32') {
         const uintVal = Number.isFinite(value) ? Math.trunc(value) : 0
         view.setUint32(offset, uintVal >>> 0, true)
-      } else if (field.scalarType === 'i32') {
+      } else if (fieldScalarType === 'i32') {
         const intVal = Number.isFinite(value) ? Math.trunc(value) : 0
         view.setInt32(offset, intVal, true)
       } else {
@@ -761,7 +807,8 @@ function _flattenLayerEntries(value, seen = new Set(), depth = 0) {
     seen.add(value)
     try {
       const out = []
-      for (let i = 0; i < value.length; i++) {
+      const len = value.length
+      for (let i = 0; i < len; i++) {
         if (!Object.hasOwn(value, i)) continue
         out.push(..._flattenLayerEntries(value[i], seen, depth + 1))
       }
@@ -846,7 +893,8 @@ function _flattenAncestorMetadata(preset, settings, key, defaultVal, presets, de
           `${ancestorName}: Key "${key}" should be an array, not ${typeof ancestor}.`
         )
       }
-      for (let i = 0; i < ancestor.length; i++) {
+      const len = ancestor.length
+      for (let i = 0; i < len; i++) {
         if (Object.hasOwn(ancestor, i)) flattened.push(ancestor[i])
       }
     } else {

@@ -30,6 +30,14 @@ import {
 
 let _seed = 0x12345678
 
+function ownOpt(options, key, defaultValue = undefined) {
+  if (!options || typeof options !== 'object' || Array.isArray(options) || !Object.hasOwn(options, key)) {
+    return defaultValue
+  }
+  const value = options[key]
+  return value === undefined ? defaultValue : value
+}
+
 function assertTensorWithShape(tensor, fnName) {
   if (!tensor || typeof tensor !== 'object' || !Array.isArray(tensor.shape)) {
     throw new TypeError(`${fnName} requires a Tensor with a valid shape`)
@@ -403,12 +411,16 @@ export function values(freq, shape, opts = {}) {
   if (!Array.isArray(shape) || shape.length < 2) {
     throw new TypeError('values requires a [height, width, channels?] shape array')
   }
-  const [height, width, channels = 1] = shape
+  const height = Object.hasOwn(shape, 0) ? shape[0] : undefined
+  const width = Object.hasOwn(shape, 1) ? shape[1] : undefined
+  const rawChannels = Object.hasOwn(shape, 2) ? shape[2] : undefined
+  const channels = rawChannels === undefined ? 1 : rawChannels
   assertPositiveIntShape([height, width, channels], 'values')
   let freqX, freqY
   if (Array.isArray(freq)) {
     // Python's freq argument is [height, width]; mirror that here
-    [freqY, freqX] = freq
+    freqY = Object.hasOwn(freq, 0) ? freq[0] : undefined
+    freqX = Object.hasOwn(freq, 1) ? freq[1] : undefined
     if (!Number.isFinite(freqY) || freqY <= 0 || !Number.isFinite(freqX) || freqX <= 0) {
       throw new Error(`Invalid frequency: [${formatValueArg(freqY)}, ${formatValueArg(freqX)}]. Frequency must be positive finite numbers.`)
     }
@@ -416,19 +428,16 @@ export function values(freq, shape, opts = {}) {
     // Match Python's freq_for_shape behavior for scalar input
     [freqY, freqX] = freqForShape(freq, [height, width])
   }
-  const options = opts && typeof opts === 'object' ? opts : {}
-  const {
-    ctx = null,
-    distrib = ValueDistribution.simplex,
-    corners = false,
-    mask,
-    maskInverse = false,
-    maskStatic = false,
-    splineOrder = InterpolationType.bicubic,
-    time = 0,
-    seed,
-    speed = 1,
-  } = options
+  const ctx = ownOpt(opts, 'ctx', null)
+  const distrib = ownOpt(opts, 'distrib', ValueDistribution.simplex)
+  const corners = ownOpt(opts, 'corners', false)
+  const mask = ownOpt(opts, 'mask', undefined)
+  const maskInverse = ownOpt(opts, 'maskInverse', false)
+  const maskStatic = ownOpt(opts, 'maskStatic', false)
+  const splineOrder = ownOpt(opts, 'splineOrder', InterpolationType.bicubic)
+  const time = ownOpt(opts, 'time', 0)
+  const seed = ownOpt(opts, 'seed', undefined)
+  const speed = ownOpt(opts, 'speed', 1)
   if (seed !== undefined && seed !== null) {
     if (typeof seed !== 'number') {
       throw new TypeError(`values seed must be a number, got ${formatValueArg(seed)}`)
@@ -660,7 +669,10 @@ export function resample(tensor, shape, splineOrder = InterpolationType.bicubic)
     throw new TypeError('resample requires a target [height, width, channels?] shape array')
   }
   const [h, w, c] = tensor.shape
-  const [nh, nw, nc = c] = shape
+  const nh = Object.hasOwn(shape, 0) ? shape[0] : undefined
+  const nw = Object.hasOwn(shape, 1) ? shape[1] : undefined
+  const rawNc = Object.hasOwn(shape, 2) ? shape[2] : undefined
+  const nc = rawNc === undefined ? c : rawNc
   assertPositiveIntShape([nh, nw, nc], 'resample')
 
   const cpuResample = (src) => {
@@ -1507,30 +1519,40 @@ export function valueMap(tensor, palette) {
   if (!Array.isArray(palette) || palette.length === 0) {
     throw new RangeError('valueMap requires a non-empty palette')
   }
-  for (let i = 0; i < palette.length; i++) {
-    const entry = palette[i]
+  const paletteLen = palette.length
+  const snappedPalette = new Array(paletteLen)
+  for (let i = 0; i < paletteLen; i++) {
+    const entry = Object.hasOwn(palette, i) ? palette[i] : undefined
     if (!Array.isArray(entry)) {
       throw new TypeError(`valueMap palette entry ${i} must be an RGB array`)
     }
-    if (
-      entry.length < 3 ||
-      typeof entry[0] !== 'number' || !Number.isFinite(entry[0]) ||
-      typeof entry[1] !== 'number' || !Number.isFinite(entry[1]) ||
-      typeof entry[2] !== 'number' || !Number.isFinite(entry[2])
-    ) {
+    if (entry.length < 3) {
       throw new RangeError(`valueMap palette entry ${i} must contain three finite numeric channels`)
     }
+    const r = Object.hasOwn(entry, 0) ? entry[0] : undefined
+    if (typeof r !== 'number' || !Number.isFinite(r)) {
+      throw new RangeError(`valueMap palette entry ${i} must contain three finite numeric channels`)
+    }
+    const g = Object.hasOwn(entry, 1) ? entry[1] : undefined
+    if (typeof g !== 'number' || !Number.isFinite(g)) {
+      throw new RangeError(`valueMap palette entry ${i} must contain three finite numeric channels`)
+    }
+    const b = Object.hasOwn(entry, 2) ? entry[2] : undefined
+    if (typeof b !== 'number' || !Number.isFinite(b)) {
+      throw new RangeError(`valueMap palette entry ${i} must contain three finite numeric channels`)
+    }
+    snappedPalette[i] = [r, g, b]
   }
   const compute = (src) => {
     assertTensorDataLength(src, tensor.shape, 'valueMap')
     const out = new Float32Array(h * w * 3)
-    const n = palette.length
+    const n = snappedPalette.length
     for (let i = 0; i < h * w; i++) {
       if (!Number.isFinite(src[i])) {
         throw new RangeError('valueMap input must be finite')
       }
       const idx = Math.min(n - 1, Math.max(0, Math.floor(src[i] * (n - 1))))
-      const [r, g, b] = palette[idx]
+      const [r, g, b] = snappedPalette[idx]
       out[i * 3] = r
       out[i * 3 + 1] = g
       out[i * 3 + 2] = b
@@ -1623,27 +1645,41 @@ export function ridge(tensor) {
 }
 
 export function convolution(tensor, kernel, opts = {}) {
-  const safeOpts = opts && typeof opts === 'object' ? opts : {}
-  const { normalize: doNormalize = true, alpha = 1 } = safeOpts
-  if (
-    !Array.isArray(kernel) ||
-    kernel.length === 0 ||
-    !Array.isArray(kernel[0]) ||
-    kernel[0].length === 0 ||
-    !kernel.every((row) => Array.isArray(row) && row.length === kernel[0].length)
-  ) {
+  const doNormalize = ownOpt(opts, 'normalize', true)
+  const alpha = ownOpt(opts, 'alpha', 1)
+  if (!Array.isArray(kernel) || kernel.length === 0) {
     throw new TypeError('convolution requires a non-empty rectangular 2D kernel')
   }
-  for (let j = 0; j < kernel.length; j++) {
-    for (let i = 0; i < kernel[j].length; i++) {
-      const entry = kernel[j][i]
+  const kh = kernel.length
+  const firstRow = Object.hasOwn(kernel, 0) ? kernel[0] : undefined
+  if (!Array.isArray(firstRow) || firstRow.length === 0) {
+    throw new TypeError('convolution requires a non-empty rectangular 2D kernel')
+  }
+  const kw = firstRow.length
+  const kernelRows = new Array(kh)
+  kernelRows[0] = firstRow
+  for (let j = 1; j < kh; j++) {
+    const row = Object.hasOwn(kernel, j) ? kernel[j] : undefined
+    if (!Array.isArray(row) || row.length !== kw) {
+      throw new TypeError('convolution requires a non-empty rectangular 2D kernel')
+    }
+    kernelRows[j] = row
+  }
+  const kernel32 = new Array(kh)
+  for (let j = 0; j < kh; j++) {
+    const row = kernelRows[j]
+    const outRow = new Float32Array(kw)
+    for (let i = 0; i < kw; i++) {
+      const entry = Object.hasOwn(row, i) ? row[i] : undefined
       if (typeof entry !== 'number') {
         throw new TypeError(`convolution kernel[${j}][${i}] must be a number, got ${formatValueArg(entry)}`)
       }
       if (!Number.isFinite(entry)) {
         throw new RangeError(`convolution kernel[${j}][${i}] must be finite, got ${formatValueArg(entry)}`)
       }
+      outRow[i] = Math.fround(entry)
     }
+    kernel32[j] = outRow
   }
   if (typeof alpha !== 'number' || !Number.isFinite(alpha)) {
     throw new RangeError('convolution alpha must be a finite number')
@@ -1674,14 +1710,11 @@ export function convolution(tensor, kernel, opts = {}) {
       }
       return applyAlpha(normalized)
     }
-    const kh = kernel.length
-    const kw = kernel[0].length
 
     const cpuCompute = (src) => {
       assertTensorDataLength(src, t.shape, 'convolution')
       const tileH = h * 2
       const tileW = w * 2
-      const kernel32 = kernel.map((row) => row.map((v) => Math.fround(v)))
       const tile = new Float32Array(tileH * tileW * c)
       for (let y = 0; y < tileH; y++) {
         const sy = y % h
