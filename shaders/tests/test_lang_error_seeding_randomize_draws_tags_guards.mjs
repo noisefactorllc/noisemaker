@@ -8,6 +8,7 @@ import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js
 import { scanArrowSource } from '../src/lang/lexer.js'
 import {
     compiledRecompileKey,
+    owningPart,
     partInstanceCount,
     pinParameter,
     setProgramSeed,
@@ -535,5 +536,62 @@ test('transform.js rejects Array/inherited compiled programs and guards Array ma
         })
     } finally {
         unregisterEffect(effectId)
+    }
+})
+
+test('seeding skips impossible plan, branch, part and decision lengths', () => {
+    for (const length of [Infinity, 2 ** 32, -1, 1.5, NaN]) {
+        const invalid = new Proxy([], {
+            get(target, key, receiver) {
+                return key === 'length' ? length : Reflect.get(target, key, receiver)
+            },
+            getOwnPropertyDescriptor() { assert.fail('inspected invalid list') }
+        })
+        const plans = [{ chain: invalid, elif: invalid }, { chain: [{ op: 'kept' }] }]
+        assert.equal(stepAt({ plans: invalid }, 0), null)
+        assert.equal(stepAt({ plans }, 0).step.op, 'kept')
+        const visits = []
+        visitPlanSteps(plans, null, step => visits.push(step.op))
+        assert.deepEqual(visits, ['kept'])
+        assert.equal(partInstanceCount({ parts: invalid }, 'foo'), 0)
+        const compiled = { plans: invalid, compileDecisions: invalid }
+        assert.equal(compiledRecompileKey(compiled), compiledRecompileKey({ plans: [], compileDecisions: [] }))
+    }
+})
+
+test('seeding ignores views posing as part definitions', () => {
+    const target = { type: 'Call' }
+    const view = Object.assign(new DataView(new ArrayBuffer(1)), { target })
+    const part = { name: 'piece', target }
+    assert.equal(owningPart({ parts: [view, part] }, target), part)
+})
+
+function withInheritedSlotSetter(fn) {
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') }
+        })
+        return fn()
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+}
+
+test('seeding builds identical recompile keys with inherited array setters', () => {
+    const compiled = { plans: [{ chain: [{ op: 'synth.noise', args: {} }] }], compileDecisions: [['maybe', true]] }
+    const expected = compiledRecompileKey(compiled)
+    assert.equal(withInheritedSlotSetter(() => compiledRecompileKey(compiled)), expected)
+})
+
+test('error-formatter preserves tab and end markers with inherited array setters', () => {
+    const program = 'search synth\n\tnoise('
+    for (const line of [2, 3]) {
+        const error = new SyntaxError('Unexpected token at line ' + line + ' col 3')
+        const expected = formatDslError(program, error)
+        assert.match(expected, /-->/)
+        assert.equal(withInheritedSlotSetter(() => formatDslError(program, error)), expected)
     }
 })

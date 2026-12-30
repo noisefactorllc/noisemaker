@@ -129,10 +129,15 @@ export function formatDslError(source, error, options = {}) {
 
     // Build the formatted output
     const parts = []
+    const appendLine = value => {
+        Object.defineProperty(parts, parts.length, {
+            value, writable: true, enumerable: true, configurable: true
+        })
+    }
 
     // Header
-    parts.push(`SyntaxError: ${coreMessage}`)
-    parts.push(`  --> line ${errorLine}, column ${errorCol}`)
+    appendLine(`SyntaxError: ${coreMessage}`)
+    appendLine(`  --> line ${errorLine}, column ${errorCol}`)
 
     // A line before the program has no source to show.
     if (errorLine < 1) {
@@ -152,12 +157,12 @@ export function formatDslError(source, error, options = {}) {
     if (errorLine > lines.length) {
         const firstLine = Math.max(1, lines.length - Math.max(1, contextLines) + 1)
         const lineNumWidth = String(lines.length).length
-        parts.push('')
+        appendLine('')
         for (let i = firstLine; i <= lines.length; i++) {
             const lineNum = String(i).padStart(lineNumWidth, ' ')
-            parts.push(`  ${lineNum} | ${lines[i - 1]}`)
+            appendLine(`  ${lineNum} | ${lines[i - 1]}`)
         }
-        parts.push(marker(lineNumWidth, 'end of program'))
+        appendLine(marker(lineNumWidth, 'end of program'))
         return parts.join('\n')
     }
 
@@ -166,25 +171,25 @@ export function formatDslError(source, error, options = {}) {
     const endLine = Math.min(lines.length, errorLine + contextLines)
     const lineNumWidth = String(endLine).length
 
-    parts.push('')
+    appendLine('')
 
     // Context lines before
     for (let i = startLine; i < errorLine; i++) {
         const lineNum = String(i).padStart(lineNumWidth, ' ')
-        parts.push(`  ${lineNum} | ${lines[i - 1]}`)
+        appendLine(`  ${lineNum} | ${lines[i - 1]}`)
     }
 
     // Error line
     const errorLineNum = String(errorLine).padStart(lineNumWidth, ' ')
-    parts.push(`  ${errorLineNum} | ${lines[errorLine - 1]}`)
+    appendLine(`  ${errorLineNum} | ${lines[errorLine - 1]}`)
 
     // Pointer line
-    parts.push(marker(lineNumWidth, 'error here'))
+    appendLine(marker(lineNumWidth, 'error here'))
 
     // Context lines after
     for (let i = errorLine + 1; i <= endLine; i++) {
         const lineNum = String(i).padStart(lineNumWidth, ' ')
-        parts.push(`  ${lineNum} | ${lines[i - 1]}`)
+        appendLine(`  ${lineNum} | ${lines[i - 1]}`)
     }
 
     return parts.join('\n')

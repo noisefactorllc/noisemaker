@@ -30,6 +30,16 @@ function defineOwnDataProp(obj, key, value) {
     })
 }
 
+function safeArrayLength(value, read) {
+    if (!Array.isArray(value)) return 0
+    const length = read ? read(value, 'length') : value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(list, item) {
+    defineOwnDataProp(list, list.length, item)
+}
+
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
@@ -44,12 +54,12 @@ export function stepAt(compiled, stepIndex) {
     let index = 0
     const rawPlans = ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? rawPlans : []
-    for (let planIndex = 0, count = plans.length; planIndex < count; planIndex++) {
+    for (let planIndex = 0, count = safeArrayLength(plans); planIndex < count; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
         const chain = ownProp(plan, 'chain')
         if (!Array.isArray(chain)) continue
-        for (let stepPos = 0, count = chain.length; stepPos < count; stepPos++) {
+        for (let stepPos = 0, count = safeArrayLength(chain); stepPos < count; stepPos++) {
             if (!Object.hasOwn(chain, stepPos)) continue
             const step = chain[stepPos]
             if (!isRecord(step)) continue
@@ -109,10 +119,10 @@ function letFor(compiled, name, planIndex) {
     let found = null
     const rawVars = ownProp(compiled, 'vars')
     const vars = Array.isArray(rawVars) ? rawVars : []
-    for (let i = 0, count = vars.length; i < count; i++) {
+    for (let i = 0, count = safeArrayLength(vars); i < count; i++) {
         if (!Object.hasOwn(vars, i)) continue
         const v = vars[i]
-        if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+        if (!isRecord(v)) continue
         if (ownProp(v, 'name') === name && (ownProp(v, 'planIndex') ?? 0) <= planIndex) found = v
     }
     const letSources = ownProp(compiled, 'letSources')
@@ -134,10 +144,10 @@ function letBindingFor(compiled, step, name, planIndex, scope = null) {
 // Pairs of (node to write, node that drew) for every random call a value
 // depends on: the calls written in it, and those of the random lets it reads.
 function randomCalls(compiled, read, step, written, drawn, planIndex, pairs, seenLets, scope = null, useKey = null, seenNodes = new Set()) {
-    if (!written || typeof written !== 'object' || seenNodes.has(written)) return
+    if (!written || typeof written !== 'object' || ArrayBuffer.isView(written) || seenNodes.has(written)) return
     seenNodes.add(written)
     if (Array.isArray(written)) {
-        for (let i = 0, count = written.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(written); i < count; i++) {
             if (!Object.hasOwn(written, i)) continue
             const item = written[i]
             const drawnItem = written === drawn ? item : Array.isArray(drawn) && Object.hasOwn(drawn, i) ? drawn[i] : undefined
@@ -157,7 +167,7 @@ function randomCalls(compiled, read, step, written, drawn, planIndex, pairs, see
         if (writtenType === 'Ident') return
     }
     if (writtenType === 'Random') {
-        pairs.push({ written, drawn: drawn || written, origin: read(written, '_origin') || written, useKey })
+        appendOwnArrayItem(pairs, { written, drawn: drawn || written, origin: read(written, '_origin') || written, useKey })
     }
     for (const key of Object.keys(written)) {
         if (key === 'loc' || key === '_varRef' || !Object.hasOwn(written, key)) continue
@@ -193,12 +203,12 @@ function callsOf(compiled, read, stepIndex, param) {
 }
 
 function containsNode(root, target, seen = new Set()) {
-    if (!root || typeof root !== 'object') return false
+    if (!root || typeof root !== 'object' || ArrayBuffer.isView(root)) return false
     if (root === target) return true
     if (seen.has(root)) return false
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0, count = root.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(root); i < count; i++) {
             if (!Object.hasOwn(root, i)) continue
             if (containsNode(root[i], target, seen)) return true
         }
@@ -214,7 +224,7 @@ function containsNode(root, target, seen = new Set()) {
 export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
-    const planCount = plans.length
+    const planCount = safeArrayLength(plans)
     for (let i = 0; i < planCount; i++) {
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
@@ -223,7 +233,7 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
         const idx = planIndex === null ? i : planIndex
         const chain = ownProp(plan, 'chain')
         if (Array.isArray(chain)) {
-            const stepCount = chain.length
+            const stepCount = safeArrayLength(chain)
             for (let j = 0; j < stepCount; j++) {
                 if (!Object.hasOwn(chain, j)) continue
                 const step = chain[j]
@@ -234,7 +244,7 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
         if (thenPlans) visitPlanSteps(thenPlans, idx, visit, seen)
         const elifPlans = ownProp(plan, 'elif')
         if (Array.isArray(elifPlans)) {
-            const branchCount = elifPlans.length
+            const branchCount = safeArrayLength(elifPlans)
             for (let j = 0; j < branchCount; j++) {
                 if (!Object.hasOwn(elifPlans, j)) continue
                 const branch = elifPlans[j]
@@ -247,10 +257,10 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
 }
 
 function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
-    if (!node || typeof node !== 'object' || seen.has(node)) return
+    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || seen.has(node)) return
     seen.add(node)
     if (Array.isArray(node)) {
-        for (let i = 0, count = node.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(node); i < count; i++) {
             if (Object.hasOwn(node, i)) collectReferencedPartNames(node[i], partNames, out, seen)
         }
         return
@@ -269,10 +279,10 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
 }
 
 function collectUseCounts(node, partNames, counts, seen = new Set()) {
-    if (!node || typeof node !== 'object' || seen.has(node)) return
+    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || seen.has(node)) return
     seen.add(node)
     if (Array.isArray(node)) {
-        for (let i = 0, count = node.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(node); i < count; i++) {
             if (Object.hasOwn(node, i)) collectUseCounts(node[i], partNames, counts, seen)
         }
         return
@@ -298,10 +308,10 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
 export function owningPart(compiled, target) {
     const parts = ownProp(compiled, 'parts')
     if (!target || !Array.isArray(parts)) return null
-    for (let i = 0, count = parts.length; i < count; i++) {
+    for (let i = 0, count = safeArrayLength(parts); i < count; i++) {
         if (!Object.hasOwn(parts, i)) continue
         const part = parts[i]
-        if (!part || typeof part !== 'object' || Array.isArray(part)) continue
+        if (!isRecord(part)) continue
         if (containsNode(part, target)) return part
     }
     return null
@@ -315,12 +325,12 @@ export function partInstanceCount(compiled, partName) {
     const maybeParts = ownProp(compiled, 'parts')
     const rawParts = Array.isArray(maybeParts) ? maybeParts : []
     const parts = []
-    const partCount = rawParts.length
+    const partCount = safeArrayLength(rawParts)
     for (let i = 0; i < partCount; i++) {
         if (!Object.hasOwn(rawParts, i)) continue
         const p = rawParts[i]
         const name = ownProp(p, 'name')
-        if (typeof name === 'string') parts.push({ name, part: p })
+        if (typeof name === 'string') appendOwnArrayItem(parts, { name, part: p })
     }
     if (!parts.length) return 0
     const partNames = new Set(parts.map(p => p.name))
@@ -333,10 +343,10 @@ export function partInstanceCount(compiled, partName) {
         ? planOrder
         : (Array.isArray(plans) ? plans : [])
     const sources = []
-    for (let i = 0, count = planList.length; i < count; i++) {
+    for (let i = 0, count = safeArrayLength(planList); i < count; i++) {
         if (!Object.hasOwn(planList, i)) continue
         const src = ownProp(planList[i], 'source')
-        if (src) sources.push(src)
+        if (src) appendOwnArrayItem(sources, src)
     }
     collectUseCounts(sources, partNames, topCounts)
 
@@ -376,7 +386,7 @@ function sharedByUses(compiled, read, origin) {
         if (read(step, 'sourceCall') === origin) uses.add(stepUseKey ?? '')
         const randomSources = read(step, 'randomSources')
         const stepArgs = read(step, 'args')
-        for (const param of Object.keys(randomSources && typeof randomSources === 'object' && !Array.isArray(randomSources) ? randomSources : {})) {
+        for (const param of Object.keys(isRecord(randomSources) ? randomSources : {})) {
             const source = read(randomSources, param)
             const found = []
             randomCalls(compiled, read, step, source, source, planIndex, found, new Set(), null, stepUseKey)
@@ -384,7 +394,7 @@ function sharedByUses(compiled, read, origin) {
                 if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
             }
         }
-        for (const param of Object.keys(stepArgs && typeof stepArgs === 'object' && !Array.isArray(stepArgs) ? stepArgs : {})) {
+        for (const param of Object.keys(isRecord(stepArgs) ? stepArgs : {})) {
             if (read(randomSources, param)) continue
             const value = read(stepArgs, param)
             const varRef = read(value, '_varRef')
@@ -402,7 +412,7 @@ function sharedByUses(compiled, read, origin) {
 
 function copyKwargs(kwargs, read, omit) {
     const copy = {}
-    if (!kwargs || typeof kwargs !== 'object' || Array.isArray(kwargs)) return copy
+    if (!isRecord(kwargs)) return copy
     for (const key of Reflect.ownKeys(kwargs)) {
         if (key === omit || !Object.prototype.propertyIsEnumerable.call(kwargs, key)) continue
         defineOwnDataProp(copy, key, read(kwargs, key))
@@ -430,8 +440,8 @@ export function pinParameter(compiled, stepIndex, param) {
         const denseCopy = (arr) => {
             const out = []
             if (Array.isArray(arr)) {
-                for (let i = 0, count = arr.length; i < count; i++) {
-                    if (Object.hasOwn(arr, i)) out.push(arr[i])
+                for (let i = 0, count = safeArrayLength(arr); i < count; i++) {
+                    if (Object.hasOwn(arr, i)) appendOwnArrayItem(out, arr[i])
                 }
             }
             return out
@@ -441,7 +451,7 @@ export function pinParameter(compiled, stepIndex, param) {
         step.authoredSeeds = [...denseCopy(authoredSeeds), param]
         // Pinned here, on this element: a save writes it where a let is called.
         step.pinnedSeeds = [...denseCopy(pinnedSeeds), param]
-        if (sourceCall && typeof sourceCall === 'object' && !Array.isArray(sourceCall)) {
+        if (isRecord(sourceCall)) {
             const rawKwargs = read(sourceCall, 'kwargs')
             const kwargs = copyKwargs(rawKwargs, read, param)
             defineOwnDataProp(kwargs, param, { type: 'Number', value: read(read(step, 'args'), param) })
@@ -461,13 +471,13 @@ export function pinParameter(compiled, stepIndex, param) {
         if (read(read(written, 'kwargs'), 'seed') !== undefined) continue
         const draw = read(drawn, '_draw')
         if (draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
-        updates.push({ written, origin, seed: pinSeed(draw) })
+        appendOwnArrayItem(updates, { written, origin, seed: pinSeed(draw) })
     }
     for (const { written, origin, seed } of updates) {
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
         for (const node of new Set([written, origin])) {
-            if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+            if (!isRecord(node)) continue
             const rawKwargs = read(node, 'kwargs')
             const kwargs = copyKwargs(rawKwargs, read, 'seed')
             defineOwnDataProp(kwargs, 'seed', { type: 'Number', value: seed })
@@ -487,7 +497,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     const { pairs } = callsOf(compiled, read, stepIndex, param)
     const kept = new Set()
     const recordKeepEntry = (entry) => {
-        if (!Array.isArray(entry) || entry.length < 2) return
+        if (safeArrayLength(entry) < 2) return
         if (!Object.hasOwn(entry, 0)) return
         const index = entry[0]
         if (!Object.hasOwn(entry, 1)) return
@@ -495,7 +505,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
         for (const { origin } of callsOf(compiled, read, index, name).pairs) kept.add(origin)
     }
     if (Array.isArray(keep)) {
-        for (let i = 0, count = keep.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(keep); i < count; i++) {
             if (!Object.hasOwn(keep, i)) continue
             recordKeepEntry(keep[i])
         }
@@ -511,7 +521,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
         if (kept.has(origin)) continue
         for (const node of new Set([written, origin])) {
             const kwargs = read(node, 'kwargs')
-            if (!node || typeof node !== 'object' || Array.isArray(node) || read(kwargs, 'seed') === undefined) continue
+            if (!isRecord(node) || read(kwargs, 'seed') === undefined) continue
             const rest = copyKwargs(kwargs, read, 'seed')
             if (Reflect.ownKeys(rest).length) node.kwargs = rest
             else delete node.kwargs
@@ -526,7 +536,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
 function stepReader(allowArrays = false) {
     const values = new WeakMap()
     return (obj, key) => {
-        if (!obj || typeof obj !== 'object') return undefined
+        if (!obj || typeof obj !== 'object' || ArrayBuffer.isView(obj)) return undefined
         if (!allowArrays && (Array.isArray(obj) || (typeof key !== 'string' && typeof key !== 'symbol'))) return undefined
         let fields = values.get(obj)
         if (!fields) {
@@ -544,7 +554,7 @@ function isAutomationType(type) {
 
 function hasOwnAutomation(arr, read) {
     if (!Array.isArray(arr)) return false
-    const count = read(arr, 'length')
+    const count = safeArrayLength(arr, read)
     for (let i = 0; i < count; i++) {
         if (isAutomationType(read(read(arr, i), 'type'))) return true
     }
@@ -558,8 +568,8 @@ function normalizeAstValue(node, active = new Set()) {
     try {
         if (Array.isArray(node)) {
             const out = []
-            for (let i = 0, count = node.length; i < count; i++) {
-                out.push(Object.hasOwn(node, i) ? normalizeAstValue(node[i], active) : null)
+            for (let i = 0, count = safeArrayLength(node); i < count; i++) {
+                appendOwnArrayItem(out, Object.hasOwn(node, i) ? normalizeAstValue(node[i], active) : null)
             }
             return out
         }
@@ -581,9 +591,9 @@ function normalizeAutomation(value, read, active = new Set()) {
     try {
         if (Array.isArray(value)) {
             const out = []
-            const count = read(value, 'length')
+            const count = safeArrayLength(value, read)
             for (let i = 0; i < count; i++) {
-                out.push(normalizeAutomation(read(value, i), read, active))
+                appendOwnArrayItem(out, normalizeAutomation(read(value, i), read, active))
             }
             return out
         }
@@ -606,7 +616,7 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
     active.add(steps)
     const out = []
     try {
-        for (let stepIdx = 0, count = steps.length; stepIdx < count; stepIdx++) {
+        for (let stepIdx = 0, count = safeArrayLength(steps); stepIdx < count; stepIdx++) {
             if (!Object.hasOwn(steps, stepIdx)) continue
             const step = steps[stepIdx]
             if (!isRecord(step) || active.has(step)) continue
@@ -623,10 +633,10 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     // A vector with a bound component is an automation binding too:
                     // a change to its binding needs a recompile, as a scalar's does.
                     if (isAutomationType(type) || hasOwnAutomation(val, read)) {
-                        automations.push([key, normalizeAutomation(val, read)])
+                        appendOwnArrayItem(automations, [key, normalizeAutomation(val, read)])
                     } else if (type === 'subchain' && !Array.isArray(val)) {
                         const nested = read(val, 'steps')
-                        if (Array.isArray(nested)) subchains.push([key, summarizeSteps(nested, getEffect, active)])
+                        if (Array.isArray(nested)) appendOwnArrayItem(subchains, [key, summarizeSteps(nested, getEffect, active)])
                     }
                 }
                 const stepOp = ownProp(step, 'op')
@@ -637,13 +647,13 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     const namespace = ownProp(stepNs, 'resolved') ?? ownProp(stepNs, 'name') ?? ownProp(stepNs, 'namespace') ?? null
                     const effectDef = getEffect(stepOp, namespace)
                     const effectGlobals = ownProp(effectDef, 'globals')
-                    if (effectGlobals && typeof effectGlobals === 'object' && !Array.isArray(effectGlobals)) {
+                    if (isRecord(effectGlobals)) {
                         for (const name of Object.keys(effectGlobals).sort()) {
                             const spec = ownProp(effectGlobals, name)
                             if (!ownProp(spec, 'define')) continue
                             const arg = read(args, name)
                             const raw = arg === undefined ? ownProp(spec, 'default') : arg
-                            defines.push([name, normalizeAutomation(raw, read)])
+                            appendOwnArrayItem(defines, [name, normalizeAutomation(raw, read)])
                         }
                     }
                 }
@@ -665,7 +675,7 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                 if (stepOp === '_scene.scene' && sceneAst !== undefined) {
                     entry.scene = normalizeAstValue(sceneAst)
                 }
-                out.push(entry)
+                appendOwnArrayItem(out, entry)
             } finally {
                 active.delete(step)
             }
@@ -681,7 +691,7 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
     active.add(plans)
     const out = []
     try {
-        for (let planIdx = 0, count = plans.length; planIdx < count; planIdx++) {
+        for (let planIdx = 0, count = safeArrayLength(plans); planIdx < count; planIdx++) {
             if (!Object.hasOwn(plans, planIdx)) continue
             const plan = plans[planIdx]
             if (!isRecord(plan) || active.has(plan)) continue
@@ -692,11 +702,11 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                     const elifArms = []
                     const planElif = ownProp(plan, 'elif')
                     if (Array.isArray(planElif)) {
-                        for (let i = 0, count = planElif.length; i < count; i++) {
+                        for (let i = 0, count = safeArrayLength(planElif); i < count; i++) {
                             if (!Object.hasOwn(planElif, i)) continue
                             const branch = planElif[i]
                             if (isRecord(branch)) {
-                                elifArms.push([ownProp(branch, 'cond'), ownProp(branch, 'then')])
+                                appendOwnArrayItem(elifArms, [ownProp(branch, 'cond'), ownProp(branch, 'then')])
                             }
                         }
                     }
@@ -707,15 +717,15 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                     ]
                     for (const [cond, body] of arms) {
                         if (cond === false) continue
-                        reachable.push(summarizeActivePlans(body, getEffect, active))
+                        appendOwnArrayItem(reachable, summarizeActivePlans(body, getEffect, active))
                         if (cond === true) break
                     }
-                    out.push({ type: 'Branch', active: reachable })
+                    appendOwnArrayItem(out, { type: 'Branch', active: reachable })
                     continue
                 }
                 const planChain = ownProp(plan, 'chain')
                 if (Array.isArray(planChain)) {
-                    out.push({
+                    appendOwnArrayItem(out, {
                         write: ownProp(plan, 'write') ?? null,
                         write3d: ownProp(plan, 'write3d') ?? null,
                         chain: summarizeSteps(planChain, getEffect, active),
@@ -753,8 +763,8 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
         if (target !== value) return sanitizeForKey(target, active, toJsonDepth + 1)
         if (Array.isArray(target)) {
             const arr = []
-            for (let i = 0, count = target.length; i < count; i++) {
-                arr.push(Object.hasOwn(target, i) ? sanitizeForKey(target[i], active, toJsonDepth) : null)
+            for (let i = 0, count = safeArrayLength(target); i < count; i++) {
+                appendOwnArrayItem(arr, Object.hasOwn(target, i) ? sanitizeForKey(target[i], active, toJsonDepth) : null)
             }
             return arr
         }
