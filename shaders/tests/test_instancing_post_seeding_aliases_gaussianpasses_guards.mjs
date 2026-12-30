@@ -144,6 +144,24 @@ test('bound vector edits store the numeric component that passed validation', ()
     }
 })
 
+test('a live vector edit reaches the direct uniform and its aliases from the same reads', () => {
+    const uniforms = { light: [0, 'a'], rim: [0, 'b'], fill: [0, 'c'] }
+    let records = 0
+    let reads = 0
+    const pass = {
+        get uniforms() { return ++records === 1 ? uniforms : {} },
+        uniformAliases: { rim: 'tint', fill: 'light' },
+    }
+    const edit = Object.defineProperties([], {
+        0: { get() { return ++reads === 1 ? 0.5 : NaN } },
+        1: { get() { assert.fail('a bound component must not be read') } },
+    })
+    writeBoundVectorComponents(pass, 'tint', 'light', edit)
+    assert.deepEqual(uniforms, { light: [0.5, 'a'], rim: [0.5, 'b'], fill: [0.5, 'c'] })
+    assert.equal(records, 1)
+    assert.equal(reads, 1)
+})
+
 test('bound vectors skip reserved direct keys while updating safe component aliases', () => {
     for (const key of ['__proto__', 'prototype', 'constructor']) {
         const uniforms = { [key]: [1, 'bound'], target: [1, 'bound'] }
