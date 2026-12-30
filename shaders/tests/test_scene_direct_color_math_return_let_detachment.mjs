@@ -172,7 +172,7 @@ render(o0)`)
             ['nested object property color math', 'search synth\nlet v = 0.4\nreturn {outer: {c: rgb(sin(v), 0, 0)}}\nrender(o0)', /rgb\(sin\(v\), 0, 0\)/],
             ['colorMix constructor with math', 'search synth\nlet v = 0.4\nreturn colorMix(rgb(1, 0, 0), rgb(0, 0, 1), sin(v))\nrender(o0)', /sin\(0\.4\)/],
             ['deeper nested math inside rgb', 'search synth\nlet v = 0.4\nreturn rgb(abs(sin(v)), 0, 0)\nrender(o0)', /sin\(v\)/],
-            ['snoise inside rgb', 'search synth\nlet v = 0.4\nreturn rgb(snoise(v), 0, 0)\nrender(o0)', /rgb\(snoise\(v\), 0, 0\)/],
+            ['unknown call inside rgb', 'search synth\nlet v = 0.4\nreturn rgb(foo(v), 0, 0)\nrender(o0)', /rgb\(foo\(v\), 0, 0\)/],
             ['named control inside math', 'search synth\nlet v = 0.4\nreturn rgb(sin(x: v), 0, 0)\nrender(o0)', /x: v/],
             ['wrong inner math arity', 'search synth\nlet v = 0.4\nreturn rgb(sin(v, 1), 0, 0)\nrender(o0)', /sin\(v, 1\)/],
             ['wrong color arity', 'search synth\nlet v = 0.4\nreturn rgb(sin(v), 0)\nrender(o0)', /sin\(v\)/],
