@@ -150,3 +150,36 @@ test('_planLighting replans when backend evicts a cached lighting program while 
     assert.match(replannedId, /^scene_lighting@\d+$/)
     assert.notEqual(replannedId, lightingId)
 })
+
+test('_plan caches base shaders only on installation despite an empty Map keys iterator', async () => {
+    const { renderer, backend } = makeInitializedRenderer()
+    renderer._basePrograms = new Set()
+    const tree = { settings: { ssao: 1, reflections: 1 } }
+    const plan = () => renderer._plan(tree, [], false, false, [], [])
+    const planWithEmptyKeys = () => {
+        const original = Map.prototype.keys
+        try {
+            Map.prototype.keys = () => [][Symbol.iterator]()
+            return plan()
+        } finally {
+            Map.prototype.keys = original
+        }
+    }
+    const expected = ['scene_tonemap_present', 'scene_ssao', 'scene_ssr']
+    const discarded = await renderer._stage(planWithEmptyKeys())
+    discarded.discard()
+    for (const id of expected) {
+        assert.equal(renderer._basePrograms.has(id), false)
+        assert.equal(backend.programs.has(id), false)
+    }
+    const retry = planWithEmptyKeys()
+    for (const id of expected) assert.ok(retry.specs.has(id))
+    const staged = await renderer._stage(retry)
+    staged.install()
+    const next = plan()
+    assert.deepEqual([...next.specs.keys()], [])
+    for (const id of expected) {
+        assert.ok(renderer._basePrograms.has(id))
+        assert.ok(backend.programs.has(id))
+    }
+})

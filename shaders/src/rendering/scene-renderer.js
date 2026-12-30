@@ -2583,7 +2583,7 @@ export class SceneRenderer {
       tree, bindings, extended, nodes, split, volumeNodes, shadowed
     )
     const batch = { specs, accept: [], extend: [] }
-    for (const id of specs.keys()) appendOwnArrayItem(batch.accept, () => SET_ADD.call(this._basePrograms, id))
+    for (const id of MAP_KEYS.call(specs)) appendOwnArrayItem(batch.accept, () => SET_ADD.call(this._basePrograms, id))
     if (!shadowed && direct) this._planLighting(batch, count)
     if (!shadowed && copies) this._planInstances(batch)
     if (shadowed) {
