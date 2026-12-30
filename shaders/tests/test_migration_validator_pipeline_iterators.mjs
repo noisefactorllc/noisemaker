@@ -66,6 +66,11 @@ test('migration.js migrateCamera and migrate survive Set/Map/Array iterator and 
     ].join('\n')
     const fullRes = withPoisonedProto(iteratorTargets, () => migrate(partProgram))
     assert.equal(typeof fullRes.source, 'string')
+
+    const enumProgram = 'search synth\nosc2d(oscType: oscType.sine).write(o0)'
+    const enumRes = withPoisonedProto(iteratorTargets, () => migrate(enumProgram))
+    assert.equal(enumRes.source.includes('oscType: sine'), true)
+    assert.equal(enumRes.source.includes('oscType.sine'), false)
 })
 
 test('effect-validator.js module load and validateEffectDefinition survive Set/Array/String iterator and Set.add pollution', async () => {

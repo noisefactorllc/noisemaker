@@ -2152,7 +2152,7 @@ function migrateBareEnumMembers(text) {
             src ??= new Source(parseable)
             if (previousSignificant(src.tokens, src.indexAt(call.loc))?.type !== 'DOT') return
         }
-        for (const { 0: node, 1: spec } of ownArrayItems(enumArguments(call, ast.namespace.searchOrder, STANDARD_SLOTS))) {
+        for (const { 0: node, 1: spec } of ownArrayItems(mapEntriesToOwnArray(enumArguments(call, ast.namespace.searchOrder, STANDARD_SLOTS)))) {
             const bare = bareMemberName(node, spec)
             if (bare === undefined || !node.position) continue
             const { start, end } = node.position
