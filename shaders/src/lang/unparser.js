@@ -2204,6 +2204,15 @@ function numericReturnValue(arg, component, fromPlan) {
         && ownProp(component, 'type') === 'Number' && Number.isFinite(value) ? value : undefined
 }
 
+function returnAutomationComponent(arg, component, fromPlan, prior, previous) {
+    const type = ownProp(component, 'type')
+    const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
+    if (typeof ref !== 'string' || ownProp(component, '_varRef') !== ref || !isAutomationNodeType(type)) return undefined
+    const key = automationReturnKey(component, type)
+    if (key === null || (prior && (previous?.kind !== 'automation' || previous.key !== key))) return undefined
+    return { kind: 'automation', node: component, key }
+}
+
 function numericReturnComponents(call, resolved, count, prior, allowKwargs = false) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
@@ -2220,15 +2229,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
             const matches = !prior || Object.is(priorVal, value)
             appendOwnArrayItem(components, matches ? value : undefined)
         } else if (sameCall && !allowKwargs) {
-            const componentType = ownProp(component, 'type')
-            const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
-            if (typeof ref === 'string' && ownProp(component, '_varRef') === ref && isAutomationNodeType(componentType)) {
-                const key = automationReturnKey(component, componentType)
-                const matches = key !== null && (!prior || (priorVal && priorVal.kind === 'automation' && priorVal.key === key))
-                appendOwnArrayItem(components, matches ? { kind: 'automation', node: component, key } : undefined)
-            } else {
-                appendOwnArrayItem(components, undefined)
-            }
+            appendOwnArrayItem(components, returnAutomationComponent(arg, component, call === resolved, prior, priorVal))
         } else {
             appendOwnArrayItem(components, undefined)
         }
@@ -2251,8 +2252,16 @@ function numericReturnKeywords(call, resolved, prior) {
         const key = fields[i]
         if (mix && key !== 'amount') continue
         if (mixedHsl && i < count) continue
-        const value = numericReturnValue(ownProp(call.kwargs, key), ownProp(kwargs, key), call === resolved)
-        if (value !== undefined && (!prior || Object.is(ownProp(prior, key), value))) values[key] = value
+        const arg = ownProp(call.kwargs, key)
+        const component = ownProp(kwargs, key)
+        const previous = ownProp(prior, key)
+        const value = numericReturnValue(arg, component, call === resolved)
+        if (value !== undefined) {
+            if (!prior || Object.is(previous, value)) values[key] = value
+        } else if (call.name === 'hsl' && count === 0) {
+            const automation = returnAutomationComponent(arg, component, call === resolved, prior, previous)
+            if (automation) values[key] = automation
+        }
     }
     return values
 }
@@ -2334,6 +2343,11 @@ function applyColorMixReturnOperands(expression, operands, visible) {
     return next
 }
 
+function returnAutomationExpression(entry, arg, visible, options) {
+    const stripped = { ...entry.node, _varRef: undefined, commentsBefore: commentsBefore(arg) }
+    return directAutomationReturnExpression(stripped, entry.node, visible, false, options, true)
+}
+
 function returnExpression(source, options, resolved) {
     const expression = source.value
     const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), source)
@@ -2362,7 +2376,10 @@ function returnExpression(source, options, resolved) {
             const arg = ownProp(result.kwargs, key)
             if (!arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
             if (kwargs === result.kwargs) kwargs = { ...kwargs }
-            kwargs[key] = { type: 'Number', value: keywords[key], commentsBefore: commentsBefore(arg) }
+            const entry = keywords[key]
+            kwargs[key] = typeof entry === 'number'
+                ? { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
+                : returnAutomationExpression(entry, arg, visible, options)
         }
         if (kwargs !== result.kwargs) result = { ...result, kwargs, commentsAtEnd: commentsAtEnd(result) }
     }
@@ -2380,8 +2397,7 @@ function returnExpression(source, options, resolved) {
                     changed = true
                 } else if (entry && entry.kind === 'automation') {
                     if (sceneFormat) {
-                        const stripped = { ...entry.node, _varRef: undefined, commentsBefore: commentsBefore(arg) }
-                        args[i] = directAutomationReturnExpression(stripped, entry.node, visible, false, options, true)
+                        args[i] = returnAutomationExpression(entry, arg, visible, options)
                         changed = true
                     } else {
                         const text = formatResolvedAutomation(entry.node, options)

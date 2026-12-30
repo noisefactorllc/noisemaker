@@ -366,3 +366,54 @@ describe('detached automation in positional color returns', () => {
         assert.match(save(7), /rgb\(v, 0\.2, 0\.8\)/)
     })
 })
+
+describe('automation in fully named HSL returns', () => {
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+        it('preserves named controls in ' + body, () => {
+            const read = source => {
+                const active = program(source.replace('maybe(0)', 'maybe(1)'))
+                const { h, s, l } = findReturn(active).value.kwargs
+                assert.deepEqual([h.type, s.type, l.type], ['Midi', 'Oscillator', 'Audio'])
+                return [h.channel.value, s.speed.value, l.band.name]
+            }
+            for (const call of ['hsl(h: v, s: w, l: a)', 'hsl(l: a, /* hue */ h: v, s: w /* end */)']) {
+                const result = program('search synth\nlet v = midi(channel: 3)\nlet w = osc(speed: 2)\nlet a = audio(band: mid)\n' +
+                    body.replace('RETURN', 'return ' + call) + '\nrender(o0)')
+                const copies = body.includes('maybe') ? [result] : [result, structuredClone(result)]
+                for (const compiled of copies) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('channel: 3', 'channel: 7')), [7, 2, 'mid'])
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'w') })
+                    assert.deepEqual(read(partial.replace('speed: 2', 'speed: 5')), [3, 5, 'mid'])
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), [3, 2, 'mid'])
+                    if (compiled === result && call.includes('/* hue */')) {
+                        for (const note of ['/* hue */', '/* end */']) assert.equal(saved.split(note).length, 2)
+                    }
+                    const reopened = program(saved)
+                    if (body.includes('maybe(0)')) assert.equal(findReturn(reopened), null)
+                    assert.deepEqual(reopened.compileDecisions, result.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('keeps local and disagreeing part names while restoring matching and numeric arguments', () => {
+        const local = program('search synth\nlet v = midi(channel: 3)\nif (true) { let v = midi(channel: 5)\nreturn hsl(h: v) }\nrender(o0)')
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /h: v\b/)
+        assert.equal(findReturn(program(saved.replace('channel: 5', 'channel: 7'))).value.kwargs.h.channel.value, 7)
+        const save = n => {
+            const original = program('search synth\nlet v = midi(channel: 3)\nlet s = 0.2\n' +
+                'part p { if (true) { return hsl(h: v, s: s, l: 0.8) } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = midi(channel: ' + n + ')\nuse(p, _id: "last")\nrender(o0)')
+            return unparse({ ...original, vars: [] })
+        }
+        const match = findReturn(program(save(3))).value.kwargs
+        assert.equal(match.h.channel.value, 3)
+        assert.equal(match.s.value, 0.2)
+        assert.match(save(7), /h: v,\s+s: 0\.2/)
+    })
+})
