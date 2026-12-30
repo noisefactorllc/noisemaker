@@ -62,8 +62,10 @@ function isVectorCallName(name) {
 
 function cloneNode(node, known, overrides) {
     const out = {}
-    for (const key of Object.keys(node)) {
+    for (const key of Reflect.ownKeys(node)) {
         if (Object.hasOwn(overrides, key)) continue
+        const desc = Object.getOwnPropertyDescriptor(node, key)
+        if (!desc || !desc.enumerable) continue
         const value = Object.hasOwn(known, key) ? known[key] : node[key]
         Object.defineProperty(out, key, {
             value,
@@ -72,7 +74,9 @@ function cloneNode(node, known, overrides) {
             configurable: true,
         })
     }
-    for (const key of Object.keys(overrides)) {
+    for (const key of Reflect.ownKeys(overrides)) {
+        const desc = Object.getOwnPropertyDescriptor(overrides, key)
+        if (!desc || !desc.enumerable) continue
         Object.defineProperty(out, key, {
             value: overrides[key],
             writable: true,
@@ -211,7 +215,7 @@ function bindArguments(node, names, fnName, rawKwargs) {
     }
     const kwargs = isPlainRecord(rawKwargs) ? rawKwargs : {}
     for (const key of Object.keys(kwargs)) {
-        if (key === 'seed') continue
+        if (key === 'seed' || !Object.hasOwn(kwargs, key)) continue
         const value = kwargs[key]
         if (!names.includes(key)) {
             throw new RandomCallError(node, `${fnName}() has no argument '${key}'`)

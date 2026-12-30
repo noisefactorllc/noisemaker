@@ -1,7 +1,4 @@
 // Column-major linear algebra for scene transforms.
-const multiplyAScratch = new Float64Array(16)
-const multiplyScratch = new Float64Array(16)
-const inverseScratch = new Float64Array(32)
 const normalizeScratch = new Float64Array(3)
 const viewUpScratch = new Float64Array(3)
 const lookAtEyeScratch = new Float64Array(3)
@@ -158,35 +155,38 @@ export const mat4 = {
     assertNumericBuffer(b, 16, 'mat4.multiply', 'b')
     const isArrA = Array.isArray(a)
     const isArrB = Array.isArray(b)
-    for (let i = 0; i < 16; i++) multiplyAScratch[i] = readAt(a, isArrA, i)
+    const aCopy = new Float64Array(16)
+    const res = new Float64Array(16)
+    for (let i = 0; i < 16; i++) aCopy[i] = readAt(a, isArrA, i)
     for (let col = 0; col < 4; col++) {
       const b0 = readAt(b, isArrB, col * 4)
       const b1 = readAt(b, isArrB, col * 4 + 1)
       const b2 = readAt(b, isArrB, col * 4 + 2)
       const b3 = readAt(b, isArrB, col * 4 + 3)
       for (let row = 0; row < 4; row++) {
-        multiplyScratch[col * 4 + row] =
-          multiplyAScratch[row] * b0 +
-          multiplyAScratch[4 + row] * b1 +
-          multiplyAScratch[8 + row] * b2 +
-          multiplyAScratch[12 + row] * b3
+        res[col * 4 + row] =
+          aCopy[row] * b0 +
+          aCopy[4 + row] * b1 +
+          aCopy[8 + row] * b2 +
+          aCopy[12 + row] * b3
       }
     }
-    for (let i = 0; i < 16; i++) out[i] = multiplyScratch[i]
+    for (let i = 0; i < 16; i++) out[i] = res[i]
     return out
   },
   transpose(out, a) {
     assertNumericBuffer(out, 16, 'mat4.transpose', 'out')
     assertNumericBuffer(a, 16, 'mat4.transpose', 'a')
     const isArrA = Array.isArray(a)
-    for (let col = 0; col < 4; col++) for (let row = 0; row < 4; row++) multiplyScratch[col * 4 + row] = readAt(a, isArrA, row * 4 + col)
-    for (let i = 0; i < 16; i++) out[i] = multiplyScratch[i]
+    const res = new Float64Array(16)
+    for (let col = 0; col < 4; col++) for (let row = 0; row < 4; row++) res[col * 4 + row] = readAt(a, isArrA, row * 4 + col)
+    for (let i = 0; i < 16; i++) out[i] = res[i]
     return out
   },
   invert(out, a) {
     if (!isNumericBuffer(a, 16) || !isNumericBuffer(out, 16)) return null
     const isArrayA = Array.isArray(a)
-    const m = inverseScratch
+    const m = new Float64Array(32)
     for (let i = 0; i < 16; i++) {
       if (isArrayA && !Object.hasOwn(a, i)) return null
       const v = a[i]

@@ -18,7 +18,11 @@ function cloneSafeShallowObject(source, known = null) {
   const out = {}
   for (const k of Object.keys(source)) {
     if (isUnsafeKey(k)) continue
-    out[k] = known && Object.hasOwn(known, k) ? known[k] : source[k]
+    if (known && Object.hasOwn(known, k)) {
+      out[k] = known[k]
+    } else if (Object.hasOwn(source, k)) {
+      out[k] = source[k]
+    }
   }
   return out
 }
