@@ -8,6 +8,7 @@ export const ops = new Proxy(defaultOps, {
     set(_target, prop, value) {
         if (prop === '__proto__' || !Object.hasOwn(activeOps, prop)) {
             Object.defineProperty(activeOps, prop, {
+                __proto__: null,
                 value,
                 writable: true,
                 enumerable: true,
@@ -30,13 +31,13 @@ export const ops = new Proxy(defaultOps, {
     getOwnPropertyDescriptor(_target, prop) {
         const desc = Reflect.getOwnPropertyDescriptor(activeOps, prop)
         if (!desc) return undefined
-        return desc.configurable ? desc : { ...desc, configurable: true }
+        return { __proto__: null, ...desc, configurable: true }
     },
     defineProperty(_target, prop, descriptor) {
         // A permanent entry on the proxy target cannot disappear in another scope.
         if (descriptor.configurable === false ||
             (activeOps === _target && descriptor.configurable === undefined && !Object.hasOwn(activeOps, prop))) return false
-        return Reflect.defineProperty(activeOps, prop, descriptor)
+        return Reflect.defineProperty(activeOps, prop, { __proto__: null, ...descriptor })
     },
     preventExtensions() {
         return false

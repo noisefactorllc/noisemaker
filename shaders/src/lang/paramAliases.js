@@ -48,6 +48,7 @@ export function registerParamAliases(opName, aliases) {
     if (!isRecord(target)) {
         target = Object.create(null)
         Object.defineProperty(registry, opName, {
+            __proto__: null,
             value: target,
             writable: true,
             enumerable: true,
@@ -59,6 +60,7 @@ export function registerParamAliases(opName, aliases) {
         const { 0: oldName, 1: newName } = entries[i]
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
         Object.defineProperty(target, oldName, {
+            __proto__: null,
             value: newName,
             writable: true,
             enumerable: true,
@@ -83,6 +85,7 @@ export function getParamAliases(opName) {
         const { 0: oldName, 1: newName } = entries[i]
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
         Object.defineProperty(out, oldName, {
+            __proto__: null,
             value: newName,
             writable: true,
             enumerable: true,
@@ -121,6 +124,7 @@ export function resolveParamAliases(opName, kwargs) {
         // If the new name is NOT already present, migrate the value.
         if (!Object.hasOwn(kwargs, newName)) {
             Object.defineProperty(kwargs, newName, {
+                __proto__: null,
                 value: kwargs[oldName],
                 writable: true,
                 enumerable: true,
@@ -133,6 +137,7 @@ export function resolveParamAliases(opName, kwargs) {
 
         // Always produce a warning.
         Object.defineProperty(warnings, warnings.length, {
+            __proto__: null,
             value: `param '${oldName}' is deprecated, use '${newName}' instead. Aliases will be removed on ${ALIAS_EOL_DATE}.`,
             writable: true,
             enumerable: true,

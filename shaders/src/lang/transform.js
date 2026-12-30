@@ -30,8 +30,8 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
         }
         for (const key of ownArrayItems(Reflect.ownKeys(obj))) {
             const descriptor = Object.getOwnPropertyDescriptor(obj, key)
-            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones, reads)
-            Object.defineProperty(cloned, key, descriptor)
+            if (Object.hasOwn(descriptor, 'value')) descriptor.value = deepClone(descriptor.value, clones, reads)
+            Object.defineProperty(cloned, key, { __proto__: null, ...descriptor })
         }
         return cloned
     }
@@ -43,8 +43,8 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
         }
         for (const key of ownArrayItems(Reflect.ownKeys(obj))) {
             const descriptor = Object.getOwnPropertyDescriptor(obj, key)
-            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones, reads)
-            Object.defineProperty(cloned, key, descriptor)
+            if (Object.hasOwn(descriptor, 'value')) descriptor.value = deepClone(descriptor.value, clones, reads)
+            Object.defineProperty(cloned, key, { __proto__: null, ...descriptor })
         }
         return cloned
     }
@@ -76,13 +76,14 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
         if (!descriptor) continue
         if (fields?.has(key) && !Object.hasOwn(descriptor, 'value')) {
             Object.defineProperty(cloned, key, {
+                __proto__: null,
                 value: deepClone(fields.get(key), clones, reads),
                 enumerable: descriptor.enumerable, configurable: true, writable: true
             })
             continue
         }
         if (Object.hasOwn(descriptor, 'value')) descriptor.value = deepClone(descriptor.value, clones, reads)
-        Object.defineProperty(cloned, key, descriptor)
+        Object.defineProperty(cloned, key, { __proto__: null, ...descriptor })
     }
     return cloned
 }
@@ -263,6 +264,7 @@ function formatValue(value) {
 
 function defineOwnDataProp(obj, key, value) {
     Object.defineProperty(obj, key, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -1308,7 +1310,8 @@ function rebuildReplacedStep(prevStep, {
     const newStep = {}
     for (const key of ownArrayItems(Reflect.ownKeys(prevStep))) {
         if (typeof key === 'string' && STALE_REPLACED_STEP_FIELDS.has(key)) continue
-        Object.defineProperty(newStep, key, Object.getOwnPropertyDescriptor(prevStep, key))
+        const descriptor = Object.getOwnPropertyDescriptor(prevStep, key)
+        if (descriptor) Object.defineProperty(newStep, key, { __proto__: null, ...descriptor })
     }
     newStep.op = resolvedNewName
     newStep.args = stepArgs
@@ -1335,7 +1338,7 @@ function rebuildReplacedStep(prevStep, {
     newStep.namespace = namespaceInfo ? { ...namespaceInfo } : null
 
     if (keepSourceCall) {
-        Object.defineProperty(newStep, 'sourceCall', { value: keepSourceCall })
+        Object.defineProperty(newStep, 'sourceCall', { __proto__: null, value: keepSourceCall })
     }
     if (keepUseSiteKeys && keepUseSiteKeys.size > 0) {
         const filterObj = (src) => {
@@ -1360,25 +1363,25 @@ function rebuildReplacedStep(prevStep, {
                 }
             }
             if (Object.keys(keptSourceArgValues).length > 0) {
-                Object.defineProperty(newStep, 'sourceArgValues', { value: keptSourceArgValues })
+                Object.defineProperty(newStep, 'sourceArgValues', { __proto__: null, value: keptSourceArgValues })
             }
         }
     }
     if (keepSourcePositionalParams && keepSourcePositionalParams.size > 0) {
-        Object.defineProperty(newStep, 'sourcePositionalParams', { value: keepSourcePositionalParams })
+        Object.defineProperty(newStep, 'sourcePositionalParams', { __proto__: null, value: keepSourcePositionalParams })
     }
     if (letCallMeta) {
-        Object.defineProperty(newStep, 'letCall', { value: letCallMeta.name })
-        Object.defineProperty(newStep, 'letCallOp', { value: resolvedNewName })
-        Object.defineProperty(newStep, 'letCallKeys', { value: letCallMeta.keys })
+        Object.defineProperty(newStep, 'letCall', { __proto__: null, value: letCallMeta.name })
+        Object.defineProperty(newStep, 'letCallOp', { __proto__: null, value: resolvedNewName })
+        Object.defineProperty(newStep, 'letCallKeys', { __proto__: null, value: letCallMeta.keys })
         const letCallArgs = {}
         for (const { 0: key, 1: value } of ownArrayItems(Object.entries(stepArgs))) {
             defineOwnDataProp(letCallArgs, key, argValueKey(value))
         }
-        Object.defineProperty(newStep, 'letCallArgs', { value: letCallArgs })
-        if (letCallMeta.idFromLet) Object.defineProperty(newStep, 'letCallIdFromLet', { value: true })
-        if (letCallMeta.drawOpFromLet) Object.defineProperty(newStep, 'letCallDrawOpFromLet', { value: true })
-        if (letCallMeta.letSkips) Object.defineProperty(newStep, 'letSkips', { value: true })
+        Object.defineProperty(newStep, 'letCallArgs', { __proto__: null, value: letCallArgs })
+        if (letCallMeta.idFromLet) Object.defineProperty(newStep, 'letCallIdFromLet', { __proto__: null, value: true })
+        if (letCallMeta.drawOpFromLet) Object.defineProperty(newStep, 'letCallDrawOpFromLet', { __proto__: null, value: true })
+        if (letCallMeta.letSkips) Object.defineProperty(newStep, 'letSkips', { __proto__: null, value: true })
     }
 
     return newStep

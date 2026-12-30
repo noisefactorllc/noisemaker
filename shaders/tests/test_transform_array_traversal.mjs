@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile } from '../src/lang/index.js'
+import { getParamAliases, registerParamAliases, resolveParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
 import { withStarterOps } from '../src/lang/validator.js'
-import { registerOp, withOpsMap } from '../src/lang/ops.js'
+import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 import { predictReplacement, replaceEffect, getCompatibleReplacements } from '../src/lang/transform.js'
 
 function unexpected() { throw new Error('unexpected array access') }
@@ -88,4 +89,72 @@ test('positional let uses keep their binding and arguments across replacement', 
             assert.equal(result.program.plans[0].chain[0].args.amount, 5)
         }
     }))
+})
+
+function withInheritedDescriptorGet(run) {
+    const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+    try {
+        Object.defineProperty(Object.prototype, 'get', { __proto__: null, configurable: true, value: unexpected })
+        return run()
+    } finally {
+        if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+        else delete Object.prototype.get
+    }
+}
+
+
+test('replacement retains data and accessor descriptors despite an inherited get', () => {
+    fixture(program => {
+        const step = program.plans[0].chain[1]
+        const tag = Symbol('tag')
+        Object.defineProperty(step, tag, { value: 'kept' })
+        const meta = new Map()
+        const labels = new Set()
+        Object.defineProperty(meta, 'tag', { value: labels })
+        Object.defineProperty(labels, 'name', { get: unexpected })
+        program.meta = meta
+        const result = withInheritedDescriptorGet(() =>
+            replaceEffect(program, 1, 'filter.invert', { color: [0.1, 0.2, 0.3] }))
+        assert.equal(result.success, true, result.error)
+        assert.deepEqual(Object.getOwnPropertyDescriptor(result.program.plans[0].chain[1], tag),
+            Object.getOwnPropertyDescriptor(step, tag))
+        assert.notEqual(result.program.meta, meta)
+        assert.notEqual(result.program.meta.tag, labels)
+        assert.equal(Object.getOwnPropertyDescriptor(result.program.meta.tag, 'name').get, unexpected)
+    })
+})
+
+test('alias edits and warnings ignore inherited descriptor fields', () => {
+    withParamAliasRegistry(Object.create(null), () => {
+        const args = { old: 2 }
+        const result = withInheritedDescriptorGet(() => {
+            registerParamAliases('synth.example', { old: 'amount' })
+            return { aliases: getParamAliases('synth.example'), warnings: resolveParamAliases('synth.example', args) }
+        })
+        assert.deepEqual(result.aliases, { old: 'amount' })
+        assert.deepEqual(args, { amount: 2 })
+        assert.match(result.warnings[0], /'old'.*'amount'/)
+    })
+})
+
+test('registry writes and descriptor lookups preserve attributes with an inherited get', () => {
+    withOpsMap({}, () => {
+        const spec = { args: [] }
+        const descriptor = withInheritedDescriptorGet(() => {
+            registerOp('synth.example', spec)
+            return Object.getOwnPropertyDescriptor(ops, 'synth.example')
+        })
+        assert.deepEqual(descriptor, { value: spec, writable: true, configurable: true, enumerable: true })
+    })
+})
+
+test('explicit registry descriptors keep their own flags when forwarded', () => {
+    withOpsMap({}, () => {
+        withInheritedDescriptorGet(() => {
+            Object.defineProperty(ops, 'synth.original', {
+                __proto__: null, configurable: true, value: { args: [] }
+            })
+        })
+        assert.equal(Object.getOwnPropertyDescriptor(ops, 'synth.original').enumerable, false)
+    })
 })
