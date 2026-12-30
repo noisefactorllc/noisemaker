@@ -80,18 +80,22 @@ function isObjectPrototype(proto) {
   } catch {
     return false
   }
-  return parent === null &&
-    Object.hasOwn(proto, 'constructor') &&
-    Object.hasOwn(proto, 'hasOwnProperty') &&
-    Object.hasOwn(proto, 'toString')
+  if (parent !== null) return false
+  const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+  if (!ctorDesc || !Object.hasOwn(ctorDesc, 'value') || typeof ctorDesc.value !== 'function') return false
+  return Object.hasOwn(proto, 'hasOwnProperty') && Object.hasOwn(proto, 'isPrototypeOf')
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
-  return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+  return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function readObjectProperty(target, key) {
-  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target) || ArrayBuffer.isView(target)) {
     return undefined
   }
   let current = target
@@ -99,7 +103,7 @@ function readObjectProperty(target, key) {
   const seen = new Set()
   while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
     seen.add(current)
-    if (Object.hasOwn(current, key)) return target[key]
+    if (Object.hasOwn(current, key)) return Reflect.get(current, key, target)
     try {
       current = Object.getPrototypeOf(current)
     } catch {
@@ -435,7 +439,7 @@ export class VolumeRenderer {
    *   mesh list came out empty.
    */
   buildVolumePasses(volumeNodes, materials, camera, width, height, opts = {}) {
-    const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+    const safeOpts = isRecord(opts) ? opts : {}
     const passId = ownProp(safeOpts, 'passId') ?? SCENE_GBUFFER_PASS_ID
     // Reused across frames; the caller consumes it before asking for the same
     // variant again. See MeshRenderer._variantState.
@@ -499,12 +503,13 @@ export class VolumeRenderer {
     setRayFrame(variant.rayRect, variant.rayHalf, camera, projMatrix, width, height)
     const cameraPos = finiteVector(readObjectProperty(camera, '_position'), 3, DEFAULT_CAMERA_POSITION)
     const firstClear = ownProp(safeOpts, 'firstClear') === true
-    const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
+    const rawOutputs = ownProp(safeOpts, 'outputs')
+    const outputs = isRecord(rawOutputs) ? rawOutputs : DEFAULT_OUTPUTS
 
     for (let i = 0; i < volumeCount; i++) {
       if (!Object.hasOwn(volumeNodes, i)) continue
       const node = volumeNodes[i]
-      if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+      if (!isRecord(node)) continue
       const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
       if (typeof getWorldMatrix !== 'function') continue
       const rawModel = Reflect.apply(getWorldMatrix, node, [])
@@ -513,10 +518,10 @@ export class VolumeRenderer {
       const materialId = ownProp(node, 'materialId')
       const hasValidMatId = (typeof materialId === 'string' && materialId.length > 0) || Number.isFinite(materialId)
       const rawMaterial = hasValidMatId ? ownProp(materials, materialId) : undefined
-      const materialRecord = rawMaterial && typeof rawMaterial === 'object' && !Array.isArray(rawMaterial) ? rawMaterial : undefined
+      const materialRecord = isRecord(rawMaterial) ? rawMaterial : undefined
       const mat = materialRecord || EMPTY_MATERIAL
       const rawPbr = ownProp(mat, 'pbr')
-      const pbr = rawPbr && typeof rawPbr === 'object' && !Array.isArray(rawPbr) ? rawPbr : EMPTY_PBR
+      const pbr = isRecord(rawPbr) ? rawPbr : EMPTY_PBR
       const baseColor = finiteVector(ownProp(mat, 'baseColor'), 3, DEFAULT_COLOR)
       const metallic = boundedNumber(ownProp(pbr, 'metallic'), 0, 0, 1)
       const roughness = boundedNumber(ownProp(pbr, 'roughness'), 1, 0.045, 1)

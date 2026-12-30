@@ -41,8 +41,74 @@ const X_AXIS = Object.freeze([1, 0, 0])
 const Y_AXIS = Object.freeze([0, 1, 0])
 const Z_AXIS = Object.freeze([0, 0, 1])
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object') return false
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  if (parent !== null) return false
+  const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+  if (!ctorDesc || !Object.hasOwn(ctorDesc, 'value') || typeof ctorDesc.value !== 'function') return false
+  return Object.hasOwn(proto, 'hasOwnProperty') && Object.hasOwn(proto, 'isPrototypeOf')
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 function own(record, key) {
-  return record && Object.hasOwn(record, key) ? record[key] : undefined
+  return isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined
+}
+
+function ownIndex(arr, index) {
+  return Object.hasOwn(arr, index) ? arr[index] : undefined
+}
+
+function lookupMaterial(materials, materialId) {
+  if (materials === null || typeof materials !== 'object' || ArrayBuffer.isView(materials)) return undefined
+  if (Array.isArray(materials)) {
+    if (typeof materialId === 'string' && !/^(?:0|[1-9]\d*)$/.test(materialId)) return undefined
+    const idx = typeof materialId === 'number' ? materialId : Number(materialId)
+    if (!Number.isSafeInteger(idx) || idx < 0 || idx > MAX_ARRAY_LENGTH) return undefined
+    return Object.hasOwn(materials, idx) ? materials[idx] : undefined
+  }
+  return Object.hasOwn(materials, materialId) ? materials[materialId] : undefined
+}
+
+function readObjectProperty(target, key) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target) || ArrayBuffer.isView(target)) {
+    return undefined
+  }
+  let current = target
+  let depth = 0
+  const seen = new Set()
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
+    seen.add(current)
+    if (Object.hasOwn(current, key)) return Reflect.get(current, key, target)
+    try {
+      current = Object.getPrototypeOf(current)
+    } catch {
+      return undefined
+    }
+    depth += 1
+  }
+  return undefined
+}
+
+function appendOwnArrayItem(arr, value) {
+  Object.defineProperty(arr, arr.length, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
 }
 
 // A copy inherits history with its surface. A replacement has its own read.
@@ -66,6 +132,8 @@ const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const TYPED_ARRAY_SET = TYPED_ARRAY_PROTO.set
+const TYPED_ARRAY_FILL = TYPED_ARRAY_PROTO.fill
 
 function liveFloatViewLength(value) {
   const tag = TYPED_ARRAY_TAG.call(value)
@@ -78,22 +146,84 @@ function liveFloatViewLength(value) {
   }
 }
 
+function readMatrix16(value, out, requireFinite = true) {
+  if (Array.isArray(value)) {
+    const len = value.length
+    if (!Number.isSafeInteger(len) || len < 16 || len > MAX_ARRAY_LENGTH) return false
+    for (let i = 0; i < 16; i++) {
+      if (!Object.hasOwn(value, i)) return false
+      const c = value[i]
+      if (typeof c !== 'number' || (requireFinite && !Number.isFinite(c))) return false
+      out[i] = c
+    }
+    return true
+  }
+  if (liveFloatViewLength(value) < 16) return false
+  for (let i = 0; i < 16; i++) {
+    let c
+    try {
+      c = TYPED_ARRAY_AT.call(value, i)
+    } catch {
+      return false
+    }
+    if (typeof c !== 'number' || (requireFinite && !Number.isFinite(c))) return false
+    out[i] = c
+  }
+  return true
+}
+
+function readOrigin3(origin) {
+  const out = []
+  if (Array.isArray(origin)) {
+    const len = origin.length
+    const validLen = Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+    for (let k = 0; k < 3; k++) {
+      const v = k < validLen && Object.hasOwn(origin, k) ? origin[k] : 0
+      appendOwnArrayItem(out, typeof v === 'number' && Number.isFinite(v) ? v : 0)
+    }
+    return out
+  }
+  const viewLen = liveFloatViewLength(origin)
+  if (viewLen >= 0) {
+    for (let k = 0; k < 3; k++) {
+      let v = 0
+      if (k < viewLen) {
+        try {
+          v = TYPED_ARRAY_AT.call(origin, k)
+        } catch {
+          v = 0
+        }
+      }
+      appendOwnArrayItem(out, typeof v === 'number' && Number.isFinite(v) ? v : 0)
+    }
+    return out
+  }
+  if (isRecord(origin)) {
+    for (let k = 0; k < 3; k++) {
+      const v = Object.hasOwn(origin, k) ? origin[k] : 0
+      appendOwnArrayItem(out, typeof v === 'number' && Number.isFinite(v) ? v : 0)
+    }
+    return out
+  }
+  return [0, 0, 0]
+}
+
 function vector(value, fallback, out) {
   const expected = fallback.length
-  const snapshot = new Array(expected)
+  const snapshot = []
   if (Array.isArray(value)) {
     if (value.length !== expected) return fallback
     for (let i = 0; i < expected; i++) {
-      const component = own(value, i)
+      const component = ownIndex(value, i)
       if (!Number.isFinite(component)) return fallback
-      snapshot[i] = component
+      appendOwnArrayItem(snapshot, component)
     }
   } else {
     if (liveFloatViewLength(value) !== expected) return fallback
     for (let i = 0; i < expected; i++) {
       const component = TYPED_ARRAY_AT.call(value, i)
       if (!Number.isFinite(component)) return fallback
-      snapshot[i] = component
+      appendOwnArrayItem(snapshot, component)
     }
   }
   if (out) {
@@ -136,7 +266,7 @@ export function isAreaLight(meshType) {
  * @returns {boolean} false for a shape that is not an area light
  */
 function localShape(meshType, params, out) {
-  if (params && Object.hasOwn(params, 'wireframe')) return false
+  if (isRecord(params) && Object.hasOwn(params, 'wireframe')) return false
   const { half } = out
   out.kind = BOX
   out.flat = -1
@@ -268,6 +398,7 @@ export class EmitterSet {
     this._row = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
     this._scratch = [0, 0, 0]
     this._world = mat4.create()
+    this._nodeWorld = mat4.create()
   }
 
   clear() {
@@ -307,32 +438,36 @@ export class EmitterSet {
   collect(meshNodes, materials, origin) {
     this.clear()
     const nodeCount = Array.isArray(meshNodes) ? meshNodes.length : 0
-    if (!Number.isInteger(nodeCount) || nodeCount < 0 || nodeCount > 0xFFFFFFFF) return this
+    if (!Number.isInteger(nodeCount) || nodeCount < 0 || nodeCount > MAX_ARRAY_LENGTH) return this
     const readers = new Map()
     let originSnap = null
-    const readOrigin = () => (originSnap ??= [origin[0], origin[1], origin[2]])
+    const readOrigin = () => (originSnap ??= readOrigin3(origin))
     for (let i = 0; i < nodeCount && !this.overflow; i++) {
-      const node = own(meshNodes, i)
-      if (!node) continue
-      const id = node.materialId
+      const node = ownIndex(meshNodes, i)
+      if (!isRecord(node)) continue
+      const id = readObjectProperty(node, 'materialId')
       const materialId = typeof id === 'number' ? String(id) : id
       if (!readers.has(materialId)) {
-        const material = own(materials, materialId)
-        readers.set(materialId, material && typeof material === 'object' ? materialReader(material) : null)
+        const material = lookupMaterial(materials, materialId)
+        readers.set(materialId, isRecord(material) ? materialReader(material) : null)
       }
       const readDefault = readers.get(materialId)
       if (!readDefault) continue
-      const instances = node.instances
+      const instances = readObjectProperty(node, 'instances')
       if (!Array.isArray(instances)) {
         const emission = this._emission(readDefault, null)
         if (emission !== null && this._shapeOf(node)) {
-          this._add(node, -1, 0, node.getWorldMatrix(), readDefault, null, readOrigin(), emission)
+          const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+          if (typeof getWorldMatrix !== 'function') continue
+          const rawWorld = Reflect.apply(getWorldMatrix, node, [])
+          if (!readMatrix16(rawWorld, this._nodeWorld)) continue
+          this._add(node, -1, 0, this._nodeWorld, readDefault, null, readOrigin(), emission)
         }
         continue
       }
       const instanceCount = instances.length
-      if (!Number.isInteger(instanceCount) || instanceCount < 1 || instanceCount > 0xFFFFFFFF) continue
-      const nodeId = node.id
+      if (!Number.isInteger(instanceCount) || instanceCount < 1 || instanceCount > MAX_ARRAY_LENGTH) continue
+      const nodeId = readObjectProperty(node, 'id')
       let shape
       let world
       for (let k = 0; k < instanceCount && !this.overflow; k++) {
@@ -341,7 +476,14 @@ export class EmitterSet {
         if (emission === null) continue
         if (shape === undefined) {
           shape = this._shapeOf(node)
-          if (shape) world = node.getWorldMatrix()
+          if (shape) {
+            const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+            if (typeof getWorldMatrix === 'function' && readMatrix16(Reflect.apply(getWorldMatrix, node, []), this._nodeWorld, false)) {
+              world = this._nodeWorld
+            } else {
+              shape = false
+            }
+          }
         }
         if (!shape) continue
         composeWorldMatrix(this._world, world, record, nodeId, own(record, 'indexPath') ?? [k])
@@ -357,11 +499,12 @@ export class EmitterSet {
    * @param {Float32Array} out - As long as data
    */
   relativeTo(origin, out) {
-    out.set(this.data)
+    TYPED_ARRAY_SET.call(out, this.data)
     if (this.count === 0) return out
-    const ox = origin[0]
-    const oy = origin[1]
-    const oz = origin[2]
+    const o = readOrigin3(origin)
+    const ox = o[0]
+    const oy = o[1]
+    const oz = o[2]
     for (let i = 0; i < this.count; i++) {
       const base = i * 4
       const c = i * 3
@@ -380,7 +523,7 @@ export class EmitterSet {
   }
 
   _shapeOf(node) {
-    return !node.deform && localShape(node.meshType, node.meshParams, this._shape)
+    return !readObjectProperty(node, 'deform') && localShape(readObjectProperty(node, 'meshType'), readObjectProperty(node, 'meshParams'), this._shape)
   }
 
   _add(node, index, instanceCount, world, readDefault, record, origin, emission) {
@@ -477,7 +620,7 @@ export class EmitterSet {
     if (index >= 0) {
       let copies = this._copies.get(node)
       if (copies?.length !== instanceCount) this._copies.set(node, copies = new Uint8Array(instanceCount))
-      else if (!this._nodes.has(node)) copies.fill(0)
+      else if (!this._nodes.has(node)) TYPED_ARRAY_FILL.call(copies, 0)
       copies[index] = 1
     }
     this._nodes.add(node)
