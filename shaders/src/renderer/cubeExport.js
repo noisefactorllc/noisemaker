@@ -89,8 +89,9 @@ export function crossLayout(faces) {
   if (!Array.isArray(faces)) {
     throw new TypeError('crossLayout requires an array of 6 faces')
   }
-  if (faces.length !== 6) {
-    throw new RangeError(`crossLayout requires 6 faces, got ${faces.length}`)
+  const count = faces.length
+  if (count !== 6) {
+    throw new RangeError(`crossLayout requires 6 faces, got ${formatValue(count)}`)
   }
   const first = Object.hasOwn(faces, 0) ? faces[0] : undefined
   if (!first || typeof first !== 'object' || Array.isArray(first)) {
@@ -136,7 +137,11 @@ export function crossLayout(faces) {
   const W = size * 4, H = size * 3
   const data = new Uint8Array(W * H * 4)
   for (let f = 0; f < 6; f++) {
-    const [cx, cy] = CROSS_CELL[f]
+    const cell = Object.hasOwn(CROSS_CELL, f) ? CROSS_CELL[f] : undefined
+    if (!Array.isArray(cell) || !Object.hasOwn(cell, 0)) throw new TypeError(`Missing cross column for face ${f}`)
+    const cx = cell[0]
+    if (!Object.hasOwn(cell, 1)) throw new TypeError(`Missing cross row for face ${f}`)
+    const cy = cell[1]
     const live = inspectUint8Array(faceData[f])
     if (!live.match || live.detached) {
       throw new TypeError(`crossLayout face ${f} data buffer is detached`)

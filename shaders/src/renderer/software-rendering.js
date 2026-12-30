@@ -72,56 +72,77 @@ export function classifySoftwareRendering(probe = {}) {
 }
 
 function defaultCreateCanvas() {
-    if (typeof OffscreenCanvas === 'function') return new OffscreenCanvas(1, 1)
-    if (typeof document !== 'undefined' && document.createElement) return document.createElement('canvas')
+    const Canvas = globalThis.OffscreenCanvas
+    if (typeof Canvas === 'function') return new Canvas(1, 1)
+    const doc = globalThis.document
+    const createElement = doc?.createElement
+    if (typeof createElement === 'function') return Reflect.apply(createElement, doc, ['canvas'])
     return null
 }
 
-function rendererName(gl) {
-    if (!gl || typeof gl.getParameter !== 'function') return null
+function rendererName({ gl, getExtension }) {
     try {
-        const info = typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_debug_renderer_info') : null
+        const getParameter = gl.getParameter
+        if (typeof getParameter !== 'function') return null
+        const info = getExtension ? Reflect.apply(getExtension, gl, ['WEBGL_debug_renderer_info']) : null
         const unmasked = info && typeof info === 'object' ? info.UNMASKED_RENDERER_WEBGL : undefined
         const param = Number.isInteger(unmasked) && unmasked >= 0
             ? unmasked
             : gl.RENDERER
-        return gl.getParameter(param) ?? null
+        return Reflect.apply(getParameter, gl, [param]) ?? null
     } catch {
         return null
     }
 }
 
-function probeContext(createCanvas, contextAttributes) {
-    let canvas
+function probeContext(createCanvas, contextAttributes, previous = null) {
+    let gl
     try {
-        canvas = createCanvas()
+        const canvas = createCanvas()
+        const getContext = canvas?.getContext
+        if (typeof getContext !== 'function') return null
+        const args = contextAttributes ? ['webgl2', contextAttributes] : ['webgl2']
+        gl = Reflect.apply(getContext, canvas, args)
     } catch {
         return null
     }
-    if (!canvas || typeof canvas.getContext !== 'function') return null
+    if (!gl) return null
+    if (gl === previous?.gl) return previous
+    // Detection and cleanup must use the same extension method.
     try {
-        return contextAttributes
-            ? canvas.getContext('webgl2', contextAttributes) ?? null
-            : canvas.getContext('webgl2') ?? null
+        const getExtension = gl.getExtension
+        return { gl, getExtension: typeof getExtension === 'function' ? getExtension : null }
     } catch {
-        return null
+        return { gl, getExtension: null }
     }
 }
 
-function release(gl) {
-    if (!gl) return
+function release(context) {
+    if (!context?.getExtension) return
     try {
-        gl.getExtension?.('WEBGL_lose_context')?.loseContext?.()
+        Reflect.apply(context.getExtension, context.gl, ['WEBGL_lose_context'])?.loseContext?.()
     } catch {
         // Ignore probe teardown errors so sibling probe contexts still release.
     }
 }
 
 function formatMode(value) {
+    let array = false
     try {
+        array = Array.isArray(value)
+        if (array) {
+            const length = value.length
+            const entries = []
+            for (let i = 0; i < length; i++) {
+                if (!Object.hasOwn(value, i)) return '[sparse array]'
+                entries.push(value[i])
+            }
+            return JSON.stringify(entries)
+        }
         const serialized = JSON.stringify(value)
         if (serialized !== undefined) return serialized
     } catch {
+        if (array) return '[unformattable]'
         // Fall through to string formatting for cyclic objects, BigInt, or throwing getters.
     }
     try {
@@ -168,7 +189,12 @@ export function resolveSoftwareRendering(mode = 'off', detect = detectSoftwareRe
  * @returns {ReturnType<typeof classifySoftwareRendering>}
  */
 export function detectSoftwareRendering(options = {}) {
-    const rawCreateCanvas = ownProp(options, 'createCanvas')
+    let rawCreateCanvas
+    try {
+        rawCreateCanvas = ownProp(options, 'createCanvas')
+    } catch {
+        return classifySoftwareRendering()
+    }
     const createCanvas = typeof rawCreateCanvas === 'function'
         ? rawCreateCanvas
         : defaultCreateCanvas
@@ -176,7 +202,7 @@ export function detectSoftwareRendering(options = {}) {
     let plainContext = null
     try {
         caveatContext = probeContext(createCanvas, { failIfMajorPerformanceCaveat: true })
-        plainContext = probeContext(createCanvas)
+        plainContext = probeContext(createCanvas, undefined, caveatContext)
         const context = plainContext || caveatContext
         return classifySoftwareRendering({
             webgl2: Boolean(context),
@@ -185,6 +211,6 @@ export function detectSoftwareRendering(options = {}) {
         })
     } finally {
         release(caveatContext)
-        release(plainContext)
+        if (plainContext !== caveatContext) release(plainContext)
     }
 }
