@@ -167,3 +167,67 @@ describe('detached vector returns in skipped scenes', () => {
         assert.equal(findReturnPlan(active).value.type, 'Ident')
     })
 })
+
+describe('direct vector components in skipped returns', () => {
+    for (const [scope, wrap] of [
+        ['statement', expr => `maybe(0) { return /* value */ ${expr} }`],
+        ['branch', expr => `maybe(0) { if (true) { return /* value */ ${expr} } }`],
+        ['part', expr => `part p { if (true) { return /* value */ ${expr} } }\nmaybe(0) { use(p) }`]
+    ]) {
+        it(`restores detached components when a skipped ${scope} is re-enabled`, () => {
+            for (const [expr, expected] of [
+                ['vec2(v, 0.25)', [0.1, 0.25]],
+                ['vec3(0, u, v)', [0, 0.8, 0.1]],
+                ['vec4(/* first */ v, u, v, 1 /* last */)', [0.1, 0.8, 0.1, 1]]
+            ]) {
+                const body = wrap(expr)
+                const compiled = compile(`search synth\nlet v = 0.1\nlet u = 0.8\n${body}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const enable = source => {
+                    const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    return findReturnPlan(active).value.args.map(arg => arg.value)
+                }
+                const live = unparse(compiled)
+                assert.deepEqual(enable(live.replace('v = 0.1', 'v = 0.2')), expected.map(n => n === 0.1 ? 0.2 : n))
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name !== 'v') })
+                assert.deepEqual(enable(saved), expected)
+                assert.deepEqual(enable(saved.replace('u = 0.8', 'u = 0.5')), expected.map(n => n === 0.8 ? 0.5 : n))
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.equal(findReturnPlan(reopened), null)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                for (const comment of body.match(/\/\*.*?\*\//g)) assert.equal(saved.split(comment).length, 2)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('preserves block-local and unresolved names next to a detached zero', () => {
+        const compiled = compile('search synth\nlet v = 0\nmaybe(0) { let u = 1\nreturn vec3(u, v, missing) }\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /return vec3\(u, 0, missing\)/)
+        const enabled = compile(saved.replace('maybe(0)', 'maybe(1)').replace('u = 1', 'u = 2'))
+        assert.deepEqual(enabled.diagnostics, [])
+        const { args } = findReturnPlan(enabled).value
+        assert.equal(args[0].value, 2)
+        assert.equal(args[1].value, 0)
+        assert.equal(args[2].name, 'missing')
+    })
+
+    it('uses only components common to active and skipped instances of a part', () => {
+        const compiled = compile(`search synth
+let v = 0.1
+let u = 0.2
+part p { if (true) { return vec2(v, u) } }
+maybe(0) { use(p, _id: "skipped") }
+let v = 0.3
+use(p, _id: "live")
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /return vec2\(v, 0\.2\)/)
+    })
+})

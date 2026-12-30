@@ -4866,6 +4866,12 @@ export function validate(ast, options = {}) {
                 if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || resolvedType === 'Color' || vector || automation || numericArray) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
+            } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
+                const { name, args } = stmt.value
+                const count = safeArrayLength(args)
+                if (count >= 2 && count <= 4 && name === `vec${count}` && someOwnArray(args, arg => arg?.type === 'Ident')) {
+                    appendOwnArrayItem(skippedAliases ??= [], compiled)
+                }
             }
             return compiled
         }

@@ -3062,7 +3062,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         if (type === 'Midi') return formatStructuredMidi(null, node, keyOptions, new WeakMap())
         return null
     }
-    const recordReturn = plan => {
+    const recordAliasReturn = plan => {
         const source = ownProp(plan, 'source')
         if (source?.value?.type !== 'Ident') return
         const resolved = ownProp(plan, 'value')
@@ -3107,10 +3107,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
         MAP_SET.call(editsByCall, source, { returnValue: undefined })
     }
-    const recordActiveReturn = plan => {
+    const recordReturn = plan => {
         const source = ownProp(plan, 'source')
         const call = source?.value
-        if (call?.type !== 'Call') return recordReturn(plan)
+        if (call?.type !== 'Call') return recordAliasReturn(plan)
         const count = safeArrayLength(call.args)
         if (call.kwargs || count < 2 || count > 4 || call.name !== `vec${count}`) return
         const resolved = ownProp(plan, 'value')
@@ -3148,7 +3148,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const plan = plans[topIndex]
         const hasChain = planChains ? MAP_HAS.call(planChains, plan) : Array.isArray(ownProp(plan, 'chain'))
         recordStep(step, stepIndex++, (!hasChain && !step.builtin) || hasStructure(ownProp(plan, 'source')))
-    }, new Set(), recordCondition, recordActiveReturn)
+    }, new Set(), recordCondition, recordReturn)
 
     const getEffectDef = ownProp(options, 'getEffectDef') || null
     const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
