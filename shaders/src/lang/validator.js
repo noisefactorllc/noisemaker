@@ -4882,12 +4882,14 @@ export function validate(ast, options = {}) {
                         return someOwnArray(OBJECT_VALUES(field.properties || {}), leaf => leaf?.type === 'Ident')
                     }
                     if (field?.type === 'Call') {
-                        return (isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                        const fieldCount = safeArrayLength(field.args)
+                        const allowInlineMath = isReturnMathCall(field, fieldCount, MATH_ARITY) || isReturnVectorCall(field, fieldCount)
+                        return (isInlineReturnPropertyCall(field, fieldCount, SIGNAL_PARAMETERS, MATH_ARITY)
                             && someOwnArray(field.args, arg => arg?.type === 'Ident'
-                                || (arg?.type === 'Call' && isReturnMathCall(field, safeArrayLength(field.args), MATH_ARITY)
+                                || (allowInlineMath && arg?.type === 'Call'
                                     && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
                                     && someOwnArray(arg.args, inner => inner?.type === 'Ident'))))
-                            || (!field.kwargs && safeArrayLength(field.args) === 3
+                            || (!field.kwargs && fieldCount === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
                                 && hasMapRangeReference(field.args))
                     }

@@ -230,10 +230,13 @@ describe('numeric arguments in nested math properties of direct object returns',
     it('preserves unsupported and deeper expressions', () => {
         for (const expr of ['sin(cos(abs(v)))', '{d: sin(cos(v))}', 'sin(foo(v))', 'foo(sin(v))',
             'pow(sin(v))', 'sin(pow(v))', 'abs(sin(x: v))', 'abs(x: sin(v))',
-            'sin(vec2(v, 1))', 'vec2(sin(v), 1)', 'sin(cos(m))', 'sin(cos(z))']) {
+            'sin(vec2(v, 1))', 'sin(cos(m))', 'sin(cos(z))']) {
             const program = compile('search synth\nlet v = 2\nlet m = midi(channel: 3)\nlet z = 1 / 0\nreturn {c: ' + expr + '}\nrender(o0)')
             assert.deepEqual(program.diagnostics, [])
             assert.equal(unparse({ ...program, vars: [] }).split('return ')[1], unparse(program).split('return ')[1])
         }
+        const vecMath = compile('search synth\nlet v = 2\nreturn {c: vec2(sin(v), 1)}\nrender(o0)')
+        assert.deepEqual(vecMath.diagnostics, [])
+        assert.match(unparse({ ...vecMath, vars: [] }), /vec2\(sin\(2\), 1\)/)
     })
 })

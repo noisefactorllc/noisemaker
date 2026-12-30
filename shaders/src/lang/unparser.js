@@ -2159,7 +2159,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
-            const args = inlineReturnArguments(node, visibleLets, isReturnMathCall(node, count, MATH_ARITY))
+            const args = inlineReturnArguments(node, visibleLets,
+                isReturnMathCall(node, count, MATH_ARITY) || isReturnVectorCall(node, count))
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2228,7 +2229,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
                         && arg.name === entry.name && count === safeArrayLength(entry.args)
                         && ((ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
-                            || (isReturnMathCall(node, nodeArgs.length, MATH_ARITY) && isReturnMathCall(arg, count, MATH_ARITY)))) {
+                            || ((isReturnMathCall(node, nodeArgs.length, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length))
+                                && isReturnMathCall(arg, count, MATH_ARITY)))) {
                         const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, false)
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
                         if (nested !== arg) {
