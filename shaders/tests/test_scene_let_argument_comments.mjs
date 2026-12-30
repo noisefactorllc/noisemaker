@@ -214,3 +214,23 @@ render(o0)`)
         assert.equal(unparse(original), live)
     })
 }
+
+test('a skipped scene keeps its detached size when re-enabled', () => {
+    const compiled = validated(`search synth
+let n = 2
+maybe(0) {
+    scene(mesh("box", size: [n, n, n])).write(o0)
+}
+render(o0)`)
+    const live = unparse(compiled)
+    const saved = unparse({ ...compiled, vars: [] })
+    const reopened = validated(saved)
+    assert.deepEqual(reopened.plans[0].then, [])
+    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+    assert.equal(unparse(reopened), saved)
+    const enabled = validated(saved.replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(compileScene(enabled).nodes[0].meshParams.size, [2, 2, 2])
+    const edited = validated(live.replace('let n = 2', 'let n = 5').replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(compileScene(edited).nodes[0].meshParams.size, [5, 5, 5])
+    assert.equal(unparse(compiled), live)
+})
