@@ -1,6 +1,24 @@
 // shaders/src/scene/camera-contract.js
 import { lookAtMatrix, orthographicMatrix, perspectiveMatrix } from './math.js'
-import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
+import { ownOption } from './node.js'
+
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function liveNumericTypedArrayLength(value) {
+    if (!ArrayBuffer.isView(value)) return -1
+    const tag = TYPED_ARRAY_TAG.call(value)
+    if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+    try {
+        const len = TYPED_ARRAY_LENGTH.call(value)
+        if (len > 0) TYPED_ARRAY_AT.call(value, 0)
+        return len
+    } catch {
+        return -1
+    }
+}
 
 /**
  * The camera contract: the conventions every renderer and effect shares, the
@@ -308,15 +326,42 @@ function field(type, value, min, max) {
     })
 }
 
-function isOwnVec3(value) {
-    return hasOwnVec3Elements(value) && value.length === 3
+function readOwnVec3(value, requireFinite = false) {
+    if (Array.isArray(value)) {
+        if (value.length !== 3) return null
+        const out = [0, 0, 0]
+        for (let i = 0; i < 3; i++) {
+            if (!Object.hasOwn(value, i)) return null
+            const elem = value[i]
+            if (requireFinite && (typeof elem !== 'number' || !Number.isFinite(elem))) return null
+            out[i] = elem
+        }
+        return out
+    }
+    if (liveNumericTypedArrayLength(value) !== 3) return null
+    const out = [
+        TYPED_ARRAY_AT.call(value, 0),
+        TYPED_ARRAY_AT.call(value, 1),
+        TYPED_ARRAY_AT.call(value, 2)
+    ]
+    if (requireFinite && (!Number.isFinite(out[0]) || !Number.isFinite(out[1]) || !Number.isFinite(out[2]))) {
+        return null
+    }
+    return out
 }
 
 export function cameraPointsCoincide(pos, target) {
-    if (!isOwnVec3(pos) || !isOwnVec3(target)) {
+    const p = readOwnVec3(pos)
+    if (!p) {
         throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
     }
-    return [0, 1, 2].every(i => Math.fround(pos[i]) === Math.fround(target[i]))
+    const t = readOwnVec3(target)
+    if (!t) {
+        throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
+    }
+    return Math.fround(p[0]) === Math.fround(t[0]) &&
+        Math.fround(p[1]) === Math.fround(t[1]) &&
+        Math.fround(p[2]) === Math.fround(t[2])
 }
 
 /** A fresh copy of the default program camera. */
@@ -350,33 +395,40 @@ export function validateProgramCamera(camera) {
     for (const name of Object.keys(camera)) {
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
     }
+    const snap = Object.create(null)
     for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
         const value = Object.hasOwn(camera, name) ? camera[name] : undefined
         if (spec.type === 'vec3') {
-            const valid = isOwnVec3(value) &&
-                [0, 1, 2].every(i => typeof value[i] === 'number' && Number.isFinite(value[i]))
-            if (!valid) throw new TypeError(`camera.${name} must be three finite numbers`)
-            if (![0, 1, 2].every(i => Number.isFinite(Math.fround(value[i])))) {
+            const vec = readOwnVec3(value, true)
+            if (!vec) {
+                throw new TypeError(`camera.${name} must be three finite numbers`)
+            }
+            if (!Number.isFinite(Math.fround(vec[0])) ||
+                !Number.isFinite(Math.fround(vec[1])) ||
+                !Number.isFinite(Math.fround(vec[2]))) {
                 throw new RangeError(`camera.${name} must fit the float32 view matrix`)
             }
+            snap[name] = vec
         } else if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new TypeError(`camera.${name} must be a finite number`)
+        } else {
+            snap[name] = value
         }
     }
-    if (cameraPointsCoincide(camera.pos, camera.target)) {
+    if (cameraPointsCoincide(snap.pos, snap.target)) {
         throw new RangeError('camera.pos must not equal camera.target')
     }
-    if (!(camera.fov > 0 && camera.fov <= 179)) {
-        throw new RangeError(`camera.fov must be greater than 0 and at most 179 degrees (got ${camera.fov})`)
+    if (!(snap.fov > 0 && snap.fov <= 179)) {
+        throw new RangeError(`camera.fov must be greater than 0 and at most 179 degrees (got ${snap.fov})`)
     }
-    if (!(camera.height > 0)) {
-        throw new RangeError(`camera.height must be greater than 0 (got ${camera.height})`)
+    if (!(snap.height > 0)) {
+        throw new RangeError(`camera.height must be greater than 0 (got ${snap.height})`)
     }
-    if (!(camera.near > 0)) {
-        throw new RangeError(`camera.near must be greater than 0 (got ${camera.near})`)
+    if (!(snap.near > 0)) {
+        throw new RangeError(`camera.near must be greater than 0 (got ${snap.near})`)
     }
-    if (!(camera.far > camera.near)) {
-        throw new RangeError(`camera.far must be greater than camera.near (got ${camera.far})`)
+    if (!(snap.far > snap.near)) {
+        throw new RangeError(`camera.far must be greater than camera.near (got ${snap.far})`)
     }
     return camera
 }
@@ -409,12 +461,13 @@ export class ProgramCamera {
      * @returns {ProgramCamera} this
      */
     set(fields) {
-        const written = isRealProgramCamera(this) && cameraWriteSet(this)
+        const state = readCameraState(this, true)
+        const written = state && cameraWriteSet(this)
         if (!written) {
             throw new TypeError('ProgramCamera.set requires a ProgramCamera instance')
         }
-        applyCameraFields(this, fields)
-        for (const name of Object.keys(fields)) Set.prototype.add.call(written, name)
+        const applied = applyCameraFields(this, state, fields)
+        for (const name of applied) Set.prototype.add.call(written, name)
         return this
     }
 
@@ -446,18 +499,23 @@ function formatDiagnosticValue(value) {
 
 // Validate the fields with the rest of the camera and replace its state, or
 // throw and leave it as it was.
-function applyCameraFields(camera, fields) {
+function applyCameraFields(camera, state, fields) {
     if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
         throw new TypeError('camera fields must be an object')
     }
-    const next = { ...camera._state }
-    for (const [name, value] of Object.entries(fields)) {
+    const next = { ...state }
+    const applied = []
+    for (const name of Object.keys(fields)) {
+        if (!Object.prototype.propertyIsEnumerable.call(fields, name)) continue
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
-        next[name] = CAMERA_FIELDS[name].type === 'vec3' && isOwnVec3(value)
-            ? [value[0], value[1], value[2]]
+        const value = fields[name]
+        next[name] = CAMERA_FIELDS[name].type === 'vec3'
+            ? (readOwnVec3(value) ?? null)
             : value
+        applied.push(name)
     }
     camera._state = validateProgramCamera(next)
+    return applied
 }
 
 const setSize = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
@@ -473,21 +531,22 @@ function cameraWriteSet(camera) {
     }
 }
 
-function isRealProgramCamera(camera) {
-    return camera instanceof ProgramCamera &&
-        Object.hasOwn(camera, '_state') &&
-        camera._state !== null &&
-        typeof camera._state === 'object' &&
-        !Array.isArray(camera._state)
+function readCameraState(camera, requireInstance = false) {
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera)) return null
+    if (requireInstance && !(camera instanceof ProgramCamera)) return null
+    if (!Object.hasOwn(camera, '_state')) return null
+    const state = camera._state
+    return state !== null && typeof state === 'object' && !Array.isArray(state) ? state : null
 }
 
-function cameraField(camera, name) {
-    if (isRealProgramCamera(camera)) return camera._state[name]
+function readCameraField(camera, state, name) {
+    if (state !== null) return state[name]
     return Object.hasOwn(camera, name) ? camera[name] : undefined
 }
 
 function isNumericMatrix16(value) {
-    return isVectorLike(value) && value.length >= 16
+    if (Array.isArray(value)) return value.length >= 16
+    return liveNumericTypedArrayLength(value) >= 16
 }
 
 /**
@@ -498,12 +557,11 @@ function isNumericMatrix16(value) {
  * @returns {ProgramCamera} camera
  */
 export function commitProgramCamera(camera, fields) {
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
-        !Object.hasOwn(camera, '_state') ||
-        !camera._state || typeof camera._state !== 'object' || Array.isArray(camera._state)) {
+    const state = readCameraState(camera)
+    if (!state) {
         throw new TypeError('commitProgramCamera requires a ProgramCamera instance')
     }
-    applyCameraFields(camera, fields)
+    applyCameraFields(camera, state, fields)
     return camera
 }
 
@@ -556,12 +614,11 @@ for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
  *   height: number, near: number, far: number}}
  */
 export function programCameraState(camera) {
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
-        !Object.hasOwn(camera, '_state') ||
-        !camera._state || typeof camera._state !== 'object' || Array.isArray(camera._state)) {
+    const state = readCameraState(camera)
+    if (!state) {
         throw new TypeError('programCameraState requires a ProgramCamera instance')
     }
-    return camera._state
+    return state
 }
 
 /**
@@ -577,7 +634,13 @@ export function viewMatrix(out, camera) {
     if (!camera || typeof camera !== 'object' || Array.isArray(camera)) {
         throw new TypeError('viewMatrix requires a camera object')
     }
-    return lookAtMatrix(out, cameraField(camera, 'pos'), cameraField(camera, 'target'), cameraField(camera, 'up'))
+    const state = readCameraState(camera, true)
+    return lookAtMatrix(
+        out,
+        readCameraField(camera, state, 'pos'),
+        readCameraField(camera, state, 'target'),
+        readCameraField(camera, state, 'up')
+    )
 }
 
 /**
@@ -619,10 +682,23 @@ export function projectionMatrix(out, camera, output, options = {}) {
         throw new RangeError(`unknown backend '${formatDiagnosticValue(backend)}'`)
     }
     const aspect = width / height
+    const state = readCameraState(camera, true)
     if (projection === 'perspective') {
-        perspectiveMatrix(out, cameraField(camera, 'fov'), aspect, cameraField(camera, 'near'), cameraField(camera, 'far'))
+        perspectiveMatrix(
+            out,
+            readCameraField(camera, state, 'fov'),
+            aspect,
+            readCameraField(camera, state, 'near'),
+            readCameraField(camera, state, 'far')
+        )
     } else {
-        orthographicMatrix(out, cameraField(camera, 'height'), aspect, cameraField(camera, 'near'), cameraField(camera, 'far'))
+        orthographicMatrix(
+            out,
+            readCameraField(camera, state, 'height'),
+            aspect,
+            readCameraField(camera, state, 'near'),
+            readCameraField(camera, state, 'far')
+        )
     }
     if (backend === 'webgpu') {
         toWebGPUClip(out)
@@ -640,18 +716,47 @@ export function toWebGPUClip(m) {
     if (!isNumericMatrix16(m)) {
         throw new TypeError('toWebGPUClip requires a 16-element matrix')
     }
+    const ny = [0, 0, 0, 0]
+    const nz = [0, 0, 0, 0]
     if (Array.isArray(m)) {
         for (let i = 0; i < 16; i++) {
             if (!Object.hasOwn(m, i)) {
                 throw new TypeError('toWebGPUClip requires a 16-element matrix')
             }
         }
+        for (let column = 0; column < 4; column++) {
+            const i = column * 4
+            if (!Object.hasOwn(m, i) || !Object.hasOwn(m, i + 1)) {
+                throw new TypeError('toWebGPUClip requires a 16-element matrix')
+            }
+            const y = m[i + 1]
+            if (!Object.hasOwn(m, i + 2)) {
+                throw new TypeError('toWebGPUClip requires a 16-element matrix')
+            }
+            const z = m[i + 2]
+            if (!Object.hasOwn(m, i + 3)) {
+                throw new TypeError('toWebGPUClip requires a 16-element matrix')
+            }
+            const w = m[i + 3]
+            ny[column] = -y
+            const sum = z + w
+            nz[column] = Number.isFinite(sum) ? sum * 0.5 : z * 0.5 + w * 0.5
+        }
+    } else {
+        for (let column = 0; column < 4; column++) {
+            const i = column * 4
+            const y = TYPED_ARRAY_AT.call(m, i + 1)
+            const z = TYPED_ARRAY_AT.call(m, i + 2)
+            const w = TYPED_ARRAY_AT.call(m, i + 3)
+            ny[column] = -y
+            const sum = z + w
+            nz[column] = Number.isFinite(sum) ? sum * 0.5 : z * 0.5 + w * 0.5
+        }
     }
     for (let column = 0; column < 4; column++) {
         const i = column * 4
-        m[i + 1] = -m[i + 1]
-        const sum = m[i + 2] + m[i + 3]
-        m[i + 2] = Number.isFinite(sum) ? sum * 0.5 : m[i + 2] * 0.5 + m[i + 3] * 0.5
+        m[i + 1] = ny[column]
+        m[i + 2] = nz[column]
     }
     return m
 }

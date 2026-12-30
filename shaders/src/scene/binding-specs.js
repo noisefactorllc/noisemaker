@@ -79,8 +79,19 @@ export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
     light: Object.freeze(['falloff', 'angle', 'penumbra', 'shadow'])
 })
 
-const SCRATCH_INV = mat4.create()
 export const UNSAFE_CHANNEL_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function readNonObjectProtoProp(obj, key) {
+    if (!obj || typeof obj !== 'object') return undefined
+    let current = obj
+    while (current !== null) {
+        const next = Object.getPrototypeOf(current)
+        if (current !== obj && next === null) break
+        if (Object.hasOwn(current, key)) return Reflect.get(current, key, obj)
+        current = next
+    }
+    return undefined
+}
 
 function formatDiagnosticValue(value) {
     if (typeof value === 'string') return value
@@ -140,13 +151,13 @@ function assertNonZeroDirection(dir, scope, dirLen, knownIndex = -1, knownValue 
 
 function isInsideIteratedScope(node) {
     const seen = new Set()
-    for (let cur = node; cur && typeof cur === 'object'; cur = cur.parent) {
+    for (let cur = node; cur && typeof cur === 'object'; cur = readNonObjectProtoProp(cur, 'parent')) {
         if (seen.has(cur)) throw new RangeError('Scene binding detected a parent cycle')
         seen.add(cur)
-        if (cur.iteration) return true
+        if (readNonObjectProtoProp(cur, 'iteration')) return true
     }
     for (const key of ['_position', '_rotation', '_scale']) {
-        const arr = node?.[key]
+        const arr = readNonObjectProtoProp(node, key)
         if (Array.isArray(arr)) {
             const len = arr.length
             for (let i = 0; i < len; i++) {
@@ -160,12 +171,13 @@ function isInsideIteratedScope(node) {
 }
 
 function assertNonSingularParent(node, scope) {
-    const children = node ? node.children : null
+    const children = readNonObjectProtoProp(node, 'children')
     if (!Array.isArray(children) || children.length === 0) return
     if (isInsideIteratedScope(node)) return
-    if (typeof node.getWorldMatrix !== 'function') return
+    const getWorldMatrix = readNonObjectProtoProp(node, 'getWorldMatrix')
+    if (typeof getWorldMatrix !== 'function') return
     const scopeText = formatDiagnosticValue(scope)
-    const world = node.getWorldMatrix()
+    const world = Reflect.apply(getWorldMatrix, node, [])
     const worldSnap = new Float64Array(16)
     if (Array.isArray(world)) {
         if (world.length < 16) {
@@ -190,7 +202,7 @@ function assertNonSingularParent(node, scope) {
             worldSnap[i] = component
         }
     }
-    if (!mat4.invert(SCRATCH_INV, worldSnap)) {
+    if (!mat4.invert(mat4.create(), worldSnap)) {
         throw new RangeError(`Scene binding ${scopeText}.scale produced a singular parent transform`)
     }
 }
@@ -210,7 +222,9 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
     const list = Array.isArray(bindings) ? bindings : []
     const listCount = list.length
     const checkedDirections = new Map()
+    const checkedVectors = new Map()
     const checkedParents = new Set()
+    const scalarReads = new Map()
     const fogTargets = new Set()
 
     for (let i = 0; i < listCount; i++) {
@@ -286,14 +300,33 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         }
 
         if (kind === 'vector') {
-            const arr = Object.hasOwn(target, channel) ? target[channel] : null
-            if (!Array.isArray(arr)) continue
-            const arrLen = arr.length
-            if (!Number.isInteger(index) || index < 0 || index >= arrLen) continue
+            let targetVectors = checkedVectors.get(target)
+            if (!targetVectors) {
+                targetVectors = new Map()
+                checkedVectors.set(target, targetVectors)
+            }
+            let snapshot = targetVectors.get(channel)
+            if (snapshot === undefined) {
+                const arr = Object.hasOwn(target, channel) ? target[channel] : null
+                if (!Array.isArray(arr)) {
+                    targetVectors.set(channel, null)
+                    continue
+                }
+                snapshot = { arr, arrLen: arr.length, vals: new Map() }
+                targetVectors.set(channel, snapshot)
+            }
+            if (snapshot === null) continue
+            if (!Number.isInteger(index) || index < 0 || index >= snapshot.arrLen) continue
             const fieldLabel = formatDiagnosticValue(field || channel)
             const nonNegative = Boolean(ownProp(b, 'nonNegative'))
-            for (let k = 0; k < arrLen; k++) {
-                const elem = Object.hasOwn(arr, k) ? arr[k] : undefined
+            for (let k = 0; k < snapshot.arrLen; k++) {
+                let elem
+                if (snapshot.vals.has(k)) {
+                    elem = snapshot.vals.get(k)
+                } else {
+                    elem = Object.hasOwn(snapshot.arr, k) ? snapshot.arr[k] : undefined
+                    snapshot.vals.set(k, elem)
+                }
                 if (k !== index && hasBinderSignal(elem)) continue
                 assertFiniteScalar(elem, scope, `${fieldLabel}[${k}]`)
                 if (nonNegative && elem < 0) {
@@ -303,8 +336,21 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             continue
         }
 
-        if (!Object.hasOwn(target, channel)) continue
-        const val = target[channel]
+        let targetScalars = scalarReads.get(target)
+        let val
+        if (targetScalars && targetScalars.has(channel)) {
+            val = targetScalars.get(channel)
+        } else {
+            if (!Object.hasOwn(target, channel)) continue
+            val = target[channel]
+            if (channel === 'near' || channel === 'far') {
+                if (!targetScalars) {
+                    targetScalars = new Map()
+                    scalarReads.set(target, targetScalars)
+                }
+                targetScalars.set(channel, val)
+            }
+        }
         if (isNumericVectorLike(val)) continue
         const fieldLabel = formatDiagnosticValue(field || channel)
         assertFiniteScalar(val, scope, fieldLabel)
@@ -323,8 +369,9 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
     if (isRecord(treeFog)) fogTargets.add(treeFog)
     for (const fog of fogTargets) {
         if (ownProp(fog, 'mode') !== 'linear') continue
-        const near = ownProp(fog, 'near')
-        const far = ownProp(fog, 'far')
+        const cached = scalarReads.get(fog)
+        const near = cached && cached.has('near') ? cached.get('near') : ownProp(fog, 'near')
+        const far = cached && cached.has('far') ? cached.get('far') : ownProp(fog, 'far')
         assertFiniteScalar(near, 'fog', 'near')
         assertFiniteScalar(far, 'fog', 'far')
         if (near < 0) throw new RangeError('Scene binding fog.near evaluated below minimum 0')
