@@ -81,7 +81,7 @@ function entry(history, index) {
   const tick = ownOption(sample, 'tick')
   const position = ownOption(sample, 'position')
   if (!Number.isSafeInteger(tick) || !Array.isArray(position)) throw new TypeError('Invalid trail sample')
-  return { tick, position }
+  return { tick, position: snapshot(position, 3) }
 }
 
 function elapsed(tick, sample, lifetime) {

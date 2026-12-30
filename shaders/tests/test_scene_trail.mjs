@@ -9,6 +9,37 @@ const origin = [0, 0, 0]
 const x = [1, 0, 0]
 const xs = store => readTrailPoints(store, 'a').map(point => point.position[0])
 
+test('stroke frames and knot selection share the same stored coordinates', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  stepTrail(store, 'a', x)
+  const position = [0, 0, 0]
+  let reads = 0
+  Object.defineProperty(position, 0, { get() { return ++reads === 1 ? 0 : 99 } })
+  store.get('a').ring[0].position = position
+  const stroke = readTrailStroke(store, 'a')
+  assert.deepEqual(stroke.map(point => point.arcLength), [0, 1])
+  assert.deepEqual(stroke[0].position, origin)
+  assert.equal(reads, 1)
+})
+
+test('trail distance rejects missing and nonfinite stored coordinates before advancing', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  const history = store.get('a')
+  const proto = Object.create(Array.prototype)
+  let reads = 0
+  Object.defineProperty(proto, 1, { get() { reads++; return 10 } })
+  history.ring[0].position = Object.setPrototypeOf([0, , 0], proto)
+  const advance = () => stepTrail(store, 'a', origin, { minStepDistance: 1 })
+  assert.throws(advance, TypeError)
+  assert.equal(reads, 0)
+  history.ring[0].position = [0, NaN, 0]
+  assert.throws(advance, RangeError)
+  assert.equal(store.get('a'), history)
+  assert.equal(history.size, 1)
+})
+
 test('trail steps retain the checked sample across expiry and distance checks', () => {
   const store = new Map()
   stepTrail(store, 'a', origin)
