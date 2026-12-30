@@ -337,7 +337,7 @@ function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return out
     seen.add(node)
     if (Array.isArray(node)) {
-        const len = node.length
+        const len = safeArrayLength(node)
         for (let i = 0; i < len; i++) {
             if (Object.hasOwn(node, i)) collectDeclaredBinders(node[i], out, seen)
         }
@@ -440,12 +440,12 @@ function descriptorPercentage(node, name, fallback, descriptorNode) {
 function canonicalOscillator(node) {
     return {
         type: 'Oscillator',
-        oscType: descriptorEnum(node.oscType, 'type', 'oscKind', node),
-        min: descriptorPercentage(node.min, 'min', 0, node),
-        max: descriptorPercentage(node.max, 'max', 1, node),
-        speed: descriptorNumber(node.speed, 'speed', 1, node),
-        offset: descriptorNumber(node.offset, 'offset', 0, node),
-        seed: descriptorNumber(node.seed, 'seed', 1, node)
+        oscType: descriptorEnum(ownProperty(node, 'oscType'), 'type', 'oscKind', node),
+        min: descriptorPercentage(ownProperty(node, 'min'), 'min', 0, node),
+        max: descriptorPercentage(ownProperty(node, 'max'), 'max', 1, node),
+        speed: descriptorNumber(ownProperty(node, 'speed'), 'speed', 1, node),
+        offset: descriptorNumber(ownProperty(node, 'offset'), 'offset', 0, node),
+        seed: descriptorNumber(ownProperty(node, 'seed'), 'seed', 1, node)
     }
 }
 
@@ -458,39 +458,51 @@ function descriptorInteger(node, name, fallback, min, max, descriptorNode) {
 }
 
 function canonicalMidi(node) {
-    const mode = node.mode === undefined ? 4 : descriptorEnum(node.mode, 'mode', 'midiMode', node)
-    const hasZone = node.zone !== undefined
-    const zone = hasZone ? descriptorEnum(node.zone, 'zone', 'midiZone', node) : undefined
+    const rawMode = ownProperty(node, 'mode')
+    const mode = rawMode === undefined ? 4 : descriptorEnum(rawMode, 'mode', 'midiMode', node)
+    const rawZone = ownProperty(node, 'zone')
+    const hasZone = rawZone !== undefined
+    const zone = hasZone ? descriptorEnum(rawZone, 'zone', 'midiZone', node) : undefined
+    const rawChannel = ownProperty(node, 'channel')
+    const rawMembers = ownProperty(node, 'members')
+    const rawNrpn = ownProperty(node, 'nrpn')
+    const rawCc = ownProperty(node, 'cc')
+    const rawName = ownProperty(node, 'name')
+    const rawId = ownProperty(node, 'id')
     if (hasZone && zone !== 0 && zone !== 1) throw sceneError('midi() zone must be a midiZone value', node)
-    if (hasZone && node.channel !== undefined) throw sceneError('midi() channel and zone are mutually exclusive', node)
-    if (!hasZone && node.members !== undefined) throw sceneError('midi() members requires zone', node)
-    if (mode === 7 && node.nrpn === undefined) throw sceneError('midi() nrpn mode requires a parameter number', node)
+    if (hasZone && rawChannel !== undefined) throw sceneError('midi() channel and zone are mutually exclusive', node)
+    if (!hasZone && rawMembers !== undefined) throw sceneError('midi() members requires zone', node)
+    if (mode === 7 && rawNrpn === undefined) throw sceneError('midi() nrpn mode requires a parameter number', node)
     return {
         type: 'Midi',
-        channel: hasZone ? undefined : descriptorInteger(node.channel, 'channel', 1, 1, 16, node),
+        channel: hasZone ? undefined : descriptorInteger(rawChannel, 'channel', 1, 1, 16, node),
         mode,
-        ...(node.cc !== undefined || mode === 5 || mode === 6
-            ? { cc: descriptorInteger(node.cc, 'cc', 1, 0, mode === 6 ? 31 : 127, node) } : {}),
-        ...(node.nrpn !== undefined && { nrpn: descriptorInteger(node.nrpn, 'nrpn', undefined, 0, 16382, node) }),
+        ...(rawCc !== undefined || mode === 5 || mode === 6
+            ? { cc: descriptorInteger(rawCc, 'cc', 1, 0, mode === 6 ? 31 : 127, node) } : {}),
+        ...(rawNrpn !== undefined && { nrpn: descriptorInteger(rawNrpn, 'nrpn', undefined, 0, 16382, node) }),
         ...(hasZone && { zone }),
-        ...(node.members !== undefined && { members: descriptorInteger(node.members, 'members', undefined, 1, 15, node) }),
-        min: descriptorPercentage(node.min, 'min', 0, node),
-        max: descriptorPercentage(node.max, 'max', 1, node),
-        sensitivity: descriptorNumber(node.sensitivity, 'sensitivity', 1, node),
-        ...(node.name !== undefined && { name: descriptorString(node.name, 'name', node) }),
-        ...(node.id !== undefined && { id: descriptorString(node.id, 'id', node) })
+        ...(rawMembers !== undefined && { members: descriptorInteger(rawMembers, 'members', undefined, 1, 15, node) }),
+        min: descriptorPercentage(ownProperty(node, 'min'), 'min', 0, node),
+        max: descriptorPercentage(ownProperty(node, 'max'), 'max', 1, node),
+        sensitivity: descriptorNumber(ownProperty(node, 'sensitivity'), 'sensitivity', 1, node),
+        ...(rawName !== undefined && { name: descriptorString(rawName, 'name', node) }),
+        ...(rawId !== undefined && { id: descriptorString(rawId, 'id', node) })
     }
 }
 
 function canonicalAudio(node) {
+    const rawBand = ownProperty(node, 'band')
+    const rawChannel = ownProperty(node, 'channel')
+    const rawName = ownProperty(node, 'name')
+    const rawId = ownProperty(node, 'id')
     return {
         type: 'Audio',
-        band: node.band === undefined ? 0 : descriptorEnum(node.band, 'band', 'audioBand', node),
-        min: descriptorPercentage(node.min, 'min', 0, node),
-        max: descriptorPercentage(node.max, 'max', 1, node),
-        ...(node.channel !== undefined && { channel: descriptorInteger(node.channel, 'channel', undefined, 1, 32, node) }),
-        ...(node.name !== undefined && { name: descriptorString(node.name, 'name', node) }),
-        ...(node.id !== undefined && { id: descriptorString(node.id, 'id', node) })
+        band: rawBand === undefined ? 0 : descriptorEnum(rawBand, 'band', 'audioBand', node),
+        min: descriptorPercentage(ownProperty(node, 'min'), 'min', 0, node),
+        max: descriptorPercentage(ownProperty(node, 'max'), 'max', 1, node),
+        ...(rawChannel !== undefined && { channel: descriptorInteger(rawChannel, 'channel', undefined, 1, 32, node) }),
+        ...(rawName !== undefined && { name: descriptorString(rawName, 'name', node) }),
+        ...(rawId !== undefined && { id: descriptorString(rawId, 'id', node) })
     }
 }
 
@@ -583,7 +595,7 @@ function litValue(node, anchor) {
             const elements = ownProperty(node, 'elements')
             if (!Array.isArray(elements)) throw sceneError('Expected an array of scene values', here)
             const values = []
-            const elementCount = elements.length
+            const elementCount = safeArrayLength(elements)
             for (let i = 0; i < elementCount; i++) {
                 if (!Object.hasOwn(elements, i)) throw sceneError('Missing scene array component', here)
                 values.push(litValue(elements[i], here))
@@ -629,19 +641,36 @@ function keywordNode(call, name) {
     return ownProperty(ownProperty(call, 'kwargs'), name)
 }
 
+/** Read a keyword arg off a call node once, returning both its AST node and evaluated value. */
+function kwWithNode(call, name) {
+    const node = keywordNode(call, name)
+    return { node, value: litValue(node, call) }
+}
+
 /** Read a keyword arg off a call node, or undefined. */
 function kw(call, name) {
     return litValue(keywordNode(call, name), call)
 }
 
-function assertKnownKeywords(call, allowed) {
+function unwrapVecCall(rawNode, length) {
+    const vecFn = length === 2 ? 'vec2' : length === 3 ? 'vec3' : null
+    if (!vecFn || ownProperty(rawNode, 'type') !== 'Call' || ownProperty(rawNode, 'name') !== vecFn) {
+        return rawNode
+    }
+    if (ownProperty(rawNode, 'kwargs')) return rawNode
+    const args = ownProperty(rawNode, 'args')
+    const loc = ownProperty(rawNode, 'loc')
+    return { type: 'ArrayLiteral', elements: args ?? [], ...(loc && { loc }) }
+}
+
+function assertKnownKeywords(call, allowed, extraAllowed = null) {
     const kwargs = ownProperty(call, 'kwargs')
     if (!isPlainRecord(kwargs)) return
     const keys = Object.keys(kwargs)
     for (let i = 0; i < keys.length; i++) {
         const name = keys[i]
         if (!Object.prototype.propertyIsEnumerable.call(kwargs, name)) continue
-        if (!allowed.has(name)) {
+        if (!allowed.has(name) && name !== extraAllowed) {
             throw sceneError(
                 `Unknown keyword '${name}' for ${call.name}()${expected(allowed)}`,
                 located(kwargs[name], call)
@@ -684,7 +713,7 @@ function assertKeywordsOnly(call, allowed) {
     const args = ownProperty(call, 'args')
     if (!Array.isArray(args)) return
     let positional
-    const argCount = args.length
+    const argCount = safeArrayLength(args)
     for (let i = 0; i < argCount; i++) {
         if (Object.hasOwn(args, i)) {
             const arg = args[i]
@@ -707,7 +736,7 @@ function assertKeywordsOnly(call, allowed) {
  * environment(), surface() and material() read their first positional and
  * nothing after it, so `surface(o2, 5)` compiled clean and dropped the 5.
  */
-function assertOnePositional(call, what, args = ownProperty(call, 'args'), argLen = Array.isArray(args) ? args.length : 0) {
+function assertOnePositional(call, what, args = ownProperty(call, 'args'), argLen = Array.isArray(args) ? safeArrayLength(args) : 0) {
     if (Array.isArray(args) && argLen === 1 && Object.hasOwn(args, 0)) return
     const extra = Array.isArray(args) && Object.hasOwn(args, 1) ? args[1] : undefined
     throw sceneError(`${call.name}() takes one positional argument, ${what}`, located(extra, call))
@@ -750,10 +779,7 @@ function bindableVectorKw(call, name, fallback, length, { nonNegative = false, r
     const rawNode = nodeOverride !== undefined ? nodeOverride : keywordNode(call, name)
     if (rawNode === undefined) return [...fallback]
     const anchor = located(rawNode, call)
-    const vecFn = length === 2 ? 'vec2' : length === 3 ? 'vec3' : null
-    const source = vecFn && rawNode.type === 'Call' && rawNode.name === vecFn && !rawNode.kwargs
-        ? { type: 'ArrayLiteral', elements: rawNode.args ?? [], ...(rawNode.loc && { loc: rawNode.loc }) }
-        : rawNode
+    const source = unwrapVecCall(rawNode, length)
     const value = litValue(source, call)
     if (isAnimationDescriptor(value)) {
         const words = length === 2 ? 'two' : 'three'
@@ -831,7 +857,7 @@ function asCallChain(node) {
     if (nodeType === 'Chain') {
         const chain = ownProperty(node, 'chain')
         if (!Array.isArray(chain)) return null
-        const chainLen = chain.length
+        const chainLen = safeArrayLength(chain)
         if (chainLen > 0 && Object.hasOwn(chain, 0)) {
             const head = chain[0]
             const links = []
@@ -862,33 +888,29 @@ function defaultCamera() {
     }
 }
 
-/**
- * Compile one camera() call, the scene's camera node or the program's camera
- * statement, into the program camera.
- *
- * Every field takes its literal value, its binding or its default. pos, target
- * and up are `[x, y, z]` or `vec3(x, y, z)`, each component a number or an
- * osc(), midi() or audio(); fov, height, near and far are a number or one of
- * those. A bound field selects within CAMERA_FIELDS' range for it when it is
- * evaluated, by the effect parameters' rule, and is checked then. What is not
- * bound is checked here, by the Rule column: 0 < fov <= 179, height > 0,
- * 0 < near < far, and pos not equal to target, the default standing in for a
- * field the call does not write.
- * @param {object} call - The camera() Call node, with let names resolved
- * @returns {{fields: object, bound: string[]}} The fields, a bound one
- *   holding its descriptors, and the names of the bound fields
- */
-export function compileProgramCameraCall(call) {
+function compileCameraCall(call, { allowProjection = false } = {}) {
     if (!isPlainRecord(call)) {
         throw sceneError('camera() requires a Call AST node', null)
     }
     assertKeywordsOnly(call, CAMERA_KEYS)
-    assertKnownKeywords(call, CAMERA_KEYS)
+    assertKnownKeywords(call, CAMERA_KEYS, allowProjection ? 'projection' : null)
     const fields = {}
     const bound = []
     const kwargs = ownProperty(call, 'kwargs')
     const nodes = Object.create(null)
     const at = (name) => located(nodes[name], call)
+    let projection
+    if (allowProjection) {
+        const projNode = ownProperty(kwargs, 'projection')
+        if (projNode !== undefined) {
+            const projType = ownProperty(projNode, 'type')
+            const projVal = ownProperty(projNode, 'value')
+            if (projType !== 'String' || !['perspective', 'orthographic'].includes(projVal)) {
+                throw sceneError('camera() projection must be "perspective" or "orthographic"', located(projNode, call))
+            }
+            projection = projVal
+        }
+    }
     for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
         const node = ownProperty(kwargs, name)
         nodes[name] = node
@@ -897,9 +919,7 @@ export function compileProgramCameraCall(call) {
             continue
         }
         if (spec.type === 'vec3') {
-            const source = node.type === 'Call' && node.name === 'vec3' && !node.kwargs
-                ? { type: 'ArrayLiteral', elements: node.args ?? [], ...(node.loc && { loc: node.loc }) }
-                : node
+            const source = unwrapVecCall(node, 3)
             const value = litValue(source, call)
             if (isAnimationDescriptor(value)) {
                 throw sceneError(`camera() ${name} takes three components; bind a component, as in vec3(0, osc(), 0)`, at(name))
@@ -940,6 +960,33 @@ export function compileProgramCameraCall(call) {
         [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
         throw sceneError('camera() pos must not equal its target', at(nodes.pos !== undefined ? 'pos' : 'target'))
     }
+    return {
+        fields,
+        bound,
+        hasUp: nodes.up !== undefined,
+        hasHeight: nodes.height !== undefined,
+        projection
+    }
+}
+
+/**
+ * Compile one camera() call, the scene's camera node or the program's camera
+ * statement, into the program camera.
+ *
+ * Every field takes its literal value, its binding or its default. pos, target
+ * and up are `[x, y, z]` or `vec3(x, y, z)`, each component a number or an
+ * osc(), midi() or audio(); fov, height, near and far are a number or one of
+ * those. A bound field selects within CAMERA_FIELDS' range for it when it is
+ * evaluated, by the effect parameters' rule, and is checked then. What is not
+ * bound is checked here, by the Rule column: 0 < fov <= 179, height > 0,
+ * 0 < near < far, and pos not equal to target, the default standing in for a
+ * field the call does not write.
+ * @param {object} call - The camera() Call node, with let names resolved
+ * @returns {{fields: object, bound: string[]}} The fields, a bound one
+ *   holding its descriptors, and the names of the bound fields
+ */
+export function compileProgramCameraCall(call) {
+    const { fields, bound } = compileCameraCall(call, { allowProjection: false })
     return { fields, bound }
 }
 
@@ -949,6 +996,27 @@ function isPlainRecord(value) {
 
 function ownProperty(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeArrayLength(arr) {
+    const length = arr.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendDiagnostics(sink, items) {
+    if (!sink || items.length === 0) return
+    const length = sink.length
+    if (!Number.isSafeInteger(length) || length < 0 || length + items.length > 0xffffffff) {
+        throw new RangeError('Invalid scene diagnostics array length')
+    }
+    for (let i = 0; i < items.length; i++) {
+        Object.defineProperty(sink, length + i, {
+            value: items[i],
+            writable: true,
+            enumerable: true,
+            configurable: true
+        })
+    }
 }
 
 function isActiveSceneStep(step) {
@@ -973,8 +1041,8 @@ function compiledSceneStepEntries(plans, planOrder = null) {
     }
     const seenOrder = new Set()
     const seenSteps = new Set()
-    const planCount = plans.length
-    const orderCount = planOrder.length
+    const planCount = safeArrayLength(plans)
+    const orderCount = safeArrayLength(planOrder)
     for (let i = 0; i < orderCount; i++) {
         if (!Object.hasOwn(planOrder, i)) {
             throw new TypeError('compileScenes: order must not contain sparse holes')
@@ -1013,23 +1081,12 @@ export function compileProgramCamera(compilationResult) {
     const statement = ownProperty(compilationResult, 'cameraStatement')
     if (isPlainRecord(statement)) return { source: 'statement', ...compileProgramCameraCall(ownProperty(statement, 'call')) }
     for (const step of compiledSceneSteps(compilationResult)) {
-        for (const call of sceneCameras(step.args?._ast)) {
-            return { source: 'scene', ...sceneCameraFields(call) }
+        for (const call of sceneCameras(ownProperty(ownProperty(step, 'args'), '_ast'))) {
+            const { fields, bound } = compileCameraCall(call, { allowProjection: true })
+            return { source: 'scene', fields, bound }
         }
     }
     return { source: 'default', ...compileProgramCameraCall({ type: 'Call', name: 'camera', args: [], kwargs: {} }) }
-}
-
-// Projection belongs to the scene alone. Keep the program camera contract
-// and its rejection of unknown statement keywords intact.
-function sceneCameraFields(call) {
-    const options = ownProperty(call, 'kwargs')
-    if (ownProperty(options, 'projection') === undefined) return compileProgramCameraCall(call)
-    const { projection, ...kwargs } = options
-    if (projection?.type !== 'String' || !['perspective', 'orthographic'].includes(projection.value)) {
-        throw sceneError('camera() projection must be "perspective" or "orthographic"', located(projection, call))
-    }
-    return compileProgramCameraCall({ ...call, kwargs })
 }
 
 /**
@@ -1039,7 +1096,7 @@ function sceneCameraFields(call) {
  * writes neither is as it was.
  */
 function buildCamera(call) {
-    const { fields, bound } = sceneCameraFields(call)
+    const { fields, bound, hasUp, hasHeight, projection } = compileCameraCall(call, { allowProjection: true })
     const value = (name) => {
         if (!bound.includes(name)) return fields[name]
         const fallback = CAMERA_FIELDS[name].default
@@ -1052,11 +1109,9 @@ function buildCamera(call) {
         position: value('pos'),
         target: value('target')
     }
-    const kwargs = ownProperty(call, 'kwargs')
-    if (ownProperty(kwargs, 'up') !== undefined) camera.up = value('up')
-    if (ownProperty(kwargs, 'height') !== undefined) camera.height = value('height')
-    const projectionNode = ownProperty(kwargs, 'projection')
-    if (projectionNode !== undefined) camera.projection = ownProperty(projectionNode, 'value')
+    if (hasUp) camera.up = value('up')
+    if (hasHeight) camera.height = value('height')
+    if (projection !== undefined) camera.projection = projection
     return camera
 }
 
@@ -1083,35 +1138,36 @@ function lightIntensity(call) {
     return value
 }
 
-function assertNonZeroLightDir(dir, call) {
+function assertNonZeroLightDir(dir, call, dirNode) {
     const fx = Math.fround(dir[0])
     const fy = Math.fround(dir[1])
     const fz = Math.fround(dir[2])
     const lenSq = Math.fround(Math.fround(fx * fx) + Math.fround(fy * fy) + Math.fround(fz * fz))
     if (!(Math.fround(Math.hypot(fx, fy, fz)) > 0) || lenSq === 0) {
-        throw sceneError('light() dir must have non-zero length', located(call.kwargs?.dir, call))
+        throw sceneError('light() dir must have non-zero length', located(dirNode, call))
     }
 }
 
 /** Read a light's `shadow`. Whether it has a map is known when the scene compiles, so nothing animates it. */
 function lightShadow(call) {
     const node = keywordNode(call, 'shadow')
-    if (node === undefined) return false
+    if (node === undefined) return { enabled: false, node: undefined }
     if (isAnimationDescriptor(litValue(node, call))) throw descriptorRejection(call, 'shadow', node)
     const nodeType = ownProperty(node, 'type')
     const nodeVal = ownProperty(node, 'value')
     if (nodeType !== 'Boolean' || typeof nodeVal !== 'boolean') {
         throw sceneError(`shadow must be true or false; found '${describePositional(node)}'`, located(node, call))
     }
-    return nodeVal
+    return { enabled: nodeVal, node }
 }
 
 function buildLight(call) {
-    const type = kw(call, 'type') ?? 'directional'
+    const { node: typeNode, value: rawType } = kwWithNode(call, 'type')
+    const type = rawType ?? 'directional'
     if (!LIGHT_TYPES.has(type)) {
         throw sceneError(
             `Unknown light type '${formatValueSafely(type)}'${expected(LIGHT_TYPES)}`,
-            located(call.kwargs?.type, call)
+            located(typeNode, call)
         )
     }
     assertKeywordsOnly(call, LIGHT_KEYS[type])
@@ -1125,12 +1181,18 @@ function buildLight(call) {
         color: bindableVectorKw(call, 'color', [1, 1, 1], 3, { nonNegative: true }),
         intensity: lightIntensity(call)
     }
+    let shadowNode
     if (type === 'directional') {
-        light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3)
+        const dirNode = keywordNode(call, 'dir')
+        light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3, { rawNode: dirNode })
         if (light.direction.every(c => typeof c === 'number')) {
-            assertNonZeroLightDir(light.direction, call)
+            assertNonZeroLightDir(light.direction, call, dirNode)
         }
-        if (lightShadow(call)) light.shadow = true
+        const shadow = lightShadow(call)
+        if (shadow.enabled) {
+            light.shadow = true
+            shadowNode = shadow.node
+        }
     } else {
         light.position = bindableVectorKw(call, 'pos', [0, 0, 0], 3)
         light.falloff = numberKw(call, 'falloff', 1, {
@@ -1138,39 +1200,42 @@ function buildLight(call) {
             rangeLabel: 'non-negative'
         })
         if (type === 'spot') {
-            light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3)
+            const dirNode = keywordNode(call, 'dir')
+            light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3, { rawNode: dirNode })
             if (light.direction.every(c => typeof c === 'number')) {
-                assertNonZeroLightDir(light.direction, call)
+                assertNonZeroLightDir(light.direction, call, dirNode)
             }
             light.angle = numberKw(call, 'angle', 45, { min: 0, max: 180, rangeLabel: 'between 0 and 180 degrees' })
             light.penumbra = numberKw(call, 'penumbra', 0.1, { min: 0, max: 1, rangeLabel: 'between 0 and 1' })
         }
     }
-    return light
+    return { light, shadowNode }
 }
 
 function buildFog(call) {
     assertKeywordsOnly(call, FOG_KEYS)
     assertKnownKeywords(call, FOG_KEYS)
-    const rawMode = kw(call, 'mode')
+    const { node: modeNode, value: rawMode } = kwWithNode(call, 'mode')
     const mode = rawMode === undefined ? FOG_DEFAULTS.mode : rawMode
     if (typeof mode !== 'string' || !FOG_MODE_SET.has(mode)) {
         throw sceneError(
             `Unknown fog mode '${formatValueSafely(mode)}'${expected(FOG_MODE_SET)}`,
-            located(call.kwargs?.mode, call)
+            located(modeNode, call)
         )
     }
-    const rawDistance = kw(call, 'distance')
+    const { node: distanceNode, value: rawDistance } = kwWithNode(call, 'distance')
     const distance = rawDistance === undefined ? FOG_DEFAULTS.distance : rawDistance
     if (typeof distance !== 'string' || !FOG_DISTANCE_SET.has(distance)) {
         throw sceneError(
             `Unknown fog distance '${formatValueSafely(distance)}'${expected(FOG_DISTANCE_SET)}`,
-            located(call.kwargs?.distance, call)
+            located(distanceNode, call)
         )
     }
     const color = bindableVectorKw(call, 'color', FOG_DEFAULTS.color, 3, { nonNegative: true })
-    const near = bindableScalarKw(call, 'near', FOG_DEFAULTS.near)
-    const far = bindableScalarKw(call, 'far', FOG_DEFAULTS.far)
+    const nearNode = keywordNode(call, 'near')
+    const near = bindableScalarKw(call, 'near', FOG_DEFAULTS.near, { rawNode: nearNode })
+    const farNode = keywordNode(call, 'far')
+    const far = bindableScalarKw(call, 'far', FOG_DEFAULTS.far, { rawNode: farNode })
     const density = bindableScalarKw(call, 'density', FOG_DEFAULTS.density, {
         min: 0,
         rangeLabel: 'non-negative'
@@ -1178,7 +1243,7 @@ function buildFog(call) {
     if (mode === 'linear' && typeof near === 'number' && typeof far === 'number' && !(far > near)) {
         throw sceneError(
             `fog() far must be greater than near (got near=${near}, far=${far})`,
-            located(call.kwargs?.far ?? call.kwargs?.near, call)
+            located(farNode ?? nearNode, call)
         )
     }
     return { mode, distance, color, near, far, density }
@@ -1187,11 +1252,12 @@ function buildFog(call) {
 function buildGi(call) {
     assertKeywordsOnly(call, GI_KEYS)
     assertKnownKeywords(call, GI_KEYS)
-    const mode = kw(call, 'mode') ?? GI_DEFAULTS.mode
+    const { node: modeNode, value: rawMode } = kwWithNode(call, 'mode')
+    const mode = rawMode ?? GI_DEFAULTS.mode
     if (typeof mode !== 'string' || !GI_MODE_SET.has(mode)) {
         throw sceneError(
             `Unknown gi mode '${formatValueSafely(mode)}'${expected(GI_MODE_SET)}`,
-            located(call.kwargs?.mode, call)
+            located(modeNode, call)
         )
     }
     return {
@@ -1247,7 +1313,7 @@ function buildEnvironment(call) {
 function volumeReference(call) {
     const rawArgs = ownProperty(call, 'args')
     const args = Array.isArray(rawArgs) ? rawArgs : []
-    const argLen = args.length
+    const argLen = safeArrayLength(args)
     if (argLen > 1) {
         throw sceneError(
             'volume() takes one positional argument, the volume reference',
@@ -1272,12 +1338,12 @@ function volumeReference(call) {
  * to see, not the JavaScript type of what they wrote.
  */
 function volumeMode(call) {
-    const value = kw(call, 'mode')
+    const { node: modeNode, value } = kwWithNode(call, 'mode')
     if (value === undefined) return DEFAULT_VOLUME_MODE
     if (typeof value !== 'string' || !VOLUME_MODES.includes(value)) {
         throw sceneError(
             `Unknown volume mode '${formatValueSafely(value)}' (expected: ${VOLUME_MODES.join(', ')})`,
-            located(call.kwargs?.mode, call)
+            located(modeNode, call)
         )
     }
     return value
@@ -1289,7 +1355,7 @@ function volumeMode(call) {
 function resolveMaterialSpec(materialCall) {
     const matArgs = ownProperty(materialCall, 'args')
     const isArr = Array.isArray(matArgs)
-    const matArgLen = isArr ? matArgs.length : 0
+    const matArgLen = isArr ? safeArrayLength(matArgs) : 0
     const hasFirstArg = isArr && Object.hasOwn(matArgs, 0)
     if (isArr && matArgLen === 1 && !hasFirstArg) {
         assertOnePositional(materialCall, 'the material source', matArgs, matArgLen)
@@ -1366,9 +1432,9 @@ function resolveMaterialSpec(materialCall) {
             if (Object.hasOwn(material, 'blend')) throw sceneError('A material accepts only one blend()', link)
             assertKeywordsOnly(link, BLEND_KEYS)
             assertKnownKeywords(link, BLEND_KEYS)
-            const mode = kw(link, 'mode')
+            const { node: modeNode, value: mode } = kwWithNode(link, 'mode')
             if (mode !== undefined && mode !== 'alpha' && mode !== 'add') {
-                throw sceneError('blend() mode must be "alpha" or "add"', located(link.kwargs?.mode, link))
+                throw sceneError('blend() mode must be "alpha" or "add"', located(modeNode, link))
             }
             material.blend = {
                 mode: mode ?? 'alpha',
@@ -1415,9 +1481,7 @@ function buildTransform(call) {
         // own binding rule. Only a node's pos, rot and scale take it; every
         // other scene value still refuses a call.
         const node = keywordNode(call, name)
-        const source = node?.type === 'Call' && node.name === 'vec3' && !node.kwargs
-            ? { type: 'ArrayLiteral', elements: node.args ?? [], ...(node.loc && { loc: node.loc }) }
-            : node
+        const source = unwrapVecCall(node, 3)
         const value = litValue(source, call)
         if (value === undefined) return undefined
         if (!Array.isArray(value) || value.length !== 3) {
@@ -1458,7 +1522,7 @@ function buildReplicate(call) {
     }
     if (!REPLICATE_MODES.includes(mode)) throw sceneError('replicate() mode must be "lerp" or "step"', call)
     const repArgs = ownProperty(call, 'args')
-    if (!Array.isArray(repArgs) || repArgs.length === 0) throw sceneError('replicate() requires a mesh, group, replicate or iterate child', call)
+    if (!Array.isArray(repArgs) || safeArrayLength(repArgs) === 0) throw sceneError('replicate() requires a mesh, group, replicate or iterate child', call)
     const result = { copies, curve, mode }
     for (const key of REPLICATE_VECTORS) {
         const scale = key === 'scale'
@@ -1481,7 +1545,8 @@ function buildReplicate(call) {
 function addPlacement(ir, call, parent) {
     const camera = call.name === 'camera'
     if (camera && ir.camera) throw sceneError('Only one camera() per scene is supported', call)
-    const item = camera ? buildCamera(call) : buildLight(call)
+    const built = camera ? null : buildLight(call)
+    const item = camera ? buildCamera(call) : built.light
     if (parent !== null) {
         for (let index = parent; index !== null; index = ir.nodes[index].parent) {
             if (ir.nodes[index].transform.scale?.some(s => typeof s === 'number' && Math.fround(s) === 0)) {
@@ -1497,7 +1562,7 @@ function addPlacement(ir, call, parent) {
     if (item.shadow && ir.lights.filter(light => light.shadow).length === MAX_SHADOWED_LIGHTS) {
         throw sceneError(
             `At most ${MAX_SHADOWED_LIGHTS} lights of a scene can cast shadows`,
-            located(call.kwargs.shadow, call)
+            located(built.shadowNode, call)
         )
     }
     ir.lights.push(item)
@@ -1511,7 +1576,7 @@ function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
         if (!node || typeof node !== 'object' || walkSeen.has(node)) return null
         walkSeen.add(node)
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (!Object.hasOwn(node, i)) continue
                 const hit = walkAst(node[i])
@@ -1618,7 +1683,7 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
     // instead of the argument they left out.
     const args = ownProperty(head, 'args')
     const meshArgs = Array.isArray(args) ? args : []
-    if (meshArgs.length !== 1 || !Object.hasOwn(meshArgs, 0)) {
+    if (safeArrayLength(meshArgs) !== 1 || !Object.hasOwn(meshArgs, 0)) {
         throw sceneError(
             'mesh() takes one positional argument, the mesh type',
             located(Object.hasOwn(meshArgs, 1) ? meshArgs[1] : undefined, head)
@@ -1688,45 +1753,56 @@ function parseNonSolid(head) {
     const keys = quad ? QUAD_KEYS : head.name === 'line' ? LINE_KEYS : RIBBON_KEYS
     assertKeywordsOnly(head, keys)
     assertKnownKeywords(head, keys)
-    const at = key => located(head.kwargs?.[key], head)
-    const dimension = key => nonSolidDimension(kw(head, key) ?? 1, key, at(key))
+    const dimension = key => {
+        const { node, value } = kwWithNode(head, key)
+        return nonSolidDimension(value ?? 1, key, located(node, head))
+    }
     const width = dimension('width')
     if (quad) return { width, height: dimension('height') }
 
-    const points = kw(head, 'points')
-    if (!Array.isArray(points) || points.length < 2) throw sceneError(`${head.name}() requires at least two points`, at('points'))
+    const { node: pointsNode, value: points } = kwWithNode(head, 'points')
+    const pointsAnchor = located(pointsNode, head)
+    const pointElements = ownProperty(pointsNode, 'elements')
+    if (!Array.isArray(points) || points.length < 2) throw sceneError(`${head.name}() requires at least two points`, pointsAnchor)
     for (const [i, point] of points.entries()) {
         if (!Array.isArray(point) || point.length !== 3 ||
             !point.every(v => typeof v === 'number' && Number.isFinite(Math.fround(v)))) {
-            throw sceneError('Each point must be a finite [x, y, z] triple', located(head.kwargs.points.elements?.[i], at('points')))
+            const elemAnchor = Array.isArray(pointElements) && Object.hasOwn(pointElements, i) ? pointElements[i] : undefined
+            throw sceneError('Each point must be a finite [x, y, z] triple', located(elemAnchor, pointsAnchor))
         }
     }
     if (!points.some(p => p.some((v, i) => Math.fround(v) !== Math.fround(points[0][i])))) {
-        throw sceneError('A path needs distinct points', at('points'))
+        throw sceneError('A path needs distinct points', pointsAnchor)
     }
-    const closed = kw(head, 'closed') ?? false
-    if (typeof closed !== 'boolean') throw sceneError('closed must be true or false', at('closed'))
+    const { node: closedNode, value: rawClosed } = kwWithNode(head, 'closed')
+    const closed = rawClosed ?? false
+    if (typeof closed !== 'boolean') throw sceneError('closed must be true or false', located(closedNode, head))
     const params = { points, width, closed }
     if (head.name === 'ribbon') {
-        const widths = kw(head, 'widths')
+        const { node: widthsNode, value: widths } = kwWithNode(head, 'widths')
+        const widthsAnchor = located(widthsNode, head)
+        const widthElements = ownProperty(widthsNode, 'elements')
         if (widths !== undefined) {
             if (!Array.isArray(widths) || widths.length !== points.length) {
-                throw sceneError('widths must have one value per point', at('widths'))
+                throw sceneError('widths must have one value per point', widthsAnchor)
             }
-            params.widths = widths.map((v, i) =>
-                nonSolidDimension(v, 'width', located(head.kwargs.widths.elements?.[i], at('widths'))))
+            params.widths = widths.map((v, i) => {
+                const elemAnchor = Array.isArray(widthElements) && Object.hasOwn(widthElements, i) ? widthElements[i] : undefined
+                return nonSolidDimension(v, 'width', located(elemAnchor, widthsAnchor))
+            })
         }
-        const twist = kw(head, 'twist') ?? 0
-        if (!Number.isFinite(twist)) throw sceneError('twist must be a finite angle in degrees', at('twist'))
+        const { node: twistNode, value: rawTwist } = kwWithNode(head, 'twist')
+        const twist = rawTwist ?? 0
+        if (!Number.isFinite(twist)) throw sceneError('twist must be a finite angle in degrees', located(twistNode, head))
         params.twist = degToRad(twist)
     }
     return params
 }
 
 function buildDeform(call) {
-    const mode = kw(call, 'mode')
+    const { node: modeNode, value: mode } = kwWithNode(call, 'mode')
     if (typeof mode !== 'string' || !Object.hasOwn(DEFORM_MODES, mode)) {
-        throw sceneError(`Unknown deform() mode${expected(Object.keys(DEFORM_MODES))}`, located(call.kwargs?.mode, call))
+        throw sceneError(`Unknown deform() mode${expected(Object.keys(DEFORM_MODES))}`, located(modeNode, call))
     }
     const allowed = new Set(['mode', 'strength', ...DEFORM_MODES[mode]])
     assertKeywordsOnly(call, allowed)
@@ -1743,7 +1819,7 @@ function buildDeform(call) {
             deform.heightMap = surface
             continue
         }
-        const value = arg === undefined && name !== 'strength' ? (name === 'frequency' ? 1 : 0) : kw(call, name)
+        const value = arg === undefined && name !== 'strength' ? (name === 'frequency' ? 1 : 0) : litValue(arg, call)
         if (name === 'seed' && (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
             throw sceneError('deform() noise seed must be an unsigned 32-bit integer', anchor)
         }
@@ -1760,7 +1836,7 @@ const ECHO_KEYS = new Set(['copies', 'step', 'span', 'boundary', 'order', 'curve
 function buildEcho(call) {
     assertKnownKeywords(call, ECHO_KEYS)
     const echoArgs = ownProperty(call, 'args')
-    if (!Array.isArray(echoArgs) || echoArgs.length === 0) throw sceneError('echo() requires a mesh or group template', call)
+    if (!Array.isArray(echoArgs) || safeArrayLength(echoArgs) === 0) throw sceneError('echo() requires a mesh or group template', call)
     const settings = {}
     const echoKwargs = ownProperty(call, 'kwargs')
     if (isPlainRecord(echoKwargs)) {
@@ -1779,13 +1855,14 @@ function buildEcho(call) {
     }
 }
 
-function externalBinding(value) {
-    if (!value || typeof value !== 'object') return false
+function externalBinding(value, seen = new Set()) {
+    if (!value || typeof value !== 'object' || seen.has(value)) return false
+    seen.add(value)
     if (isSceneSignal(value) && value.op === 'stateful') {
         throw sceneError('echo() cannot seek a stateful signal', value)
     }
     if (value.type === 'Midi' || value.type === 'Audio') return true
-    return Object.values(value).some(externalBinding)
+    return Object.values(value).some(item => externalBinding(item, seen))
 }
 
 const SCATTER_KEYS = [
@@ -1802,10 +1879,11 @@ const SOURCE_LAYOUTS = {
 }
 
 function buildScatter(call) {
-    const layout = kw(call, 'layout') ?? 'grid'
+    const { node: layoutNode, value: rawLayout } = kwWithNode(call, 'layout')
+    const layout = rawLayout ?? 'grid'
     const dynamic = typeof layout === 'string' && Object.hasOwn(SOURCE_LAYOUTS, layout)
     if (!dynamic && (typeof layout !== 'string' || !Object.hasOwn(SCATTER_LAYOUTS, layout))) {
-        throw sceneError(`Unknown scatter() layout${expected([...Object.keys(SCATTER_LAYOUTS), ...Object.keys(SOURCE_LAYOUTS)])}`, located(call.kwargs?.layout, call))
+        throw sceneError(`Unknown scatter() layout${expected([...Object.keys(SCATTER_LAYOUTS), ...Object.keys(SOURCE_LAYOUTS)])}`, located(layoutNode, call))
     }
     const common = dynamic ? SCATTER_KEYS.filter(k => k !== 'center' && (layout !== 'points' || k !== 'rotation')) : SCATTER_KEYS
     assertKnownKeywords(call, new Set([...common, ...(dynamic ? SOURCE_LAYOUTS[layout] : SCATTER_LAYOUTS[layout].keys)]))
@@ -1819,12 +1897,13 @@ function buildScatter(call) {
             throw sceneError(`scatter() ${layout} requires source: ${names}`, located(ref, call))
         }
     }
-    const count = kw(call, 'count') ?? 1
+    const { node: countNode, value: rawCount } = kwWithNode(call, 'count')
+    const count = rawCount ?? 1
     if (!Number.isInteger(count) || count < 1 || count > MAX_INSTANCES_PER_SCENE) {
-        throw sceneError(`scatter() count must be an integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, located(call.kwargs?.count, call))
+        throw sceneError(`scatter() count must be an integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, located(countNode, call))
     }
     const scatterArgs = ownProperty(call, 'args')
-    if (!Array.isArray(scatterArgs) || scatterArgs.length === 0) throw sceneError('scatter() requires a mesh or group template', call)
+    if (!Array.isArray(scatterArgs) || safeArrayLength(scatterArgs) === 0) throw sceneError('scatter() requires a mesh or group template', call)
     const options = { seed: activeEvalContext.programSeed, occurrence: activeEvalContext.scatterOrdinal++ }
     const scatterKwargs = ownProperty(call, 'kwargs')
     let pointsNode
@@ -2032,7 +2111,8 @@ function walkNode(
         }
         assertKeywordsOnly(link, WIRE_KEYS)
         assertKnownKeywords(link, WIRE_KEYS)
-        node.meshParams.wireframe = nonSolidDimension(kw(link, 'width') ?? 1, 'width', located(link.kwargs?.width, link))
+        const { node: wireWidthNode, value: wireWidth } = kwWithNode(link, 'width')
+        node.meshParams.wireframe = nonSolidDimension(wireWidth ?? 1, 'width', located(wireWidthNode, link))
     }
     if (head.name === 'volume') {
         assertKnownKeywords(head, VOLUME_KEYS)
@@ -2098,7 +2178,7 @@ function walkNode(
         try {
             const rawGroupArgs = ownProperty(head, 'args')
             const groupArgs = Array.isArray(rawGroupArgs) ? rawGroupArgs : []
-            const groupArgCount = groupArgs.length
+            const groupArgCount = safeArrayLength(groupArgs)
             for (let i = 0; i < groupArgCount; i++) {
                 if (!Object.hasOwn(groupArgs, i)) continue
                 const grandchild = groupArgs[i]
@@ -2131,7 +2211,7 @@ function buildPartsMap(compilationResult) {
     const partsMap = new Map()
     const rawParts = ownProperty(compilationResult, 'parts')
     if (!Array.isArray(rawParts)) return partsMap
-    const partCount = rawParts.length
+    const partCount = safeArrayLength(rawParts)
     for (let i = 0; i < partCount; i++) {
         if (!Object.hasOwn(rawParts, i)) continue
         const p = rawParts[i]
@@ -2178,7 +2258,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                 )
             }
             if (Array.isArray(node)) {
-                const len = node.length
+                const len = safeArrayLength(node)
                 for (let i = 0; i < len; i++) {
                     if (Object.hasOwn(node, i)) checkLiteralLimit(node[i])
                 }
@@ -2285,7 +2365,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
 
         const args = ownProperty(sceneAst, 'args')
         const sceneArgs = Array.isArray(args) ? args : []
-        const sceneArgCount = sceneArgs.length
+        const sceneArgCount = safeArrayLength(sceneArgs)
         for (let argIdx = 0; argIdx < sceneArgCount; argIdx++) {
             if (!Object.hasOwn(sceneArgs, argIdx)) continue
             const child = sceneArgs[argIdx]
@@ -2461,7 +2541,7 @@ export function compileScenes(compilationResult, options = {}) {
     const sink = resolveDiagnosticsSink(compilationResult, opts)
     if (sink) {
         for (const entry of compiled) {
-            if (entry.diagnostics.length > 0) sink.push(...entry.diagnostics)
+            if (entry.diagnostics.length > 0) appendDiagnostics(sink, entry.diagnostics)
         }
     }
 
@@ -2482,7 +2562,7 @@ export function compileScene(compilationResult) {
     if (sceneSteps.length > 1) {
         throw sceneError(
             'Only one scene() per program is supported',
-            sceneSteps[1].args?._ast
+            ownProperty(ownProperty(sceneSteps[1], 'args'), '_ast')
         )
     }
     const { ir, diagnostics: sceneDiagnostics } = compileSceneStepCore(
@@ -2491,6 +2571,6 @@ export function compileScene(compilationResult) {
         buildPartsMap(compilationResult)
     )
     const sink = resolveDiagnosticsSink(compilationResult, null)
-    if (sink && sceneDiagnostics.length > 0) sink.push(...sceneDiagnostics)
+    if (sink && sceneDiagnostics.length > 0) appendDiagnostics(sink, sceneDiagnostics)
     return ir
 }
