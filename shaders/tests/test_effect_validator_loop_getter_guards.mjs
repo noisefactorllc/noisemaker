@@ -3,6 +3,8 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
+import { groupGlobalsByCategory } from '../src/runtime/effect.js'
+import { SimulationClock } from '../src/runtime/simulation-clock.js'
 
 test('effect-validator.js ignores foreign Object.prototype fields but allows declaration getters', () => {
   let reads = 0
@@ -365,4 +367,64 @@ test('effect-validator.js snapshots texture entries once across declaredTextures
   assert.equal(latePersistentReads, 1)
   assert.ok(!lateErrors.some(msg => msg.includes("unsupported output 'late'")))
   assert.ok(lateErrors.some(msg => msg.includes('persistent')))
+})
+
+function withInheritedArraySetter(fn) {
+  const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+  try {
+    Object.defineProperty(Array.prototype, '0', {
+      configurable: true,
+      set() { throw new Error('inherited slot') },
+    })
+    return fn()
+  } finally {
+    if (previous) Object.defineProperty(Array.prototype, '0', previous)
+    else delete Array.prototype[0]
+  }
+}
+
+test('effect-validator reports impossible list lengths without visiting any slots', () => {
+  for (const length of [Infinity, 2 ** 32, 1.5, -1, NaN]) {
+    let visited = false
+    const invalid = new Proxy([], {
+      get(target, key, receiver) {
+        return key === 'length' ? length : Reflect.get(target, key, receiver)
+      },
+      getOwnPropertyDescriptor() {
+        visited = true
+        throw new Error('inspected invalid list')
+      },
+    })
+    for (const field of [{ uniformLayout: invalid }, { uniformLayout: { type: 'byte', layout: invalid } },
+      { tags: invalid }, { openCategories: invalid }, { passes: invalid }, { cooperatingGroups: invalid }]) {
+      const errors = validateEffectDefinition({ name: 'sample', passes: [{ program: 'sample' }], ...field })
+      assert.equal(visited, false)
+      assert.ok(errors.length > 0)
+      assert.doesNotMatch(errors.join(' '), /Invalid array length|inspected invalid list/)
+    }
+  }
+})
+
+test('effect-validator retains errors and valid snapshots under inherited setters', () => {
+  const valid = { name: 'sample', passes: [{ program: 'sample' }] }
+  assert.deepEqual(withInheritedArraySetter(() => validateEffectDefinition(valid)), [])
+  const invalid = { ...valid, passes: [{}], uniformLayout: [null] }
+  const expected = validateEffectDefinition(invalid)
+  assert.ok(expected.length > 0)
+  assert.deepEqual(withInheritedArraySetter(() => validateEffectDefinition(invalid)), expected)
+})
+
+test('effect categories keep the general group first with inherited setters', () => {
+  const globals = { u: { ui: { category: 'motion' } }, v: {}, w: { ui: { category: 'motion' } } }
+  const actual = withInheritedArraySetter(() => groupGlobalsByCategory(globals))
+  assert.deepEqual(Object.keys(actual), ['general', 'motion'])
+  assert.deepEqual(actual.motion, [['u', globals.u], ['w', globals.w]])
+  assert.deepEqual(actual.general, [['v', globals.v]])
+})
+
+test('simulation clock owns its start and subsequent steps', () => {
+  const clock = new SimulationClock(1)
+  const advance = t => clock.advance(t, { stopped: false })
+  assert.deepEqual(withInheritedArraySetter(() => advance(0)).steps, [0])
+  assert.deepEqual(withInheritedArraySetter(() => advance(2 / 60)).steps, [1, 2])
 })

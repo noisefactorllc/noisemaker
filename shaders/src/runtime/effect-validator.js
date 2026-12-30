@@ -80,16 +80,30 @@ function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
 
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        __proto__: null, value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
+function safeArrayLength(value, errors, label) {
+    const length = value.length
+    if (Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff) return length
+    if (!errors) return -1
+    errors.push(label + ': invalid array length')
+    return 0
+}
+
 function snapshotDenseFiniteArray(value, expectedLength = null) {
     if (!Array.isArray(value)) return null
-    const length = value.length
-    if (expectedLength !== null && length !== expectedLength) return null
-    const out = new Array(length)
+    const length = safeArrayLength(value)
+    if (length < 0 || (expectedLength !== null && length !== expectedLength)) return null
+    const out = []
     for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(value, i)) return null
         const item = value[i]
         if (!isFiniteNumber(item)) return null
-        out[i] = item
+        appendOwnArrayItem(out, item)
     }
     return out
 }
@@ -276,11 +290,11 @@ function validateDimSpec(spec, errors, label) {
 function validateUniformLayout(layout, errors, label) {
     if (Array.isArray(layout)) {
         const entries = []
-        const layoutCount = layout.length
+        const layoutCount = safeArrayLength(layout, errors, label)
         for (let i = 0; i < layoutCount; i++) {
             const entry = Object.hasOwn(layout, i) ? layout[i] : undefined
             const snap = validateLayoutEntry(entry, errors, `${label}[${i}]`)
-            if (snap) entries.push(snap)
+            if (snap) appendOwnArrayItem(entries, snap)
         }
         checkLayoutConflicts(entries, errors, label)
         return
@@ -301,7 +315,7 @@ function validateUniformLayout(layout, errors, label) {
             }
         }
         const byteEntries = []
-        const byteCount = byteLayout.length
+        const byteCount = safeArrayLength(byteLayout, errors, label + '.layout')
         for (let i = 0; i < byteCount; i++) {
             const entry = Object.hasOwn(byteLayout, i) ? byteLayout[i] : undefined
             const entryLabel = `${label}.layout[${i}]`
@@ -337,7 +351,7 @@ function validateUniformLayout(layout, errors, label) {
                     errors.push(`${entryLabel}: byte range exceeds the safe integer limit`)
                     continue
                 }
-                byteEntries.push({ name: entryName, offset: entryOffset, size: entrySize })
+                appendOwnArrayItem(byteEntries, { name: entryName, offset: entryOffset, size: entrySize })
             }
         }
         checkByteLayoutConflicts(byteEntries, errors, label)
@@ -391,7 +405,7 @@ function validateUniformLayout(layout, errors, label) {
         }
         const snap = validateLayoutEntry(entryCopy, errors, entryLabel)
         if (snap && Number.isSafeInteger(snap.slot)) {
-            entries.push(snap)
+            appendOwnArrayItem(entries, snap)
         }
     }
     checkLayoutConflicts(entries, errors, label)
@@ -529,7 +543,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
                     if (!Array.isArray(list)) {
                         errors.push(`${label}: "enabledBy.${branch}" must be an array`)
                     } else {
-                        const listCount = list.length
+                        const listCount = safeArrayLength(list, errors, label)
                         for (let i = 0; i < listCount; i++) {
                             const sub = Object.hasOwn(list, i) ? list[i] : undefined
                             validateEnabledBy(sub, errors, label, context, visited)
@@ -779,7 +793,7 @@ function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecResult, er
 }
 
 function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, specEnum, errors, label) {
-    const orderCount = Array.isArray(order) ? order.length : 0
+    const orderCount = Array.isArray(order) ? Math.max(0, safeArrayLength(order)) : 0
     if (!Array.isArray(order) || orderCount === 0) {
         errors.push(`${label}: "displayOrder" must be a non-empty array of strings`)
         return
@@ -791,7 +805,7 @@ function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, spe
             errors.push(`${label}: "displayOrder" entries must be non-empty strings`)
             return
         }
-        orderEntries.push(entry)
+        appendOwnArrayItem(orderEntries, entry)
     }
 
     let selectableKeys = null
@@ -989,7 +1003,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
                 const stringType = specType === 'string'
                 for (const [choiceName, value] of Object.entries(specChoices)) {
                     if (value === null) continue // Section headers in dropdown menus.
-                    choiceSelectableKeys.push(choiceName)
+                    appendOwnArrayItem(choiceSelectableKeys, choiceName)
                     if (stringType && typeof value !== 'string') {
                         errors.push(`${label}: choices['${choiceName}'] must be a string for type 'string'`)
                     } else if (!stringType && !isFiniteNumber(value)) {
@@ -997,7 +1011,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
                     } else if (specType === 'int' && !isValidDiscreteIntBound(value)) {
                         errors.push(`${label}: choices['${choiceName}'] must be an integer with magnitude < ${DISCRETE_INT_LIMIT}`)
                     } else {
-                        values.push(value)
+                        appendOwnArrayItem(values, value)
                     }
                 }
                 const hasDefault = stringType ? typeof specDefault === 'string' : isFiniteNumber(specDefault)
@@ -1213,7 +1227,7 @@ function validatePass(pass, index, errors, context) {
     }
     const passWorkgroups = ownProp(pass, 'workgroups')
     if (passWorkgroups !== undefined) {
-        const workgroupCount = Array.isArray(passWorkgroups) ? passWorkgroups.length : 0
+        const workgroupCount = Array.isArray(passWorkgroups) ? Math.max(0, safeArrayLength(passWorkgroups)) : 0
         let validWorkgroups = Array.isArray(passWorkgroups) && workgroupCount >= 1 && workgroupCount <= 3
         if (validWorkgroups) {
             for (let i = 0; i < workgroupCount; i++) {
@@ -1303,7 +1317,7 @@ function validatePass(pass, index, errors, context) {
                     errors.push(`${label}.conditions.${listKey} must be an array`)
                     continue
                 }
-                const listCount = list.length
+                const listCount = safeArrayLength(list, errors, label)
                 for (let i = 0; i < listCount; i++) {
                     const condition = Object.hasOwn(list, i) ? list[i] : undefined
                     if (!isObj(condition)) {
@@ -1415,7 +1429,8 @@ function formatThrownError(error) {
 }
 
 export function validateEffectDefinition(def) {
-    const errors = []
+    const messages = []
+    const errors = { push(message) { appendOwnArrayItem(messages, message) } }
 
     if (!def) {
         return ['Effect definition is null or undefined']
@@ -1424,20 +1439,20 @@ export function validateEffectDefinition(def) {
     if (Array.isArray(def) || ArrayBuffer.isView(def)) {
         const kind = Array.isArray(def) ? 'an array' : 'a buffer view'
         errors.push(`Effect definition must be a plain object or Effect instance, not ${kind}`)
-        return errors
+        return messages
     }
 
     if (!isObj(def) && typeof def !== 'function') {
         errors.push(`Effect definition must be a plain object or Effect instance, not ${typeof def}`)
-        return errors
+        return messages
     }
 
     try {
-        return validateEffectDefinitionBody(def, errors)
+        validateEffectDefinitionBody(def, errors)
     } catch (error) {
         errors.push(`Effect definition could not be read: ${formatThrownError(error)}`)
-        return errors
     }
+    return messages
 }
 
 function validateEffectDefinitionBody(def, errors) {
@@ -1483,7 +1498,7 @@ function validateEffectDefinitionBody(def, errors) {
             context.globalKeys.add(key)
             const specType = isObj(spec) ? ownProp(spec, 'type') : undefined
             const specUniform = isObj(spec) ? ownProp(spec, 'uniform') : undefined
-            globalEntries.push({ key, spec, specType, specUniform })
+            appendOwnArrayItem(globalEntries, { key, spec, specType, specUniform })
             globalsTypeSnapshot[key] = isObj(spec) ? { type: specType } : spec
             if (INPUT_TEXTURE_TYPES.includes(specType)) context.textureGlobalKeys.add(key)
             if (typeof specUniform === 'string' && specUniform) {
@@ -1520,7 +1535,7 @@ function validateEffectDefinitionBody(def, errors) {
         if (!Array.isArray(sourceTags)) {
             errors.push('"tags" must be an array of tag strings')
         } else {
-            const tagCount = sourceTags.length
+            const tagCount = safeArrayLength(sourceTags, errors, 'tags')
             for (let i = 0; i < tagCount; i++) {
                 const tag = Object.hasOwn(sourceTags, i) ? sourceTags[i] : undefined
                 if (typeof tag !== 'string' || !tag) {
@@ -1535,7 +1550,7 @@ function validateEffectDefinitionBody(def, errors) {
     if (sourceOpenCategories !== undefined) {
         let validOpenCategories = Array.isArray(sourceOpenCategories)
         if (validOpenCategories) {
-            const openCount = sourceOpenCategories.length
+            const openCount = safeArrayLength(sourceOpenCategories, errors, 'openCategories')
             for (let i = 0; i < openCount; i++) {
                 if (!Object.hasOwn(sourceOpenCategories, i) || typeof sourceOpenCategories[i] !== 'string') {
                     validOpenCategories = false
@@ -1615,15 +1630,15 @@ function validateEffectDefinitionBody(def, errors) {
 
     // --- passes ---
     const sourcePasses = nonObjectProtoProp(source, 'passes')
-    const passCount = Array.isArray(sourcePasses) ? sourcePasses.length : 0
+    const passCount = Array.isArray(sourcePasses) ? Math.max(0, safeArrayLength(sourcePasses)) : 0
     let passesSnapshot = sourcePasses
     if (!Array.isArray(sourcePasses) || passCount === 0) {
         errors.push('Missing or empty "passes" array')
     } else {
-        passesSnapshot = new Array(passCount)
+        passesSnapshot = []
         for (let index = 0; index < passCount; index++) {
             const pass = Object.hasOwn(sourcePasses, index) ? sourcePasses[index] : undefined
-            passesSnapshot[index] = validatePass(pass, index, errors, context)
+            appendOwnArrayItem(passesSnapshot, validatePass(pass, index, errors, context))
         }
     }
 
@@ -1634,7 +1649,7 @@ function validateEffectDefinitionBody(def, errors) {
     // --- cooperating groups ---
     const sourceCooperatingGroups = nonObjectProtoProp(source, 'cooperatingGroups')
     if (sourceCooperatingGroups !== undefined) {
-        const groupCount = Array.isArray(sourceCooperatingGroups) ? sourceCooperatingGroups.length : 0
+        const groupCount = Array.isArray(sourceCooperatingGroups) ? Math.max(0, safeArrayLength(sourceCooperatingGroups)) : 0
         if (!Array.isArray(sourceCooperatingGroups) || groupCount === 0) {
             errors.push('"cooperatingGroups" must be a non-empty array')
         } else {
@@ -1755,6 +1770,4 @@ function validateEffectDefinitionBody(def, errors) {
             }
         }
     }
-
-    return errors
 }

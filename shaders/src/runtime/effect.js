@@ -221,6 +221,12 @@ export class Effect {
  */
 export const DEFAULT_CATEGORY = 'general'
 
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        __proto__: null, value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function categoryFromUi(ui) {
     const category = ownProp(ui, 'category')
     return typeof category === 'string' && category ? category : DEFAULT_CATEGORY
@@ -250,7 +256,7 @@ export function groupGlobalsByCategory(globals, options = {}) {
     const rawIncludeHidden = ownProp(opts, 'includeHidden')
     const includeHidden = rawIncludeHidden === undefined ? false : rawIncludeHidden
     const categories = Object.create(null)
-    const categoryOrder = []
+    let categoryOrder = []
 
     if (!isPlainRecord(globals)) return {}
 
@@ -265,16 +271,16 @@ export function groupGlobalsByCategory(globals, options = {}) {
             categories[category] = []
             // Track order, but defer 'general' to the end
             if (category !== DEFAULT_CATEGORY) {
-                categoryOrder.push(category)
+                appendOwnArrayItem(categoryOrder, category)
             }
         }
 
-        categories[category].push([key, spec])
+        appendOwnArrayItem(categories[category], [key, spec])
     }
 
     // Add 'general' at the beginning if it exists
     if (Object.hasOwn(categories, DEFAULT_CATEGORY)) {
-        categoryOrder.unshift(DEFAULT_CATEGORY)
+        categoryOrder = [DEFAULT_CATEGORY, ...categoryOrder]
     }
 
     // Return ordered object using own-property definition so '__proto__' is a data property

@@ -201,6 +201,11 @@ export class SimulationClock {
         const stopped = rawStopped === undefined ? true : rawStopped
         const result = { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 }
         if (!this._isUsableTime(t)) return result
+        const appendStep = step => {
+            Object.defineProperty(result.steps, result.steps.length, {
+                __proto__: null, value: step, writable: true, enumerable: true, configurable: true
+            })
+        }
         const live = stopped === false
         const startingPlayback = live && !this._wasLive
         this._wasLive = live
@@ -210,7 +215,7 @@ export class SimulationClock {
         if (!this._anchored) {
             this._anchor(t)
             result.start = true
-            result.steps.push(this._lastStep)
+            appendStep(this._lastStep)
             this._stepsSinceStart = 1
             return result
         }
@@ -235,7 +240,7 @@ export class SimulationClock {
             due < 0 || due > limit || deltaTime < 0) {
             this._anchor(t)
             result.discontinuity = true
-            result.steps.push(this._lastStep)
+            appendStep(this._lastStep)
             this._stepsSinceStart = 1
             return result
         }
@@ -264,14 +269,14 @@ export class SimulationClock {
             this._liveDelay = { tick: target, interval, overloaded }
             if (overloaded) first = target
         }
-        for (let g = first; g <= target; g++) result.steps.push(g)
+        for (let g = first; g <= target; g++) appendStep(g)
         if (result.steps.length) {
             this._lastStep = result.steps[result.steps.length - 1]
         } else if (edit && stopped) {
             // An edit step advances the state at the next grid step's time but
             // leaves the grid where it is, so the clock never runs ahead of the
             // host's time and playback resumes without a pause.
-            result.steps.push(this._lastStep + 1)
+            appendStep(this._lastStep + 1)
             result.edit = true
         }
         this._stepsSinceStart += result.steps.length
