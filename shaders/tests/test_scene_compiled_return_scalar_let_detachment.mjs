@@ -701,3 +701,51 @@ describe('named HSL components in compiled scene returns', () => {
         }
     })
 })
+
+describe('named colorMix amount in compiled scene returns', () => {
+    for (const body of [
+        'return colorMix(#112233, #778899, amount: v)',
+        'if (true) { return /* color */ colorMix(#112233, #778899, /* ratio */ amount: v /* end */) }',
+        'return colorMix(a: #112233, b: #778899, amount: v, space: "hsl")',
+        'return colorMix(#112233, b: #778899, amount: v)'
+    ]) {
+        it('keeps the blend and both colors in ' + body, () => {
+            const original = compile('search synth\nlet v = 0.5\n' + body + '\nrender(o0)')
+            assert.deepEqual(original.diagnostics, [])
+            const color = findReturnPlan(original).value
+            const read = source => {
+                const program = compile(source)
+                assert.deepEqual(program.diagnostics, [])
+                const { name, args, kwargs } = findReturnPlan(program).value
+                assert.equal(name, 'colorMix')
+                assert.deepEqual(args.map(arg => arg.value), color.args.map(arg => arg.value))
+                for (const key of ['a', 'b', 'space']) assert.deepEqual(kwargs[key]?.value, color.kwargs[key]?.value)
+                assert.equal(kwargs.amount.type, 'Number')
+                return kwargs.amount.value
+            }
+            for (const compiled of [original, structuredClone(original)]) {
+                const live = unparse(compiled)
+                assert.equal(read(live.replace('v = 0.5', 'v = 0')), 0)
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.equal(read(saved), 0.5)
+                if (compiled === original && body.includes('/* ratio */')) {
+                    for (const comment of ['/* color */', '/* ratio */', '/* end */']) assert.equal(saved.split(comment).length, 2)
+                }
+                assert.equal(unparse(compile(saved)), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('preserves local references and leaves other keywords alone', () => {
+        for (const body of [
+            'if (true) { let v = 1\nreturn colorMix(#112233, #778899, amount: v) }',
+            'return colorMix(#112233, #778899, other: v)',
+            'return other(amount: v)'
+        ]) {
+            const compiled = compile('search synth\nlet v = 0.5\n' + body + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.match(unparse({ ...compiled, vars: [] }), /(?:amount|other): v\b/)
+        }
+    })
+})

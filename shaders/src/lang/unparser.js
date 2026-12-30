@@ -2215,14 +2215,18 @@ function numericReturnComponents(call, resolved, count, prior, allowAutomation =
 }
 
 function numericReturnKeywords(call, resolved, prior) {
-    if (call.name !== 'hsl' || safeArrayLength(call.args) !== 0 || !isRecord(call.kwargs)) return null
+    if (!isRecord(call.kwargs)) return null
+    const count = safeArrayLength(call.args)
+    const mix = call.name === 'colorMix' && count >= 0 && count <= 2
+    if (!mix && !(call.name === 'hsl' && count === 0)) return null
     const values = Object.create(null)
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'name') !== call.name
-        || safeArrayLength(ownProp(resolved, 'args')) !== 0) return values
+        || safeArrayLength(ownProp(resolved, 'args')) !== count) return values
     const kwargs = ownProp(resolved, 'kwargs')
-    const fields = SIGNAL_PARAMETERS.hsl
+    const fields = SIGNAL_PARAMETERS[call.name]
     for (let i = 0; i < fields.length; i++) {
         const key = fields[i]
+        if (mix && key !== 'amount') continue
         const value = numericReturnValue(ownProp(call.kwargs, key), ownProp(kwargs, key), call === resolved)
         if (value !== undefined && (!prior || Object.is(ownProp(prior, key), value))) values[key] = value
     }
