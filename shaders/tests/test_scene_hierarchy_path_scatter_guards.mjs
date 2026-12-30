@@ -274,6 +274,27 @@ test('path-frame.js reads each sampled knot and its distance once', () => {
   }
 })
 
+test('path frames reject invalid array lengths before reading points or knots', () => {
+  const points = [[0, 0, 0], [1, 0, 0]]
+  const path = buildPathFrames(points)
+  for (const length of [-1, 1.5, '2', 2 ** 32, Infinity]) {
+    const wrap = items => new Proxy([...items], {
+      get(target, key) {
+        if (key === 'length') return length
+        assert.fail('read an entry with an invalid count')
+      }
+    })
+    assert.throws(() => buildPathFrames(wrap(points)), /nonempty path/)
+    assert.throws(() => samplePathAt({ knots: wrap(path.knots) }, 0), /prepared path/)
+  }
+})
+
+test('path frames reject buffer views as knot records', () => {
+  const view = runInNewContext('new DataView(new ArrayBuffer(1))')
+  Object.assign(view, buildPathFrames([[0, 0, 0]]).knots[0])
+  assert.throws(() => samplePathAt({ knots: [view] }, 0), /path knot object/)
+})
+
 test('path-frame.js interpolates own vectors without caller iteration or map overrides', () => {
   const path = buildPathFrames([[0, 0, 0], [2, 0, 0]])
   const position = [...path.knots[0].position]

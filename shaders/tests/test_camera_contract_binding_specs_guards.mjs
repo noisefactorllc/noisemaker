@@ -8,11 +8,29 @@ import {
   commitProgramCamera,
   defaultProgramCamera,
   programCameraState,
+  projectionMatrix,
   toWebGPUClip,
   validateProgramCamera,
   viewMatrix
 } from '../src/scene/camera-contract.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
+
+test('camera records exclude buffer views but still accept typed coordinates', () => {
+  const fields = runInNewContext('new DataView(new ArrayBuffer(8))')
+  Object.assign(fields, defaultProgramCamera())
+  assert.throws(() => validateProgramCamera(fields), TypeError)
+  const camera = new ProgramCamera({ pos: new Float32Array(fields.pos) })
+  const before = programCameraState(camera)
+  const updates = Object.assign(new Uint8Array(0), { fov: 75 })
+  assert.throws(() => camera.set(updates), TypeError)
+  assert.throws(() => commitProgramCamera(camera, updates), TypeError)
+  assert.equal(programCameraState(camera), before)
+  assert.throws(() => programCameraState({ _state: fields }), TypeError)
+  const out = new Float32Array(16)
+  assert.throws(() => viewMatrix(out, fields), TypeError)
+  assert.throws(() => projectionMatrix(out, fields, { width: 1, height: 1 }), TypeError)
+  assert.deepEqual(out, new Float32Array(16))
+})
 
 test('camera-contract.js snapshots camera fields once, guards vec3 TOCTOU, rejects detached/spoofed matrices, and avoids toWebGPUClip double-reads', () => {
   // 1. validateProgramCamera reads each camera field and vec3 slot once and rejects slot-0 deleting slot-1.

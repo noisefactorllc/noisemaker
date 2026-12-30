@@ -76,8 +76,13 @@ export function buildPathFrames(points, options = {}) {
   return preparePath(points, options, false)
 }
 
+function pathArrayLength(items) {
+  const length = Array.isArray(items) ? items.length : 0
+  return Number.isInteger(length) && length > 0 && length <= 0xFFFFFFFF ? length : 0
+}
+
 function preparePath(points, options, geometryOnly) {
-  const pointCount = Array.isArray(points) ? points.length : 0
+  const pointCount = pathArrayLength(points)
   if (!pointCount) throw new RangeError('Expected a nonempty path')
   const closed = ownOption(options, 'closed', false)
   if (typeof closed !== 'boolean') throw new TypeError('Expected a boolean closed option')
@@ -171,7 +176,7 @@ function validatePath(path) {
     throw new TypeError('Expected a prepared path')
   }
   const knots = ownOption(path, 'knots')
-  const count = Array.isArray(knots) ? knots.length : 0
+  const count = pathArrayLength(knots)
   if (!count) {
     throw new TypeError('Expected a prepared path')
   }
@@ -193,7 +198,7 @@ function validatePath(path) {
 function readKnot(knots, index) {
   if (!Object.hasOwn(knots, index)) throw new TypeError('Missing path knot')
   const knot = knots[index]
-  if (!knot || typeof knot !== 'object' || Array.isArray(knot)) {
+  if (!knot || typeof knot !== 'object' || Array.isArray(knot) || ArrayBuffer.isView(knot)) {
     throw new TypeError('Expected a path knot object')
   }
   return { knot, distance: scalar(ownOption(knot, 'distance')) }

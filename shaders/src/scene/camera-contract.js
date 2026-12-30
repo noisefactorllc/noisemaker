@@ -326,6 +326,10 @@ function field(type, value, min, max) {
     })
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 function readOwnVec3(value, requireFinite = false) {
     if (Array.isArray(value)) {
         if (value.length !== 3) return null
@@ -412,7 +416,7 @@ export function defaultProgramCamera() {
  * @throws {RangeError} for a value outside its rule
  */
 export function validateProgramCamera(camera) {
-    if (camera === null || typeof camera !== 'object' || Array.isArray(camera)) {
+    if (!isRecord(camera)) {
         throw new TypeError('camera must be an object')
     }
     for (const name of Object.keys(camera)) {
@@ -523,7 +527,7 @@ function formatDiagnosticValue(value) {
 // Validate the fields with the rest of the camera and replace its state, or
 // throw and leave it as it was.
 function applyCameraFields(camera, state, fields) {
-    if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) {
+    if (!isRecord(fields)) {
         throw new TypeError('camera fields must be an object')
     }
     const next = { ...state }
@@ -544,7 +548,7 @@ function applyCameraFields(camera, state, fields) {
 const setSize = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 
 function cameraWriteSet(camera) {
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera) || !Object.hasOwn(camera, '_written')) return null
+    if (!isRecord(camera) || !Object.hasOwn(camera, '_written')) return null
     const written = camera._written
     try {
         setSize.call(written)
@@ -555,11 +559,11 @@ function cameraWriteSet(camera) {
 }
 
 function readCameraState(camera, requireInstance = false) {
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera)) return null
+    if (!isRecord(camera)) return null
     if (requireInstance && !(camera instanceof ProgramCamera)) return null
     if (!Object.hasOwn(camera, '_state')) return null
     const state = camera._state
-    return state !== null && typeof state === 'object' && !Array.isArray(state) ? state : null
+    return isRecord(state) ? state : null
 }
 
 function readCameraField(camera, state, name) {
@@ -654,7 +658,7 @@ export function viewMatrix(out, camera) {
     if (!isNumericMatrix16(out)) {
         throw new TypeError('viewMatrix requires a 16-element output matrix')
     }
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera)) {
+    if (!isRecord(camera)) {
         throw new TypeError('viewMatrix requires a camera object')
     }
     const state = readCameraState(camera, true)
@@ -688,7 +692,7 @@ export function projectionMatrix(out, camera, output, options = {}) {
     if (!isNumericMatrix16(out)) {
         throw new TypeError('projectionMatrix requires a 16-element output matrix')
     }
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera)) {
+    if (!isRecord(camera)) {
         throw new TypeError('projectionMatrix requires a camera object')
     }
     const projection = ownOption(options, 'projection', 'perspective')
