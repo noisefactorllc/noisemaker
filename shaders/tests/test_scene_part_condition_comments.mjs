@@ -96,3 +96,54 @@ render(o0)`)
         assert.equal(unparse(saved), text)
     })
 }
+
+for (const value of [true, false]) {
+    for (const local of [false, true]) {
+        test(`part elif keeps a ${local ? 'local' : 'detached'} ${value} condition`, () => {
+            const binding = `let flag = ${value}`
+            const compiled = program(`search synth
+${local ? '' : binding}
+part layer {
+    ${local ? binding : ''}
+    if (false) { read(o1).write(o2) }
+    elif (flag) { scene(mesh("box")).write(o0) }
+}
+use(layer)
+render(o0)`)
+            const live = unparse(compiled)
+            assert.match(live, /elif \(flag\)/)
+            const edited = program(live.replace(binding, `let flag = ${!value}`))
+            const condition = result => result.plans[0].then.find(p => p.type === 'Branch').elif[0].cond
+            assert.equal(condition(edited), !value)
+            const detached = { ...compiled, vars: [] }
+            const text = unparse(detached)
+            const saved = program(text)
+            assert.ok(text.includes(`elif (${local ? 'flag' : value})`), text)
+            assert.equal(condition(saved), value)
+            assert.deepEqual(compileScene(saved), compileScene(compiled))
+            assert.equal(unparse(saved), text)
+            assert.match(unparse(detached, {}, { visibleLets: ['flag'] }), /elif \(flag\)/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('shared part elif arms recover their own common conditions', () => {
+    const compiled = program(`search synth
+let a = false
+let b = true
+part layer {
+    if (false) { read(o1).write(o2) }
+    elif (a) { read(o2).write(o3) }
+    elif (b) { scene(mesh("box")).write(o0) }
+}
+use(layer, _id: "first")
+use(layer, _id: "other")
+render(o0)`)
+    const detached = { ...compiled, vars: [] }
+    const text = unparse(detached)
+    assert.match(text, /elif \(false\)[\s\S]*elif \(true\)/)
+    assert.equal(unparse(program(text)), text)
+    compiled.plans[1].then[0].elif[0].cond = true
+    assert.match(unparse(detached), /elif \(a\)[\s\S]*elif \(true\)/)
+})

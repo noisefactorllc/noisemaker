@@ -2531,14 +2531,17 @@ function formatSourceStatement(node, options = {}, indent = '') {
         case 'MaybeStmt':
             return `${comments}${indent}maybe(${maybeProbabilityExpr(node)}) {\n${block(node.body)}\n${indent}}`
         case 'IfStmt': {
-            const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.condition
-            const condition = typeof fallback === 'boolean' && !safeSetHas(ownProp(options, 'visibleLets'), node.condition.name)
-                ? { ...node.condition, type: 'Boolean', value: fallback } : node.condition
-            let text = `${comments}${indent}if (${formatLetBinding(condition, options, indent, expr)}) {\n${block(node.then)}\n${indent}}`
+            const condition = arm => {
+                const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), arm)?.condition
+                const test = typeof fallback === 'boolean' && !safeSetHas(ownProp(options, 'visibleLets'), arm.condition.name)
+                    ? { ...arm.condition, type: 'Boolean', value: fallback } : arm.condition
+                return formatLetBinding(test, options, indent, expr)
+            }
+            let text = `${comments}${indent}if (${condition(node)}) {\n${block(node.then)}\n${indent}}`
             const elifs = denseArray(node.elif)
             for (let i = 0; i < elifs.length; i++) {
                 const e = elifs[i]
-                text += ` elif (${formatLetBinding(e.condition, options, indent, expr)}) {\n${block(e.then)}\n${indent}}`
+                text += ` elif (${condition(e)}) {\n${block(e.then)}\n${indent}}`
             }
             if (node.else) text += ` else {\n${block(node.else)}\n${indent}}`
             return text
@@ -2699,13 +2702,22 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
     }
     const editsByCall = new Map()
-    const recordCondition = plan => {
-        const source = ownProp(plan, 'source')
-        if (source?.type !== 'IfStmt' || source.condition?.type !== 'Ident' || !owningPart(compiled, source)) return
+    const recordArm = (source, plan) => {
+        if (source?.condition?.type !== 'Ident') return
         // A shared part can only use a condition common to all its instances.
         const prior = MAP_GET.call(editsByCall, source)
         const condition = ownProp(plan, 'cond')
         MAP_SET.call(editsByCall, source, { condition: prior && prior.condition !== condition ? undefined : condition })
+    }
+    const recordCondition = plan => {
+        const source = ownProp(plan, 'source')
+        if (source?.type !== 'IfStmt' || !owningPart(compiled, source)) return
+        recordArm(source, plan)
+        const arms = ownProp(source, 'elif')
+        const branches = ownProp(plan, 'elif')
+        for (let i = 0, n = safeArrayLength(arms); i < n; i++) {
+            recordArm(ownArrayItem(arms, i), ownArrayItem(branches, i))
+        }
     }
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
