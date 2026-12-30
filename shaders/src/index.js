@@ -216,6 +216,32 @@ export { ProgramState } from '../../demo/shaders/lib/program-state.js'
 export { Emitter } from '../../demo/shaders/lib/emitter.js'
 export { extractEffectsFromDsl } from '../../demo/shaders/lib/dsl-utils.js'
 
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+    return proto !== null &&
+        Object.getPrototypeOf(proto) === null &&
+        Object.hasOwn(proto, 'constructor') &&
+        Object.hasOwn(proto, 'hasOwnProperty') &&
+        Object.hasOwn(proto, 'isPrototypeOf') &&
+        Object.hasOwn(proto, 'toString')
+}
+
+function readObjectProperty(obj, key) {
+    if (obj === null || typeof obj !== 'object' || Array.isArray(obj) || ArrayBuffer.isView(obj)) {
+        return undefined
+    }
+    let current = obj
+    const seen = new Set()
+    for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
+        if (seen.has(current) || isObjectPrototype(current)) return undefined
+        seen.add(current)
+        if (Object.hasOwn(current, key)) return obj[key]
+        current = Object.getPrototypeOf(current)
+    }
+    return undefined
+}
+
 /**
  * Convenience function to create a complete rendering environment
  * @param {HTMLCanvasElement} canvas - Canvas element to render to
@@ -224,18 +250,21 @@ export { extractEffectsFromDsl } from '../../demo/shaders/lib/dsl-utils.js'
  * @returns {Promise<Pipeline>} Initialized pipeline
  */
 export async function createNoisemakerPipeline(canvas, source, options = {}) {
-    if (!canvas || typeof canvas !== 'object' || Array.isArray(canvas)) {
+    if (!canvas || typeof canvas !== 'object' || Array.isArray(canvas) || ArrayBuffer.isView(canvas)) {
         throw new TypeError('createNoisemakerPipeline: canvas must be a non-null object')
     }
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    const width = canvas.width || 800
-    const height = canvas.height || 600
+    const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options)
+        ? options
+        : {}
+    const width = readObjectProperty(canvas, 'width') || 800
+    const height = readObjectProperty(canvas, 'height') || 600
+    const rawPreferWebGPU = Object.hasOwn(opts, 'preferWebGPU') ? opts.preferWebGPU : undefined
 
     return createRuntime(source, {
         canvas,
         width,
         height,
-        preferWebGPU: Object.hasOwn(opts, 'preferWebGPU') ? (opts.preferWebGPU ?? true) : true
+        preferWebGPU: rawPreferWebGPU ?? true
     })
 }
 
