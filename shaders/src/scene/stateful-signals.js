@@ -8,6 +8,11 @@ const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+const SET_DELETE = Set.prototype.delete
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_HAS = Set.prototype.has
 
 function safeArrayLength(value) {
   if (!Array.isArray(value)) return -1
@@ -29,6 +34,14 @@ function cloneMap(source) {
   const copy = new Map()
   MAP_FOR_EACH.call(source, (value, key) => {
     MAP_SET.call(copy, key, value)
+  })
+  return copy
+}
+
+function cloneSet(source) {
+  const copy = new Set()
+  SET_FOR_EACH.call(source, value => {
+    SET_ADD.call(copy, value)
   })
   return copy
 }
@@ -220,13 +233,15 @@ export class StatefulSignalStore {
   }
 
   /** Commit one explicit tick atomically, leaving omitted siblings intact. */
-  step(nodes, resolve) {
+  step(nodes, resolve, readStored = false) {
     const count = safeArrayLength(nodes)
     if (count < 0) throw new TypeError('Expected signal samples')
     const next = new Map()
     // A nested signal reads its child's value from this tick, before the
     // complete set is committed. An invalid sibling cannot publish a half tick.
-    const read = id => MAP_GET.call(next, id)?.value
+    const read = id => (MAP_HAS.call(next, id)
+      ? MAP_GET.call(next, id)
+      : (readStored ? MAP_GET.call(this.#states, id) : undefined))?.value
     for (let i = 0; i < count; i++) {
       if (!Object.hasOwn(nodes, i)) throw new TypeError('Expected dense signal samples')
       const source = nodes[i]
@@ -261,6 +276,7 @@ export class SceneSignalClock {
   #clock
   #store
   #resetOnJump
+  #deferred = new Set()
 
   constructor(loopDuration = 10, options = {}) {
     this.#resetOnJump = !ArrayBuffer.isView(options) && Boolean(ownOption(options, 'resetOnJump', false))
@@ -269,22 +285,82 @@ export class SceneSignalClock {
   }
 
   /** Sample the normalized phase of each due step, including across a loop wrap. */
-  advance(phase, sample, resolve) {
+  advance(phase, sample, resolve, skippedIds = null) {
     const restoreClock = this.#clock.keep()
     const tick = this.#clock.advance(phase)
     const reset = tick.discontinuity && this.#resetOnJump
     // A single step commits atomically. A jump or catch-up can change history
     // before a later sample fails, so preserve the state needed for a retry.
     const restoreSignals = reset || tick.steps.length > 1 ? this.#store.keep() : null
+    const restoreDeferred = reset || tick.steps.length > 0 ? cloneSet(this.#deferred) : null
+    const stepped = new Set()
+    const recordResolve = resolve
+      ? (source, read) => {
+          const node = resolve(source, read)
+          const id = !ArrayBuffer.isView(node) ? ownOption(node, '_id') : undefined
+          if (id !== undefined) SET_ADD.call(stepped, id)
+          return node
+        }
+      : undefined
     try {
-      if (reset) this.#store.reset()
-      this.#store.advance(tick, g => sample(this.#clock.stepTime(g)), resolve)
+      if (reset) {
+        this.#store.reset()
+        SET_CLEAR.call(this.#deferred)
+      }
+      this.#store.advance(tick, g => {
+        const nodes = sample(this.#clock.stepTime(g))
+        if (!resolve) {
+          const count = safeArrayLength(nodes)
+          for (let i = 0; i < count; i++) {
+            if (!Object.hasOwn(nodes, i)) continue
+            const id = !ArrayBuffer.isView(nodes[i]) ? ownOption(nodes[i], '_id') : undefined
+            if (id !== undefined) SET_ADD.call(stepped, id)
+          }
+        }
+        return nodes
+      }, recordResolve)
+      if (tick.steps.length > 0) {
+        SET_FOR_EACH.call(stepped, id => { SET_DELETE.call(this.#deferred, id) })
+        if (skippedIds) SET_FOR_EACH.call(skippedIds, id => { SET_ADD.call(this.#deferred, id) })
+      }
     } catch (error) {
       restoreSignals?.()
+      if (restoreDeferred) this.#deferred = restoreDeferred
       restoreClock()
       throw error
     }
     return tick
+  }
+
+  needsSeed(id) {
+    return this.#store.get(id) === undefined || SET_HAS.call(this.#deferred, id)
+  }
+
+  /** Seed signals skipped on a prior step without advancing the shared grid. */
+  seedMissing(sample, resolve) {
+    const step = this.#clock.lastStep
+    if (step === null) return
+    const nodes = sample(this.#clock.stepTime(step))
+    const count = safeArrayLength(nodes)
+    if (count <= 0) return
+    const stepped = new Set()
+    const recordResolve = resolve
+      ? (source, read) => {
+          const node = resolve(source, read)
+          const id = !ArrayBuffer.isView(node) ? ownOption(node, '_id') : undefined
+          if (id !== undefined) SET_ADD.call(stepped, id)
+          return node
+        }
+      : undefined
+    this.#store.step(nodes, recordResolve, true)
+    if (!resolve) {
+      for (let i = 0; i < count; i++) {
+        if (!Object.hasOwn(nodes, i)) continue
+        const id = !ArrayBuffer.isView(nodes[i]) ? ownOption(nodes[i], '_id') : undefined
+        if (id !== undefined) SET_ADD.call(stepped, id)
+      }
+    }
+    SET_FOR_EACH.call(stepped, id => { SET_DELETE.call(this.#deferred, id) })
   }
 
   get(id) {
@@ -294,6 +370,7 @@ export class SceneSignalClock {
   reset() {
     this.#clock.reset()
     this.#store.reset()
+    SET_CLEAR.call(this.#deferred)
   }
 
   seek(phase) {
@@ -309,9 +386,11 @@ export class SceneSignalClock {
   keep() {
     const restoreClock = this.#clock.keep()
     const restoreSignals = this.#store.keep()
+    const deferred = cloneSet(this.#deferred)
     return () => {
       restoreClock()
       restoreSignals()
+      this.#deferred = cloneSet(deferred)
     }
   }
 }

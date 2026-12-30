@@ -26,6 +26,8 @@ const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
 const SET_HAS = Set.prototype.has
 const SET_ADD = Set.prototype.add
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
@@ -486,21 +488,97 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }
     }
 
+    const treeDescriptors = []
+    for (const binding of ownItems(bindings)) defineOwnProperty(treeDescriptors, treeDescriptors.length, binding.descriptor)
+    const treeIds = new Set()
+    for (const node of ownItems(statefulNodes(treeDescriptors))) {
+        const args = node.args
+        const id = Object.hasOwn(args, 0) ? args[0] : undefined
+        if (id !== undefined) SET_ADD.call(treeIds, id)
+    }
     const descriptors = []
-    for (const binding of ownItems(bindings)) defineOwnProperty(descriptors, descriptors.length, binding.descriptor)
-    for (const field of ownItems(Object.values(camera?.fields ?? {}))) defineOwnProperty(descriptors, descriptors.length, field)
-    attachSignalSampling(bindings, descriptors, loopDuration)
+    for (const descriptor of ownItems(treeDescriptors)) defineOwnProperty(descriptors, descriptors.length, descriptor)
+    const cameraInfo = collectCameraFieldDescriptors(camera)
+    if (cameraInfo) {
+        for (const descriptor of ownItems(cameraInfo.descriptors)) defineOwnProperty(descriptors, descriptors.length, descriptor)
+    }
+    attachSignalSampling(bindings, descriptors, loopDuration, treeIds, cameraInfo?.fieldsById ?? null)
     return bindings
 }
 
-function attachSignalSampling(target, descriptors, loopDuration) {
+function collectCameraFieldDescriptors(camera) {
+    const fields = camera && typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'fields')
+        ? camera.fields
+        : null
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return null
+    const descriptors = []
+    const fieldsById = new Map()
+    for (const { 0: name, 1: value } of ownItems(Object.entries(fields))) {
+        defineOwnProperty(descriptors, descriptors.length, value)
+        for (const node of ownItems(statefulNodes([value]))) {
+            const args = node.args
+            const id = Object.hasOwn(args, 0) ? args[0] : undefined
+            if (id === undefined) continue
+            let owners = MAP_GET.call(fieldsById, id)
+            if (!owners) {
+                owners = new Set()
+                MAP_SET.call(fieldsById, id, owners)
+            }
+            SET_ADD.call(owners, name)
+        }
+    }
+    return { descriptors, fieldsById }
+}
+
+function allFieldsSkipped(owners, skipped) {
+    let allSkipped = true
+    SET_FOR_EACH.call(owners, field => {
+        if (!SET_HAS.call(skipped, field)) allSkipped = false
+    })
+    return allSkipped
+}
+
+function partitionSignalNodes(nodes, skippedCameraFields, alwaysActiveIds, cameraFieldsById) {
+    if (!skippedCameraFields || !cameraFieldsById || SET_SIZE.call(skippedCameraFields) === 0) {
+        return { active: nodes, skippedIds: null }
+    }
+    const active = []
+    let skippedIds = null
+    for (const node of ownItems(nodes)) {
+        const args = node.args
+        const id = Object.hasOwn(args, 0) ? args[0] : undefined
+        if (id === undefined || (alwaysActiveIds && SET_HAS.call(alwaysActiveIds, id))) {
+            defineOwnProperty(active, active.length, node)
+            continue
+        }
+        const owners = MAP_GET.call(cameraFieldsById, id)
+        if (!owners || !allFieldsSkipped(owners, skippedCameraFields)) {
+            defineOwnProperty(active, active.length, node)
+            continue
+        }
+        if (!skippedIds) skippedIds = new Set()
+        SET_ADD.call(skippedIds, id)
+    }
+    return { active, skippedIds }
+}
+
+function attachSignalSampling(target, descriptors, loopDuration, alwaysActiveIds = null, cameraFieldsById = null) {
     const nodes = statefulNodes(descriptors)
     if (!nodes.length) return false
     const clock = new SceneSignalClock(loopDuration, { resetOnJump: true })
     Object.defineProperty(target, 'signalClock', { __proto__: null, value: clock })
     Object.defineProperty(target, 'sampleSignals', {
         __proto__: null,
-        value: (phase, cache) => sampleStateful(nodes, clock, phase, cache)
+        value: (phase, cache, skippedCameraFields = null) => {
+            const { active, skippedIds } = partitionSignalNodes(nodes, skippedCameraFields, alwaysActiveIds, cameraFieldsById)
+            return sampleStateful(
+                active,
+                clock,
+                phase,
+                cache,
+                skippedCameraFields !== null ? { seedMissing: true, skippedIds } : null
+            )
+        }
     })
     return true
 }
@@ -514,16 +592,10 @@ function attachSignalSampling(target, descriptors, loopDuration) {
  * @returns {Array|null}
  */
 export function collectCameraBindings(camera, loopDuration = 10) {
-    const fields = camera && typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'fields')
-        ? camera.fields
-        : null
-    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return null
-    const descriptors = []
-    for (const field of ownItems(Object.values(fields))) {
-        defineOwnProperty(descriptors, descriptors.length, field)
-    }
+    const cameraInfo = collectCameraFieldDescriptors(camera)
+    if (!cameraInfo) return null
     const bindings = []
-    return attachSignalSampling(bindings, descriptors, loopDuration) ? bindings : null
+    return attachSignalSampling(bindings, cameraInfo.descriptors, loopDuration, null, cameraInfo.fieldsById) ? bindings : null
 }
 
 /**

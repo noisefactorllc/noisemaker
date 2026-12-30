@@ -258,13 +258,9 @@ export function statefulNodes(values) {
     return result
 }
 
-export function sampleStateful(nodes, clock, phase, cache) {
+export function sampleStateful(nodes, clock, phase, cache, options = null) {
     let time, stepCache
-    clock.advance(phase, step => {
-        time = step
-        stepCache = new Map()
-        return nodes
-    }, (signal, read) => {
+    const resolveNode = (signal, read) => {
         MAP_SET.call(stepCache, HISTORY, read)
         const args = signal.args
         const _id = Object.hasOwn(args, 0) ? args[0] : undefined
@@ -278,7 +274,41 @@ export function sampleStateful(nodes, clock, phase, cache) {
             if (arg != null) node[key] = Array.isArray(arg) ? mapOwnElements(arg, resolve) : resolve(arg)
         }
         return node
-    })
+    }
+    const skippedIds = options && typeof options === 'object' && Object.hasOwn(options, 'skippedIds')
+        ? options.skippedIds
+        : null
+    const tick = clock.advance(phase, step => {
+        time = step
+        stepCache = new Map()
+        return nodes
+    }, resolveNode, skippedIds)
+    const seedMissing = Boolean(options && typeof options === 'object' && Object.hasOwn(options, 'seedMissing') && options.seedMissing)
+    if (seedMissing && (!tick || tick.steps.length === 0) && typeof clock.seedMissing === 'function') {
+        const missing = []
+        for (let i = 0; i < nodes.length; i++) {
+            if (!Object.hasOwn(nodes, i)) continue
+            const node = nodes[i]
+            const args = node.args
+            const id = Object.hasOwn(args, 0) ? args[0] : undefined
+            const needsSeed = typeof clock.needsSeed === 'function'
+                ? clock.needsSeed(id)
+                : clock.get(id) === undefined
+            if (id !== undefined && needsSeed) {
+                Object.defineProperty(missing, missing.length, {
+                    __proto__: null,
+                    value: node, writable: true, enumerable: true, configurable: true
+                })
+            }
+        }
+        if (missing.length) {
+            clock.seedMissing(step => {
+                time = step
+                stepCache = new Map()
+                return missing
+            }, resolveNode)
+        }
+    }
     MAP_SET.call(cache, HISTORY, id => clock.get(id))
 }
 

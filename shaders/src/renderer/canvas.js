@@ -2340,7 +2340,7 @@ export class CanvasRenderer {
         if (pipeline && programCamera.bound.length) {
             const cache = new Map()
             try {
-                bindings?.sampleSignals?.(normalizedTime, cache)
+                bindings?.sampleSignals?.(normalizedTime, cache, hostWritten)
             } catch (error) {
                 return refuse(error.message)
             }
