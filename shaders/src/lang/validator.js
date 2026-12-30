@@ -4850,7 +4850,14 @@ export function validate(ast, options = {}) {
                 reportReadsBeforeLet(stmt.value)
                 node.value = evalExpr(stmt.value)
             }
-            return withSource(node, stmt)
+            const compiled = withSource(node, stmt)
+            if (skippingMaybe && stmt.value?.type === 'Ident') {
+                const resolvedType = ownProp(node.value, 'type')
+                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String') {
+                    appendOwnArrayItem(skippedAliases ??= [], compiled)
+                }
+            }
+            return compiled
         }
         if (stmt.type === 'MaybeStmt') {
             const maybeKey = nextOccurrence('maybe')
