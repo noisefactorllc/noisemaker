@@ -26,6 +26,11 @@ const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 const MAP_FOR_EACH = Map.prototype.forEach
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+const WEAK_SET_ADD = WeakSet.prototype.add
+const WEAK_SET_DELETE = WeakSet.prototype.delete
+const WEAK_SET_HAS = WeakSet.prototype.has
 const ARRAY_SORT = Array.prototype.sort
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
@@ -303,8 +308,8 @@ export function invertOrIdentity(out, modelMatrix, node, kind) {
   if (mat4.invert(out, modelMatrix)) return true
   mat4.identity(out)
   const hasNodeObj = node !== null && typeof node === 'object' && !Array.isArray(node)
-  if (!hasNodeObj || !SINGULAR_WARNED.has(node)) {
-    if (hasNodeObj) SINGULAR_WARNED.add(node)
+  if (!hasNodeObj || !WEAK_SET_HAS.call(SINGULAR_WARNED, node)) {
+    if (hasNodeObj) WEAK_SET_ADD.call(SINGULAR_WARNED, node)
     const rawScale = hasNodeObj ? ownProp(node, '_scale') : null
     let scale = 'unknown'
     if (Array.isArray(rawScale)) {
@@ -330,8 +335,8 @@ export function invertOrIdentity(out, modelMatrix, node, kind) {
 function serializeMeshParams(value, seen = new WeakSet()) {
   if (typeof value === 'bigint') return `${value}n`
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? String(value)
-  if (seen.has(value)) return '<Circular>'
-  seen.add(value)
+  if (WEAK_SET_HAS.call(seen, value)) return '<Circular>'
+  WEAK_SET_ADD.call(seen, value)
   try {
     if (Array.isArray(value)) {
       const length = safeArrayLength(value)
@@ -352,7 +357,7 @@ function serializeMeshParams(value, seen = new WeakSet()) {
     }
     return '{' + joinParts(entries, ',') + '}'
   } finally {
-    seen.delete(value)
+    WEAK_SET_DELETE.call(seen, value)
   }
 }
 
@@ -560,7 +565,7 @@ export class MeshRenderer {
       byNode = new WeakMap()
       MAP_SET.call(this._passStates, passId, byNode)
     }
-    let state = byNode.get(node)
+    let state = WEAK_MAP_GET.call(byNode, node)
     // The geometry handle changes if mesh params change, and the texture names
     // are derived from it, so rebuild when it does.
     if (state && state.meshId === handle.meshId) return state
@@ -605,7 +610,7 @@ export class MeshRenderer {
       uniforms
     }
     state = { pass, uniforms, inputs, normalMatrix, baseColorRgba, meshId: handle.meshId }
-    byNode.set(node, state)
+    WEAK_MAP_SET.call(byNode, node, state)
     return state
   }
 
@@ -669,14 +674,14 @@ export class MeshRenderer {
       const wire = Object.hasOwn(params, 'wireframe') ? `\0wire:${formatDiagnosticText(params.wireframe)}` : ''
       return { key: `loaded\0${meshId}\0${generation}${wire}`, params }
     }
-    let paramsKey = this._geometryKeys.get(params)
+    let paramsKey = WEAK_MAP_GET.call(this._geometryKeys, params)
     if (paramsKey === undefined) {
       try {
         paramsKey = JSON.stringify(params)
       } catch {
         paramsKey = serializeMeshParams(params)
       }
-      this._geometryKeys.set(params, paramsKey)
+      WEAK_MAP_SET.call(this._geometryKeys, params, paramsKey)
     }
     return { key: `${meshType}\0${paramsKey}`, params }
   }
