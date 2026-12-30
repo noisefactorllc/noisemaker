@@ -394,7 +394,7 @@ describe('detached positional signals in both whole and inline vec2 ranges of ma
             ['deeper math inside opposite signal input inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(sin(x), a, vec2(2, abs(cos(v)))) }', /c: map\(sin\(x\), a, vec2\(2, abs\(cos\(v\)\)\)\)/],
             ['deeper signal map input direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(abs(sin(x)), a, vec2(2, snoise(v)))', /map\(abs\(sin\(x\)\), a, vec2\(2, snoise\(v\)\)\)/],
             ['deeper aliased signal map input inline', 'let x = 0.8\nlet s = abs(sin(x))\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(s, a, vec2(2, snoise(v))) }', /c: map\(s, a, vec2\(2, snoise\(v\)\)\)/],
-            ['aliased signal inside opposite direct', 'let v = 0.4\nlet s = snoise(v)\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(2, s))', /map\(0\.5, a, vec2\(2, s\)\)/],
+            ['nested aliased signal inside opposite direct', 'let v = 0.4\nlet s = snoise(cos(v))\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(2, s))', /map\(0\.5, a, vec2\(2, s\)\)/],
             ['named signal arg inside opposite inline', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(0.5, a, vec2(2, snoise(x: v))) }', /c: map\(0\.5, a, vec2\(2, snoise\(x: v\)\)\)/],
             ['malformed 5-arg snoise inside opposite direct', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(2, snoise(1, 2, 3, 4, v)))', /map\(0\.5, a, vec2\(2, snoise\(1, 2, 3, 4, v\)\)\)/],
             ['wrong arity math inside opposite direct', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(2, pow(v)))', /map\(0\.5, a, vec2\(2, pow\(v\)\)\)/],

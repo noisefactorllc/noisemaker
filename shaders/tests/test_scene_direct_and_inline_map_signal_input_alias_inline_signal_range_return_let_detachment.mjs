@@ -351,7 +351,7 @@ describe('detached math and snoise input aliases with positional signals in inli
             ['unknown input alias call inline', 'let x = 0.8\nlet v = 0.4\nlet w = foo(x)\nreturn { c: map(w, vec2(sin(v), 1), vec2(2, 10)) }', /c: map\(w, vec2\(sin\(v\), 1\), vec2\(2, 10\)\)/],
             ['non-finite input alias arg direct', 'let x = 1 / 0\nlet v = 0.4\nlet w = sin(x)\nreturn map(w, vec2(sin(v), 1), vec2(2, 10))', /map\(w, vec2\(sin\(v\), 1\), vec2\(2, 10\)\)/],
             ['automation input alias inline', 'let m = midi(channel: 3)\nlet v = 0.4\nlet w = sin(m)\nreturn { c: map(w, vec2(sin(v), 1), vec2(2, 10)) }', /c: map\(w, vec2\(sin\(v\), 1\), vec2\(2, 10\)\)/],
-            ['aliased range signal direct', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nlet s = sin(v)\nreturn map(w, vec2(s, 1), vec2(2, 10))', /map\(w, vec2\(s, 1\), vec2\(2, 10\)\)/],
+            ['nested aliased range signal direct', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nlet s = sin(cos(v))\nreturn map(w, vec2(s, 1), vec2(2, 10))', /map\(w, vec2\(s, 1\), vec2\(2, 10\)\)/],
             ['4-arg map direct', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nreturn map(w, vec2(sin(v), 1), vec2(2, snoise(v)), true)', /map\(w, vec2\(sin\(v\), 1\), vec2\(2, snoise\(v\)\), true\)/],
             ['named map controls inline', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nreturn { c: map(w, from: vec2(sin(v), 1), to: vec2(2, 10)) }', /from: vec2\(sin\(v\), 1\)/],
             ['nested object compiled', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nreturn { outer: { c: map(w, vec2(sin(v), 1), vec2(2, snoise(v))) } }', /c: map\(w, vec2\(sin\(v\), 1\), vec2\(2, snoise\(v\)\)\)/],

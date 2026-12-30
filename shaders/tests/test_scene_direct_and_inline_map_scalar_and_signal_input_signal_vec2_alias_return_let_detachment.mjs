@@ -399,7 +399,7 @@ describe('detached vec2 aliases built from math and snoise with scalar and signa
             ['malformed 5-arg snoise inside a inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(1, 2, 3, 4, v), 1)\nreturn { c: map(sin(x), a, vec2(2, 10)) }', /c: map\(sin\(x\), a, vec2\(2, 10\)\)/],
             ['wrong arity math inside a direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(pow(v), 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],
             ['unknown call inside a inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(foo(v), 1)\nreturn { c: map(snoise(x), a, vec2(2, 10)) }', /c: map\(snoise\(x\), a, vec2\(2, 10\)\)/],
-            ['aliased signal inside a direct', 'let x = 0.8\nlet v = 0.4\nlet s = sin(v)\nlet a = vec2(s, 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],
+            ['nested aliased signal inside a direct', 'let x = 0.8\nlet v = 0.4\nlet s = sin(cos(v))\nlet a = vec2(s, 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],
             ['non-finite arg inside a direct', 'let x = 0.8\nlet v = 1 / 0\nlet a = vec2(sin(v), 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],
             ['automation inside a inline', 'let x = 0.8\nlet m = midi(channel: 3)\nlet a = vec2(sin(m), 1)\nreturn { c: map(sin(x), a, vec2(2, 10)) }', /c: map\(sin\(x\), a, vec2\(2, 10\)\)/],
             ['automation map input direct', 'let m = midi(channel: 3)\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(m, a, vec2(2, 10))', /map\(m, a, vec2\(2, 10\)\)/],
