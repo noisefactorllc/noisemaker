@@ -8,6 +8,30 @@ const ONE = [1, 1, 1]
 const X = [1, 0, 0]
 const Z = [0, 0, 1]
 const TAU = 2 * Math.PI
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return -1
+  const len = value.length
+  return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+  Object.defineProperty(array, array.length, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+function vec3ToFloat32(x, y, z) {
+  const out = new Float32Array(3)
+  out[0] = x
+  out[1] = y
+  out[2] = z
+  return out
+}
 
 function scalar(value, min = -Infinity, max = Infinity) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)) || value < min || value > max) {
@@ -34,8 +58,8 @@ const cross = (a, b) => [
   a[0] * b[1] - a[1] * b[0]
 ]
 const unit = (a, fallback = X) => {
-  const length = Math.hypot(...a)
-  return length ? a.map(v => v / length) : fallback
+  const length = Math.hypot(a[0], a[1], a[2])
+  return length ? [a[0] / length, a[1] / length, a[2] / length] : fallback
 }
 const perpendicular = v => unit(cross(Math.abs(v[2]) < 0.99 ? Z : X, v))
 
@@ -61,18 +85,32 @@ function generate(options, sample, validatedCount = undefined) {
   const place = stream(seed, occurrence, 'position')
   const appearance = stream(appearanceSeed, occurrence, 'scale')
   const rotate = stream(rotationSeed, occurrence, 'rotation')
-  return Array.from({ length: count }, (_, ordinal) => {
+  const out = []
+  for (let ordinal = 0; ordinal < count; ordinal++) {
     const { position, tangent = X, normal = Z } = sample(ordinal, lane => place(ordinal, lane))
     const factor = 1 + size * (2 * appearance(ordinal, 0) - 1)
-    return {
-      position: Float32Array.from(position, (v, i) => scalar(v + center[i])),
-      tangent: new Float32Array(tangent),
-      normal: new Float32Array(normal),
-      scale: Float32Array.from(scale, v => scalar(v * factor)),
-      rotation: Float32Array.from(rotation, (v, i) => scalar(v + spin * (2 * rotate(ordinal, i) - 1))),
+    appendOwnArrayItem(out, {
+      position: vec3ToFloat32(
+        scalar(position[0] + center[0]),
+        scalar(position[1] + center[1]),
+        scalar(position[2] + center[2])
+      ),
+      tangent: vec3ToFloat32(tangent[0], tangent[1], tangent[2]),
+      normal: vec3ToFloat32(normal[0], normal[1], normal[2]),
+      scale: vec3ToFloat32(
+        scalar(scale[0] * factor),
+        scalar(scale[1] * factor),
+        scalar(scale[2] * factor)
+      ),
+      rotation: vec3ToFloat32(
+        scalar(rotation[0] + spin * (2 * rotate(ordinal, 0) - 1)),
+        scalar(rotation[1] + spin * (2 * rotate(ordinal, 1) - 1)),
+        scalar(rotation[2] + spin * (2 * rotate(ordinal, 2) - 1))
+      ),
       ordinal
-    }
-  })
+    })
+  }
+  return out
 }
 
 // Split the longest remaining cell axis by each factor. The grid holds
@@ -81,15 +119,27 @@ function gridShape(count, extent) {
   const factors = []
   for (let n = 2; n * n <= count; n++) {
     while (count % n === 0) {
-      factors.push(n)
+      appendOwnArrayItem(factors, n)
       count /= n
     }
   }
-  if (count > 1) factors.push(count)
+  if (count > 1) appendOwnArrayItem(factors, count)
   const cells = [1, 1, 1]
-  for (const n of factors.reverse()) {
-    const spans = extent.map((v, i) => v / cells[i])
-    cells[spans.indexOf(Math.max(...spans))] *= n
+  for (let f = factors.length - 1; f >= 0; f--) {
+    const n = factors[f]
+    const s0 = extent[0] / cells[0]
+    const s1 = extent[1] / cells[1]
+    const s2 = extent[2] / cells[2]
+    let best = 0
+    let bestSpan = s0
+    if (s1 > bestSpan) {
+      best = 1
+      bestSpan = s1
+    }
+    if (s2 > bestSpan) {
+      best = 2
+    }
+    cells[best] *= n
   }
   return cells
 }
@@ -101,16 +151,28 @@ function stratified(options, defaultJitter, clustered) {
   const groups = clustered ? countOf(ownOption(options, 'clusters') ?? 1, 1) : count
   const spread = clustered ? scalar(ownOption(options, 'spread') ?? 0.25, 0, 1) : 1
   const rawCells = ownOption(options, 'cells')
-  const cells = rawCells ? vector(rawCells).map(v => countOf(v, 1)) : gridShape(groups, extent)
+  let cells
+  if (rawCells) {
+    const v = vector(rawCells)
+    cells = [countOf(v[0], 1), countOf(v[1], 1), countOf(v[2], 1)]
+  } else {
+    cells = gridShape(groups, extent)
+  }
   if (groups && cells[0] * cells[1] * cells[2] !== groups) throw new RangeError('Scatter cell count mismatch')
   return generate(options, (ordinal, draw) => {
     let cell = ordinal % groups
-    const position = extent.map((length, axis) => {
-      const index = cell % cells[axis]
-      cell = Math.floor(cell / cells[axis])
-      return length * ((index + 0.5 + (draw(axis) - 0.5) * jitter * spread) / cells[axis] - 0.5)
-    })
-    return { position }
+    const idx0 = cell % cells[0]
+    cell = Math.floor(cell / cells[0])
+    const idx1 = cell % cells[1]
+    cell = Math.floor(cell / cells[1])
+    const idx2 = cell % cells[2]
+    return {
+      position: [
+        extent[0] * ((idx0 + 0.5 + (draw(0) - 0.5) * jitter * spread) / cells[0] - 0.5),
+        extent[1] * ((idx1 + 0.5 + (draw(1) - 0.5) * jitter * spread) / cells[1] - 0.5),
+        extent[2] * ((idx2 + 0.5 + (draw(2) - 0.5) * jitter * spread) / cells[2] - 0.5),
+      ]
+    }
   }, count)
 }
 
@@ -120,7 +182,13 @@ export const scatterClusters = (options = {}) => stratified(options, 1, true)
 
 export function scatterBox(options = {}) {
   const extent = vector(ownOption(options, 'extent') ?? ONE, 0)
-  return generate(options, (_, draw) => ({ position: extent.map((length, i) => (draw(i) - 0.5) * length) }))
+  return generate(options, (_, draw) => ({
+    position: [
+      (draw(0) - 0.5) * extent[0],
+      (draw(1) - 0.5) * extent[1],
+      (draw(2) - 0.5) * extent[2],
+    ]
+  }))
 }
 
 // Closed curves omit the repeated endpoint. Jitter stays inside each
@@ -203,9 +271,17 @@ function denseElement(values, index) {
 
 export function scatterPath(options = {}) {
   const source = ownOption(options, 'points') ?? []
-  const points = Array.isArray(source)
-    ? Array.from({ length: source.length }, (_, i) => vector(denseElement(source, i)))
-    : Array.from(source, p => vector(p))
+  let points
+  if (Array.isArray(source)) {
+    const len = safeArrayLength(source)
+    if (len < 0) throw new RangeError('Expected dense scatter data')
+    points = []
+    for (let i = 0; i < len; i++) {
+      appendOwnArrayItem(points, vector(denseElement(source, i)))
+    }
+  } else {
+    points = Array.from(source, p => vector(p))
+  }
   const closed = ownOption(options, 'closed') === true
   const path = points.length ? buildPathFrames(points, { closed }) : null
   return curve(options, closed, u => path?.length
@@ -224,7 +300,7 @@ function spherical(options, shell) {
     const s = Math.sin(angle), c = Math.cos(angle)
     const normal = [xy * c, xy * s, z]
     const r = Math.cbrt(inner ** 3 + draw(2) * (radius ** 3 - inner ** 3)) + offset
-    return { position: normal.map(v => v * r), tangent: [-s, c, 0], normal }
+    return { position: [normal[0] * r, normal[1] * r, normal[2] * r], tangent: [-s, c, 0], normal }
   })
 }
 
@@ -240,23 +316,29 @@ export function scatterMeshSurface(options = {}) {
   }
   const scale = vector(ownOption(options, 'meshScale') ?? ONE)
   const offset = scalar(ownOption(options, 'normalOffset') ?? 0)
-  const point = i => scale.map((s, k) => scalar(s * scalar(denseElement(positions, i + k))))
+  const point = i => [
+    scalar(scale[0] * scalar(denseElement(positions, i))),
+    scalar(scale[1] * scalar(denseElement(positions, i + 1))),
+    scalar(scale[2] * scalar(denseElement(positions, i + 2))),
+  ]
   const faces = []
   let total = 0
   for (let i = 0; i < positionCount; i += 9) {
     const a = point(i)
-    const ab = point(i + 3).map((v, k) => v - a[k])
-    const ac = point(i + 6).map((v, k) => v - a[k])
+    const b = point(i + 3)
+    const c = point(i + 6)
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+    const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
     const n = cross(ab, ac)
-    const weight = Math.hypot(...n)
+    const weight = Math.hypot(n[0], n[1], n[2])
     if (!weight) continue
     total += weight
-    faces.push({ a, ab, ac, normal: unit(n), tangent: unit(ab), end: total })
+    appendOwnArrayItem(faces, { a, ab, ac, normal: unit(n), tangent: unit(ab), end: total })
   }
   if (!faces.length) {
     const diagnostics = ownOption(options, 'diagnostics')
     if (Array.isArray(diagnostics)) {
-      diagnostics.push({ severity: 'warning', message: 'Scatter mesh has no positive-area faces' })
+      appendOwnArrayItem(diagnostics, { severity: 'warning', message: 'Scatter mesh has no positive-area faces' })
     }
     return []
   }
@@ -264,7 +346,12 @@ export function scatterMeshSurface(options = {}) {
     const { a, ab, ac, normal, tangent } = select(faces, draw(0) * total)
     const radius = Math.sqrt(draw(1))
     const v = radius * draw(2)
-    const position = a.map((p, i) => p + ab[i] * (radius - v) + ac[i] * v + normal[i] * offset)
+    const u = radius - v
+    const position = [
+      a[0] + ab[0] * u + ac[0] * v + normal[0] * offset,
+      a[1] + ab[1] * u + ac[1] * v + normal[1] * offset,
+      a[2] + ab[2] * u + ac[2] * v + normal[2] * offset,
+    ]
     return { position, normal, tangent }
   }, count)
 }

@@ -7,6 +7,33 @@ const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbo
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function defineOwnIndex(array, index, value) {
+    Object.defineProperty(array, index, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function joinOwnStrings(items, sep) {
+    let out = ''
+    for (let i = 0; i < items.length; i++) {
+        if (i > 0) out += sep
+        out += items[i]
+    }
+    return out
+}
+
 function liveNumericTypedArrayLength(value) {
     if (!ArrayBuffer.isView(value)) return -1
     const tag = TYPED_ARRAY_TAG.call(value)
@@ -227,14 +254,14 @@ export function injectVertexClipGLSL(source) {
     const scanned = stripCommentsForScan(source, { nestedBlockComments: false })
     const snippets = []
     if (/\bnmClipFromGL\s*\(/.test(scanned) && !/\bvec4\s+nmClipFromGL\s*\(/.test(scanned)) {
-        snippets.push(VERTEX_CLIP_FROM_GL_GLSL)
+        appendOwnArrayItem(snippets, VERTEX_CLIP_FROM_GL_GLSL)
     }
     if (/\bnmImageToClip\s*\(/.test(scanned) && !/\bvec4\s+nmImageToClip\s*\(/.test(scanned)) {
-        snippets.push(VERTEX_IMAGE_TO_CLIP_GLSL)
+        appendOwnArrayItem(snippets, VERTEX_IMAGE_TO_CLIP_GLSL)
     }
     if (snippets.length === 0) return source
 
-    const snippetBlock = snippets.join('\n')
+    const snippetBlock = joinOwnStrings(snippets, '\n')
     // Keep separators in the odd slots so insertion preserves the original line endings.
     const lineBreak = /(\r\n?|\n)/
     const lines = source.split(lineBreak)
@@ -254,8 +281,8 @@ export function injectVertexClipGLSL(source) {
             const masked = scanned.split(lineBreak)[insertAt]
             const end = masked.match(/^(?:\s*precision\s+[^;]+;)+/)?.[0].length
             if (end && masked.slice(end).trim()) {
-                lines[insertAt] = `${line.slice(0, end)}\n${snippetBlock}\n${line.slice(end)}`
-                return lines.join('')
+                defineOwnIndex(lines, insertAt, `${line.slice(0, end)}\n${snippetBlock}\n${line.slice(end)}`)
+                return joinOwnStrings(lines, '')
             }
         }
         if (GLSL_HEADER_DIRECTIVE_RE.test(trimmedActive)) {
@@ -274,13 +301,19 @@ export function injectVertexClipGLSL(source) {
             continue
         }
         if (inBlockComment && closedAt >= 0) {
-            lines[insertAt] = `${line.slice(0, closedAt)}\n${snippetBlock}\n${line.slice(closedAt)}`
-            return lines.join('')
+            defineOwnIndex(lines, insertAt, `${line.slice(0, closedAt)}\n${snippetBlock}\n${line.slice(closedAt)}`)
+            return joinOwnStrings(lines, '')
         }
         break
     }
-    lines.splice(insertAt, 0, insertAt >= lines.length ? `\n${snippetBlock}` : `${snippetBlock}\n`)
-    return lines.join('')
+    const inserted = insertAt >= lines.length ? `\n${snippetBlock}` : `${snippetBlock}\n`
+    let out = ''
+    for (let i = 0; i < lines.length; i++) {
+        if (i === insertAt) out += inserted
+        out += lines[i]
+    }
+    if (insertAt >= lines.length) out += inserted
+    return out
 }
 
 /**
@@ -294,13 +327,13 @@ export function injectVertexClipWGSL(source) {
     const scanned = stripCommentsForScan(source, { nestedBlockComments: true })
     const snippets = []
     if (/\bnmClipFromGL\s*\(/.test(scanned) && !/\bfn\s+nmClipFromGL\s*\(/.test(scanned)) {
-        snippets.push(VERTEX_CLIP_FROM_GL_WGSL)
+        appendOwnArrayItem(snippets, VERTEX_CLIP_FROM_GL_WGSL)
     }
     if (/\bnmImageToClip\s*\(/.test(scanned) && !/\bfn\s+nmImageToClip\s*\(/.test(scanned)) {
-        snippets.push(VERTEX_IMAGE_TO_CLIP_WGSL)
+        appendOwnArrayItem(snippets, VERTEX_IMAGE_TO_CLIP_WGSL)
     }
     if (snippets.length === 0) return source
-    return `${source}\n\n${snippets.join('\n')}\n`
+    return `${source}\n\n${joinOwnStrings(snippets, '\n')}\n`
 }
 
 /**
@@ -394,8 +427,13 @@ export function cameraPointsCoincide(pos, target) {
 /** A fresh copy of the default program camera. */
 export function defaultProgramCamera() {
     const camera = {}
-    for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
-        camera[name] = spec.type === 'vec3' ? [...spec.default] : spec.default
+    const names = Object.keys(CAMERA_FIELDS)
+    for (let i = 0; i < names.length; i++) {
+        const name = names[i]
+        const spec = CAMERA_FIELDS[name]
+        camera[name] = spec.type === 'vec3'
+            ? [spec.default[0], spec.default[1], spec.default[2]]
+            : spec.default
     }
     return camera
 }
@@ -419,11 +457,16 @@ export function validateProgramCamera(camera) {
     if (!isRecord(camera)) {
         throw new TypeError('camera must be an object')
     }
-    for (const name of Object.keys(camera)) {
+    const cameraKeys = Object.keys(camera)
+    for (let i = 0; i < cameraKeys.length; i++) {
+        const name = cameraKeys[i]
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
     }
     const snap = Object.create(null)
-    for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
+    const fieldNames = Object.keys(CAMERA_FIELDS)
+    for (let i = 0; i < fieldNames.length; i++) {
+        const name = fieldNames[i]
+        const spec = CAMERA_FIELDS[name]
         const value = Object.hasOwn(camera, name) ? camera[name] : undefined
         if (spec.type === 'vec3') {
             const vec = readOwnVec3(value, true)
@@ -494,14 +537,18 @@ export class ProgramCamera {
             throw new TypeError('ProgramCamera.set requires a ProgramCamera instance')
         }
         const applied = applyCameraFields(this, state, fields)
-        for (const name of applied) Set.prototype.add.call(written, name)
+        for (let i = 0; i < applied.length; i++) Set.prototype.add.call(written, applied[i])
         return this
     }
 
     /** A plain copy of every field. */
     toJSON() {
         const out = {}
-        for (const name of Object.keys(CAMERA_FIELDS)) out[name] = this[name]
+        const fieldNames = Object.keys(CAMERA_FIELDS)
+        for (let i = 0; i < fieldNames.length; i++) {
+            const name = fieldNames[i]
+            out[name] = this[name]
+        }
         return out
     }
 }
@@ -532,14 +579,16 @@ function applyCameraFields(camera, state, fields) {
     }
     const next = { ...state }
     const applied = []
-    for (const name of Object.keys(fields)) {
+    const fieldNames = Object.keys(fields)
+    for (let i = 0; i < fieldNames.length; i++) {
+        const name = fieldNames[i]
         if (!Object.prototype.propertyIsEnumerable.call(fields, name)) continue
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
         const value = fields[name]
         next[name] = CAMERA_FIELDS[name].type === 'vec3'
             ? (readOwnVec3(value) ?? null)
             : value
-        applied.push(name)
+        appendOwnArrayItem(applied, name)
     }
     camera._state = validateProgramCamera(next)
     return applied
@@ -618,11 +667,14 @@ export function clearProgramCameraWrites(camera) {
     Set.prototype.clear.call(written)
 }
 
-for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
+const CAMERA_FIELD_NAMES = Object.keys(CAMERA_FIELDS)
+for (let i = 0; i < CAMERA_FIELD_NAMES.length; i++) {
+    const name = CAMERA_FIELD_NAMES[i]
+    const spec = CAMERA_FIELDS[name]
     Object.defineProperty(ProgramCamera.prototype, name, {
         get() {
             const value = this._state[name]
-            return spec.type === 'vec3' ? Object.freeze([...value]) : value
+            return spec.type === 'vec3' ? Object.freeze([value[0], value[1], value[2]]) : value
         },
         set(value) {
             this.set({ [name]: value })

@@ -16,14 +16,35 @@ function liveNumericTypedArrayLength(value) {
   }
 }
 
+function appendOwnArrayItem(array, value) {
+  Object.defineProperty(array, array.length, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+function vec3ToFloat32(a) {
+  const out = new Float32Array(3)
+  out[0] = a[0]
+  out[1] = a[1]
+  out[2] = a[2]
+  return out
+}
+
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a, b) => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0]
 ]
-const same = (a, b) => a.every((v, i) => v === b[i])
-const mix = (a, b, t) => a.map((v, i) => (1 - t) * v + t * b[i])
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+const mix = (a, b, t) => [
+  (1 - t) * a[0] + t * b[0],
+  (1 - t) * a[1] + t * b[1],
+  (1 - t) * a[2] + t * b[2]
+]
 
 function scalar(value) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
@@ -39,31 +60,42 @@ function point(value) {
 function readVector(value, convert = scalar) {
   if (Array.isArray(value)) {
     if (value.length !== 3) throw new TypeError('Expected an XYZ point')
-    return [0, 1, 2].map(i => {
-      if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ point')
-      return convert(value[i])
-    })
+    if (!Object.hasOwn(value, 0)) throw new TypeError('Expected an XYZ point')
+    const x = convert(value[0])
+    if (!Object.hasOwn(value, 1)) throw new TypeError('Expected an XYZ point')
+    const y = convert(value[1])
+    if (!Object.hasOwn(value, 2)) throw new TypeError('Expected an XYZ point')
+    const z = convert(value[2])
+    return [x, y, z]
   }
   if (liveNumericTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ point')
-  return [0, 1, 2].map(i => convert(TYPED_ARRAY_AT.call(value, i)))
+  return [
+    convert(TYPED_ARRAY_AT.call(value, 0)),
+    convert(TYPED_ARRAY_AT.call(value, 1)),
+    convert(TYPED_ARRAY_AT.call(value, 2))
+  ]
 }
 
 function unit(v) {
-  const length = Math.hypot(...v)
-  return v.map(x => x / length)
+  const length = Math.hypot(v[0], v[1], v[2])
+  return [v[0] / length, v[1] / length, v[2] / length]
 }
 
 // Parallel transport through the shortest turn. At a reversal the turn
 // axis is ambiguous, so retain the width axis on both sides of the cusp.
 function transport(normal, from, to) {
   const axis = cross(from, to)
-  const sine = Math.hypot(...axis)
+  const sine = Math.hypot(axis[0], axis[1], axis[2])
   if (sine > 1e-10) {
     const n = unit(axis)
     const cosine = dot(from, to)
     const along = dot(normal, n) * (1 - cosine)
     const turn = cross(n, normal)
-    normal = normal.map((v, i) => cosine * v + sine * turn[i] + along * n[i])
+    normal = [
+      cosine * normal[0] + sine * turn[0] + along * n[0],
+      cosine * normal[1] + sine * turn[1] + along * n[1],
+      cosine * normal[2] + sine * turn[2] + along * n[2],
+    ]
   }
   return unit(cross(cross(to, normal), to))
 }
@@ -93,11 +125,13 @@ function preparePath(points, options, geometryOnly) {
   for (let i = 0; i < pointCount; i++) {
     if (!Object.hasOwn(points, i)) throw new TypeError('Missing path point')
     const position = point(points[i])
-    if (!knots.length || !same(knots.at(-1).position, position)) {
-      knots.push({ position: Object.freeze(position) })
+    if (!knots.length || !same(knots[knots.length - 1].position, position)) {
+      appendOwnArrayItem(knots, { position: Object.freeze(position) })
     }
   }
-  if (closed && knots.length > 1 && same(knots[0].position, knots.at(-1).position)) knots.pop()
+  if (closed && knots.length > 1 && same(knots[0].position, knots[knots.length - 1].position)) {
+    knots.length -= 1
+  }
   const count = knots.length
   const directions = []
   let length = 0
@@ -106,21 +140,31 @@ function preparePath(points, options, geometryOnly) {
     knot.distance = length
     if (count === 1 || (!closed && i === count - 1)) break
     const next = knots[(i + 1) % count].position
-    const delta = next.map((v, k) => v - knot.position[k])
-    const end = length + Math.hypot(...delta)
+    const delta = [
+      next[0] - knot.position[0],
+      next[1] - knot.position[1],
+      next[2] - knot.position[2],
+    ]
+    const end = length + Math.hypot(delta[0], delta[1], delta[2])
     if (!geometryOnly) {
       scalar(end)
       if (end === length) throw new RangeError('Path span below arc-length precision')
     }
     length = end
-    directions.push(unit(delta))
+    appendOwnArrayItem(directions, unit(delta))
   }
 
   for (let i = 0; i < count; i++) {
-    const incoming = i ? directions[i - 1] : directions.at(closed ? -1 : 0) ?? [1, 0, 0]
+    const incoming = i
+      ? directions[i - 1]
+      : (directions.length ? directions[closed ? directions.length - 1 : 0] : [1, 0, 0])
     const outgoing = i < directions.length ? directions[i] : incoming
-    const bisector = incoming.map((v, k) => v + outgoing[k])
-    const reversal = Math.hypot(...bisector) <= 1e-8
+    const bisector = [
+      incoming[0] + outgoing[0],
+      incoming[1] + outgoing[1],
+      incoming[2] + outgoing[2],
+    ]
+    const reversal = Math.hypot(bisector[0], bisector[1], bisector[2]) <= 1e-8
     const tangent = reversal ? outgoing : unit(bisector)
     if (reversal) knots[i].incoming = Object.freeze(incoming)
     const previous = i ? knots[i - 1] : null
@@ -133,12 +177,12 @@ function preparePath(points, options, geometryOnly) {
 
   let correction = 0
   if (closed && count > 1) {
-    const start = knots[0], last = knots.at(-1)
+    const start = knots[0], last = knots[knots.length - 1]
     const end = transport(last.normal, last.tangent, start.tangent)
     const gap = Math.atan2(dot(start.tangent, cross(end, start.normal)), dot(end, start.normal)) - twist
     // Distribute only the shortest residual rotation, preserving whole turns.
     correction = Math.atan2(Math.sin(gap), Math.cos(gap))
-    knots.push(Object.freeze({ ...start, distance: length }))
+    appendOwnArrayItem(knots, Object.freeze({ ...start, distance: length }))
   }
   return Object.freeze({ knots: Object.freeze(knots), closed, length: geometryOnly ? length : Math.fround(length), twist, correction })
 }
@@ -149,12 +193,16 @@ function frameAxes(path, tangent, normal, u) {
   if (angle) {
     const side = cross(tangent, normal)
     const c = Math.cos(angle), s = Math.sin(angle)
-    normal = normal.map((v, i) => c * v + s * side[i])
+    normal = [
+      c * normal[0] + s * side[0],
+      c * normal[1] + s * side[1],
+      c * normal[2] + s * side[2],
+    ]
   }
   return {
-    tangent: new Float32Array(tangent),
-    normal: new Float32Array(normal),
-    binormal: new Float32Array(cross(tangent, normal))
+    tangent: vec3ToFloat32(tangent),
+    normal: vec3ToFloat32(normal),
+    binormal: vec3ToFloat32(cross(tangent, normal))
   }
 }
 
@@ -165,10 +213,13 @@ function frameAxes(path, tangent, normal, u) {
  */
 export function buildGeometryPathFrames(points, options = {}) {
   const path = preparePath(points, options, true)
-  return path.knots.map(({ tangent, normal, distance }) => {
+  const out = []
+  for (let i = 0; i < path.knots.length; i++) {
+    const { tangent, normal, distance } = path.knots[i]
     const u = path.length ? distance / path.length : 0
-    return { ...frameAxes(path, tangent, normal, u), u: Math.fround(u) }
-  })
+    appendOwnArrayItem(out, { ...frameAxes(path, tangent, normal, u), u: Math.fround(u) })
+  }
+  return out
 }
 
 function validatePath(path) {
@@ -263,7 +314,7 @@ export function samplePathAt(path, u) {
     }
   }
   return {
-    position: new Float32Array(position),
+    position: vec3ToFloat32(position),
     ...frameAxes(validated, tangent, normal, u),
     arcLength: Math.fround(distance),
     u: Math.fround(u)
@@ -290,7 +341,8 @@ export function clipPathSegmentNear(start, end, near) {
   if (plane >= 0) throw new RangeError('Expected positive near distance')
   if (a[2] > plane && b[2] > plane) return null
   if (a[2] > plane || b[2] > plane) {
-    const [lo, hi] = a[2] < b[2] ? [a, b] : [b, a]
+    const lo = a[2] < b[2] ? a : b
+    const hi = a[2] < b[2] ? b : a
     const span = hi[2] - lo[2]
     const at = i => {
       // For distant endpoints on opposite sides, retain the plane offset
@@ -304,5 +356,5 @@ export function clipPathSegmentNear(start, end, near) {
     if (a[2] > plane) a = hit
     else b = hit
   }
-  return same(a, b) ? null : [new Float32Array(a), new Float32Array(b)]
+  return same(a, b) ? null : [vec3ToFloat32(a), vec3ToFloat32(b)]
 }
