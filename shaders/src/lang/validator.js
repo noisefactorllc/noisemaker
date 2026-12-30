@@ -1293,7 +1293,7 @@ export function validate(ast, options = {}) {
             const decl = partDecls.get(ident.name)
             if (!decl) {
                 const partNames = []
-                for (const key of partDecls.keys()) appendOwnArrayItem(partNames, key)
+                for (const key of MAP_KEYS.call(partDecls)) appendOwnArrayItem(partNames, key)
                 pushDiag('S012', use, `No part named '${ident.name}'. Parts: ${joinOwnArray(partNames, ', ') || 'none'}`)
                 return null
             }
@@ -1459,7 +1459,7 @@ export function validate(ast, options = {}) {
         } finally {
             popOwnItem(partStack)
             popOwnItem(partUseIds)
-            for (const { 0: name, 1: previous } of shadowed.entries()) {
+            for (const { 0: name, 1: previous } of MAP_ENTRIES.call(shadowed)) {
                 if (previous.hasSymbol) symbols.set(name, previous.symbol)
                 else symbols.delete(name)
                 if (previous.hasLet) symbolLets.set(name, previous.letBinding)
@@ -4485,7 +4485,7 @@ export function validate(ast, options = {}) {
             const compiled = compileStmt(s)
             if (compiled) appendOwnArrayItem(result, compiled)
         }
-        for (const { 0: name, 1: previous } of shadowed.entries()) {
+        for (const { 0: name, 1: previous } of MAP_ENTRIES.call(shadowed)) {
             if (previous.hasSymbol) symbols.set(name, previous.symbol)
             else symbols.delete(name)
             if (previous.hasLet) symbolLets.set(name, previous.letBinding)

@@ -129,6 +129,49 @@ render(o0)
     assert.ok(polluted.diagnostics.some(d => d.code === 'S012' && d.message.includes('glow')))
 })
 
+function validateWithEmptyMapIterator(source, method) {
+    const ast = parse(lex(source))
+    const original = Map.prototype[method]
+    try {
+        Map.prototype[method] = () => [][Symbol.iterator]()
+        return validate(ast)
+    } finally {
+        Map.prototype[method] = original
+    }
+}
+
+for (const scope of ['part', 'if']) {
+    test(`scene bindings restore the outer let after ${scope} when Map.entries changes`, () => {
+        const draw = 'scene(mesh("box", pos: [amount, 0, 0])).write(o0)'
+        const block = scope === 'part' ? 'part layer' : 'if (true)'
+        const source = `search synth, filter
+let amount = 4
+${block} {
+    let amount = 8
+    ${draw}
+}
+${scope === 'part' ? 'use(layer)' : ''}
+${draw}
+render(o0)`
+        const { plans, diagnostics } = validateWithEmptyMapIterator(source, 'entries')
+        assert.deepEqual(diagnostics, [])
+        const position = plan => plan.chain[0].args._ast.args[0].kwargs.pos.elements[0].value
+        assert.equal(position(plans[0].then.at(-1)), 8)
+        assert.equal(position(plans[1]), 4)
+    })
+}
+
+test('missing scene part retains declared names when Map.keys changes', () => {
+    const source = `search synth, filter
+part layer { scene(mesh("box")).write(o0) }
+use(missing)
+render(o0)`
+    const { diagnostics } = validateWithEmptyMapIterator(source, 'keys')
+    assert.deepEqual(diagnostics.map(d => [d.code, d.message, d.location]), [
+        ['S012', "No part named 'missing'. Parts: layer", { line: 3, column: 1 }]
+    ])
+})
+
 test('analyzeSceneDependencies schedules scenes and reports cycles without Array.prototype at/includes/iterator', () => {
     const plans = [
         {
