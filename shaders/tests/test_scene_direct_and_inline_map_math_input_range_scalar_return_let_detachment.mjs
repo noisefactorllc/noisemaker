@@ -345,7 +345,7 @@ describe('detached scalar range components alongside positional math inputs of d
             ['nested object compiled', 'let x = 0.8\nlet v = 0.4\nreturn { outer: { c: map(sin(x), vec2(v, 1), vec2(0, 10)) } }', /vec2\(v, 1\)/],
             ['nested object skipped', 'let x = 0.8\nlet v = 0.4\nmaybe(0) { return { outer: { c: map(sin(x), vec2(v, 1), vec2(0, 10)) } } }', /vec2\(v, 1\)/],
             ['aliased math input direct', 'let x = 0.8\nlet s = sin(x)\nlet v = 0.4\nreturn map(s, vec2(v, 1), vec2(0, 10))', /vec2\(v, 1\)/],
-            ['aliased vec2 range direct', 'let x = 0.8\nlet v = 0.4\nlet r = vec2(v, 1)\nreturn map(sin(x), r, vec2(0, 10))', /map\(sin\(0\.8\), r,/],
+            ['nested signal in aliased vec2 range direct', 'let x = 0.8\nlet v = 0.4\nlet r = vec2(abs(sin(v)), 1)\nreturn map(sin(x), r, vec2(0, 10))', /map\(sin\(0\.8\), r,/],
             ['aliased map direct', 'let x = 0.8\nlet v = 0.4\nlet m = map(sin(x), vec2(v, 1), vec2(0, 10))\nreturn m', /return m/],
             ['aliased map inline', 'let x = 0.8\nlet v = 0.4\nlet m = map(sin(x), vec2(v, 1), vec2(0, 10))\nreturn { c: m }', /c: m/]
         ]

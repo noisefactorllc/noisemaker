@@ -2409,7 +2409,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         || (allowInputRef && visibleLets !== null
             && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
     const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && singleWholeRange))
-    const opposite = allowWholeRange && scalarInput && !literalInput
+    const opposite = allowWholeRange && !literalInput
         ? resolvedReturnVector(ref1 ? args[2] : args[1]) : null
     const allowRangeComponents = allowRangeRefs && (literalInput
         || (opposite?.name === 'vec2' && arrayEvery(opposite.args, arg => !ownProp(arg, '_varRef'))))

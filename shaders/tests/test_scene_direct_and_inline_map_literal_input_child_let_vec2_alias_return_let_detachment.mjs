@@ -329,8 +329,8 @@ describe('detached vec2 range aliases built from scalar lets with literal map in
         const excluded = [
             ['scalar aliases on both sides direct', 'let x = 0.8\nlet v = 0.4\nlet span = vec2(v, 1)\nreturn map(x, span, vec2(v, 10))', /map\(0\.8, span, vec2\(v, 10\)\)/],
             ['scalar aliases on both sides inline', 'let x = 0.8\nlet v = 0.4\nlet span = vec2(v, 1)\nreturn { c: map(x, span, vec2(v, 10)) }', /c: map\(x, span, vec2\(v, 10\)\)/],
-            ['math input direct', 'let x = 0.8\nlet v = 0.4\nlet span = vec2(v, 1)\nreturn map(sin(x), span, vec2(0, 10))', /map\(sin\(0\.8\), span, vec2\(0, 10\)\)/],
-            ['snoise input inline', 'let x = 0.8\nlet v = 0.4\nlet span = vec2(v, 1)\nreturn { c: map(snoise(x), span, vec2(0, 10)) }', /c: map\(snoise\(x\), span, vec2\(0, 10\)\)/],
+            ['math input direct with signal inside span', 'let x = 0.8\nlet v = 0.4\nlet span = vec2(sin(v), 1)\nreturn map(sin(x), span, vec2(0, 10))', /map\(sin\(0\.8\), span, vec2\(0, 10\)\)/],
+            ['snoise input inline with signal inside span', 'let x = 0.8\nlet v = 0.4\nlet span = vec2(sin(v), 1)\nreturn { c: map(snoise(x), span, vec2(0, 10)) }', /c: map\(snoise\(x\), span, vec2\(0, 10\)\)/],
             ['math inside span direct', 'let v = 0.4\nlet span = vec2(sin(v), 1)\nreturn map(0.5, span, vec2(0, 10))', /map\(0\.5, span, vec2\(0, 10\)\)/],
             ['snoise inside span inline', 'let v = 0.4\nlet span = vec2(snoise(v), 1)\nreturn { c: map(0.5, span, vec2(0, 10)) }', /c: map\(0\.5, span, vec2\(0, 10\)\)/],
             ['automation inside span direct', 'let m = midi(channel: 3)\nlet span = vec2(m, 1)\nreturn map(0.5, span, vec2(0, 10))', /map\(0\.5, span, vec2\(0, 10\)\)/],
