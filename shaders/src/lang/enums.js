@@ -4,7 +4,7 @@ let frozenEnums = null
 let activeStore = null
 
 function isPlainRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function isUnsafeKey(key) {
@@ -71,7 +71,8 @@ function deepClone(obj, seen = new WeakMap()) {
   seen.set(obj, clone)
   for (const key of Object.keys(obj)) {
     if (isUnsafeKey(key) || !Object.prototype.propertyIsEnumerable.call(obj, key)) continue
-    clone[key] = deepClone(obj[key], seen)
+    const value = obj[key]
+    if (!ArrayBuffer.isView(value)) clone[key] = deepClone(value, seen)
   }
   return clone
 }

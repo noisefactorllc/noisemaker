@@ -43,7 +43,7 @@ export function coerceDiscreteInt(raw, bounds = {}, validateClampedResult = fals
     }
     if (rounded === 0) rounded = 0
 
-    const safeBounds = bounds && typeof bounds === 'object' && !Array.isArray(bounds) ? bounds : {}
+    const safeBounds = bounds && typeof bounds === 'object' && !Array.isArray(bounds) && !ArrayBuffer.isView(bounds) ? bounds : {}
     const min = Object.hasOwn(safeBounds, 'min') ? safeBounds.min : undefined
     const max = Object.hasOwn(safeBounds, 'max') ? safeBounds.max : undefined
     let clamped = rounded

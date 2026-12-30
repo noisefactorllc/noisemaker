@@ -219,6 +219,47 @@ test('diagnostics.js ignores array locations and inherited position fields in re
     assert.deepEqual(diagnosticLocation(loc2), { line: undefined, col: undefined })
 })
 
+test('integer bounds ignore foreign views without reading their properties', () => {
+    const bounds = runInNewContext('new Uint8Array(1)')
+    Object.defineProperty(bounds, 'max', { get() { assert.fail('read view bound') } })
+    assert.deepEqual(coerceDiscreteInt(5, bounds), coerceDiscreteInt(5))
+    assert.equal(coerceDiscreteInt(5, { max: 3 }).value, 3)
+})
+
+test('enum paths ignore views used as specifications, nodes and choice tables', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(1))')
+    for (const key of ['enum', 'type', 'sine']) {
+        Object.defineProperty(view, key, { get() { assert.fail('read view ' + key) } })
+    }
+    assert.equal(parameterChoices(view), undefined)
+    assert.equal(bareMemberName(view, { enum: 'oscKind' }), undefined)
+    assert.equal(enumArguments(view, [], {}).size, 0)
+    assert.equal(choiceValue(view, 'sine'), undefined)
+    const choices = { fallback: 1 }
+    assert.equal(parameterChoices({ enum: 'custom', choices }, { custom: view }), choices)
+    assert.equal(choiceValue(parameterChoices({ enum: 'oscKind' }), 'sine'), 0)
+})
+
+test('isolated enum stores skip view sources without mutating the active choices', () => {
+    const view = runInNewContext('new Uint8Array(2)')
+    Object.defineProperty(view, 'mode', { enumerable: true, get() { assert.fail('read view mode') } })
+    assert.deepEqual(createIsolatedEnumStore(view).frozen, {})
+    const store = createIsolatedEnumStore({ mode: { slow: 0 } })
+    const before = store.frozen
+    assert.equal(mergeIntoIsolatedEnumStore(store, view), before)
+    assert.equal(mergeIntoIsolatedEnumStore({ mutable: view }, { mode: {} }), null)
+    assert.deepEqual(mergeIntoIsolatedEnumStore(store, { mode: { fast: 1 } }).mode, { slow: 0, fast: 1 })
+})
+
+test('nested buffer views do not replace valid enum choices during cloning or merging', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(4))')
+    Object.defineProperty(view, 'type', { enumerable: true, get() { assert.fail('read view type') } })
+    const store = createIsolatedEnumStore({ mode: { slow: 0, invalid: view } })
+    assert.deepEqual(store.frozen.mode, { slow: 0 })
+    const merged = mergeIntoIsolatedEnumStore(store, { mode: { slow: view, fast: 1 } })
+    assert.deepEqual(merged.mode, { slow: 0, fast: 1 })
+})
+
 test('discrete-int.js ignores array bounds in coerceDiscreteInt', () => {
     const arrayBounds = Object.assign([], { min: 10, max: 20 })
     const res = coerceDiscreteInt(5, arrayBounds)

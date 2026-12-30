@@ -95,7 +95,7 @@ export function stripEnumPrefix(path, prefix) {
 }
 
 function isPlainRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
