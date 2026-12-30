@@ -2120,7 +2120,7 @@ export function validate(ast, options = {}) {
                 try {
                     mappedArgs = mapOwnArray(call.args, a => substitute(a, resolving))
                 } finally {
-                    if (binderName !== null && !alreadyBound) sceneBinders.delete(binderName)
+                    if (binderName !== null && !alreadyBound) SET_DELETE.call(sceneBinders, binderName)
                 }
             } else {
                 mappedArgs = mapOwnArray(call.args, a => substitute(a, resolving))

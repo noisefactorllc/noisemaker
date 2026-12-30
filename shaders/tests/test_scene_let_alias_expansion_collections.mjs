@@ -111,3 +111,28 @@ render(o0)`)
     ['S001', 'Automation cycle detected: k -> k']
   ])
 })
+
+test('an iterate binder releases the outer let before the next sibling after Set.delete changes', () => {
+  const compiled = compileWithLateSetDelete(`search synth
+let i = 7
+scene(
+  iterate(i: 2, mesh("box", pos: [i.index, 0, 0])),
+  mesh("sphere", pos: [i, 0, 0]),
+  iterate(i: 3, mesh("box", pos: [0, i.index, 0]))
+).write(o0)
+render(o0)`)
+  assert.deepEqual(compiled.diagnostics, [])
+  const { nodes } = compileScene(compiled)
+  const sphere = nodes.find(node => node.meshType === 'sphere')
+  assert.deepEqual(sphere.transform.position, [7, 0, 0])
+  const boxes = nodes.filter(node => node.meshType === 'box')
+  const index = { type: 'SceneSignal', op: 'binder', args: ['i', 'index'] }
+  assert.deepEqual(boxes.map(box => box.transform.position), [[index, 0, 0], [0, index, 0]])
+})
+
+test('a reference outside iterate without an outer let still reports an escaped binder', () => {
+  const compiled = compileWithLateSetDelete(`search synth
+scene(iterate(i: 2, mesh("box", pos: [i.index,0,0])), mesh("sphere", pos: [i,0,0])).write(o0)
+render(o0)`)
+  assert.throws(() => compileScene(compiled), /Iterate binder 'i' escaped its iterate\(\) scope at line 2 col 75/)
+})
