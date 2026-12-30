@@ -4,7 +4,7 @@ import test from 'node:test'
 import { EditHistory } from '../src/renderer/edit-history.js'
 import { createPointView } from '../src/renderer/point-view.js'
 import { validateSamplingRadius } from '../src/portable/tiling-spec.js'
-import { resolveStageIncludes, validateDeclaredIncludes } from '../src/portable/includes.js'
+import { computeStageIncludeDigest, resolvePackageIncludes, resolveStageIncludes, validateDeclaredIncludes } from '../src/portable/includes.js'
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {
@@ -160,6 +160,61 @@ test('validateSamplingRadius ignores inherited fields and rejects sparse combine
             `expected invalid-value at samplingRadius.max.1, got ${JSON.stringify(diags)}`
         )
     })
+})
+
+test('include validation and expansion stay within the original declaration and stage lists', () => {
+    const name = 'shared/a.glsl'
+    function growingList(first, second) {
+        const list = []
+        Object.defineProperty(list, 0, { get() {
+            list.push(second)
+            return first
+        } })
+        return list
+    }
+    const diagnostics = []
+    assert.deepEqual(validateDeclaredIncludes(growingList(name, 'shared/b.glsl'), diagnostics), [name])
+    assert.deepEqual(diagnostics, [])
+    const stage = { stagePath: 'glsl/a.glsl', language: 'glsl', source: '#include "shared/a.glsl"\n' }
+    const fileMap = new Map([[name, 'float a;']])
+    const pkg = resolvePackageIncludes({
+        fileMap, declaredIncludes: [name],
+        stageEntries: growingList(stage, { ...stage, stagePath: 'glsl/late.glsl' }),
+    })
+    assert.deepEqual([...pkg.expandedByStagePath.keys()], [stage.stagePath])
+    const resolved = resolveStageIncludes({ ...stage, fileMap, declaredIncludes: growingList('shared/b.glsl', name) })
+    assert.equal(resolved.diagnostics[0].code, 'undeclared-include')
+    const digest = reachableIncludes => computeStageIncludeDigest({ fileMap, reachableIncludes })
+    assert.equal(digest(growingList(name, 'shared/b.glsl')), digest([name]))
+})
+
+test('stage and package expansion rely on the stored include files of Map subclasses', () => {
+    class Files extends Map {
+        has() { assert.fail('unexpected has') }
+        get() { assert.fail('unexpected get') }
+        keys() { assert.fail('unexpected keys') }
+    }
+    const name = 'shared/a.glsl'
+    const fileMap = new Files([[name, 'float a;']])
+    const stage = { stagePath: 'glsl/a.glsl', language: 'glsl', source: '#include "shared/a.glsl"\n' }
+    const result = resolvePackageIncludes({ stageEntries: [stage], declaredIncludes: [name], fileMap })
+    assert.deepEqual(result.diagnostics, [])
+    const digest = files => computeStageIncludeDigest({ fileMap: files, reachableIncludes: [name] })
+    assert.equal(digest(fileMap), digest(new Map(fileMap)))
+    assert.match(result.expandedByStagePath.get(stage.stagePath), /float a;/)
+})
+
+test('sampling radius checks every original term using one length read', () => {
+    let reads = 0
+    const terms = new Proxy([{ px: 1 }, -1], {
+        get(target, key, receiver) {
+            if (key === 'length' && ++reads > 1) return 1
+            return Reflect.get(target, key, receiver)
+        },
+    })
+    const diagnostics = validateSamplingRadius({ sum: terms })
+    assert.equal(reads, 1)
+    assert.ok(diagnostics.some(d => d.path === 'samplingRadius.sum.1'))
 })
 
 test('validateDeclaredIncludes rejects sparse include array holes under prototype pollution', () => {

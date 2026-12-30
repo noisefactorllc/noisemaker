@@ -145,7 +145,8 @@ export function validateDeclaredIncludes(includes, diagnostics) {
     const seen = new Set()
     const foldedSeen = new Map()
     const valid = []
-    for (let i = 0; i < includes.length; i++) {
+    const includeCount = includes.length
+    for (let i = 0; i < includeCount; i++) {
         const entry = Object.hasOwn(includes, i) ? includes[i] : undefined
         const itemPath = `includes.${i}`
         if (typeof entry !== 'string' || entry.length === 0) {
@@ -363,7 +364,8 @@ export function resolveStageIncludes(options = {}) {
     const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
     const files = includeFiles(options)
     const declaredSet = new Set()
-    for (let i = 0; i < declaredList.length; i++) {
+    const declaredCount = declaredList.length
+    for (let i = 0; i < declaredCount; i++) {
         if (Object.hasOwn(declaredList, i)) declaredSet.add(declaredList[i])
     }
     const includedInStage = new Set()
@@ -415,7 +417,7 @@ export function resolveStageIncludes(options = {}) {
                 ))
                 continue
             }
-            const rawBytes = files.get(target)
+            const rawBytes = Map.prototype.get.call(files, target)
             if (rawBytes === undefined) {
                 diagnostics.push(diagnostic(
                     'missing-include',
@@ -473,17 +475,17 @@ export function resolvePackageIncludes(options = {}) {
 
     // 1. Validate every declared include exists and is valid UTF-8.
     for (const dep of declaredList) {
-        if (!files.has(dep)) {
+        if (!Map.prototype.has.call(files, dep)) {
             diagnostics.push(diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
             continue
         }
-        if (decodeUtf8(files.get(dep)) === null) {
+        if (decodeUtf8(Map.prototype.get.call(files, dep)) === null) {
             diagnostics.push(diagnostic('invalid-encoding', dep, `${dep} must be valid UTF-8`))
         }
     }
 
     // 2. Enforce `shared/` reservation: no undeclared file under shared/.
-    for (const filePath of files.keys()) {
+    for (const filePath of Map.prototype.keys.call(files)) {
         if (typeof filePath === 'string' && filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
             diagnostics.push(diagnostic(
                 'undeclared-shared-file',
@@ -494,7 +496,8 @@ export function resolvePackageIncludes(options = {}) {
     }
 
     // 3. Expand every authored stage across all languages.
-    for (let i = 0; i < entries.length; i++) {
+    const entryCount = entries.length
+    for (let i = 0; i < entryCount; i++) {
         if (!Object.hasOwn(entries, i)) continue
         const entry = entries[i]
         if (!isRecord(entry)) continue
@@ -518,7 +521,7 @@ export function resolvePackageIncludes(options = {}) {
 
     // 4. Every declared include must be reachable from at least one authored stage.
     for (const dep of declaredList) {
-        if (!reachedAny.has(dep) && files.has(dep)) {
+        if (!reachedAny.has(dep) && Map.prototype.has.call(files, dep)) {
             diagnostics.push(diagnostic(
                 'unused-include',
                 dep,
@@ -655,13 +658,14 @@ export function computeStageIncludeDigest(options = {}) {
     chunks.push(u64be(stageRaw.byteLength), stageRaw)
 
     const uniqueDeps = new Set()
-    for (let i = 0; i < deps.length; i++) {
+    const depCount = deps.length
+    for (let i = 0; i < depCount; i++) {
         if (Object.hasOwn(deps, i)) uniqueDeps.add(deps[i])
     }
     const sortedDeps = [...uniqueDeps].sort(compareUtf8Bytes)
     for (const depPath of sortedDeps) {
         const depPathBytes = encodeUtf8(depPath)
-        const depRaw = encodeUtf8(files.get(depPath) ?? new Uint8Array(0))
+        const depRaw = encodeUtf8(Map.prototype.get.call(files, depPath) ?? new Uint8Array(0))
         chunks.push(u64be(depPathBytes.byteLength), depPathBytes)
         chunks.push(u64be(depRaw.byteLength), depRaw)
     }

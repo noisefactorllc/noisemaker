@@ -206,7 +206,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
         }
     }
     const items = ownProp(spec, combineKey)
-    if (!Array.isArray(items) || items.length === 0) {
+    const itemCount = Array.isArray(items) ? items.length : 0
+    if (itemCount === 0) {
         diagnostics.push({
             code: 'invalid-value',
             path: `${basePath}.${combineKey}`,
@@ -214,7 +215,6 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
         })
         return diagnostics
     }
-    const itemCount = items.length
     for (let i = 0; i < itemCount; i++) {
         const item = Object.hasOwn(items, i) ? items[i] : undefined
         diagnostics.push(...validateSamplingRadius(item, globals, `${basePath}.${combineKey}.${i}`, depth + 1))
