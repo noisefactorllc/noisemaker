@@ -26,6 +26,9 @@ function readReturnValue(text) {
 
 describe('detached numeric arguments inside math calls in direct positional snoise returns', () => {
     for (const [label, decl, fromText, toText, expr, mathIndex, mathName, expectedOrig, expectedEdited] of [
+        ['snoise(snoise(v))', 'let v = 0.4', '0.4', '0.9', 'snoise(/* outer */ snoise(/* inner */ v /* innerEnd */) /* outerEnd */)', 0, 'snoise', 0.4, 0.9],
+        ['snoise(2, snoise(v, 1))', 'let v = 0.4', '0.4', '0.9', 'snoise(2, /* outer */ snoise(/* inner */ v, 1 /* innerEnd */) /* outerEnd */)', 1, 'snoise', 0.4, 0.9],
+        ['snoise(0, 1, 2, snoise(v, 1, 2, 3))', 'let v = 0.4', '0.4', '0.9', 'snoise(0, 1, 2, /* outer */ snoise(/* inner */ v, 1, 2, 3 /* innerEnd */) /* outerEnd */)', 3, 'snoise', 0.4, 0.9],
         ['snoise(sin(v))', 'let v = 0.4', '0.4', '0.9', 'snoise(/* outer */ sin(/* inner */ v /* innerEnd */) /* outerEnd */)', 0, 'sin', 0.4, 0.9],
         ['snoise(0, cos(v))', 'let v = -0.25', '-0.25', '0.75', 'snoise(0, /* outer */ cos(/* inner */ v /* innerEnd */) /* outerEnd */)', 1, 'cos', -0.25, 0.75],
         ['snoise(1, 0, pow(v, 2))', 'let v = 0.4', '0.4', '0.8', 'snoise(1, 0, /* outer */ pow(/* inner */ v, 2 /* innerEnd */) /* outerEnd */)', 2, 'pow', 0.4, 0.8],
@@ -171,7 +174,10 @@ render(o0)`)
             ['mixed snoise kwargs', 'search synth\nlet v = 0.4\nreturn snoise(sin(v), speed: 1)\nrender(o0)', /sin\(v\)/],
             ['object property snoise math', 'search synth\nlet v = 0.4\nreturn {c: snoise(sin(v))}\nrender(o0)', /snoise\(sin\(0\.4\)\)/],
             ['deeper nested math inside snoise', 'search synth\nlet v = 0.4\nreturn snoise(abs(sin(v)))\nrender(o0)', /sin\(v\)/],
-            ['snoise inside snoise', 'search synth\nlet v = 0.4\nreturn snoise(snoise(v))\nrender(o0)', /snoise\(snoise\(v\)\)/],
+            ['deeper snoise', 'search synth\nlet v = 0.4\nreturn snoise(snoise(snoise(v)))\nrender(o0)', /snoise\(snoise\(snoise\(v\)\)\)/],
+            ['named inner snoise', 'search synth\nlet v = 0.4\nreturn snoise(snoise(x: v))\nrender(o0)', /snoise\(x: v\)/],
+            ['named outer snoise', 'search synth\nlet v = 0.4\nreturn snoise(x: snoise(v))\nrender(o0)', /snoise\(v\)/],
+            ['excess inner arguments', 'search synth\nlet v = 0.4\nreturn snoise(snoise(0, 1, 2, 3, v))\nrender(o0)', /snoise\(0, 1, 2, 3, v\)/],
             ['named control inside math in snoise', 'search synth\nlet v = 0.4\nreturn snoise(sin(x: v))\nrender(o0)', /x: v/],
             ['wrong inner math arity in snoise', 'search synth\nlet v = 0.4\nreturn snoise(sin(v, 1))\nrender(o0)', /sin\(v, 1\)/],
             ['too many snoise args', 'search synth\nlet v = 0.4\nreturn snoise(sin(v), 1, 2, 3, 4)\nrender(o0)', /sin\(v\)/],

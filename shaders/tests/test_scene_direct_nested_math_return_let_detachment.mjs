@@ -345,8 +345,11 @@ for (const inline of [false, true]) {
     })
 }
 
-describe('snoise bindings in returned vectors', () => {
-    for (const expr of ['vec2(snoise(v, u), 1)', '{c: vec2(snoise(v, u), 1)}']) {
+describe('snoise bindings in returned vectors and snoise calls', () => {
+    for (const expr of [
+        'vec2(snoise(v, u), 1)', '{c: vec2(snoise(v, u), 1)}',
+        'snoise(snoise(v, u))', '{c: snoise(snoise(v, u))}'
+    ]) {
         it('preserves local and conflicting names independently in ' + expr, () => {
             const save = body => {
                 const compiled = compile('search synth\nlet v = 0.4\nlet u = 0.2\n' + body + '\nrender(o0)')
