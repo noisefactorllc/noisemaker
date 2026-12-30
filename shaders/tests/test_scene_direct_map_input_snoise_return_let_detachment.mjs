@@ -1,0 +1,331 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { compile, unparse } from '../src/lang/index.js'
+
+function program(source) {
+    const compiled = compile(source)
+    assert.deepEqual(compiled.diagnostics, [])
+    return compiled
+}
+
+function findReturn(compiled) {
+    const visit = (plans) => {
+        for (const plan of plans || []) {
+            if (plan?.type === 'Return') return plan
+            if (plan?.type === 'Branch') {
+                const inThen = visit(plan.then)
+                if (inThen) return inThen
+                for (const branch of plan.elif || []) {
+                    const inElif = visit(branch.then)
+                    if (inElif) return inElif
+                }
+                const inElse = visit(plan.else)
+                if (inElse) return inElse
+            }
+        }
+        return null
+    }
+    return visit(compiled.plans)
+}
+
+function readMap(text, inline, key = 'c') {
+    const active = program(text.replace('maybe(0)', 'maybe(1)'))
+    const value = findReturn(active)?.value
+    return inline ? value?.properties?.[key] : value
+}
+
+function stripSources(compiled) {
+    const copy = structuredClone(compiled)
+    for (const plan of copy.plans || []) delete plan.source
+    return copy
+}
+
+describe('detached numeric arguments in snoise inputs to direct and inline map returns', () => {
+    const cases = [
+        {
+            name: '1-arg snoise(v)',
+            expr: 'map(snoise(v), vec2(0, 1), vec2(0, 10))',
+            argIndex: 0,
+            expectPattern: /map\(snoise\(0\.4\), vec2\(0, 1\), vec2\(0, 10\)\)/
+        },
+        {
+            name: '2-arg snoise(1, v)',
+            expr: 'map(snoise(1, v), vec2(0, 1), vec2(0, 10))',
+            argIndex: 1,
+            expectPattern: /map\(snoise\(1, 0\.4\), vec2\(0, 1\), vec2\(0, 10\)\)/
+        },
+        {
+            name: '3-arg snoise(1, v, 2)',
+            expr: 'map(snoise(1, v, 2), vec2(0, 1), vec2(0, 10))',
+            argIndex: 1,
+            expectPattern: /map\(snoise\(1, 0\.4, 2\), vec2\(0, 1\), vec2\(0, 10\)\)/
+        },
+        {
+            name: '4-arg snoise(1, 2, 3, v)',
+            expr: 'map(snoise(1, 2, 3, v), vec2(0, 1), vec2(0, 10))',
+            argIndex: 3,
+            expectPattern: /map\(snoise\(1, 2, 3, 0\.4\), vec2\(0, 1\), vec2\(0, 10\)\)/
+        }
+    ]
+
+    for (const [surface, inline, wrap] of [
+        ['direct', false, expr => expr],
+        ['inline object', true, expr => `{ c: ${expr} }`]
+    ]) {
+        for (const entry of cases) {
+            it(`retains detached scalar alias in ${surface} compiled return ${entry.name} with and without source`, () => {
+                const compiled = program([
+                    'search synth',
+                    'let v = 0.4',
+                    `return ${wrap(entry.expr)}`,
+                    'render(o0)'
+                ].join('\n'))
+
+                const live = unparse(compiled)
+                assert.match(live, /\bv\b/)
+                assert.equal(readMap(live.replace('let v = 0.4', 'let v = 0.75'), inline)?.args?.[0]?.args?.[entry.argIndex]?.value, 0.75)
+
+                const detached = structuredClone(compiled)
+                detached.vars = []
+                const saved = unparse(detached)
+                assert.match(saved, entry.expectPattern)
+                assert.doesNotMatch(saved, /\bv\b/)
+
+                const reopened = program(saved)
+                const mapNode = inline ? findReturn(reopened)?.value?.properties?.c : findReturn(reopened)?.value
+                assert.equal(mapNode?.type, 'Call')
+                assert.equal(mapNode?.name, 'map')
+                assert.equal(mapNode?.args?.[0]?.type, 'Call')
+                assert.equal(mapNode?.args?.[0]?.name, 'snoise')
+                assert.equal(mapNode?.args?.[0]?.args?.[entry.argIndex]?.type, 'Number')
+                assert.equal(mapNode?.args?.[0]?.args?.[entry.argIndex]?.value, 0.4)
+                assert.equal(unparse(reopened), saved)
+
+                const noSource = stripSources(compiled)
+                noSource.vars = []
+                const noSourceSaved = unparse(noSource)
+                assert.match(noSourceSaved, entry.expectPattern)
+                assert.doesNotMatch(noSourceSaved, /\bv\b/)
+                assert.equal(readMap(noSourceSaved, inline)?.args?.[0]?.args?.[entry.argIndex]?.type, 'Number')
+                assert.equal(readMap(noSourceSaved, inline)?.args?.[0]?.args?.[entry.argIndex]?.value, 0.4)
+
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /\bv\b/)
+                assert.equal(unparse(compiled), live)
+            })
+
+            it(`retains detached scalar alias in ${surface} if (true), maybe(1) and skipped maybe(0) for ${entry.name}`, () => {
+                const branched = program([
+                    'search synth',
+                    'let v = 0.4',
+                    'if (true) {',
+                    `  return ${wrap(entry.expr)}`,
+                    '}',
+                    'render(o0)'
+                ].join('\n'))
+                const branchSaved = unparse({ ...branched, vars: [] })
+                assert.match(branchSaved, entry.expectPattern)
+                assert.doesNotMatch(branchSaved, /\bv\b/)
+                assert.equal(readMap(branchSaved, inline)?.args?.[0]?.args?.[entry.argIndex]?.type, 'Number')
+                assert.equal(readMap(branchSaved, inline)?.args?.[0]?.args?.[entry.argIndex]?.value, 0.4)
+                assert.equal(unparse(program(branchSaved)), branchSaved)
+
+                for (const prob of [1, 0]) {
+                    const compiled = program([
+                        'search synth',
+                        'let v = 0.4',
+                        `maybe(${prob}) {`,
+                        '  // before return',
+                        `  return /* inline */ ${wrap(entry.expr)}`,
+                        '}',
+                        'render(o0)'
+                    ].join('\n'))
+
+                    const live = unparse(compiled)
+                    assert.match(live, /\bv\b/)
+                    assert.equal(readMap(live.replace('let v = 0.4', 'let v = 0.65'), inline)?.args?.[0]?.args?.[entry.argIndex]?.value, 0.65)
+
+                    const detached = { ...compiled, vars: [] }
+                    const saved = unparse(detached)
+                    assert.match(saved, entry.expectPattern)
+                    assert.doesNotMatch(saved, /\bv\b/)
+                    assert.equal(saved.split('// before return').length, 2)
+                    assert.equal(saved.split('/* inline */').length, 2)
+
+                    const reopened = program(saved)
+                    if (prob === 0) assert.deepEqual(reopened.plans[0].then, [])
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+
+                    const activeMap = readMap(saved, inline)
+                    assert.equal(activeMap?.args?.[0]?.args?.[entry.argIndex]?.type, 'Number')
+                    assert.equal(activeMap?.args?.[0]?.args?.[entry.argIndex]?.value, 0.4)
+                    assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /\bv\b/)
+                }
+            })
+        }
+    }
+
+    it('preserves partial visibility, signed zero, sibling properties, and inner comments', () => {
+        for (const [inline, wrap] of [[false, e => e], [true, e => `{ c: ${e}, other: o }`]]) {
+            const partial = program([
+                'search synth',
+                'let v = 0.4',
+                'let u = 2',
+                'let o = 0.5',
+                `return ${wrap('map(snoise(v, u), vec2(0, 1), vec2(0, 10))')}`,
+                'render(o0)'
+            ].join('\n'))
+            const partialSaved = unparse({ ...partial, vars: partial.vars.filter(x => x.name === 'u') })
+            assert.match(partialSaved, /map\(snoise\(0\.4, u\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+            assert.doesNotMatch(partialSaved, /\bv\b/)
+            if (inline) assert.match(partialSaved, /other: 0\.5/)
+            assert.deepEqual(readMap(partialSaved.replace('let u = 2', 'let u = 5'), inline)?.args?.[0]?.args?.map(a => a.value), [0.4, 5])
+
+            const partialNoSource = stripSources(partial)
+            partialNoSource.vars = partialNoSource.vars.filter(x => x.name === 'u')
+            assert.match(unparse(partialNoSource), /map\(snoise\(0\.4, u\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+
+            const negZero = program([
+                'search synth',
+                'let v = -0',
+                'let o = 0.5',
+                `return ${wrap('map(snoise(v), vec2(0, 1), vec2(0, 10))')}`,
+                'render(o0)'
+            ].join('\n'))
+            const negZeroSaved = unparse({ ...negZero, vars: [] })
+            assert.match(negZeroSaved, /map\(snoise\(-0\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+            assert.ok(Object.is(readMap(negZeroSaved, inline)?.args?.[0]?.args?.[0]?.value, -0))
+        }
+
+        const commented = program([
+            'search synth',
+            'let v = 0.4',
+            'part p {',
+            '  if (true) {',
+            '    return /* root */ { /* prop */ c: /* call */ map(/* sig */ snoise(/* x */ 1, /* y */ v), vec2(0, 1), vec2(0, 10)) /* end */ }',
+            '  }',
+            '}',
+            'use(p)',
+            'render(o0)'
+        ].join('\n'))
+        const commentSaved = unparse({ ...commented, vars: [] })
+        for (const marker of ['/* root */', '/* prop */', '/* call */', '/* sig */', '/* x */', '/* y */', '/* end */']) {
+            assert.equal(commentSaved.split(marker).length, 2, marker)
+        }
+        assert.doesNotMatch(commentSaved, /\bv\b/)
+        assert.equal(readMap(commentSaved, true)?.args?.[0]?.args?.[1]?.value, 0.4)
+        assert.equal(unparse(program(commentSaved)), commentSaved)
+    })
+
+    it('preserves local shadowing lets and shared-part consensus across live and skipped uses', () => {
+        for (const [inline, wrap] of [[false, e => e], [true, e => `{c: ${e}, other: o}`]]) {
+            const shadowed = program([
+                'search synth',
+                'let v = 0.4',
+                'let o = 0.5',
+                'maybe(1) {',
+                `  if (false) { return ${wrap('map(snoise(v), vec2(0, 1), vec2(0, 10))')} }`,
+                '  let v = 0.9',
+                `  return ${wrap('map(snoise(v), vec2(0, 1), vec2(0, 10))')}`,
+                '}',
+                'render(o0)'
+            ].join('\n'))
+            const shadowSaved = unparse({ ...shadowed, vars: [] })
+            assert.match(shadowSaved, /snoise\(0\.4\)/)
+            assert.match(shadowSaved, /let v = 0\.9[\s\S]*snoise\(v\)/)
+            assert.equal(unparse(program(shadowSaved)), shadowSaved)
+
+            // Partial argument agreement across skipped and live part uses
+            const partialShared = program([
+                'search synth',
+                'let a = 0.4',
+                'let b = 2',
+                'let o = 0.5',
+                `part p { if (true) { return ${wrap('map(snoise(a, b), vec2(0, 1), vec2(0, 10))')} } }`,
+                'maybe(0) { use(p, _id: "skipped") }',
+                'let b = 5',
+                'use(p, _id: "live")',
+                'render(o0)'
+            ].join('\n'))
+            const partialSharedSaved = unparse({ ...partialShared, vars: [] })
+            assert.match(partialSharedSaved, /map\(snoise\(0\.4, b\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+            assert.doesNotMatch(partialSharedSaved, /\ba\b/)
+
+            // Matching consensus across skipped and live part uses
+            const matchingShared = program([
+                'search synth',
+                'let v = 0.4',
+                'let o = 0.5',
+                `part p { if (true) { return ${wrap('map(snoise(1, v), vec2(0, 1), vec2(0, 10))')} } }`,
+                'maybe(0) { use(p, _id: "skipped") }',
+                'use(p, _id: "live")',
+                'render(o0)'
+            ].join('\n'))
+            const matchSaved = unparse({ ...matchingShared, vars: [] })
+            assert.match(matchSaved, /map\(snoise\(1, 0\.4\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+            assert.doesNotMatch(matchSaved, /\bv\b/)
+            assert.equal(unparse(program(matchSaved)), matchSaved)
+
+            // Signed-zero disagreement refuses detachment
+            const zeroConflict = program([
+                'search synth',
+                'let v = 0',
+                'let o = 0.5',
+                `part p { if (true) { return ${wrap('map(snoise(v), vec2(0, 1), vec2(0, 10))')} } }`,
+                'maybe(0) { use(p, _id: "skipped") }',
+                'let v = -0',
+                'use(p, _id: "live")',
+                'render(o0)'
+            ].join('\n'))
+            assert.match(unparse({ ...zeroConflict, vars: [] }), /map\(snoise\(v\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+
+            // Finite vs non-finite disagreement refuses detachment
+            const nonFiniteConflict = program([
+                'search synth',
+                'let v = 0.4',
+                'let o = 0.5',
+                `part p { if (true) { return ${wrap('map(snoise(v), vec2(0, 1), vec2(0, 10))')} } }`,
+                'maybe(0) { use(p, _id: "skipped") }',
+                'let v = 1 / 0',
+                'use(p, _id: "live")',
+                'render(o0)'
+            ].join('\n'))
+            assert.match(unparse({ ...nonFiniteConflict, vars: [] }), /map\(snoise\(v\), vec2\(0, 1\), vec2\(0, 10\)\)/)
+        }
+    })
+
+    it('excludes named/malformed/deeper calls, other signal owners, map ranges, non-3-arg/named map, nested objects, and aliases', () => {
+        const excluded = [
+            ['named snoise direct', 'let v = 0.4\nreturn map(snoise(x: v), vec2(0, 1), vec2(0, 10))', /snoise\(x: v\)/],
+            ['named snoise inline', 'let v = 0.4\nreturn { c: map(snoise(1, y: v), vec2(0, 1), vec2(0, 10)) }', /y: v/],
+            ['malformed 5-arg snoise direct', 'let v = 0.4\nreturn map(snoise(1, 2, 3, 4, v), vec2(0, 1), vec2(0, 10))', /snoise\(1, 2, 3, 4, v\)/],
+            ['malformed 5-arg snoise inline', 'let v = 0.4\nreturn { c: map(snoise(1, 2, 3, 4, v), vec2(0, 1), vec2(0, 10)) }', /snoise\(1, 2, 3, 4, v\)/],
+            ['deeper math in snoise direct', 'let v = 0.4\nreturn map(snoise(sin(v)), vec2(0, 1), vec2(0, 10))', /snoise\(sin\(v\)\)/],
+            ['deeper math in snoise inline', 'let v = 0.4\nreturn { c: map(snoise(sin(v)), vec2(0, 1), vec2(0, 10)) }', /snoise\(sin\(v\)\)/],
+            ['deeper snoise in snoise', 'let v = 0.4\nreturn map(snoise(snoise(v)), vec2(0, 1), vec2(0, 10))', /snoise\(snoise\(v\)\)/],
+            ['deeper snoise in math in map', 'let v = 0.4\nreturn map(sin(snoise(v)), vec2(0, 1), vec2(0, 10))', /sin\(snoise\(v\)\)/],
+            ['snoise inside vec2', 'let v = 0.4\nreturn vec2(snoise(v), 1)', /snoise\(v\)/],
+            ['snoise inside rgb', 'let v = 0.4\nreturn rgb(snoise(v), 0.2, 0.3)', /snoise\(v\)/],
+            ['snoise inside math', 'let v = 0.4\nreturn sin(snoise(v))', /snoise\(v\)/],
+            ['snoise inside map from range', 'let v = 0.4\nreturn map(0.5, vec2(snoise(v), 1), vec2(0, 1))', /snoise\(v\)/],
+            ['snoise inside map to range', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(v))) }', /snoise\(v\)/],
+            ['2-arg map direct', 'let v = 0.4\nreturn map(snoise(v), vec2(0, 1))', /snoise\(v\)/],
+            ['4-arg map inline', 'let v = 0.4\nreturn { c: map(snoise(v), vec2(0, 1), vec2(0, 10), true) }', /snoise\(v\)/],
+            ['named map direct', 'let v = 0.4\nreturn map(x: snoise(v), from: vec2(0, 1), to: vec2(0, 10))', /x: snoise\(v\)/],
+            ['mixed map kwargs inline', 'let v = 0.4\nreturn { c: map(snoise(v), vec2(0, 1), vec2(0, 10), clamp: true) }', /snoise\(v\)/],
+            ['nested object map snoise', 'let v = 0.4\nreturn { outer: { c: map(snoise(v), vec2(0, 1), vec2(0, 10)) } }', /snoise\(v\)/],
+            ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { c: map(snoise(v), vec2(0, 1), vec2(0, 10)) } } }', /snoise\(v\)/],
+            ['automation inside snoise', 'let m = midi(channel: 3)\nreturn map(snoise(m), vec2(0, 1), vec2(0, 10))', /snoise\(m\)/],
+            ['let-bound snoise alias direct', 'let v = 0.4\nlet s = snoise(v)\nreturn map(s, vec2(0, 1), vec2(0, 10))', /map\(s,/],
+            ['let-bound snoise alias inline', 'let v = 0.4\nlet s = snoise(v)\nreturn { c: map(s, vec2(0, 1), vec2(0, 10)) }', /map\(s,/],
+            ['non-finite Infinity direct', 'let v = 1 / 0\nreturn map(snoise(v), vec2(0, 1), vec2(0, 10))', /snoise\(v\)/],
+            ['non-finite NaN inline', 'let v = 0 / 0\nreturn { c: map(snoise(v), vec2(0, 1), vec2(0, 10)) }', /snoise\(v\)/]
+        ]
+
+        for (const [label, body, pattern] of excluded) {
+            const compiled = program(`search synth\n${body}\nrender(o0)`)
+            const saved = unparse({ ...compiled, vars: [] })
+            assert.match(saved, pattern, `expected exclusion for ${label}, got:\n${saved}`)
+        }
+    })
+})

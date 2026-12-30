@@ -2232,7 +2232,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                                 && isReturnMathCall(arg, count, MATH_ARITY))
                             || (ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
                             || (ownProp(node, 'name') === 'map' && j === 0 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
-                                && isReturnMathCall(arg, count, MATH_ARITY))
+                                && isNumericReturnSignal(arg, count, SIGNAL_PARAMETERS, MATH_ARITY))
                             || ((isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
                                 || isReturnColorCall(node, nodeArgs.length))
                                 && isReturnMathCall(arg, count, MATH_ARITY)))) {
@@ -2363,7 +2363,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     if (allowInputRef && x === null) {
         args[0] = null
     } else if (allowInputRef && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
-        && isReturnMathCall(x, safeArrayLength(ownProp(x, 'args')), MATH_ARITY)) {
+        && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
         args[0] = { type: 'Call', name: x.name, args: inlineReturnArguments(x, null, false) }
     } else {
         const value = ownProp(x, 'value')
@@ -2440,7 +2440,10 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         }
         if ((nestedMath || (mapInputMath && i === 0)) && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')) {
             const innerCount = safeArrayLength(arg.args)
-            if (isReturnMathCall(arg, innerCount, MATH_ARITY) && (!prior || Array.isArray(priorVal))) {
+            const innerAllowed = mapInputMath && i === 0
+                ? isNumericReturnSignal(arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
+                : isReturnMathCall(arg, innerCount, MATH_ARITY)
+            if (innerAllowed && (!prior || Array.isArray(priorVal))) {
                 appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, false))
                 continue
             }

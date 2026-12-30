@@ -4902,7 +4902,7 @@ export function validate(ast, options = {}) {
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
                                 && (hasMapRangeReference(field.args)
                                     || (field.args[0]?.type === 'Call'
-                                        && isReturnMathCall(field.args[0], safeArrayLength(field.args[0].args), MATH_ARITY)
+                                        && isNumericReturnSignal(field.args[0], safeArrayLength(field.args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
                                         && someOwnArray(field.args[0].args, inner => inner?.type === 'Ident'))))
                     }
                     if (field?.type === 'Audio' || field?.type === 'Oscillator' || field?.type === 'Midi') {
@@ -4972,7 +4972,7 @@ export function validate(ast, options = {}) {
                     || (!stmt.value.kwargs && safeArrayLength(stmt.value.args) === 3
                         && ((stmt.value.args[0]?.type === 'Number' && hasMapRangeReference(stmt.value.args))
                             || (stmt.value.args[0]?.type === 'Call'
-                                && isReturnMathCall(stmt.value.args[0], safeArrayLength(stmt.value.args[0].args), MATH_ARITY)
+                                && isNumericReturnSignal(stmt.value.args[0], safeArrayLength(stmt.value.args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
                                 && someOwnArray(stmt.value.args[0].args, inner => inner?.type === 'Ident')))))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
