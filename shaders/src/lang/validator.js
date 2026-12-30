@@ -4922,7 +4922,9 @@ export function validate(ast, options = {}) {
                     || ownProp(stmt.value.kwargs, 'b')?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && isReturnMapInput(stmt.value, safeArrayLength(stmt.value?.args), SIGNAL_PARAMETERS.map)
-                && Object.hasOwn(stmt.value.args, 0) && stmt.value.args[0]?.type === 'Ident') {
+                && Object.hasOwn(stmt.value.args, 0) && (stmt.value.args[0]?.type === 'Ident'
+                    || (stmt.value.args[0]?.type === 'Number' && !stmt.value.kwargs && safeArrayLength(stmt.value.args) === 3
+                        && someOwnArray(stmt.value.args, arg => arg?.type === 'Ident')))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const args = stmt.value.args

@@ -2303,7 +2303,7 @@ function resolvedReturnColorMix(resolved, inline = false) {
     return { type: 'Call', name: 'colorMix', args }
 }
 
-function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null) {
+function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, allowRangeRefs = false) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
@@ -2318,7 +2318,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null) 
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     for (let i = 1; i < args.length; i++) {
-        if (ownProp(args[i], '_varRef')) return null
+        if (!allowRangeRefs && ownProp(args[i], '_varRef')) return null
         const range = resolvedReturnVector(args[i])
         if (range?.name !== 'vec2') return null
         for (let j = 0; j < range.args.length; j++) {
@@ -2354,16 +2354,22 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         && safeArrayLength(args) === count
     const components = []
     const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
+    const mapped = sameCall && call.name === 'map' && count === 3 && !call.kwargs
+        ? resolvedReturnMap(resolved, false, null, true) : null
     // Only detach an identifier whose value agrees across part uses.
     for (let i = 0; i < count; i++) {
-        if (call.name === 'map' && i !== 0) {
-            appendOwnArrayItem(components, undefined)
-            continue
-        }
         const arg = ownArrayItem(call.args, i)
         const component = ownArrayItem(args, i)
-        const value = numericReturnValue(arg, component, call === resolved)
         const priorVal = prior ? ownArrayItem(prior, i) : undefined
+        if (call.name === 'map' && i !== 0) {
+            const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
+            const range = mapped?.args[i]
+            const matches = range && typeof ref === 'string' && ownProp(component, '_varRef') === ref
+                && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(range)))
+            appendOwnArrayItem(components, matches ? range : undefined)
+            continue
+        }
+        const value = numericReturnValue(arg, component, call === resolved)
         if (sameCall && value !== undefined) {
             const matches = !prior || Object.is(priorVal, value)
             appendOwnArrayItem(components, matches ? value : undefined)
@@ -2538,9 +2544,15 @@ function returnExpression(source, options, resolved) {
             for (let i = 0; i < args.length; i++) {
                 const entry = ownArrayItem(components, i)
                 const arg = args[i]
-                if (entry === undefined || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+                if (entry === undefined) continue
+                const range = expression.name === 'map' && entry?.type === 'Call'
+                const ref = range && arg.type === 'Call' ? ownProp(arg, '_varRef') : arg.name ?? ownProp(arg, '_varRef')
+                if (safeSetHas(visible, ref)) continue
                 if (typeof entry === 'number') {
                     args[i] = { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
+                    changed = true
+                } else if (range) {
+                    args[i] = { ...entry, commentsBefore: commentsBefore(arg) }
                     changed = true
                 } else if (entry && entry.kind === 'automation') {
                     if (sceneFormat) {
