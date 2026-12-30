@@ -47,10 +47,14 @@ function own(record, key) {
 
 // A copy inherits history with its surface. A replacement has its own read.
 export function meanSurfaceKey(material, record) {
+  return surfaceFor(key => own(material, key), record)
+}
+
+function surfaceFor(readDefault, record) {
   const surface = own(record, 'albedoSurface')
   const previous = own(record, 'previousFrame')
   if (surface !== undefined) return surfaceBindingKey(surface, previous)
-  return surfaceBindingKey(own(material, 'albedoSurface'), previous === undefined ? own(material, 'previousFrame') : previous)
+  return surfaceBindingKey(readDefault('albedoSurface'), previous === undefined ? readDefault('previousFrame') : previous)
 }
 
 function dimension(params, key, fallback) {
@@ -97,6 +101,24 @@ function vector(value, fallback, out) {
     return out
   }
   return snapshot
+}
+
+// Instance overrides take priority. Only snapshot a shared field when a
+// copy actually needs it, including the components of vector defaults.
+function materialReader(material) {
+  const defaults = Object.create(null)
+  return (key, fallback) => {
+    if (!Object.hasOwn(defaults, key)) {
+      const value = own(material, key)
+      defaults[key] = fallback ? vector(value, fallback) : value
+    }
+    return defaults[key]
+  }
+}
+
+function instanceVector(record, key, fallback, readDefault, out) {
+  const value = own(record, key)
+  return value == null ? readDefault(key, fallback) : vector(value, fallback, out)
 }
 
 /** Whether meshes of a type can be area lights. */
@@ -285,28 +307,45 @@ export class EmitterSet {
   collect(meshNodes, materials, origin) {
     this.clear()
     const nodeCount = Array.isArray(meshNodes) ? meshNodes.length : 0
+    if (!Number.isInteger(nodeCount) || nodeCount < 0 || nodeCount > 0xFFFFFFFF) return this
+    const readers = new Map()
     let originSnap = null
     const readOrigin = () => (originSnap ??= [origin[0], origin[1], origin[2]])
     for (let i = 0; i < nodeCount && !this.overflow; i++) {
       const node = own(meshNodes, i)
       if (!node) continue
-      const material = own(materials, node.materialId)
-      if (!material || typeof material !== 'object') continue
+      const id = node.materialId
+      const materialId = typeof id === 'number' ? String(id) : id
+      if (!readers.has(materialId)) {
+        const material = own(materials, materialId)
+        readers.set(materialId, material && typeof material === 'object' ? materialReader(material) : null)
+      }
+      const readDefault = readers.get(materialId)
+      if (!readDefault) continue
       const instances = node.instances
       if (!Array.isArray(instances)) {
-        const emission = this._emission(material, null)
+        const emission = this._emission(readDefault, null)
         if (emission !== null && this._shapeOf(node)) {
-          this._add(node, -1, 0, node.getWorldMatrix(), material, null, readOrigin(), emission)
+          this._add(node, -1, 0, node.getWorldMatrix(), readDefault, null, readOrigin(), emission)
         }
         continue
       }
       const instanceCount = instances.length
+      if (!Number.isInteger(instanceCount) || instanceCount < 1 || instanceCount > 0xFFFFFFFF) continue
+      const nodeId = node.id
+      let shape
+      let world
       for (let k = 0; k < instanceCount && !this.overflow; k++) {
-        const record = instanceRecordAt(instances, k, node.id)
-        const emission = this._emission(material, record)
-        if (emission === null || !this._shapeOf(node)) continue
-        composeWorldMatrix(this._world, node.getWorldMatrix(), record, node.id, record.indexPath ?? [k])
-        this._add(node, k, instanceCount, this._world, material, record, readOrigin(), emission)
+        const record = instanceRecordAt(instances, k, nodeId)
+        const emission = this._emission(readDefault, record)
+        if (emission === null) continue
+        if (shape === undefined) {
+          shape = this._shapeOf(node)
+          if (shape) world = node.getWorldMatrix()
+        }
+        if (!shape) continue
+        composeWorldMatrix(this._world, world, record, nodeId, own(record, 'indexPath') ?? [k])
+        this._add(node, k, instanceCount, this._world, readDefault, record, readOrigin(), emission)
       }
     }
     return this
@@ -333,18 +372,18 @@ export class EmitterSet {
     return out
   }
 
-  _emission(material, record) {
-    const value = own(record, 'emission') ?? own(material, 'emission')
+  _emission(readDefault, record) {
+    const value = own(record, 'emission') ?? readDefault('emission')
     if (Number.isFinite(value) && value > 0 && Number.isFinite(Math.fround(value))) return value
     // Animated emitters retain their slot even when the current frame is dark.
-    return own(material, 'emissionVaries') === true ? 0 : null
+    return readDefault('emissionVaries') === true ? 0 : null
   }
 
   _shapeOf(node) {
     return !node.deform && localShape(node.meshType, node.meshParams, this._shape)
   }
 
-  _add(node, index, instanceCount, world, material, record, origin, emission) {
+  _add(node, index, instanceCount, world, readDefault, record, origin, emission) {
     if (this.count === MAX_EMITTERS) {
       this.overflow = true
       return
@@ -412,13 +451,13 @@ export class EmitterSet {
     if (form === SPHERE && !(row[0][0] > 0)) part = 0
 
     const slot = this.count
-    const color = vector(own(record, 'baseColor') ?? own(material, 'baseColor'), WHITE, this._scratch)
+    const color = instanceVector(record, 'baseColor', WHITE, readDefault, this._scratch)
     let strength = part > 0 ? emission * part : 0
     // Keep the slot dark if any channel would overflow its float texture.
     for (let k = 0; k < 3; k++) {
       if (!Number.isFinite(Math.fround(color[k] * strength))) strength = 0
     }
-    const surface = meanSurfaceKey(material, record)
+    const surface = surfaceFor(readDefault, record)
     const { data } = this
     const texel = r => (r * MAX_EMITTERS + slot) * 4
     for (let k = 0; k < 3; k++) {
@@ -428,8 +467,8 @@ export class EmitterSet {
       for (let r = 0; r < 3; r++) data[texel(r + 2) + k] = row[r][k]
     }
     const column = !surface ? -1 : this._columnOf(surface,
-      vector(own(record, 'uvScale') ?? own(material, 'uvScale'), UV_ONE),
-      vector(own(record, 'uvOffset') ?? own(material, 'uvOffset'), UV_ZERO))
+      instanceVector(record, 'uvScale', UV_ONE, readDefault),
+      instanceVector(record, 'uvOffset', UV_ZERO, readDefault))
     data[texel(0) + 3] = form + TEXTURED * (column + 1)
     data[texel(1) + 3] = form === SPHERE ? row[0][0] : 0
     this.owners[slot].node = node
@@ -453,8 +492,8 @@ export class EmitterSet {
     }
     const entry = this.textures[this.textureCount]
     entry.surface = surface
-    entry.uvScale = uvScale
-    entry.uvOffset = uvOffset
+    entry.uvScale = uvScale === UV_ONE ? UV_ONE : [uvScale[0], uvScale[1]]
+    entry.uvOffset = uvOffset === UV_ZERO ? UV_ZERO : [uvOffset[0], uvOffset[1]]
     return this.textureCount++
   }
 

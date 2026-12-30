@@ -62,26 +62,42 @@ function snapshotNodes(ir) {
     return snapshot
 }
 
-function meshCopies(nodes, ancestry, index, scopes = null) {
+// Sibling meshes can share a scope. Read its fields only when needed and
+// discard them after the count so the next evaluation sees new values.
+function scopeReader() {
+    const fields = new WeakMap()
+    return (node, key) => {
+        let snapshot = fields.get(node)
+        if (!snapshot) {
+            snapshot = Object.create(null)
+            fields.set(node, snapshot)
+        }
+        if (!Object.hasOwn(snapshot, key)) snapshot[key] = ownOption(node, key)
+        return snapshot[key]
+    }
+}
+
+function meshCopies(nodes, ancestry, index, read, scopes = null) {
     let copies = 1
     for (const i of ancestry(index)) {
-        const scope = Object.hasOwn(nodes, i) ? nodes[i] : undefined
-        const type = ownOption(scope, 'type')
+        if (!Object.hasOwn(nodes, i)) continue
+        const scope = nodes[i]
+        const type = read(scope, 'type')
         if (!isInstanceContainer(type)) continue
-        const size = ownOption(scope, type === 'replicate' || type === 'echo' ? 'copies' : 'count')
+        const size = read(scope, type === 'replicate' || type === 'echo' ? 'copies' : 'count')
         if (!Number.isSafeInteger(size) || size < 1) {
             throw new RangeError('Scene copies must be a positive safe integer')
         }
         copies *= size
         if (copies > MAX_INSTANCES_PER_SCENE) throw new RangeError('Scene copies exceed the instance limit')
-        scopes?.push({ size, binder: type === 'iterate' ? ownOption(scope, 'binder') : null })
+        scopes?.push({ size, binder: type === 'iterate' ? read(scope, 'binder') : null })
     }
     return copies
 }
 
 // An edge mesh has no filled volume or solid emitting face.
-function countsMesh(node, counts) {
-    return ownOption(node, 'type') === 'mesh' && !ownOption(node, 'deform') &&
+function countsMesh(node, counts, read) {
+    return read(node, 'type') === 'mesh' && !ownOption(node, 'deform') &&
         ownOption(ownOption(node, 'meshParams'), 'wireframe') === undefined && counts(ownOption(node, 'meshType'))
 }
 
@@ -96,18 +112,24 @@ export function countGlowing(ir, counts) {
     const ancestry = sceneAncestry(nodes, 'countGlowing')
     const rawMaterials = ownOption(ir, 'materials')
     const materials = rawMaterials && typeof rawMaterials === 'object' ? rawMaterials : null
+    const emissions = new Map()
+    const read = scopeReader()
     let total = 0
     for (let index = 0; index < nodes.length; index++) {
         if (!Object.hasOwn(nodes, index)) continue
         const node = nodes[index]
-        if (!countsMesh(node, counts)) continue
+        if (!countsMesh(node, counts, read)) continue
         const id = ownOption(node, 'material')
         const validId = typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
-        if (!materials || !validId || !Object.hasOwn(materials, id)) continue
-        const emission = ownOption(materials[id], 'emission')
+        if (!materials || !validId) continue
+        const key = String(id)
+        if (!emissions.has(key)) {
+            emissions.set(key, Object.hasOwn(materials, key) ? ownOption(materials[key], 'emission') : undefined)
+        }
+        const emission = emissions.get(key)
         if (!emission) continue
         const scopes = []
-        const copies = meshCopies(nodes, ancestry, index, scopes)
+        const copies = meshCopies(nodes, ancestry, index, read, scopes)
         if (!hasBinderSignal(emission)) {
             total += copies
             continue
@@ -139,12 +161,13 @@ export function countGlowing(ir, counts) {
 export function countCopies(ir, counts) {
     const nodes = snapshotNodes(ir)
     const ancestry = sceneAncestry(nodes, 'countCopies')
+    const read = scopeReader()
     let total = 0
     for (let index = 0; index < nodes.length; index++) {
         if (!Object.hasOwn(nodes, index)) continue
         const node = nodes[index]
-        if (!countsMesh(node, counts)) continue
-        total += meshCopies(nodes, ancestry, index)
+        if (!countsMesh(node, counts, read)) continue
+        total += meshCopies(nodes, ancestry, index, read)
     }
     return total
 }
