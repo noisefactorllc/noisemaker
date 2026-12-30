@@ -1758,11 +1758,12 @@ function callHasLetAstExpression(call, snapped) {
     return false
 }
 
-function formatLetBinding(expr, options) {
+function formatLetBinding(expr, options, indent = '', formatPlain) {
     const snapped = new WeakMap()
     if (hasSceneComments(expr, new Set(), snapped)) {
-        return formatSceneAst(expr, '', ownProp(options, 'searchNamespaces'), new Set(), snapped)
+        return formatSceneAst(expr, indent, ownProp(options, 'searchNamespaces'), new Set(), snapped)
     }
+    if (formatPlain) return formatPlain(expr)
     const exprType = ownProp(expr, 'type')
     const calls = exprType === 'Chain' ? getSnappedArray(expr, 'chain', snapped) : [expr]
     const hasExpression = arraySome(calls, call => callHasLetAstExpression(call, snapped))
@@ -2210,7 +2211,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
             return text
         }
         case 'VarAssign':
-            return `${comments}${indent}let ${node.name} = ${expr(node.expr)}`
+            return `${comments}${indent}let ${node.name} = ${formatLetBinding(node.expr, options, indent, expr)}`
         case 'Break':
             return `${comments}${indent}break`
         case 'Continue':
