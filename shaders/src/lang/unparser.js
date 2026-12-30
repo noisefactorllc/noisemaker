@@ -2132,6 +2132,30 @@ const AUTOMATION_NUMERIC_CONTROL_FIELDS = Object.freeze({
     Midi: Object.freeze(['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members'])
 })
 
+const AUTOMATION_ENUM_CONTROL_FIELDS = Object.freeze({
+    Audio: Object.freeze({ band: audioBandNames }),
+    Oscillator: Object.freeze({ oscType: oscKindNames }),
+    Midi: Object.freeze({ mode: midiModeNames, zone: ['lower', 'upper'] })
+})
+
+function resolvedAutomationEnumNode(resField, names, srcField) {
+    const resType = ownProp(resField, 'type')
+    if (resType === 'Number') {
+        const name = indexedName(names, ownProp(resField, 'value'), null)
+        return typeof name === 'string' ? { type: 'Ident', name, commentsBefore: commentsBefore(srcField) } : null
+    }
+    if (resType === 'Member') {
+        const path = denseArray(ownProp(resField, 'path'))
+        return path.length > 0 ? { type: 'Member', path, commentsBefore: commentsBefore(srcField) } : null
+    }
+    if (resType === 'Ident') {
+        const name = ownProp(resField, 'name')
+        return typeof name === 'string' && name.length > 0
+            ? { type: 'Ident', name, commentsBefore: commentsBefore(srcField) } : null
+    }
+    return null
+}
+
 function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource) {
     const resolvedType = ownProp(resolved, 'type')
     if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
@@ -2153,6 +2177,25 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
         if (!detached) continue
         if (next === expression) next = { ...expression }
         next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+    }
+    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[resolvedType]
+    const enumFields = Object.keys(enumSpecs)
+    for (let i = 0; i < enumFields.length; i++) {
+        const field = enumFields[i]
+        const srcField = ownProp(expression, field)
+        const resField = ownProp(resolved, field)
+        if (!resField) continue
+        const detached = hasSource
+            ? (ownProp(srcField, 'type') === 'Ident'
+                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
+                && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
+            : (typeof ownProp(srcField, '_varRef') === 'string'
+                && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
+        if (!detached) continue
+        const replacement = resolvedAutomationEnumNode(resField, enumSpecs[field], srcField)
+        if (!replacement) continue
+        if (next === expression) next = { ...expression }
+        next[field] = replacement
     }
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
 }
