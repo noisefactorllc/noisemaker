@@ -44,6 +44,24 @@ test('transform binding restores every write when dirty callbacks throw during e
     assert.equal(calls, 2)
 })
 
+test('resolveTile rejects coordinates removed by earlier component getters', () => {
+    const sparse = new Array(2)
+    Object.defineProperty(sparse, 0, { get() { throw new Error('read incomplete pair') } })
+    assert.equal(resolveTile({ offset: sparse, fullResolution: [128, 128] }, 32, 32), null)
+    for (const [key, index] of [['offset', 1], ['fullResolution', 0], ['fullResolution', 1]]) {
+        const region = { offset: [1, 1], fullResolution: [128, 128] }
+        const pair = region[key]
+        Object.setPrototypeOf(pair, { [index]: pair[index] })
+        Object.defineProperty(region.offset, 0, {
+            get() {
+                delete pair[index]
+                return 1
+            },
+        })
+        assert.equal(resolveTile(region, 32, 32), null)
+    }
+})
+
 test('ViewContext ignores prototype tile regions/options and does not mutate inherited global arrays', () => {
     const inheritedRegion = Object.create({
         offset: [512, 512],

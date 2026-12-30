@@ -58,10 +58,10 @@ export function resolveTile(region, width, height) {
     const fullResolution = Object.hasOwn(region, 'fullResolution') ? region.fullResolution : null
     if (!Array.isArray(offset) || offset.length !== 2 || !Object.hasOwn(offset, 0) || !Object.hasOwn(offset, 1)) return null
     if (!Array.isArray(fullResolution) || fullResolution.length !== 2 || !Object.hasOwn(fullResolution, 0) || !Object.hasOwn(fullResolution, 1)) return null
-    const x = offset[0]
-    const y = offset[1]
-    const fullWidth = fullResolution[0]
-    const fullHeight = fullResolution[1]
+    const x = Object.hasOwn(offset, 0) ? offset[0] : undefined
+    const y = Object.hasOwn(offset, 1) ? offset[1] : undefined
+    const fullWidth = Object.hasOwn(fullResolution, 0) ? fullResolution[0] : undefined
+    const fullHeight = Object.hasOwn(fullResolution, 1) ? fullResolution[1] : undefined
     for (const value of [x, y, width, height, fullWidth, fullHeight]) {
         if (typeof value !== 'number' || !Number.isFinite(value)) return null
     }

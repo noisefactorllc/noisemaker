@@ -72,9 +72,8 @@ function formatValue(value) {
 function formatProviderError(error) {
     let raw = error
     try {
-        if (error !== null && error !== undefined && error.message !== undefined) {
-            raw = error.message
-        }
+        const message = error?.message
+        if (message !== undefined) raw = message
     } catch {
         raw = error
     }
@@ -167,11 +166,12 @@ export function instantiatePortableEffect(packageData, options = {}) {
     if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
         throw refuse([{ code: 'not-an-object', path: '', message: 'a package definition is an object' }])
     }
-    const namespace = ownProp(definition, 'namespace') ?? 'user'
+    const declaredNamespace = ownProp(definition, 'namespace')
+    const namespace = declaredNamespace ?? 'user'
     if (namespace !== 'user' && registrationContext !== CATALOG_CONTEXT) {
         throw refuse([{ code: 'reserved-namespace', path: 'namespace', message: `namespace ${formatValue(namespace)} is the engine's; a package registers in user` }])
     }
-    const composed = composeCapabilities(definition, { capabilities, host, recordEmptyUse: true })
+    const composed = composeCapabilities(definition, { capabilities, host, recordEmptyUse: true, declaredNamespace })
     const config = { ...composed.fields, shaders, ...composed.hooks }
     let effect
     try {
@@ -204,7 +204,8 @@ export function composeCatalogCapabilities(definition) {
     return { fields, hooks, methods, attach }
 }
 
-function composeCapabilities(definition, { capabilities, host, recordEmptyUse }) {
+function composeCapabilities(definition, options) {
+    const { capabilities, host, recordEmptyUse } = options
     const { resolved, diagnostics } = resolvePortableCapabilities(definition, capabilities)
     if (diagnostics.length > 0) throw refuse(diagnostics)
 
@@ -273,7 +274,15 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     let use
     let hasProgramCamera = false
     try {
-        fields = { ...definition }
+        // Keep the package namespace checked before provider creation. Copy
+        // the other enumerable fields here so a failed read still aborts creation.
+        fields = {}
+        for (const key of Reflect.ownKeys(definition)) {
+            if (!Object.getOwnPropertyDescriptor(definition, key)?.enumerable) continue
+            const value = key === 'namespace' && Object.hasOwn(options, 'declaredNamespace')
+                ? options.declaredNamespace : definition[key]
+            Object.defineProperty(fields, key, { value, enumerable: true, writable: true, configurable: true })
+        }
         delete fields.capabilities
         delete fields.includes
         delete fields.pointAttributeLayout

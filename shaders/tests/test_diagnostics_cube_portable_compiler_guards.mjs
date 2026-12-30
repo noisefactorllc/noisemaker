@@ -155,6 +155,39 @@ test('cubeCamera directionToFaceUV rejects plain array-like objects, DataView, a
     assert.equal(directionToFaceUV(new Float32Array([0, 1, 0])).face, 2)
 })
 
+test('instantiatePortableEffect uses the namespace it validated for the effect', () => {
+    let reads = 0
+    const definition = {
+        name: 'stableNamespace',
+        get namespace() { return ++reads === 1 ? 'user' : 'other' },
+        passes: [],
+    }
+    const effect = instantiatePortableEffect({ definition })
+    assert.equal(effect.namespace, 'user')
+    assert.equal(reads, 1)
+})
+
+test('instantiatePortableEffect keeps the first provider failure message', () => {
+    const capabilities = createCapabilityRegistry()
+    const descriptor = { id: 'test/failure-message', version: 1, methods: [] }
+    let reads = 0
+    capabilities.register({
+        id: descriptor.id, version: 1, descriptor,
+        create() {
+            throw Object.defineProperty(new Error(), 'message', {
+                get() { return ++reads === 1 ? 'first problem' : 'changed' },
+            })
+        },
+    })
+    const definition = {
+        name: 'failureMessage',
+        capabilities: [{ id: descriptor.id, version: 1 }],
+        passes: [],
+    }
+    assert.throws(() => instantiatePortableEffect({ definition }, { capabilities }), /first problem/)
+    assert.equal(reads, 1)
+})
+
 test('instantiatePortableEffect accepts class-instance prototype lifecycle hooks, requires own methods container, and rejects array onUpdate return', async () => {
     const baseDef = (capId) => ({
         name: 'probeOwnLifecycle',
