@@ -692,3 +692,66 @@ test('gaussian source package helpers require own properties on preloaded packag
     })
     resource.dispose()
 })
+
+test('PLY vertex counts reject non-integer array lengths before allocation or coercion', async () => {
+    const vertex = makeValidRawVertex()
+    const { points } = generateProceduralGaussians({ count: 1 })
+    for (const length of ['1', 0.5, -1, NaN, 2 ** 32, { valueOf() { throw new Error('coercion') } }]) {
+        const handler = { get: (target, key) => key === 'length' ? length : target[key] }
+        expectPlyError(() => encodeGaussianPly(new Proxy([vertex], handler)), 'invalid-vertex-count')
+        await expectPlyReject(() => createGaussianPointResource({}, new Proxy(points, handler)), 'invalid-vertex-count')
+    }
+})
+
+test('PLY property order and procedural parameters read iterable methods once with their receiver', () => {
+    function once(values) {
+        let reads = 0
+        return {
+            values,
+            get [Symbol.iterator]() {
+                assert.equal(++reads, 1)
+                return function () { return this.values[Symbol.iterator]() }
+            },
+        }
+    }
+    const vertex = makeValidRawVertex()
+    const reversed = Object.keys(vertex).reverse()
+    assert.deepEqual(encodeGaussianPly([vertex], { propertyOrder: once(reversed) }),
+        encodeGaussianPly([vertex], { propertyOrder: reversed }))
+    assert.deepEqual(generateProceduralGaussians({ center: once([1, 2, 3]) }).operatorParams.center, [1, 2, 3])
+})
+
+test('Gaussian procedural vectors read typed components without consulting shadow iterators', () => {
+    const center = new Float32Array([1, 2, 3])
+    Object.defineProperty(center, Symbol.iterator, { get() { throw new Error('shadow iterator') } })
+    assert.deepEqual(generateProceduralGaussians({ center }).operatorParams.center, [1, 2, 3])
+    const detached = new Float32Array([1, 2, 3])
+    structuredClone(detached.buffer, { transfer: [detached.buffer] })
+    const buffer = new ArrayBuffer(12, { maxByteLength: 12 })
+    const shrunk = new Float32Array(buffer, 0, 3)
+    buffer.resize(4)
+    for (const view of [new DataView(new ArrayBuffer(12)), detached, shrunk, new Float32Array(2)]) {
+        Object.defineProperty(view, Symbol.iterator, { value: () => [1, 2, 3].values() })
+        assert.throws(() => generateProceduralGaussians({ center: view }), /center must be 3 finite numbers/)
+    }
+})
+
+test('PLY property order rejects a view with a spoofed iterator and closes oversized iterables', () => {
+    const vertex = makeValidRawVertex()
+    const names = Object.keys(vertex)
+    const view = new DataView(new ArrayBuffer(1))
+    view[Symbol.iterator] = () => names.values()
+    expectPlyError(() => encodeGaussianPly([vertex], { propertyOrder: view }), 'invalid-property-order')
+    let closed = false
+    function* oversized() {
+        try {
+            yield* names
+            yield 'extra'
+            assert.fail('read past the first extra property')
+        } finally {
+            closed = true
+        }
+    }
+    expectPlyError(() => encodeGaussianPly([vertex], { propertyOrder: oversized() }), 'invalid-property-order')
+    assert.equal(closed, true)
+})

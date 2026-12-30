@@ -102,12 +102,22 @@ function clonePlainJsonObject(value, label) {
     return parsed
 }
 
+// Snapshot the method once while retaining the iterator's receiver and close behavior.
+function optionIterable(value) {
+    if (!value || typeof value === 'string' || ArrayBuffer.isView(value)) return null
+    const method = value[Symbol.iterator]
+    if (typeof method !== 'function') return null
+    return { [Symbol.iterator]() { return Reflect.apply(method, value, []) } }
+}
+
 function readFiniteVectorOption(opts, label, defaults) {
     const value = ownProp(opts, label)
     if (value === undefined) return [...defaults]
     const arr = []
-    if (Array.isArray(value)) {
-        if (value.length !== defaults.length) {
+    const isArray = Array.isArray(value)
+    if (isArray || ArrayBuffer.isView(value)) {
+        const view = isArray ? null : inspectNumericTypedArray(value)
+        if (isArray ? value.length !== defaults.length : !view.valid || view.length !== defaults.length) {
             throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
         }
         for (let i = 0; i < defaults.length; i++) {
@@ -122,10 +132,11 @@ function readFiniteVectorOption(opts, label, defaults) {
         }
         return arr
     }
-    if (typeof value === 'string' || !value || typeof value[Symbol.iterator] !== 'function') {
+    const iterable = optionIterable(value)
+    if (!iterable) {
         throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
     }
-    for (const item of value) {
+    for (const item of iterable) {
         if (arr.length >= defaults.length) {
             throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
         }
@@ -629,6 +640,11 @@ export function decodeGaussianPly(input, options = {}) {
     }
 }
 
+function vertexArrayLength(vertices) {
+    const count = Array.isArray(vertices) ? vertices.length : 0
+    return Number.isInteger(count) && count > 0 && count <= 0xFFFFFFFF ? count : 0
+}
+
 /**
  * Serialize raw DC-only Gaussian vertex records into a
  * `binary_little_endian 1.0` PLY byte array.
@@ -639,7 +655,7 @@ export function decodeGaussianPly(input, options = {}) {
  * @returns {Uint8Array}
  */
 export function encodeGaussianPly(rawVertices, options = {}) {
-    const vertexCount = Array.isArray(rawVertices) ? rawVertices.length : 0
+    const vertexCount = vertexArrayLength(rawVertices)
     if (vertexCount === 0) {
         throw new GaussianPlyError('invalid-vertex-count', 'encodeGaussianPly requires a non-empty array of vertices')
     }
@@ -659,14 +675,11 @@ export function encodeGaussianPly(rawVertices, options = {}) {
                 order.push(rawOrder[i])
             }
         } else {
-            if (
-                typeof rawOrder === 'string' ||
-                !rawOrder ||
-                typeof rawOrder[Symbol.iterator] !== 'function'
-            ) {
+            const iterable = optionIterable(rawOrder)
+            if (!iterable) {
                 throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
             }
-            for (const name of rawOrder) {
+            for (const name of iterable) {
                 if (order.length >= GAUSSIAN_PLY_PROPERTIES.length) {
                     throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
                 }
@@ -914,7 +927,7 @@ function validateCustomSlotEntries(entries, attributes) {
  * points (from `generateProceduralGaussians` or `decodeGaussianPly`).
  */
 export async function createGaussianPointResource(backend, points, options = {}) {
-    const count = Array.isArray(points) ? points.length : 0
+    const count = vertexArrayLength(points)
     if (count === 0) {
         throw new GaussianPlyError('invalid-vertex-count', 'createGaussianPointResource requires at least one point')
     }
