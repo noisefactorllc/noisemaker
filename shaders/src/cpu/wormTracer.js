@@ -222,6 +222,18 @@ export async function traceWorms(ctx, opts) {
     if (iterations > MAX_WORM_ITERATIONS) {
         throw new RangeError(`traceWorms: worm iterations ${iterations} exceeds maximum safe limit ${MAX_WORM_ITERATIONS}`)
     }
+    const beginPath = ctx.beginPath
+    const moveTo = ctx.moveTo
+    const lineTo = ctx.lineTo
+    const stroke = ctx.stroke
+    if (
+        typeof beginPath !== 'function' ||
+        typeof moveTo !== 'function' ||
+        typeof lineTo !== 'function' ||
+        typeof stroke !== 'function'
+    ) {
+        throw new TypeError('traceWorms: ctx must provide beginPath, moveTo, lineTo, and stroke methods')
+    }
 
     // Progress is uploaded after every third worm and at the end, as it always
     // was. The event loop gets a turn at the end of each time slice instead;
@@ -307,10 +319,10 @@ export async function traceWorms(ctx, opts) {
 
             // Draw segment with alpha modulated by exposure
             ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${a * exposure})`
-            ctx.beginPath()
-            ctx.moveTo(wx, wy)
-            ctx.lineTo(newX, newY)
-            ctx.stroke()
+            beginPath.call(ctx)
+            moveTo.call(ctx, wx, wy)
+            lineTo.call(ctx, newX, newY)
+            stroke.call(ctx)
 
             wx = newX
             wy = newY
