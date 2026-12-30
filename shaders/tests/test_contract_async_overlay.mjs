@@ -53,14 +53,17 @@ describe('AI development contract tracks the async overlay and swap behaviors', 
             /the accepted\s+graph's texture records and framebuffers are parked instead of destroyed, so a\s+refusal returns those handles and their contents; a successful swap retires the\s+parked records/,
             'llms-full.txt no longer documents swapGraph parking and retirement')
         assert.match(compiler,
-            /parked\.set\(texId, \{ record, textureKey, fboKeys \}\)/,
+            /MAP_SET\.call\(parked, texId, \{ record, textureKey, fboKeys \}\)/,
             'compiler.js swapGraph no longer parks the accepted texture record')
         assert.match(compiler,
-            /const parked = backendTextures instanceof Map && previousTextureIds instanceof Set/,
+            /const hasBackendTexturesMap = isNativeMap\(backendTextures\)/,
+            'compiler.js swapGraph no longer checks the backend texture map')
+        assert.match(compiler,
+            /const parked = hasBackendTexturesMap && isNativeSet\(previousTextureIds\) && typeof origDestroyTextureFn === 'function'/,
             'compiler.js swapGraph no longer gates parking on the accepted texture set')
         // Parking replaces destruction for the accepted ids only.
         assert.match(compiler,
-            /if \(!previousTextureIds\.has\(texId\) \|\| parked\.has\(texId\)\) \{/,
+            /if \(!SET_HAS\.call\(previousTextureIds, texId\) \|\| MAP_HAS\.call\(parked, texId\)\) \{/,
             'compiler.js swapGraph no longer restricts parking to accepted ids')
     })
 
