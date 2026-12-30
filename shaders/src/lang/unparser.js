@@ -3210,16 +3210,19 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     // The let supplies what is not written where it is called.
                     if (asLetCall && !key.startsWith('_') && !SET_HAS.call(letCallKeys, key)) continue
 
-                    // Preserve live let references (including surface/vol/geo bindings)
-                    // before falling back to resolved resource names.
+                    // Preserve live let references (including direct and saved-call
+                    // surface/vol/geo bindings) before falling back to resolved resource names.
                     const sourceArg = ownProp(step.sourceCall?.kwargs, key) ?? positionalSourceArg(step, key)
                     // A false literal can be omitted, but a named flag can change on reopen.
                     if (key === '_skip' && value !== true && !(value === false && !asLetCall && sourceArg?.type === 'Ident')) continue
+                    const sourceLetName = sourceArg?.type === 'Ident'
+                        ? sourceArg.name
+                        : (!asLetCall ? ownProp(step.savedArgRefs, key) : undefined)
                     if (value?.kind !== 'temp'
-                        && sourceArg?.type === 'Ident'
-                        && safeSetHas(ownProp(options, 'visibleLets'), sourceArg.name)
+                        && typeof sourceLetName === 'string'
+                        && safeSetHas(ownProp(options, 'visibleLets'), sourceLetName)
                         && ownProp(step.sourceArgValues, key) === argValueKey(value)) {
-                        call.kwargs[key] = { _varRef: sourceArg.name }
+                        call.kwargs[key] = { _varRef: sourceLetName }
                     } else if (isRecord(value) && value.kind && value.kind !== 'temp') {
                         call.kwargs[key] = value.name
                     } else {

@@ -264,6 +264,39 @@ function callToSurface(node) {
     return isPlainRecord(target) ? toSurface(target) : null
 }
 
+function storedResourceRef(type, node) {
+    if (!node || typeof node !== 'object') return null
+    if (type === 'surface') {
+        if (node.type === 'Read' && node.surface && !containsRandom(node.surface)) {
+            return toSurface(node.surface)
+        }
+        return callToSurface(node) || toSurface(node)
+    }
+    if (type === 'volume') {
+        if (node.type === 'Read3D' && node.tex3d && !node.geo && !containsRandom(node.tex3d)) {
+            const volName = node.tex3d.name
+            return /^vol[0-7]$/.test(volName) ? { kind: 'vol', name: volName } : null
+        }
+        if (node.type === 'VolRef') return { kind: 'vol', name: node.name }
+        if (node.type === 'Ident' && (node.name === 'none' || /^vol[0-7]$/.test(node.name))) {
+            return { kind: 'vol', name: node.name }
+        }
+        return null
+    }
+    if (type === 'geometry') {
+        if (node.type === 'Read3D' && node.tex3d && !node.geo && !containsRandom(node.tex3d)) {
+            const geoName = node.tex3d.name
+            return /^geo[0-7]$/.test(geoName) ? { kind: 'geo', name: geoName } : null
+        }
+        if (node.type === 'GeoRef') return { kind: 'geo', name: node.name }
+        if (node.type === 'Ident' && (node.name === 'none' || /^geo[0-7]$/.test(node.name))) {
+            return { kind: 'geo', name: node.name }
+        }
+        return null
+    }
+    return null
+}
+
 // Share the vocabulary and source positions used by S015 and the multi-scene
 // dependency analysis. A scene's inputs live in its resolved argument tree.
 function visitSceneReads(node, visit, seen = new Set()) {
@@ -4444,6 +4477,28 @@ export function validate(ast, options = {}) {
                         }
                         if (positionalMap.size > 0) {
                             Object.defineProperty(step, 'sourcePositionalParams', { __proto__: null, value: positionalMap })
+                        }
+                    }
+                    if (step.letCall) {
+                        const savedArgRefs = {}
+                        const callSiteKeys = step.letCallKeys || []
+                        for (const b of ownArrayItems(bindings)) {
+                            const def = b.def
+                            if (def.type !== 'surface' && def.type !== 'volume' && def.type !== 'geometry') continue
+                            const key = def.name
+                            if (!Object.hasOwn(args, key) || Object.hasOwn(sourceArgValues, key)) continue
+                            if (ownIndexOf(callSiteKeys, key) !== -1) continue
+                            const varRef = b.node?._varRef
+                            if (typeof varRef !== 'string' || !MAP_HAS.call(symbols, varRef)) continue
+                            const liveRef = storedResourceRef(def.type, MAP_GET.call(symbols, varRef))
+                            const compiledKey = argValueKey(args[key])
+                            if (liveRef !== null && argValueKey(liveRef) === compiledKey) {
+                                defineOwnProp(sourceArgValues, key, compiledKey)
+                                defineOwnProp(savedArgRefs, key, varRef)
+                            }
+                        }
+                        if (Object.keys(savedArgRefs).length > 0) {
+                            Object.defineProperty(step, 'savedArgRefs', { __proto__: null, value: savedArgRefs })
                         }
                     }
                     if (Object.keys(sourceArgValues).length > 0) {
