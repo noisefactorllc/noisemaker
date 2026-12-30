@@ -2596,10 +2596,13 @@ function formatSourceStatement(node, options = {}, indent = '') {
             return `${comments}${indent}break`
         case 'Continue':
             return `${comments}${indent}continue`
-        case 'Return':
-            return node.value !== undefined
-                ? `${comments}${indent}return ${formatLetBinding(node.value, options, indent, expr)}`
-                : `${comments}${indent}return`
+        case 'Return': {
+            if (node.value === undefined) return `${comments}${indent}return`
+            const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.returnValue
+            const value = fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)
+                ? fallback : node.value
+            return `${comments}${indent}return ${formatLetBinding(value, options, indent, expr)}`
+        }
         case 'ChainTail':
             return `${comments}${tail(node.chain, indent)}`
         default:
@@ -2913,11 +2916,23 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             recordArm(ownArrayItem(arms, i), ownArrayItem(branches, i))
         }
     }
+    const recordReturn = plan => {
+        const source = ownProp(plan, 'source')
+        if (source?.value?.type !== 'Ident') return
+        const resolved = ownProp(plan, 'value')
+        const type = ownProp(resolved, 'type')
+        const value = ownProp(resolved, 'value')
+        const scalar = type === 'Number' || type === 'Boolean' || type === 'String'
+        // A shared part has only one return expression for all its uses.
+        const prior = MAP_GET.call(editsByCall, source)
+        const common = !prior || (prior.returnValue && prior.returnValue.type === type && Object.is(prior.returnValue.value, value))
+        MAP_SET.call(editsByCall, source, { returnValue: scalar && common ? { type, value } : undefined })
+    }
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
         const hasChain = planChains ? MAP_HAS.call(planChains, plan) : Array.isArray(ownProp(plan, 'chain'))
         recordStep(step, stepIndex++, (!hasChain && !step.builtin) || hasStructure(ownProp(plan, 'source')))
-    }, new Set(), recordCondition)
+    }, new Set(), recordCondition, recordReturn)
 
     const getEffectDef = ownProp(options, 'getEffectDef') || null
     const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v

@@ -147,3 +147,66 @@ describe('detached scalar returns in compiled scene programs', () => {
         assert.equal(unparse(localRecompiled), localDetached)
     })
 })
+
+describe('detached scalar returns in structured scenes', () => {
+    for (const [scope, body] of [
+        ['maybe', 'maybe(1) { return /* value */ v }'],
+        ['part', 'part p { if (true) { return /* value */ v } }\nuse(p)'],
+        ['nested', 'maybe(1) { if (false) { break } elif (true) { return /* value */ v } }']
+    ]) {
+        it(`saves the resolved ${scope} return only after the declaration is removed`, () => {
+            for (const literal of ['2', '0', '-3.5', 'true', 'false', '"ready"']) {
+                const compiled = compile(`search synth\nlet v = ${literal}\n${body}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const live = unparse(compiled)
+                assert.match(live, /return v\b/)
+                const changed = compile(live.replace('= ' + literal, '= 7'))
+                assert.deepEqual(changed.diagnostics, [])
+                assert.equal(findReturnPlan(changed).value.value, 7)
+                const detached = { ...compiled, vars: [] }
+                const saved = unparse(detached)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                const expected = findReturnPlan(compiled).value
+                const actual = findReturnPlan(reopened).value
+                assert.deepEqual([actual.type, actual.value], [expected.type, expected.value])
+                assert.equal(saved.split('/* value */').length, 2)
+                assert.equal(unparse(reopened), saved)
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /return v\b/)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('retains a block-local return binding and a bare return', () => {
+        const compiled = compile(`search synth
+let unused = 5
+maybe(1) {
+    let local = false
+    if (true) { return local } else { return }
+}
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /return local\b/)
+        assert.match(saved, /else \{\s*return\s*\}/)
+        const reopened = compile(saved.replace('= false', '= true'))
+        assert.deepEqual(reopened.diagnostics, [])
+        assert.equal(findReturnPlan(reopened).value.value, true)
+    })
+
+    it('requires a common value before expanding a return shared by part instances', () => {
+        const compiled = compile(`search synth
+let v = 2
+part p { if (true) { return v } }
+use(p, _id: "one")
+use(p, _id: "two")
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const detached = { ...compiled, vars: [] }
+        assert.match(unparse(detached), /return 2\b/)
+        const second = findReturnPlan({ plans: [compiled.plans[1]] })
+        second.value = { type: 'Number', value: 3 }
+        assert.match(unparse(detached), /return v\b/)
+    })
+})
