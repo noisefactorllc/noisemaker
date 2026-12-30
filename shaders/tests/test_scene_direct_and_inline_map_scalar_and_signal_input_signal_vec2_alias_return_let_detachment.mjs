@@ -394,7 +394,7 @@ describe('detached vec2 aliases built from math and snoise with scalar and signa
             ['deeper math inside a scalar input direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(abs(sin(v)), 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],
             ['deeper snoise inside a signal input inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(snoise(v)), 1)\nreturn { c: map(sin(x), a, vec2(2, 10)) }', /c: map\(sin\(x\), a, vec2\(2, 10\)\)/],
             ['deeper signal map input direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(abs(sin(x)), a, vec2(2, 10))', /map\(abs\(sin\(x\)\), a, vec2\(2, 10\)\)/],
-            ['aliased signal map input inline', 'let x = 0.8\nlet s = sin(x)\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(s, a, vec2(2, 10)) }', /c: map\(s, a, vec2\(2, 10\)\)/],
+            ['deeper aliased signal map input inline', 'let x = 0.8\nlet s = abs(sin(x))\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(s, a, vec2(2, 10)) }', /c: map\(s, a, vec2\(2, 10\)\)/],
             ['named signal arg inside a direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(x: v), 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],
             ['malformed 5-arg snoise inside a inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(1, 2, 3, 4, v), 1)\nreturn { c: map(sin(x), a, vec2(2, 10)) }', /c: map\(sin\(x\), a, vec2\(2, 10\)\)/],
             ['wrong arity math inside a direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(pow(v), 1)\nreturn map(x, a, vec2(2, 10))', /map\(0\.8, a, vec2\(2, 10\)\)/],

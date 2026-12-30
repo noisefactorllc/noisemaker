@@ -343,7 +343,7 @@ describe('whole vec2 aliases opposite math and snoise ranges with signal map inp
             ['clamp keyword inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(sin(x), bounds, vec2(0, snoise(v)), clamp: true) }', /bounds,\s*vec2\(0, snoise\(v\)\)/],
             ['nested object compiled', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { outer: { c: map(sin(x), bounds, vec2(0, snoise(v))) } }', /c: map\(sin\(x\), bounds, vec2\(0, snoise\(v\)\)\)/],
             ['nested object skipped', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nmaybe(0) { return { outer: { c: map(snoise(x), vec2(sin(v), 1), bounds) } } }', /c: map\(snoise\(x\), vec2\(sin\(v\), 1\), bounds\)/],
-            ['aliased input signal direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet s = sin(x)\nlet v = 0.4\nreturn map(s, bounds, vec2(0, snoise(v)))', /map\(s, bounds, vec2\(0, snoise\(v\)\)\)/],
+            ['deeper aliased input signal direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet s = abs(sin(x))\nlet v = 0.4\nreturn map(s, bounds, vec2(0, snoise(v)))', /map\(s, bounds, vec2\(0, snoise\(v\)\)\)/],
             ['aliased range signal direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nlet s = snoise(v)\nreturn map(sin(x), bounds, vec2(0, s))', /map\(sin\(0\.8\), bounds, vec2\(0, s\)\)/],
             ['whole aliased map direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nlet m = map(sin(x), bounds, vec2(0, snoise(v)))\nreturn m', /return m/],
             ['whole aliased map inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nlet m = map(snoise(x), vec2(sin(v), 1), bounds)\nreturn { c: m }', /c: m/]

@@ -384,7 +384,7 @@ describe('detached math and snoise vec2 aliases opposite inline scalar range com
             ['deeper math inside a literal input direct', 'let v = 0.4\nlet a = vec2(abs(sin(v)), 1)\nreturn map(0.5, a, vec2(2, v))', /map\(0\.5, a, vec2\(2, v\)\)/],
             ['deeper snoise inside a signal input inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(snoise(v)), 1)\nreturn { c: map(snoise(x), a, vec2(2, v)) }', /c: map\(snoise\(x\), a, vec2\(2, v\)\)/],
             ['deeper signal map input direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(abs(sin(x)), a, vec2(2, v))', /map\(abs\(sin\(x\)\), a, vec2\(2, v\)\)/],
-            ['aliased signal map input inline', 'let x = 0.8\nlet s = sin(x)\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(s, a, vec2(2, v)) }', /c: map\(s, a, vec2\(2, v\)\)/],
+            ['deeper aliased signal map input inline', 'let x = 0.8\nlet s = abs(sin(x))\nlet v = 0.4\nlet a = vec2(sin(v), 1)\nreturn { c: map(s, a, vec2(2, v)) }', /c: map\(s, a, vec2\(2, v\)\)/],
             ['named signal arg inside a direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(x: v), 1)\nreturn map(x, a, vec2(2, v))', /map\(0\.8, a, vec2\(2, v\)\)/],
             ['non-finite opposite component direct', 'let v = 0.4\nlet bad = 1 / 0\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(2, bad))', /map\(0\.5, a, vec2\(2, bad\)\)/],
             ['automation opposite component inline', 'let v = 0.4\nlet m = midi(channel: 3)\nlet a = vec2(sin(v), 1)\nreturn { c: map(0.5, a, vec2(2, m)) }', /c: map\(0\.5, a, vec2\(2, m\)\)/],

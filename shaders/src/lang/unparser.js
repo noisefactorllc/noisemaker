@@ -2429,10 +2429,6 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         const ref = ownProp(args[i], '_varRef')
         if (ref && !allowWholeRange) return null
         if (allowMissing && allowWholeRange && args[i] === null) continue
-        if (aliasInput && allowWholeRange) {
-            const range = resolvedReturnVector(args[i])
-            if (range?.name !== 'vec2' || (!ref && arraySome(range.args, item => ownProp(item, '_varRef')))) return null
-        }
         if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
             const rawRange = denseArray(ownProp(args[i], 'args'))
@@ -2449,7 +2445,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                 if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
                     appendOwnArrayItem(rangeArgs, allowInputRef && typeof componentRef === 'string'
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
-                } else if ((inlineRanges || ((scalarInput || signalInput) && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
+                } else if ((inlineRanges || ((scalarInput || signalInput || aliasInput) && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     if ((!inlineRanges || aliasInput) && !hasNumericMapArguments(component, allowMissing)) return null
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
@@ -2466,6 +2462,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             const keepChildRef = refName => typeof refName === 'string'
                 && (visibleLets === null || (safeSetHas(visibleLets, refName) && !safeSetHas(localLets, refName)))
             const rawWhole = denseArray(ownProp(args[i], 'args'))
+            if (rawWhole.length !== 2) return null
             const wholeArgs = []
             for (let j = 0; j < rawWhole.length; j++) {
                 const component = rawWhole[j]
