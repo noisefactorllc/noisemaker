@@ -317,22 +317,24 @@ export function isReturnMathCall(call, count, mathArity) {
     return !call.kwargs && typeof call.name === 'string' && Object.hasOwn(mathArity, call.name) && mathArity[call.name] === count
 }
 
-export function isInlineAutomationMath(type, field, call, count, mathArity) {
+export function isInlineAutomationMath(type, field, call, count, parameters, mathArity) {
     const inline = type === 'Oscillator'
         ? field === 'min' || field === 'max' || field === 'speed' || field === 'offset' || field === 'seed'
         : type === 'Audio'
             ? field === 'min' || field === 'max' || field === 'channel'
             : type === 'Midi' && (field === 'min' || field === 'max' || field === 'channel'
                 || field === 'sensitivity' || field === 'cc' || field === 'nrpn' || field === 'members')
-    return inline && isReturnAutomationMath(type, field, call, count, mathArity)
+    return inline && isReturnAutomationMath(type, field, call, count, parameters, mathArity)
 }
 
-export function isReturnAutomationMath(type, field, call, count, mathArity) {
+export function isReturnAutomationMath(type, field, call, count, parameters, mathArity) {
     const allowed = (type === 'Oscillator' && (field === 'min' || field === 'max' || field === 'speed' || field === 'offset' || field === 'seed'))
         || (type === 'Audio' && (field === 'min' || field === 'max' || field === 'channel'))
         || (type === 'Midi' && (field === 'min' || field === 'max' || field === 'channel'
             || field === 'sensitivity' || field === 'cc' || field === 'nrpn' || field === 'members'))
-    return allowed && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
+    return allowed && call?.type === 'Call' && (type === 'Oscillator'
+        ? isNumericReturnSignal(call, count, parameters, mathArity)
+        : isReturnMathCall(call, count, mathArity))
 }
 
 export function isNestedReturnSignal(outer, outerCount, inner, innerCount, parameters, mathArity) {

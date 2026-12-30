@@ -354,7 +354,10 @@ describe('detached numeric arguments in math calls on direct oscillator min, max
             ['deeper binary call', 'let v = 0.4\nreturn osc(max: pow(abs(v), 2))', /max: pow\(abs\(v\), 2\)/],
             ['wrong arity unary', 'let v = 0.4\nreturn osc(seed: cos(v, 1))', /seed: cos\(v, 1\)/],
             ['wrong arity binary', 'let v = 0.4\nreturn osc(max: pow(v))', /max: pow\(v\)/],
-            ['non-math snoise', 'let v = 0.4\nreturn osc(min: snoise(v))', /min: snoise\(v\)/],
+            ['named snoise', 'let v = 0.4\nreturn osc(min: snoise(x: v))', /min: snoise\(x: v\)/],
+            ['excess snoise arguments', 'let v = 0.4\nreturn osc(offset: snoise(v, 1, 2, 3, 4))', /offset: snoise\(v, 1, 2, 3, 4\)/],
+            ['deeper math in snoise', 'let v = 0.4\nreturn osc(max: snoise(sin(v)))', /max: snoise\(sin\(v\)\)/],
+            ['non-finite snoise argument', 'let v = 1 / 0\nreturn osc(seed: snoise(v))', /seed: snoise\(v\)/],
             ['nested osc in audio', 'let v = 0.4\nreturn audio(band: mid, min: osc(min: sin(v)))', /min: sin\(v\)/],
             ['nested osc in midi', 'let v = 0.4\nreturn midi(channel: 2, max: osc(seed: cos(v)))', /seed: cos\(v\)/],
             ['nested audio channel control', 'let v = 2\nreturn osc(min: audio(band: mid, channel: floor(v)))', /channel: floor\(v\)/],
@@ -375,4 +378,56 @@ describe('detached numeric arguments in math calls on direct oscillator min, max
         const existingOsc = program('search synth\nlet o = osc(type: tri, min: 0.2, seed: 3)\nreturn o\nrender(o0)')
         assert.match(unparse({ ...existingOsc, vars: [] }), /return osc\(type: tri, min: 0\.2, seed: 3\)/)
     })
+})
+
+describe('snoise arguments in returned oscillator controls', () => {
+    for (const [label, wrap] of [['direct', expr => expr], ['inline', expr => '{c: ' + expr + '}']]) {
+        for (const [field, inputs] of [
+            ['speed', 'v'], ['offset', 'v, 1'], ['min', 'v, 1, 2'], ['max', 'v, 1, 2, 3'], ['seed', 'v']
+        ]) {
+            const statement = 'return ' + wrap('osc(' + field + ': snoise(/* value */ ' + inputs + '))')
+            for (const [name, body] of [
+                ['compiled', 'RETURN'],
+                ['branch', 'if (true) { RETURN }'],
+                ['active', 'maybe(1) { RETURN }'],
+                ['skipped', 'maybe(0) { RETURN }'],
+                ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('retains ' + label + ' ' + field + ' in ' + name + ' returns', () => {
+                    const source = 'search synth\nlet v = 0.4\n' + body.replace('RETURN', statement) + '\nrender(o0)'
+                    const compiled = program(source)
+                    const read = text => {
+                        const node = findReturn(program(text.replace('maybe(0)', 'maybe(1)'))).value
+                        const call = (node.properties?.c ?? node)[field]
+                        assert.equal(call.name, 'snoise')
+                        assert.equal(call.args[0].type, 'Number')
+                        return call.args[0].value
+                    }
+                    const live = unparse(compiled)
+                    assert.equal(read(live.replace('v = 0.4', 'v = 0.7')), 0.7)
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.equal(read(saved), 0.4)
+                    assert.equal(saved.split('/* value */').length, 2)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                })
+            }
+        }
+
+        it('retains only detached, agreed inputs in ' + label + ' oscillators', () => {
+            const statement = 'return ' + wrap('osc(speed: snoise(v, u))')
+            const compileBody = body => program('search synth\nlet v = 0.4\nlet u = 0.2\n' + body + '\nrender(o0)')
+            const compiled = compileBody(statement)
+            const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+            assert.match(partial, /speed: snoise\(0\.4, u\)/)
+            assert.match(unparse({ ...stripSources(compiled), vars: [] }), /speed: snoise\(0\.4, 0\.2\)/)
+            const local = compileBody('if (true) { let v = 1\n' + statement + ' }')
+            assert.match(unparse({ ...local, vars: [] }), /speed: snoise\(v, 0\.2\)/)
+            const part = 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = value => unparse({ ...compileBody(part + 'let v = ' + value + '\nuse(p, _id: "last")'), vars: [] })
+            assert.match(shared(0.4), /speed: snoise\(0\.4, 0\.2\)/)
+            assert.match(shared(0.7), /speed: snoise\(v, 0\.2\)/)
+        })
+    }
 })

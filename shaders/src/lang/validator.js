@@ -4916,7 +4916,7 @@ export function validate(ast, options = {}) {
                         if (someOwnArray(fields, control => {
                             const srcControl = ownProp(field, control)
                             const resControl = ownProp(resField, control)
-                            if (isInlineAutomationMath(field.type, control, srcControl, safeArrayLength(srcControl?.args), MATH_ARITY)
+                            if (isInlineAutomationMath(field.type, control, srcControl, safeArrayLength(srcControl?.args), SIGNAL_PARAMETERS, MATH_ARITY)
                                 && someOwnArray(srcControl.args, arg => arg?.type === 'Ident')) return true
                             if (srcControl?.type !== 'Ident' || ownProp(resControl, '_varRef') !== srcControl.name) return false
                             const type = ownProp(resControl, 'type')
@@ -5001,7 +5001,7 @@ export function validate(ast, options = {}) {
                         const srcField = ownProp(srcNode, field)
                         const resField = ownProp(resNode, field)
                         const resFieldType = ownProp(resField, 'type')
-                        if (srcNode === stmt.value && isReturnAutomationMath(resolvedType, field, srcField, safeArrayLength(srcField?.args), MATH_ARITY)
+                        if (srcNode === stmt.value && isReturnAutomationMath(resolvedType, field, srcField, safeArrayLength(srcField?.args), SIGNAL_PARAMETERS, MATH_ARITY)
                             && someOwnArray(srcField.args, arg => arg?.type === 'Ident')) return true
                         if (srcField?.type === 'Ident' && ownProp(resField, '_varRef') === srcField.name) {
                             if (resFieldType === 'Number' && Number.isFinite(ownProp(resField, 'value'))) return true

@@ -2778,7 +2778,7 @@ function isInlineAutomationAlias(ownerType, control, node) {
 
 function automationMathComponents(type, field, call, resolved, prior) {
     const count = safeArrayLength(ownProp(call, 'args'))
-    if (ownProp(resolved, '_varRef') || !isReturnAutomationMath(type, field, call, count, MATH_ARITY)) return undefined
+    if (ownProp(resolved, '_varRef') || !isReturnAutomationMath(type, field, call, count, SIGNAL_PARAMETERS, MATH_ARITY)) return undefined
     return numericReturnComponents(call, resolved, count, prior, false, false)
 }
 
@@ -2814,7 +2814,7 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
         } else if (resFieldType === 'Call' && (direct || (!allowNested
-            && isInlineAutomationMath(resolvedType, field, srcField, safeArrayLength(ownProp(srcField, 'args')), MATH_ARITY)))) {
+            && isInlineAutomationMath(resolvedType, field, srcField, safeArrayLength(ownProp(srcField, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)))) {
             const components = automationMathComponents(resolvedType, field, srcField, resField)
             if (components) next = applyControlMath(expression, next, field, components, visibleLets, options)
         } else if (isAutomationNodeType(resFieldType) && (allowNested
@@ -3993,7 +3993,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 const fVal = ownProp(field, control)
                                 const pVal = ownProp(previous, control)
                                 const count = safeArrayLength(ownProp(fVal, 'args'))
-                                if (isInlineAutomationMath(fieldType, control, fVal, count, MATH_ARITY)
+                                if (isInlineAutomationMath(fieldType, control, fVal, count, SIGNAL_PARAMETERS, MATH_ARITY)
                                     && !ownProp(fVal, '_varRef') && !ownProp(pVal, '_varRef')
                                     && ownProp(pVal, 'type') === 'Call' && pVal.name === fVal.name
                                     && !ownProp(pVal, 'kwargs') && safeArrayLength(ownProp(pVal, 'args')) === count) {
