@@ -3104,17 +3104,7 @@ export function validate(ast, options = {}) {
                     }
                     const idx = tempIndex++
                     const stepArgs = { tex: surface }
-                    // Preserve _skip flag or validate non-literal _skip expression
-                    if (original._skip === true) {
-                        stepArgs._skip = true
-                    } else if (original._skip && typeof original._skip === 'object') {
-                        const skipNode = substitute(original._skip)
-                        if (containsRandom(skipNode)) {
-                            pushDiag('S013', original, 'A random call cannot set _skip')
-                        } else if (skipNode?.type === 'Boolean' && skipNode.value === true) {
-                            stepArgs._skip = true
-                        }
-                    }
+                    const skipBinding = readerSkip(original, stepArgs)
                     elementId(original._id, original, stepArgs)
                     const step = {
                         op: '_read',
@@ -3123,8 +3113,11 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
-                    if (surfaceNode._varRef) {
-                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: { tex: argValueKey(surface) } })
+                    if (surfaceNode._varRef || skipBinding !== undefined) {
+                        const sourceArgValues = {}
+                        if (surfaceNode._varRef) defineOwnProp(sourceArgValues, 'tex', argValueKey(surface))
+                        if (skipBinding !== undefined) defineOwnProp(sourceArgValues, '_skip', argValueKey(skipBinding))
+                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
@@ -3168,17 +3161,7 @@ export function validate(ast, options = {}) {
                     }
                     const idx = tempIndex++
                     const stepArgs = { tex3d, geo }
-                    // Preserve _skip flag or validate non-literal _skip expression
-                    if (original._skip === true) {
-                        stepArgs._skip = true
-                    } else if (original._skip && typeof original._skip === 'object') {
-                        const skipNode = substitute(original._skip)
-                        if (containsRandom(skipNode)) {
-                            pushDiag('S013', original, 'A random call cannot set _skip')
-                        } else if (skipNode?.type === 'Boolean' && skipNode.value === true) {
-                            stepArgs._skip = true
-                        }
-                    }
+                    const skipBinding = readerSkip(original, stepArgs)
                     elementId(original._id, original, stepArgs)
                     const step = {
                         op: '_read3d',
@@ -3187,10 +3170,11 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
-                    if (tex3dNode._varRef || geoNode._varRef) {
+                    if (tex3dNode._varRef || geoNode._varRef || skipBinding !== undefined) {
                         const sourceArgValues = {}
                         if (tex3dNode._varRef) defineOwnProp(sourceArgValues, 'tex3d', argValueKey(tex3d))
                         if (geoNode._varRef) defineOwnProp(sourceArgValues, 'geo', argValueKey(geo))
+                        if (skipBinding !== undefined) defineOwnProp(sourceArgValues, '_skip', argValueKey(skipBinding))
                         Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
@@ -4522,6 +4506,22 @@ export function validate(ast, options = {}) {
             else symbolLets.delete(name)
         }
         return result
+    }
+
+    // Only true is stored on the compiled reader. Remember a bound false
+    // separately so a later edit to the declaration can still mute the reader.
+    function readerSkip(original, args) {
+        if (original._skip === true) {
+            args._skip = true
+        } else if (original._skip && typeof original._skip === 'object') {
+            const node = substitute(original._skip)
+            if (containsRandom(node)) {
+                pushDiag('S013', original, 'A random call cannot set _skip')
+            } else if (node?.type === 'Boolean') {
+                if (node.value === true) args._skip = true
+                if (node._varRef) return node.value
+            }
+        }
     }
 
     // Keep the original statement or surface call for control-flow expressions

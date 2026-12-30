@@ -1489,7 +1489,10 @@ function formatSurfaceStep(step, override, read, indent, visibleLets) {
     const id = builtinIdPart(step, override)
     const skip = read ? ownProp(override, '_skip') : undefined
     const skipped = read && (skip !== undefined ? skip === true : args?._skip === true)
-    const named = read && (id || skipped)
+    const sourceSkip = read && ownProp(source, '_skip')
+    const boundSkip = skip === undefined && sourceSkip?.type === 'Ident' && SET_HAS.call(visibleLets, sourceSkip.name)
+        && ownProp(step.sourceArgValues, '_skip') === argValueKey(skipped)
+    const named = read && (id || skipped || boundSkip)
     const entries = []
     const add = (key, text) => appendOwnArrayItem(entries, { node: ownProp(source, key), text })
     if (read && id) add('_id', id)
@@ -1500,15 +1503,19 @@ function formatSurfaceStep(step, override, read, indent, visibleLets) {
         const geo = targetName('geo', 'geo')
         add('geo', named ? `geo: ${geo}` : `${geo}`)
     }
-    if (skipped) add('_skip', '_skip: true')
+    if (boundSkip) add('_skip', `_skip: ${sourceSkip.name}`)
+    else if (skipped) appendOwnArrayItem(entries, { text: '_skip: true' })
     if (!read && id) add('_id', id)
 
     const snapped = new WeakMap()
     const omittedId = !id ? commentsBefore(ownProp(source, '_id'), snapped) : []
+    // Literal skip flags carry their comments at the end of the call, as in keepReadSkip.
+    const omittedSkip = boundSkip ? [] : commentsBefore(sourceSkip, snapped)
     let container = source
-    if (omittedId.length) {
+    if (omittedId.length || omittedSkip.length) {
         const trailing = []
         for (let i = 0; i < omittedId.length; i++) appendOwnArrayItem(trailing, omittedId[i])
+        for (let i = 0; i < omittedSkip.length; i++) appendOwnArrayItem(trailing, omittedSkip[i])
         const existingEnd = commentsAtEnd(source, snapped)
         for (let i = 0; i < existingEnd.length; i++) appendOwnArrayItem(trailing, existingEnd[i])
         container = { commentsAtEnd: trailing }
