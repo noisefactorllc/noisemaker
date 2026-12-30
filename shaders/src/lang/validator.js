@@ -4622,11 +4622,14 @@ export function validate(ast, options = {}) {
                     }
                 }
                 if (skippingMaybe && step.from != null) {
-                    const boundScalar = step.sourceArgValues && someOwnArray(Object.keys(step.sourceArgValues), key => {
+                    const boundValue = step.sourceArgValues && someOwnArray(bindings, ({ def }) => {
+                        const key = def.name
+                        if (!Object.hasOwn(step.sourceArgValues, key)) return false
+                        if (def.type === 'boolean' || def.type === 'color') return true
                         const value = ownProp(args, key)
                         return typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))
                     })
-                    if (step.letCall || boundScalar) appendOwnArrayItem(skippedAliases ??= [], step)
+                    if (step.letCall || boundValue) appendOwnArrayItem(skippedAliases ??= [], step)
                 }
                 appendOwnArrayItem(chain, step)
                 current = idx

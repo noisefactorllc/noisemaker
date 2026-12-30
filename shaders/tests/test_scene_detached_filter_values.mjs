@@ -402,3 +402,34 @@ render(o0)`)
         })
     }
 }
+
+for (const [form, args] of [
+    ['named', 'enabled: flag, tint: shade'],
+    ['positional', '0.5, flag, shade']
+]) {
+    const filter = `.diagFilter(${args})`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { scene(mesh("box"))${filter}.write(o0) }`],
+        ['tail', `scene(mesh("box")) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} keeps detached ${form} boolean and color arguments`, () => {
+            const compiled = program(`${declarations}\n${body}\nrender(o0)`)
+            const live = unparse(compiled)
+            for (const drop of ['flag', 'shade', 'both']) {
+                const vars = compiled.vars.filter(v => drop !== 'both' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars })
+                const reopened = program(saved)
+                assert.deepEqual(values(saved), [])
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                const enabled = saved.replace('maybe(0)', 'maybe(1)')
+                assert.deepEqual(values(enabled), [{ ...original, amount: 0.5 }])
+                const changed = enabled.replace('= true', '= false').replace('= #ff0000', '= #00ff00')
+                assert.deepEqual(values(changed), [{
+                    amount: 0.5, enabled: drop !== 'shade', tint: drop === 'flag' ? edited.tint : original.tint
+                }])
+            }
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
