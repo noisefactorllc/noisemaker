@@ -44,6 +44,7 @@ import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInp
 import { expandPalette } from '../runtime/palette-expansion.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { evaluateSignal, isSceneSignal } from '../scene/signals.js'
+import { collectCameraBindings } from '../scene/bindings.js'
 import { ProgramCamera, CAMERA_FIELDS, programCameraState, validateProgramCamera,
     commitProgramCamera, programCameraWrites, clearProgramCameraWrites } from '../scene/camera-contract.js'
 import { ViewContext } from './view-context.js'
@@ -706,6 +707,7 @@ export class CanvasRenderer {
         // literal fields until a valid camera commits them, and whether the
         // live loop is refusing.
         this._programCamera = null
+        this._cameraBindings = null
         this._cameraLiteralPending = null
         this._cameraRefusing = false
 
@@ -1395,6 +1397,7 @@ export class CanvasRenderer {
         // The simulation clock's steps per loop; the state is kept.
         this._pipeline?.setLoopDuration?.(duration)
         this._sceneBindings?.signalClock?.setLoopDuration(duration)
+        this._cameraBindings?.signalClock?.setLoopDuration(duration)
         for (const { bindings } of ownItems(this._sceneSequence?.draws ?? [])) {
             bindings.signalClock?.setLoopDuration(duration)
         }
@@ -1862,6 +1865,7 @@ export class CanvasRenderer {
      */
     syncTime(normalizedTime) {
         this._sceneBindings?.signalClock?.seek(normalizedTime)
+        this._cameraBindings?.signalClock?.seek(normalizedTime)
         for (const { bindings } of ownItems(this._sceneSequence?.draws ?? [])) {
             bindings.signalClock?.seek(normalizedTime)
         }
@@ -2250,6 +2254,7 @@ export class CanvasRenderer {
     /** @private Stage literal fields for the program's first valid camera sample. */
     _stageProgramCamera(programCamera) {
         this._programCamera = programCamera ?? null
+        this._cameraBindings = null
         this._cameraRefusing = false
         this._cameraLiteralPending = null
         clearProgramCameraWrites(this._camera)
@@ -2274,11 +2279,13 @@ export class CanvasRenderer {
     _commitProgramCamera(programCamera, bindings = this._sceneBindings) {
         this._stageProgramCamera(programCamera)
         if (!programCamera) return
+        const cameraBindings = bindings ?? collectCameraBindings(programCamera, this._loopDuration)
+        if (!bindings) this._cameraBindings = cameraBindings
         // The new scene is still staged. Preview its camera with its own
         // history, without consuming a step before the first rendered frame.
-        const restore = bindings?.signalClock?.keep()
+        const restore = cameraBindings?.signalClock?.keep()
         try {
-            this._preflightCamera(this.lastTime ?? 0, bindings)
+            this._preflightCamera(this.lastTime ?? 0, cameraBindings)
         } finally {
             restore?.()
         }
@@ -2305,7 +2312,7 @@ export class CanvasRenderer {
      * @param {number} normalizedTime - The requested loop position in [0, 1]
      * @returns {Error|null} The refusal, or null when the frame may proceed
      */
-    _preflightCamera(normalizedTime, bindings = this._sceneBindings) {
+    _preflightCamera(normalizedTime, bindings = this._sceneBindings ?? this._cameraBindings) {
         const programCamera = this._programCamera
         const pending = this._cameraLiteralPending
         if (!programCamera || (programCamera.bound.length === 0 && !pending)) return null
@@ -2908,6 +2915,7 @@ export class CanvasRenderer {
         // A disposed renderer has no program, so no program camera to
         // evaluate. Its camera keeps its last value for a host that reads it.
         this._programCamera = null
+        this._cameraBindings = null
         this._cameraLiteralPending = null
         this._cameraRefusing = false
 

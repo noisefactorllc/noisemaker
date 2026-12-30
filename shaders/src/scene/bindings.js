@@ -489,16 +489,41 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
     const descriptors = []
     for (const binding of ownItems(bindings)) defineOwnProperty(descriptors, descriptors.length, binding.descriptor)
     for (const field of ownItems(Object.values(camera?.fields ?? {}))) defineOwnProperty(descriptors, descriptors.length, field)
-    const nodes = statefulNodes(descriptors)
-    if (nodes.length) {
-        const clock = new SceneSignalClock(loopDuration, { resetOnJump: true })
-        Object.defineProperty(bindings, 'signalClock', { __proto__: null, value: clock })
-        Object.defineProperty(bindings, 'sampleSignals', {
-            __proto__: null,
-            value: (phase, cache) => sampleStateful(nodes, clock, phase, cache)
-        })
-    }
+    attachSignalSampling(bindings, descriptors, loopDuration)
     return bindings
+}
+
+function attachSignalSampling(target, descriptors, loopDuration) {
+    const nodes = statefulNodes(descriptors)
+    if (!nodes.length) return false
+    const clock = new SceneSignalClock(loopDuration, { resetOnJump: true })
+    Object.defineProperty(target, 'signalClock', { __proto__: null, value: clock })
+    Object.defineProperty(target, 'sampleSignals', {
+        __proto__: null,
+        value: (phase, cache) => sampleStateful(nodes, clock, phase, cache)
+    })
+    return true
+}
+
+/**
+ * Build signal sampling state for a standalone program camera when no scene
+ * tree is compiled. Returns null when the camera uses no stateful signals.
+ *
+ * @param {{fields?: object}|null|undefined} camera
+ * @param {number} [loopDuration=10]
+ * @returns {Array|null}
+ */
+export function collectCameraBindings(camera, loopDuration = 10) {
+    const fields = camera && typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'fields')
+        ? camera.fields
+        : null
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return null
+    const descriptors = []
+    for (const field of ownItems(Object.values(fields))) {
+        defineOwnProperty(descriptors, descriptors.length, field)
+    }
+    const bindings = []
+    return attachSignalSampling(bindings, descriptors, loopDuration) ? bindings : null
 }
 
 /**
