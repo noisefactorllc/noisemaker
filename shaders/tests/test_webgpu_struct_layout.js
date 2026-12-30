@@ -549,6 +549,60 @@ test('unsafe WGSL array counts and byte sizes bail cleanly', () => {
     })
 })
 
+test('single uniform uploads use initial widths, own components and intrinsic typed view bounds', () => {
+    const b = backend()
+    b._singleUniformFloat32 = new Float32Array(4)
+    b.getBufferFromPool = () => ({})
+    let values
+    b.queue = { writeBuffer(_buffer, _off, storage, offset, size) {
+        values = [...new Float32Array(storage, offset, size / 4)]
+    } }
+    const vector = [1, 2]
+    Object.defineProperty(vector, 0, {
+        get() {
+            vector.push(3)
+            return 1
+        }
+    })
+    b.createSingleUniformBuffer(vector, 'vec2<f32>')
+    assert.deepStrictEqual(values, [1, 2])
+    const sparse = [1, 2, 3, 4]
+    delete sparse[1]
+    Object.setPrototypeOf(sparse, { get 1() { return assert.fail('inherited component') } })
+    b.createSingleUniformBuffer(sparse, 'vec4<f32>')
+    assert.deepStrictEqual(values, [1, 0, 3, 4])
+
+    b._singleUniformMat3Float32 = new Float32Array(12)
+    sparse.length = 9
+    b.createSingleUniformBuffer(sparse, 'mat3x3<f32>')
+    assert.deepStrictEqual(values, [1, 0, 3, 0, 4, 0, 0, 0, 0, 0, 0, 0])
+
+    const data = new Float32Array([99, 1, 2, 3, 4, 5, 6, 88]).subarray(1, 7)
+    for (const name of ['length', 'byteLength', 'byteOffset', 'buffer']) {
+        Object.defineProperty(data, name, { get() { return assert.fail('shadowed ' + name) } })
+    }
+    b.createSingleUniformBuffer(data, 'array<f32, 6>')
+    assert.deepStrictEqual(values, [1, 2, 3, 4, 5, 6])
+    const plain = [1, 2, 3, 4, 5, 6]
+    plain[Symbol.iterator] = () => assert.fail('custom iterator')
+    b.createSingleUniformBuffer(plain, 'array<f32, 6>')
+    assert.deepStrictEqual(values, [1, 2, 3, 4, 5, 6])
+})
+
+test('single uniform counts read each device limit once', () => {
+    const b = backend()
+    let bindings = 0
+    let buffers = 0
+    b.device = { limits: {
+        get maxUniformBufferBindingSize() { return ++bindings === 1 ? 32 : 1024 },
+        get maxBufferSize() { return ++buffers === 1 ? 64 : 1024 }
+    } }
+    assert.strictEqual(b._safeUniformArrayCount(3, 16), null)
+    assert.deepStrictEqual([bindings, buffers], [1, 1])
+    b.device = { limits: { maxUniformBufferBindingSize: 16 } }
+    assert.strictEqual(b.createSingleUniformBuffer([1, 2, 3, 4, 5], 'array<f32, 5>'), null)
+})
+
 test('createSingleUniformBuffer and _safeUniformArrayCount guard oversized arrays and non-numeric elements', () => {
     const b = backend()
     b._singleUniformFloat32 = new Float32Array(4)
