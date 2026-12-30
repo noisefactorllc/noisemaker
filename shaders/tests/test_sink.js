@@ -338,6 +338,59 @@ test('SinkManager terminal close forwards one loss descriptor to every sink', ()
     assert.deepEqual(received, [options, options])
 })
 
+test('SinkManager skips a callback whose getter removed its registration', () => {
+    for (const method of ['submit', 'configure']) {
+        const manager = new SinkManager()
+        const sink = { configure() {}, submit() {}, close() {} }
+        const remove = manager.add(sink)
+        let stale = 0
+        let next = 0
+        Object.defineProperty(sink, method, {
+            get() {
+                remove()
+                return () => { stale++ }
+            }
+        })
+        manager.add({ configure() {}, submit() {}, close() {}, [method]() { next++ } })
+        manager[method]({})
+        assert.equal(stale, 0, method)
+        assert.equal(next, 1, method)
+    }
+})
+
+test('SinkManager never applies an older descriptor after a configure lookup reenters it', () => {
+    for (const pending of [true, false]) {
+        const manager = new SinkManager()
+        const seen = []
+        let reads = 0
+        const sink = {
+            submit() {},
+            close() {},
+            get configure() {
+                if (++reads === 2) manager.configure('latest')
+                return function (descriptor) {
+                    assert.equal(this, sink)
+                    seen.push(descriptor)
+                }
+            }
+        }
+        if (pending) manager.configure('older')
+        else manager.add(sink)
+        if (pending) manager.add(sink)
+        else manager.configure('older')
+        assert.deepEqual(seen, ['latest'])
+    }
+})
+
+test('SinkManager calls the actual backlog probe even when its call property is shadowed', () => {
+    const manager = new SinkManager()
+    const sink = { configure() {}, submit() {}, close() {}, deferRender() { return this === sink } }
+    sink.deferRender.call = null
+    manager.add(sink)
+    assert.equal(manager.shouldDeferRender(), true)
+    assert.equal(manager.stats.get(sink).failed, 0)
+})
+
 test('a sink removed during a backlog probe cannot defer the frame', () => {
     for (const phase of ['lookup', 'call', 'shutdown']) {
         const manager = new SinkManager()

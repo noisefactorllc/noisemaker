@@ -81,10 +81,10 @@ export class SinkManager {
             this._pendingAdds.add(sink)
             try {
                 while (!this._closed && configuredGeneration < this._configGeneration) {
-                    const targetGeneration = this._configGeneration
-                    const targetDescriptor = this._descriptor
-                    configuredGeneration = targetGeneration
-                    sink.configure(targetDescriptor)
+                    const configure = sink.configure
+                    if (this._closed) break
+                    configuredGeneration = this._configGeneration
+                    Reflect.apply(configure, sink, [this._descriptor])
                 }
             } finally {
                 this._pendingAdds.delete(sink)
@@ -166,9 +166,10 @@ export class SinkManager {
         this._descriptor = normalized
         this._configured = true
 
+        const end = this._registrations.length
         this._iterationDepth++
         try {
-            for (let i = 0; i < this._registrations.length; i++) {
+            for (let i = 0; i < end; i++) {
                 if (this._closed || this._configGeneration !== generation) break
                 const registration = this._registrations[i]
                 if (!registration.active || registration.configuredGeneration >= generation) continue
@@ -176,7 +177,9 @@ export class SinkManager {
                 registration.configuredGeneration = generation
 
                 try {
-                    sink.configure(normalized)
+                    const configure = sink.configure
+                    if (!registration.active || this._configGeneration !== generation) continue
+                    Reflect.apply(configure, sink, [normalized])
                 } catch (error) {
                     registration.stats.failed++
                     if (typeof this._onError === 'function') {
@@ -217,7 +220,7 @@ export class SinkManager {
                 try {
                     const deferRender = sink.deferRender
                     if (!registration.active || typeof deferRender !== 'function') continue
-                    if (deferRender.call(sink) === true && registration.active) return true
+                    if (Reflect.apply(deferRender, sink, []) === true && registration.active) return true
                 } catch (error) {
                     registration.stats.failed++
                     if (typeof this._onError === 'function') {
@@ -251,7 +254,9 @@ export class SinkManager {
                 let result
 
                 try {
-                    result = sink.submit(textureId, timestamp)
+                    const submit = sink.submit
+                    if (!registration.active) continue
+                    result = Reflect.apply(submit, sink, [textureId, timestamp])
                 } catch (error) {
                     registration.stats.failed++
                     if (typeof this._onError === 'function') {

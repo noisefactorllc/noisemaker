@@ -152,6 +152,38 @@ function makeMockGPUBackend() {
     }
 }
 
+test('Gaussian runners keep the validated backend resources and shader compiler receiver', () => {
+    for (const [backend, create, keys] of [
+        [makeMockGLBackend(), createGaussianGL, ['gl', 'compileShader']],
+        [makeMockGPUBackend(), createGaussianGPU, ['device', 'queue']],
+    ]) {
+        for (const key of keys) {
+            const value = key === 'compileShader' ? function () {
+                assert.equal(this, backend)
+                return {}
+            } : backend[key]
+            let reads = 0
+            Object.defineProperty(backend, key, { get: () => ++reads === 1 ? value : null })
+        }
+        create(backend).dispose()
+    }
+})
+
+test('Gaussian GPU submits only encoders it created even when the open frame changes', () => {
+    for (const borrowed of [true, false]) {
+        const backend = makeMockGPUBackend()
+        const frame = { finish: () => assert.fail('finished the borrowed encoder') }
+        let submits = 0
+        backend.queue.submit = () => { submits++ }
+        backend.commandEncoder = borrowed ? frame : null
+        const runner = createGaussianGPU(backend)
+        runner.run(() => { backend.commandEncoder = borrowed ? null : frame })
+        assert.equal(backend.getEncoderCalls(), borrowed ? 0 : 1)
+        assert.equal(submits, borrowed ? 0 : 1)
+        runner.dispose()
+    }
+})
+
 test('createGaussianGL rejects malformed backend, non-function render, prototype/unknown pass names, and invalid IO arrays', () => {
     assert.throws(() => createGaussianGL(null), /createGaussianGL requires a backend/i)
     assert.throws(() => createGaussianGL({}), /backend\.gl/i)

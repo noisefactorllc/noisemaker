@@ -13,13 +13,12 @@ const vertexWGSL = `
 }
 `
 
-function compileGL(backend, spec) {
-    const gl = backend.gl
+function compileGL(gl, compileShader, spec) {
     const program = gl.createProgram()
     let vs, fs
     try {
-        vs = backend.compileShader(gl.VERTEX_SHADER, vertexGLSL)
-        fs = backend.compileShader(gl.FRAGMENT_SHADER, spec.glsl)
+        vs = compileShader(gl.VERTEX_SHADER, vertexGLSL)
+        fs = compileShader(gl.FRAGMENT_SHADER, spec.glsl)
         gl.attachShader(program, vs)
         gl.attachShader(program, fs)
         gl.linkProgram(program)
@@ -107,13 +106,15 @@ export function createGaussianGL(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('createGaussianGL requires a backend object')
     }
-    if (!backend.gl || typeof backend.gl !== 'object' || Array.isArray(backend.gl)) {
+    const gl = backend.gl
+    if (!gl || typeof gl !== 'object' || Array.isArray(gl)) {
         throw new TypeError('createGaussianGL requires backend.gl')
     }
-    if (typeof backend.compileShader !== 'function') {
+    const compileShader = backend.compileShader
+    if (typeof compileShader !== 'function') {
         throw new TypeError('createGaussianGL requires backend.compileShader')
     }
-    const gl = backend.gl
+    const compile = Function.prototype.bind.call(compileShader, backend)
     const programs = {}
     const vao = gl.createVertexArray()
     const fbo = gl.createFramebuffer()
@@ -126,7 +127,7 @@ export function createGaussianGL(backend) {
     }
     try {
         if (!vao || !fbo) throw new Error('Gaussian framebuffer allocation failed')
-        for (const [name, spec] of Object.entries(gaussianPasses)) programs[name] = compileGL(backend, spec)
+        for (const [name, spec] of Object.entries(gaussianPasses)) programs[name] = compileGL(gl, compile, spec)
     } catch (error) {
         dispose()
         throw error
@@ -227,13 +228,14 @@ export function createGaussianGPU(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('createGaussianGPU requires a backend object')
     }
-    if (!backend.device || typeof backend.device !== 'object' || Array.isArray(backend.device)) {
+    const device = backend.device
+    if (!device || typeof device !== 'object' || Array.isArray(device)) {
         throw new TypeError('createGaussianGPU requires backend.device')
     }
-    if (!backend.queue || typeof backend.queue !== 'object' || Array.isArray(backend.queue)) {
+    const queue = backend.queue
+    if (!queue || typeof queue !== 'object' || Array.isArray(queue)) {
         throw new TypeError('createGaussianGPU requires backend.queue')
     }
-    const { device, queue } = backend
     const pipelines = {}
     for (const [name, spec] of Object.entries(gaussianPasses)) {
         const module = device.createShaderModule({ label: name, code: vertexWGSL + spec.wgsl })
@@ -264,7 +266,8 @@ export function createGaussianGPU(backend) {
             throw new TypeError('Gaussian pass runner requires a render callback function')
         }
         // Scene lighting and depth are still in the open frame's command encoder.
-        const encoder = backend.commandEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
+        const frameEncoder = backend.commandEncoder
+        const encoder = frameEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
         const output = render((name, sources, targets, camera, buffer) => {
             const { row, inputs, outputs } = readPassIO(pipelines, name, sources, targets, camera)
             const { pipeline, layout } = pipelines[name]
@@ -290,7 +293,7 @@ export function createGaussianGPU(backend) {
                 pass.end()
             }
         })
-        if (!backend.commandEncoder) queue.submit([encoder.finish()])
+        if (frameEncoder == null) queue.submit([encoder.finish()])
         return output
     }
     return { run, dispose() { for (const name of Object.keys(pipelines)) delete pipelines[name] } }
