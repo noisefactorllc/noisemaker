@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { compileProgramCamera, compileProgramCameraCall, compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 
@@ -14,6 +15,95 @@ function makeSceneProgram(sceneAst, extra = {}) {
         ...extra,
     }
 }
+
+test('scene and camera entry points reject views before reading AST fields', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(16))')
+    for (const key of ['plans', 'op', 'args', 'kwargs', 'type']) {
+        Object.defineProperty(view, key, { enumerable: true, get() { assert.fail('read view ' + key) } })
+    }
+    assert.equal(compileScene(view), null)
+    assert.deepEqual(compileScenes(view), [])
+    assert.deepEqual(compileScenes({ plans: [{ chain: [view] }] }), [])
+    assert.throws(() => compileProgramCameraCall(view), /requires a Call AST node/)
+    assert.throws(() => compileScene(makeSceneProgram(view)), /missing its AST/)
+    const program = makeSceneProgram({ type: 'Call', name: 'scene', kwargs: view, args: [] })
+    assert.equal(compileScenes(program, view).length, 1)
+})
+
+test('camera reports member names from own path components without calling array overrides', () => {
+    const path = ['loop', 'index']
+    Object.defineProperty(path, 'map', { value() { assert.fail('called path.map') } })
+    let reads = 0
+    const arg = { type: 'Member', get path() { reads++; return path } }
+    const camera = { type: 'Call', name: 'camera', args: [arg], kwargs: {} }
+    assert.throws(() => compileProgramCameraCall(camera), /found 'loop\.index'/)
+    assert.equal(reads, 1)
+    const sparse = Object.setPrototypeOf(new Array(2), ['inherited', 'slot'])
+    camera.args = [{ type: 'Member', path: sparse }]
+    assert.throws(() => compileProgramCameraCall(camera), /found 'member'/)
+})
+
+test('invalid member lengths cannot cause unbounded scene diagnostics', () => {
+    const path = new Proxy([], {
+        get(target, key, receiver) {
+            if (key === 'length') return Infinity
+            return Reflect.get(target, key, receiver)
+        },
+        has() { assert.fail('walked invalid path') },
+    })
+    const camera = { type: 'Call', name: 'camera', args: [{ type: 'Member', path }], kwargs: {} }
+    assert.throws(() => compileProgramCameraCall(camera), /found 'member'/)
+})
+
+test('scene entries and bound camera vectors create own slots under inherited setters', () => {
+    const pos = { type: 'ArrayLiteral', elements: [{ type: 'Audio' }, { type: 'Number', value: 0 }, { type: 'Number', value: 5 }] }
+    const camera = { type: 'Call', name: 'camera', args: [], kwargs: { pos } }
+    const program = makeSceneProgram({ type: 'Call', name: 'scene', args: [], kwargs: {} })
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    let scenes, compiled
+    try {
+        Object.defineProperty(Array.prototype, '0', { configurable: true, set() { throw new Error('inherited slot') } })
+        scenes = compileScenes(program)
+        compiled = compileProgramCameraCall(camera)
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+    assert.equal(scenes.length, 1)
+    assert.deepEqual(compiled.bound, ['pos'])
+})
+
+test('surface references read a direct input once and reject malformed previous input lengths first', () => {
+    const ref = { type: 'OutputRef', name: 'o1' }
+    const args = [ref]
+    let reads = 0
+    Object.defineProperty(args, 0, { get() { reads++; return ref } })
+    const env = { type: 'Call', name: 'environment', kwargs: {} }
+    Object.defineProperty(env, 'args', { value: args, writable: true })
+    const program = makeSceneProgram({ type: 'Call', name: 'scene', args: [env], kwargs: {} })
+    assert.equal(compileScene(program).environment.surface, 'o1')
+    assert.equal(reads, 1)
+    const inputs = new Proxy([], {
+        get(target, key, receiver) { return key === 'length' ? Infinity : Reflect.get(target, key, receiver) },
+        getOwnPropertyDescriptor() { assert.fail('read invalid previous input') },
+    })
+    env.args = [{ type: 'Call', name: 'previous', args: inputs, kwargs: {} }]
+    program.plans.push(...makeSceneProgram({ type: 'Call', name: 'scene', args: [], kwargs: {} }).plans)
+    assert.throws(() => compileScenes(program), /previous\(\) expects one output reference/)
+})
+
+test('scene camera vectors read own components without consulting custom array methods', () => {
+    const vector = [0, 0, 5]
+    for (const name of ['some', 'every']) {
+        Object.defineProperty(vector, name, { value() { assert.fail('called vector.' + name) } })
+    }
+    const call = { type: 'Call', name: 'camera', args: [], kwargs: { pos: { type: 'String', value: vector } } }
+    const result = compileProgramCameraCall(call)
+    assert.deepEqual(result.fields.pos, [0, 0, 5])
+    const sparse = Object.setPrototypeOf(new Array(3), vector)
+    call.kwargs.pos.value = sparse
+    assert.throws(() => compileProgramCameraCall(call), /pos must contain finite numbers/)
+})
 
 test('scene-compiler reads camera projection/up/height/fov once without object-spread double-reads', () => {
     const counts = { projection: 0, up: 0, height: 0, fov: 0 }

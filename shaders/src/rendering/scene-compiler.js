@@ -132,7 +132,10 @@ function describePositional(node) {
         case 'Oscillator': return 'osc()'
         case 'Midi': return 'midi()'
         case 'Audio': return 'audio()'
-        case 'Member': return Array.isArray(node.path) ? node.path.map(formatValueSafely).join('.') : 'member'
+        case 'Member': {
+            const path = memberPath(node)
+            return path.length ? path.map(formatValueSafely).join('.') : 'member'
+        }
         case 'Color': return 'a hex colour'
         default: return formatValueSafely(node.name ?? node.type)
     }
@@ -334,7 +337,7 @@ function withForbidBinders(reason, fn) {
 }
 
 function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
-    if (!node || typeof node !== 'object' || seen.has(node)) return out
+    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || seen.has(node)) return out
     seen.add(node)
     if (Array.isArray(node)) {
         const len = safeArrayLength(node)
@@ -527,9 +530,9 @@ function litValue(node, anchor) {
         case 'Boolean':
             return node.value
         case 'Member': {
-            const path = Array.isArray(node.path) ? node.path : []
-            const root = path[0]
-            const prop = path[1]
+            const path = memberPath(node)
+            const root = path.length > 0 ? path[0] : undefined
+            const prop = path.length > 1 ? path[1] : undefined
             const ctx = activeEvalContext
             if (ownProperty(node, '_outerBinderNames')?.has(root)) {
                 throw sceneError(
@@ -598,7 +601,7 @@ function litValue(node, anchor) {
             const elementCount = safeArrayLength(elements)
             for (let i = 0; i < elementCount; i++) {
                 if (!Object.hasOwn(elements, i)) throw sceneError('Missing scene array component', here)
-                values.push(litValue(elements[i], here))
+                appendOwnArrayItem(values, litValue(elements[i], here))
             }
             return values
         }
@@ -794,15 +797,15 @@ function bindableVectorKw(call, name, fallback, length, { nonNegative = false, r
     }
     const out = []
     for (let i = 0; i < length; i++) {
-        const component = value[i]
+        const component = Object.hasOwn(value, i) ? value[i] : undefined
         if (isAnimationDescriptor(component)) {
-            out.push(component)
+            appendOwnArrayItem(out, component)
         } else if (typeof component !== 'number' || !Number.isFinite(component)) {
             throw sceneError(`${name} must contain finite numbers or osc(), midi() or audio()`, anchor)
         } else if (nonNegative && component < 0) {
             throw sceneError(`${name} values must be non-negative`, anchor)
         } else {
-            out.push(component)
+            appendOwnArrayItem(out, component)
         }
     }
     return out
@@ -862,7 +865,7 @@ function asCallChain(node) {
             const head = chain[0]
             const links = []
             for (let i = 1; i < chainLen; i++) {
-                if (Object.hasOwn(chain, i)) links.push(chain[i])
+                if (Object.hasOwn(chain, i)) appendOwnArrayItem(links, chain[i])
             }
             return { head, links }
         }
@@ -927,16 +930,23 @@ function compileCameraCall(call, { allowProjection = false } = {}) {
             if (!Array.isArray(value) || value.length !== 3) {
                 throw sceneError(`${name} must contain exactly 3 values`, at(name))
             }
-            if (!value.every(c => (typeof c === 'number' && Number.isFinite(c)) || isAnimationDescriptor(c))) {
-                throw sceneError(`${name} must contain finite numbers, or osc(), midi() or audio() components`, at(name))
+            const components = []
+            let animated = false
+            for (let i = 0; i < 3; i++) {
+                const component = Object.hasOwn(value, i) ? value[i] : undefined
+                if (isAnimationDescriptor(component)) animated = true
+                else if (!Number.isFinite(component)) {
+                    throw sceneError(`${name} must contain finite numbers, or osc(), midi() or audio() components`, at(name))
+                }
+                appendOwnArrayItem(components, component)
             }
-            fields[name] = value
-            if (value.some(c => isAnimationDescriptor(c))) bound.push(name)
+            fields[name] = components
+            if (animated) appendOwnArrayItem(bound, name)
         } else {
             const value = litValue(node, call)
             if (isAnimationDescriptor(value)) {
                 fields[name] = value
-                bound.push(name)
+                appendOwnArrayItem(bound, name)
                 continue
             }
             if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -991,7 +1001,7 @@ export function compileProgramCameraCall(call) {
 }
 
 function isPlainRecord(value) {
-    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value))
 }
 
 function ownProperty(obj, key) {
@@ -1001,6 +1011,21 @@ function ownProperty(obj, key) {
 function safeArrayLength(arr) {
     const length = arr.length
     return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, { value, writable: true, enumerable: true, configurable: true })
+}
+
+function memberPath(node) {
+    const path = ownProperty(node, 'path')
+    const length = Array.isArray(path) ? safeArrayLength(path) : 0
+    const parts = []
+    for (let i = 0; i < length; i++) {
+        if (!Object.hasOwn(path, i)) return []
+        appendOwnArrayItem(parts, path[i])
+    }
+    return parts
 }
 
 function appendDiagnostics(sink, items) {
@@ -1031,7 +1056,7 @@ function compiledSceneStepEntries(plans, planOrder = null) {
     if (planOrder === null || planOrder === undefined) {
         visitPlanSteps(plans, null, (step, planIndex) => {
             if (isActiveSceneStep(step)) {
-                entries.push({ step, planIndex })
+                appendOwnArrayItem(entries, { step, planIndex })
             }
         })
         return entries
@@ -1059,7 +1084,7 @@ function compiledSceneStepEntries(plans, planOrder = null) {
         visitPlanSteps([plans[planIndex]], planIndex, (step, idx) => {
             if (isActiveSceneStep(step) && !seenSteps.has(step)) {
                 seenSteps.add(step)
-                entries.push({ step, planIndex: idx })
+                appendOwnArrayItem(entries, { step, planIndex: idx })
             }
         })
     }
@@ -1274,11 +1299,12 @@ function referenceName(ref, type, pattern) {
 
 function surfaceInput(call, field) {
     const args = ownProperty(call, 'args')
-    const hasFirstArg = Array.isArray(args) && Object.hasOwn(args, 0)
-    const arg = hasFirstArg ? args[0] : undefined
+    const argCount = Array.isArray(args) ? safeArrayLength(args) : 0
+    const arg = argCount > 0 && Object.hasOwn(args, 0) ? args[0] : undefined
     const previous = ownProperty(arg, 'type') === 'Call' && ownProperty(arg, 'name') === 'previous'
-    const inputs = previous ? ownProperty(arg, 'args') : args
-    const ref = Array.isArray(inputs) && Object.hasOwn(inputs, 0) ? inputs[0] : undefined
+    const inputs = previous ? ownProperty(arg, 'args') : undefined
+    const inputCount = Array.isArray(inputs) ? safeArrayLength(inputs) : 0
+    const ref = previous ? (inputCount === 1 && Object.hasOwn(inputs, 0) ? inputs[0] : undefined) : arg
     const name = referenceName(ref, 'OutputRef', /^o[0-7]$/)
     if (previous) {
         if (!activeEvalContext?.multiple) {
@@ -1286,13 +1312,13 @@ function surfaceInput(call, field) {
         }
         const argKwargs = ownProperty(arg, 'kwargs')
         const hasArgKwargs = isPlainRecord(argKwargs) && Object.keys(argKwargs).length > 0
-        if (!name || inputs.length !== 1 || hasArgKwargs) {
+        if (!name || hasArgKwargs) {
             throw sceneError('previous() expects one output reference (o0..o7)', arg)
         }
     } else if (!name) {
         throw sceneError(`${call.name}() expects a surface reference (o0..o7)`, located(arg, call))
     }
-    assertOnePositional(call, 'the surface reference', args)
+    assertOnePositional(call, 'the surface reference', args, argCount)
     return previous ? { [field]: name, previousFrame: true } : { [field]: name }
 }
 
@@ -1565,7 +1591,7 @@ function addPlacement(ir, call, parent) {
             located(built.shadowNode, call)
         )
     }
-    ir.lights.push(item)
+    appendOwnArrayItem(ir.lights, item)
 }
 
 function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
@@ -2167,7 +2193,7 @@ function walkNode(
     }
 
     const index = nodes.length
-    nodes.push(node)
+    appendOwnArrayItem(nodes, node)
 
     if (head.name === 'group' || isContainer) {
         const childBinders = head.name === 'iterate'
@@ -2195,7 +2221,7 @@ function walkNode(
                     inScatter || head.name === 'scatter',
                     echo
                 )
-                if (childIndex !== null) node.children.push(childIndex)
+                if (childIndex !== null) appendOwnArrayItem(node.children, childIndex)
             }
         } finally {
             if (activeEvalContext) activeEvalContext.scopeBinders = prevScopeBinders
@@ -2243,7 +2269,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
     }
     const visited = new Set()
     function checkLiteralLimit(node) {
-        if (!node || typeof node !== 'object') return
+        if (!node || typeof node !== 'object' || ArrayBuffer.isView(node)) return
         if (visited.has(node)) {
             throw sceneError('Cyclic AST node encountered in scene()', node)
         }
@@ -2479,7 +2505,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                     ? 'volumes, loaded meshes and non-solid geometry'
                     : 'volumes and loaded meshes'
                 const { line, col } = locOf(giCall)
-                sceneDiagnostics.push({
+                appendOwnArrayItem(sceneDiagnostics, {
                     code: 'S018',
                     message: `gi() at line ${line} col ${col} with mode "${ir.gi.mode}" lights ${subjects}, ` +
                         `but they send and stop no world light. This scene has ${unseen.length}`,
@@ -2492,7 +2518,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
             const glowing = countGlowing(ir, isAreaLight)
             if (glowing > MAX_EMITTERS) {
                 const { line, col } = locOf(giCall)
-                sceneDiagnostics.push({
+                appendOwnArrayItem(sceneDiagnostics, {
                     code: 'S017',
                     message: `gi() at line ${line} col ${col} has ${MAX_EMITTERS} area lights, but ${glowing} meshes can glow. ` +
                         `The last ${glowing - MAX_EMITTERS} only add to the bounced light`,
@@ -2535,7 +2561,7 @@ export function compileScenes(compilationResult, options = {}) {
     for (let sceneIndex = 0; sceneIndex < stepEntries.length; sceneIndex++) {
         const { step, planIndex } = stepEntries[sceneIndex]
         const { ir, diagnostics: sceneDiagnostics } = compileSceneStepCore(step, compilationResult, partsMap, stepEntries.length > 1)
-        compiled.push({ step, planIndex, sceneIndex, ir, diagnostics: sceneDiagnostics })
+        appendOwnArrayItem(compiled, { step, planIndex, sceneIndex, ir, diagnostics: sceneDiagnostics })
     }
 
     const sink = resolveDiagnosticsSink(compilationResult, opts)
