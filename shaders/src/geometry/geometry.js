@@ -39,7 +39,22 @@ function assertTextureSize(texWidth, texHeight) {
 }
 
 function attributeLength(values) {
-  return Array.isArray(values) ? values.length : numericViewLength(values)
+  if (!Array.isArray(values)) return numericViewLength(values)
+  const length = values.length
+  if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) {
+    throw new RangeError('Expected a finite array length')
+  }
+  return length
+}
+
+function completeAttribute(values, length) {
+  if (attributeLength(values) !== length) return false
+  if (Array.isArray(values)) {
+    for (let i = 0; i < length; i++) {
+      if (!Object.hasOwn(values, i)) return false
+    }
+  }
+  return true
 }
 
 // A loaded generation must be drawn in full, including when rebuilding its wireframe.
@@ -54,8 +69,8 @@ export function packLoadedMesh(geometry, count, width, height) {
   const positionData = ownProp(packed, 'positionData')
   const normalData = ownProp(packed, 'normalData')
   const uvData = ownProp(packed, 'uvData')
-  if (vertexCount !== count || attributeLength(positionData) !== length ||
-      attributeLength(normalData) !== length || attributeLength(uvData) !== length) {
+  if (vertexCount !== count || !completeAttribute(positionData, length) ||
+      !completeAttribute(normalData, length) || !completeAttribute(uvData, length)) {
     throw new Error('Incomplete mesh packing')
   }
   return { vertexCount, positionData, normalData, uvData }
@@ -68,7 +83,7 @@ export function isNumericArray(value) {
 }
 
 function copyFloat32FromArray(input) {
-  const out = new Float32Array(input.length)
+  const out = new Float32Array(attributeLength(input))
   for (let i = 0; i < out.length; i++) {
     out[i] = Object.hasOwn(input, i) ? input[i] : Number.NaN
   }
@@ -118,7 +133,7 @@ function padFloat32Attribute(input, expectedLength, label) {
 }
 
 function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -148,11 +163,11 @@ export class Geometry {
   }
 
   get vertexCount() {
-    return Math.floor(numericViewLength(this.positions) / 3)
+    return Math.floor(numericViewLength(ownProp(this, 'positions')) / 3)
   }
 
   get triangleCount() {
-    return Math.floor(numericViewLength(this.indices) / 3)
+    return Math.floor(numericViewLength(ownProp(this, 'indices')) / 3)
   }
 
   /**
@@ -167,7 +182,10 @@ export class Geometry {
    * }}
    */
   deindex() {
-    const { positions, normals, uvs, indices } = this
+    const positions = ownProp(this, 'positions')
+    const normals = ownProp(this, 'normals')
+    const uvs = ownProp(this, 'uvs')
+    const indices = ownProp(this, 'indices')
     const vertexCount = numericViewLength(indices)
     const sourceVertexCount = Math.floor(numericViewLength(positions) / 3)
     const normalLength = numericViewLength(normals)
@@ -220,7 +238,15 @@ export class Geometry {
    */
   toPackedTextures(texWidth, texHeight) {
     assertTextureSize(texWidth, texHeight)
-    const { positions, normals, uvs, vertexCount } = this.deindex()
+    // Expand and validate the same source attributes, even when they are getters.
+    const expand = this.deindex
+    const source = expand === Geometry.prototype.deindex ? {
+      positions: ownProp(this, 'positions'),
+      normals: ownProp(this, 'normals'),
+      uvs: ownProp(this, 'uvs'),
+      indices: ownProp(this, 'indices')
+    } : this
+    const { positions, normals, uvs, vertexCount } = Reflect.apply(expand, source, [])
     const pixelCount = texWidth * texHeight
 
     if (vertexCount > pixelCount) {
@@ -234,10 +260,11 @@ export class Geometry {
     const normalData = new Float32Array(pixelCount * 4)
     const uvData = new Float32Array(pixelCount * 4)
 
-    const sourceVertexCount = this.vertexCount
+    const sourceVertexCount = source === this ? this.vertexCount : Math.floor(numericViewLength(source.positions) / 3)
+    const indices = ownProp(source, 'indices')
     for (let i = 0; i < usedVertices; i++) {
       // Keep the texel invalid when deindex skipped a missing source vertex.
-      if (this.indices[i] >= sourceVertexCount) continue
+      if (indices[i] >= sourceVertexCount) continue
       const pi = i * 4
       const vi3 = i * 3
       const vi2 = i * 2
