@@ -4884,6 +4884,7 @@ export function validate(ast, options = {}) {
                     if (field?.type === 'Call') {
                         const fieldCount = safeArrayLength(field.args)
                         const allowInlineMath = isReturnMathCall(field, fieldCount, MATH_ARITY) || isReturnVectorCall(field, fieldCount)
+                            || isReturnColorCall(field, fieldCount)
                         return (isInlineReturnPropertyCall(field, fieldCount, SIGNAL_PARAMETERS, MATH_ARITY)
                             && someOwnArray(field.args, arg => arg?.type === 'Ident'
                                 || (allowInlineMath && arg?.type === 'Call'

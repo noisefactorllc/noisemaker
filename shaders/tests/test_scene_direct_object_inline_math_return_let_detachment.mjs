@@ -165,7 +165,7 @@ render(o0)`)
     })
 })
 
-describe('numeric arguments in nested math properties of direct object returns', () => {
+describe('numeric arguments inside math calls in direct object properties', () => {
     const read = text => {
         const active = compile(text.replace('maybe(0)', 'maybe(1)'))
         assert.deepEqual(active.diagnostics, [])
@@ -183,6 +183,8 @@ describe('numeric arguments in nested math properties of direct object returns',
     ]) {
         it('preserves detached inner arguments in ' + scope + ' returns', () => {
             for (const expr of ['abs(sin(v))', 'pow(sin(v), 2)', 'sin(cos(v))', 'pow(w, cos(v))',
+                'rgb(sin(v), 0, 0)', 'rgba(1, cos(v), 0, 1)', 'hsl(0, 1, pow(v, 2))',
+                'rgba(0, 0, 1, /* call */ pow(v, /* inner */ w) /* end */)',
                 'pow(/* call */ pow(v, /* inner */ w), sin(v) /* end */)']) {
                 const statement = 'return {c: ' + expr + ', enabled: true}'
                 const source = 'search synth\nlet v = 0.4\nlet w = 2\n' + body.replace('RETURN', statement) + '\nrender(o0)'
@@ -215,6 +217,10 @@ describe('numeric arguments in nested math properties of direct object returns',
         const saved = unparse({ ...local, vars: [] })
         assert.match(saved, /abs\(sin\(v\)\)/)
         assert.deepEqual(read(saved.replace('v = 2', 'v = 4')), ['abs', ['sin', 4]])
+        const localColor = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn {c: rgb(sin(v), 0, 0)} }\nrender(o0)')
+        assert.deepEqual(localColor.diagnostics, [])
+        const savedColor = unparse({ ...localColor, vars: [] })
+        assert.deepEqual(read(savedColor.replace('v = 2', 'v = 4')), ['rgb', ['sin', 4], 0, 0])
         const save = (n, expr = 'pow(sin(v), w)') => {
             const program = compile('search synth\nlet v = 1\nlet w = 2\n' +
                 'part p { if (true) { return {c: ' + expr + '} } }\nmaybe(0) { use(p, _id: "first") }\n' +
@@ -225,10 +231,16 @@ describe('numeric arguments in nested math properties of direct object returns',
         assert.match(save(1), /pow\(sin\(1\), 2\)/)
         assert.match(save(3), /pow\(sin\(v\), 2\)/)
         assert.match(save(3, 'sin(pow(v, w))'), /sin\(pow\(v, 2\)\)/)
+        assert.match(save(1, 'rgb(sin(v), w, 0)'), /rgb\(sin\(1\), 2, 0\)/)
+        assert.match(save(3, 'rgb(sin(v), w, 0)'), /rgb\(sin\(v\), 2, 0\)/)
+        assert.match(save(3, 'hsl(0, 1, pow(v, w))'), /hsl\(0, 1, pow\(v, 2\)\)/)
     })
 
     it('preserves unsupported and deeper expressions', () => {
         for (const expr of ['sin(cos(abs(v)))', '{d: sin(cos(v))}', 'sin(foo(v))', 'foo(sin(v))',
+            'rgb(sin(cos(v)), 0, 1)', '{d: hsl(sin(v), 1, 0)}', 'rgb(foo(v), 0, 0)',
+            'hsl(h: sin(v), s: 1, l: 0)', 'hsl(sin(v), s: 1, l: 0)', 'rgba(1, cos(x: v), 0, 1)',
+            'rgb(sin(v), 0)', 'rgb(pow(v), 0, 0)', 'rgb(sin(m), 0, 1)', 'rgb(sin(z), 0, 0)',
             'pow(sin(v))', 'sin(pow(v))', 'abs(sin(x: v))', 'abs(x: sin(v))',
             'sin(vec2(v, 1))', 'sin(cos(m))', 'sin(cos(z))']) {
             const program = compile('search synth\nlet v = 2\nlet m = midi(channel: 3)\nlet z = 1 / 0\nreturn {c: ' + expr + '}\nrender(o0)')

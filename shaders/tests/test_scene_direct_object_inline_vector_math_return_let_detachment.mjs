@@ -171,7 +171,7 @@ render(o0)`)
             ['map range vector math', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(sin(v), 1), vec2(0, 1))}\nrender(o0)', /sin\(v\)/],
             ['nested object inline vector math', 'search synth\nlet v = 0.4\nreturn {outer: {c: vec2(sin(v), 0.5)}}\nrender(o0)', /vec2\(sin\(v\), 0\.5\)/],
             ['deeper nested math inside inline vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(abs(sin(v)), 0.5)}\nrender(o0)', /sin\(v\)/],
-            ['inline color property with math', 'search synth\nlet v = 0.4\nreturn {c: rgb(sin(v), 0, 0)}\nrender(o0)', /rgb\(sin\(v\), 0, 0\)/],
+            ['inline color property with math', 'search synth\nlet v = 0.4\nreturn {c: rgb(sin(v), 0, 0)}\nrender(o0)', /rgb\(sin\(0\.4\), 0, 0\)/],
             ['snoise inside inline vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(snoise(v), 0.5)}\nrender(o0)', /vec2\(snoise\(v\), 0\.5\)/],
             ['named control in inner math', 'search synth\nlet v = 0.4\nreturn {c: vec2(sin(x: v), 0.5)}\nrender(o0)', /x: v/],
             ['named control on vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(x: sin(v), y: 0.5)}\nrender(o0)', /sin\(v\)/],
