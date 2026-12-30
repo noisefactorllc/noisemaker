@@ -38,6 +38,18 @@ function ownProp(obj, key) {
     return hasOwn(obj, key) ? obj[key] : undefined
 }
 
+// Pin the list boundary before invoking any element getters. Keep step
+// identity intact for scene draws and ignore inherited array entries.
+function snapshotEntries(list) {
+    const entries = []
+    if (!Array.isArray(list)) return entries
+    const length = list.length
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(list, i)) entries.push(list[i])
+    }
+    return entries
+}
+
 function isSkipped(step) {
     return ownProp(ownProp(step, 'args'), '_skip') === true
 }
@@ -493,7 +505,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     }
 
     const legacy1x = isLegacy1xEdition(compilationResult)
-    const extendedColor = !legacy1x && compilationResult.gamut === 'p3'
+    const extendedColor = !legacy1x && ownProp(compilationResult, 'gamut') === 'p3'
 
     // Helper to resolve enum paths
     const resolveEnum = (path) => {
@@ -513,23 +525,26 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     }
 
     // 1. Expand each plan into passes
-    const plans = resolveActivePlans(compilationResult.plans)
+    const plans = resolveActivePlans(ownProp(compilationResult, 'plans'))
+    const planCount = plans.length
+    const executionOrder = order === null ? null : []
     const sceneDraws = order === null ? null : []
     if (order !== null) {
-        if (!Array.isArray(order) || order.length !== plans.length) {
+        if (!Array.isArray(order) || order.length !== planCount) {
             throw new RangeError('Scene plan order must cover all active plans')
         }
         const seen = new Set()
-        for (let i = 0; i < order.length; i++) {
+        for (let i = 0; i < planCount; i++) {
             const index = ownProp(order, i)
-            if (!Number.isInteger(index) || index < 0 || index >= plans.length || seen.has(index)) {
+            if (!Number.isInteger(index) || index < 0 || index >= planCount || seen.has(index)) {
                 throw new RangeError('Invalid or repeated index in scene plan order')
             }
             seen.add(index)
+            executionOrder.push(index)
         }
     }
-    for (let position = 0; position < plans.length; position++) {
-        const planIndex = order === null ? position : order[position]
+    for (let position = 0; position < planCount; position++) {
+        const planIndex = executionOrder === null ? position : executionOrder[position]
         const plan = plans[planIndex]
         if (!plan || typeof plan !== 'object') {
             errors.push({ message: 'Invalid plan entry: expected an object' })
@@ -537,12 +552,25 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         }
         // Branch, Break, Continue and Return plans have no chain. The parser
         // and validator accept them, but the runtime does not execute them.
-        if (!Array.isArray(plan.chain)) {
-            const keyword = (typeof plan.type === 'string' && Object.hasOwn(CONTROL_FLOW_KEYWORDS, plan.type))
-                ? CONTROL_FLOW_KEYWORDS[plan.type]
-                : safeText(plan.type)
+        const sourceChain = ownProp(plan, 'chain')
+        if (!Array.isArray(sourceChain)) {
+            const type = ownProp(plan, 'type')
+            const keyword = (typeof type === 'string' && Object.hasOwn(CONTROL_FLOW_KEYWORDS, type))
+                ? CONTROL_FLOW_KEYWORDS[type]
+                : safeText(type)
             errors.push({ message: `The runtime does not yet execute control flow ('${keyword}')` })
             continue
+        }
+        const chain = snapshotEntries(sourceChain)
+        // Storage passes look ahead to the inline write. Resolve its target
+        // once so the write itself uses the same surface and feedback mode.
+        const writeTargets = new Map()
+        const inlineTarget = (step) => {
+            if (!writeTargets.has(step)) {
+                const tex = ownProp(ownProp(step, 'args'), 'tex')
+                writeTargets.set(step, tex && { name: ownProp(tex, 'name'), kind: ownProp(tex, 'kind') })
+            }
+            return writeTargets.get(step)
         }
         // Each plan is a chain of effects
         // We need to track the "current" output texture as we traverse the chain
@@ -584,8 +612,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         const chainScopeId = `chain_${planIndex}`
         const volumeSizeParam = `volumeSize_${chainScopeId}`
         let currentVolumeSizeParam = volumeSizeParam
-        const chainCooperatingGroups = legacy1x ? new Map() : collectChainCooperatingGroups(plan.chain, chainScopeId)
-        const globalTextureUsers = legacy1x ? collectGlobalTextureUsers(plan.chain) : null
+        const chainCooperatingGroups = legacy1x ? new Map() : collectChainCooperatingGroups(chain, chainScopeId)
+        const globalTextureUsers = legacy1x ? collectGlobalTextureUsers(chain) : null
         const seenEffects = legacy1x ? new Set() : null
         const seenPrivateGlobals = new Map() // private global_* name -> first nodeId that claimed chainScopeId
         for (const groupInfo of chainCooperatingGroups.values()) {
@@ -654,7 +682,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
         }
 
-        for (const step of plan.chain) {
+        const chainLength = chain.length
+        for (let stepIndex = 0; stepIndex < chainLength; stepIndex++) {
+            const step = chain[stepIndex]
             if (!step || typeof step !== 'object') continue
             restoreStepState(step.from)
             // Handle builtin read operations - these just set the current input
@@ -668,7 +698,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     stepStates.set(step.temp, snapshotStepState())
                     continue
                 }
-                const tex = step.args?.tex
+                const tex = ownProp(ownProp(step, 'args'), 'tex')
                 const texKind = ownProp(tex, 'kind')
                 const texName = ownProp(tex, 'name')
                 if (tex && READ_SURFACE_KINDS.has(texKind) && typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
@@ -691,8 +721,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     stepStates.set(step.temp, snapshotStepState())
                     continue
                 }
-                const tex3d = step.args?.tex3d
-                const geo = step.args?.geo
+                const args = ownProp(step, 'args')
+                const tex3d = ownProp(args, 'tex3d')
+                const geo = ownProp(args, 'geo')
                 if (tex3d) {
                     const tex3dName = typeof tex3d === 'string' ? tex3d : ownProp(tex3d, 'name')
                     if (typeof tex3dName === 'string' && tex3dName.length > 0 && tex3dName !== 'none') {
@@ -741,17 +772,17 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // Handle builtin write operations - these output to a surface AND pass through
             // This makes write() chainable: noise().write(o0).blur() works
             if (step.builtin && step.op === '_write') {
-                const tex = step.args?.tex
+                const tex = inlineTarget(step)
                 if (tex && currentInput) {
                     const texName = ownProp(tex, 'name')
                     // Skip blit if target is missing/non-string or "none" - just pass through
                     if (typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
-                        const targetSurface = writeTarget(texName, ownProp(tex, 'kind'))
+                        const targetSurface = writeTarget(texName, tex.kind)
 
                         // Track last written surface and inline write target even when
                         // currentInput is already targetSurface (e.g. read(o0).write(o0))
                         recordWrite(planIndex, texName)
-                        lastInlineWriteTarget = { kind: ownProp(tex, 'kind'), name: texName, input: currentInput }
+                        lastInlineWriteTarget = { kind: tex.kind, name: texName, input: currentInput }
 
                         // Only add blit if the current input is not already the target surface
                         if (currentInput !== targetSurface) {
@@ -785,8 +816,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // Handle builtin write3d operations - write 3D volume and geometry to global surfaces
             // This makes write3d() chainable: noise3d().write3d(vol0, geo0).render3d() works
             if (step.builtin && step.op === '_write3d') {
-                const tex3d = step.args?.tex3d
-                const geo = step.args?.geo
+                const args = ownProp(step, 'args')
+                const tex3d = ownProp(args, 'tex3d')
+                const geo = ownProp(args, 'geo')
                 const nodeId = `node_${step.temp}`
 
                 // Blit 3D volume to target global surface (skip if missing/non-string or "none")
@@ -1608,33 +1640,42 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
 
             // Expand passes
-            const effectPasses = effectDef.passes || []
+            const effectPasses = snapshotEntries(ownProp(effectDef, 'passes'))
+            const passCount = effectPasses.length
+            const passConditions = []
             const conditionalUniforms = new Set()
             for (const passDef of effectPasses) {
-                for (const condition of [...(passDef.conditions?.runIf || []), ...(passDef.conditions?.skipIf || [])]) {
+                const conditions = ownProp(passDef, 'conditions')
+                passConditions.push(conditions)
+                for (const condition of [...snapshotEntries(ownProp(conditions, 'runIf')), ...snapshotEntries(ownProp(conditions, 'skipIf'))]) {
                     conditionalUniforms.add(condition.uniform)
                 }
             }
-            for (let i = 0; i < effectPasses.length; i++) {
+            for (let i = 0; i < passCount; i++) {
                 const passDef = effectPasses[i]
+                const defines = ownProp(passDef, 'defines')
+                const storageTextures = ownProp(passDef, 'storageTextures')
+                const outputs = ownProp(passDef, 'outputs')
+                const inputs = ownProp(passDef, 'inputs')
+                const uniforms = ownProp(passDef, 'uniforms')
                 const passId = `${nodeId}_pass_${i}`
 
                 // Use nodeId prefix for program name to match program collection above.
                 // Append the same compile-time-define suffix so passes reference the
                 // variant-specific program entry.
-                let programName = `${nodeId}_${passDef.program}${programDefineSuffix}`
-                if (passDef.defines) {
+                let programName = `${nodeId}_${ownProp(passDef, 'program')}${programDefineSuffix}`
+                if (defines) {
                     // Conditional passes can select precompiled variants without
                     // freezing an animated selector into a global define.
                     const baseProgram = ownProp(programs, programName)
-                    const passDefineSuffix = Object.entries(passDef.defines)
+                    const passDefineSuffix = Object.entries(defines)
                         .sort(([a], [b]) => a.localeCompare(b))
                         .map(([key, value]) => `__${key}_${value}`).join('')
                     programName += passDefineSuffix
                     if (baseProgram && !hasOwn(programs, programName)) {
                         programs[programName] = {
                             ...baseProgram,
-                            defines: { ...compileTimeDefines, ...passDef.defines }
+                            defines: { ...compileTimeDefines, ...defines }
                         }
                     }
                 }
@@ -1642,17 +1683,17 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 const pass = {
                     id: passId,
                     program: programName,
-                    entryPoint: passDef.entryPoint,  // For multi-entry-point compute shaders
-                    drawMode: passDef.drawMode,
-                    drawBuffers: passDef.drawBuffers,  // For MRT (Multiple Render Targets)
-                    count: passDef.count,
-                    countUniform: passDef.countUniform,  // For dynamic vertex count from uniforms
-                    repeat: passDef.repeat,  // Number of iterations per frame
-                    blend: passDef.blend,
-                    conditions: passDef.conditions,
-                    workgroups: passDef.workgroups,
-                    storageBuffers: passDef.storageBuffers,
-                    storageTextures: passDef.storageTextures ? {} : undefined,
+                    entryPoint: ownProp(passDef, 'entryPoint'),  // For multi-entry-point compute shaders
+                    drawMode: ownProp(passDef, 'drawMode'),
+                    drawBuffers: ownProp(passDef, 'drawBuffers'),  // For MRT (Multiple Render Targets)
+                    count: ownProp(passDef, 'count'),
+                    countUniform: ownProp(passDef, 'countUniform'),  // For dynamic vertex count from uniforms
+                    repeat: ownProp(passDef, 'repeat'),  // Number of iterations per frame
+                    blend: ownProp(passDef, 'blend'),
+                    conditions: passConditions[i],
+                    workgroups: ownProp(passDef, 'workgroups'),
+                    storageBuffers: ownProp(passDef, 'storageBuffers'),
+                    storageTextures: storageTextures ? {} : undefined,
                     // Pass labels and per-pass execution controls are
                     // copied verbatim. `name`/`type` stay queryable metadata
                     // (backend shader-kind dispatch remains source-derived);
@@ -1661,11 +1702,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     // colour output attachments to transparent black on both
                     // WebGL2 and WebGPU; `samplerTypes` selects per-binding
                     // samplers in the WebGPU backend.
-                    name: passDef.name,
-                    type: passDef.type,
-                    clear: passDef.clear,
-                    viewport: passDef.viewport,
-                    samplerTypes: passDef.samplerTypes,
+                    name: ownProp(passDef, 'name'),
+                    type: ownProp(passDef, 'type'),
+                    clear: ownProp(passDef, 'clear'),
+                    viewport: ownProp(passDef, 'viewport'),
+                    samplerTypes: ownProp(passDef, 'samplerTypes'),
                     inputs: {},
                     outputs: {},
                     uniforms: {}
@@ -1828,8 +1869,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Map pass-level uniforms from effect definition
                 // Pattern: uniforms: { uniformName: "globalParamName" }
                 // This ensures specific passes get the uniforms they need from globals
-                if (passDef.uniforms) {
-                    for (const [uniformName, globalRef] of Object.entries(passDef.uniforms)) {
+                if (uniforms) {
+                    for (const [uniformName, globalRef] of Object.entries(uniforms)) {
                         // Constants specialize draws that share a program,
                         // without exposing internal pass selection as DSL args.
                         if (typeof globalRef === 'number') {
@@ -1908,8 +1949,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 }
 
                 // Map Inputs
-                if (passDef.inputs) {
-                    for (const [uniformName, texRef] of Object.entries(passDef.inputs)) {
+                if (inputs) {
+                    for (const [uniformName, texRef] of Object.entries(inputs)) {
                         // Handle standard and legacy pipeline inputs (2D)
                         const isPipelineInput =
                             texRef === 'inputTex' ||
@@ -2041,15 +2082,15 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Map storage texture targets into the same virtual namespace as
                 // sampled inputs and render outputs. Portable definitions name
                 // effect-local textures, while backends consume scoped IDs.
-                if (passDef.storageTextures) {
-                    for (const [binding, texRef] of Object.entries(passDef.storageTextures)) {
+                if (storageTextures) {
+                    for (const [binding, texRef] of Object.entries(storageTextures)) {
                         if (typeof texRef !== 'string' || !texRef) continue
                         if (texRef === 'outputTex') {
-                            const isLastStep = step === plan.chain[plan.chain.length - 1]
-                            const isLastPass = i === effectPasses.length - 1
-                            const nextStep = plan.chain[plan.chain.indexOf(step) + 1]
+                            const isLastStep = stepIndex === chainLength - 1
+                            const isLastPass = i === passCount - 1
+                            const nextStep = chain[stepIndex + 1]
                             const inlineWrite = isLastPass && nextStep?.builtin && nextStep.op === '_write'
-                                ? nextStep.args?.tex : null
+                                ? inlineTarget(nextStep) : null
                             const inlineWriteName = ownProp(inlineWrite, 'name')
                             if (typeof inlineWriteName === 'string' && inlineWriteName.length > 0 && inlineWriteName !== 'none') {
                                 const prefix = ownProp(inlineWrite, 'kind') === 'feedback' ? 'feedback' : 'global'
@@ -2080,19 +2121,19 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     // Pipeline allocation falls back from render outputs to
                     // storage outputs. Do not mask the latter with the empty
                     // render-output map created for every pass.
-                    if (!passDef.outputs) delete pass.outputs
+                    if (!outputs) delete pass.outputs
                 }
 
                 // Map Outputs
-                if (passDef.outputs) {
-                    for (const [attachment, texRef] of Object.entries(passDef.outputs)) {
+                if (outputs) {
+                    for (const [attachment, texRef] of Object.entries(outputs)) {
                         if (typeof texRef !== 'string' || !texRef) continue
                         let virtualTex
                         if (texRef === 'outputTex') {
                             // This is the main 2D output of this node
                             // OPTIMIZATION: If this is the last step and last pass, write directly to global output
-                            const isLastStep = step === plan.chain[plan.chain.length - 1]
-                            const isLastPass = i === effectPasses.length - 1
+                            const isLastStep = stepIndex === chainLength - 1
+                            const isLastPass = i === passCount - 1
 
                             if (isLastStep && isLastPass && planTarget) {
                                 virtualTex = planTarget
@@ -2166,7 +2207,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // normalized [0, 1] behavior positions (1), or agent-unit
                 // positions (2) so downstream renderers frame unambiguously.
                 if (currentParticlePipelineId && !createsParticleTextures) {
-                    if (passDef.outputs?.outXYZ === 'global_xyz') {
+                    if (outputs?.outXYZ === 'global_xyz') {
                         pass.uniforms.particleAdvanced = particleAdvanced ? 1 : 0
                         particleAdvanced = true
                         if (effectDef.namespace === 'points' && (effectDef.func === 'heightGrid' || effectDef.func === 'attractor')) {
@@ -2431,8 +2472,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     // 2. Fall back to the last surface written to in the program
     // 3. Error if no surface was written
     let renderSurface
-    if (compilationResult.render) {
-        renderSurface = compilationResult.render
+    const render = ownProp(compilationResult, 'render')
+    if (render) {
+        renderSurface = render
     } else if (lastWrittenSurface) {
         renderSurface = lastWrittenSurface
     } else {

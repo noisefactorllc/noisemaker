@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compile, compileGraph, getEffect, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { expand, expandScenePlans } from '../src/runtime/expander.js'
+import { registerEffect, withEffectsMap } from '../src/runtime/registry.js'
 
 test('expander loads before the pipeline and shares its scene target with the compiler', () => {
     const entry = new URL('../src/runtime/expander.js', import.meta.url).href
@@ -117,6 +118,120 @@ render(o0)`)
     assert.equal(graph.passes[0].scopedParams.volumeSize, 'volumeSize_chain_2')
     assert.equal(graph.passes[1].outputs.color, 'global_vol0')
     assert.deepEqual(graph.sceneDraws.map(draw => [draw.planIndex, draw.passIndex]), [[0, 2], [1, 3]])
+})
+
+test('expansion respects the original plan count and own render directive', () => {
+    const plans = [{}]
+    Object.defineProperty(plans, 0, { get() { plans.push(null); return { chain: [] } } })
+    let reads = 0
+    const result = expand({ plans, get render() { return ++reads === 1 ? 'o2' : 'o7' } })
+    assert.deepEqual(result.errors, [])
+    assert.equal(result.renderSurface, 'o2')
+    assert.equal(reads, 1)
+    assert.equal(expand(Object.create({ render: 'o7' })).renderSurface, null)
+})
+
+test('expansion ignores inherited steps and reads inline write targets once', () => {
+    let reads = 0
+    const read = { builtin: true, op: '_read', temp: 0, args: { tex: { kind: 'output', name: 'o1' } } }
+    const tex = { name: 'o2', get kind() { return ++reads === 1 ? 'output' : 'feedback' } }
+    const write = { builtin: true, op: '_write', temp: 1, from: 0, args: { tex } }
+    const chain = [read, write]
+    chain.length = 3
+    Object.setPrototypeOf(chain, Object.assign(Object.create(Array.prototype), { 2: { op: 'missing' } }))
+    const graph = expand({ plans: [{ chain, write: 'o2' }] })
+    assert.deepEqual(graph.errors, [])
+    assert.equal(reads, 1)
+    assert.deepEqual(graph.passes.map(p => p.outputs.color), ['global_o2'])
+})
+
+test('storage pass lookahead shares the inline feedback target with the write', () => {
+    withEffectsMap(new Map(), () => {
+        const pass = { program: 'main', inputs: {}, storageTextures: { color: 'outputTex' } }
+        registerEffect('synth.stable', {
+            name: 'stable', namespace: 'synth', tiling: 'exact',
+            passes: [pass], globals: {}, textures: {}, programs: { main: {} },
+        })
+        let reads = 0, names = 0, kinds = 0
+        const tex = {
+            get name() { names++; return 'o3' },
+            get kind() { kinds++; return 'feedback' },
+        }
+        const step = { op: 'synth.stable', args: {}, temp: 0 }
+        const write = { builtin: true, op: '_write', temp: 1, from: 0, args: { get tex() { reads++; return tex } } }
+        const graph = expand({ plans: [{ chain: [step, write], write: { kind: 'feedback', name: 'o3' } }] })
+        assert.deepEqual(graph.errors, [])
+        assert.deepEqual(graph.passes.map(p => p.storageTextures.color), ['feedback_o3'])
+        assert.equal(Object.hasOwn(graph.passes[0], 'outputs'), false)
+        assert.deepEqual([reads, names, kinds], [1, 1, 1])
+    })
+})
+
+test('expansion uses a single snapshot of pass conditions and attachments', () => {
+    withEffectsMap(new Map(), () => {
+        const pass = { program: 'main', inputs: {}, outputs: { color: 'outputTex' } }
+        registerEffect('synth.stable', {
+            name: 'stable', namespace: 'synth', tiling: 'exact',
+            passes: [pass], globals: {}, textures: {}, programs: { main: {} },
+        })
+        let conditions = 0, outputs = 0
+        Object.defineProperties(pass, {
+            conditions: { get() { return ++conditions === 1 ? { runIf: [] } : undefined } },
+            outputs: { get() { return ++outputs === 1 ? { color: 'outputTex' } : {} } },
+        })
+        const step = { op: 'synth.stable', args: {}, temp: 0 }
+        const graph = expand({ plans: [{ chain: [step], write: 'o0' }] })
+        assert.deepEqual(graph.errors, [])
+        assert.deepEqual(graph.passes[0].conditions, { runIf: [] })
+        assert.equal(graph.passes[0].outputs.color, 'global_o0')
+        assert.deepEqual([conditions, outputs], [1, 1])
+    })
+})
+
+test('expansion collects conditions and emits passes from the same original entries', () => {
+    withEffectsMap(new Map(), () => {
+        const first = { program: 'main', inputs: {}, outputs: { color: 'outputTex' } }
+        const passes = [first]
+        registerEffect('synth.stable', {
+            name: 'stable', namespace: 'synth', tiling: 'exact',
+            passes, globals: {}, textures: {}, programs: { main: {} },
+        })
+        let reads = 0
+        Object.defineProperty(passes, 0, { get() {
+            if (++reads === 1) passes.push({ ...first })
+            return first
+        } })
+        const step = { op: 'synth.stable', args: {}, temp: 0 }
+        const graph = expand({ plans: [{ chain: [step], write: 'o0' }], render: 'o0' })
+        assert.deepEqual(graph.errors, [])
+        assert.equal(graph.passes.length, 1)
+        assert.equal(reads, 1)
+    })
+})
+
+test('scene expansion executes the order that was validated', () => {
+    const compiled = compile('search synth\nscene(mesh("box")).write(o1)\nscene(mesh("plane")).write(o0)')
+    const order = [1, 0]
+    let reads = 0
+    Object.defineProperty(order, 0, { get() { return ++reads === 1 ? 1 : 0 } })
+    const graph = expandScenePlans(compiled, order)
+    assert.deepEqual(graph.errors, [])
+    assert.deepEqual(graph.sceneDraws.map(draw => draw.planIndex), [1, 0])
+    assert.equal(reads, 1)
+})
+
+test('scene expansion keeps the validated chain and its original steps', () => {
+    const compiled = compile('search synth\nscene(mesh("box")).write(o0)')
+    const plan = compiled.plans[0]
+    const chain = plan.chain
+    let chainReads = 0, stepReads = 0
+    const first = chain[0]
+    Object.defineProperty(chain, 0, { get() { stepReads++; return first } })
+    Object.defineProperty(plan, 'chain', { get() { return ++chainReads === 1 ? chain : null } })
+    const graph = expandScenePlans(compiled, [0])
+    assert.deepEqual(graph.errors, [])
+    assert.deepEqual(graph.sceneDraws.map(draw => draw.planIndex), [0])
+    assert.deepEqual([chainReads, stepReads], [1, 1])
 })
 
 test('scene order must cover each active plan exactly once', () => {
