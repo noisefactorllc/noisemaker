@@ -449,3 +449,66 @@ test('scene disposal releases forward and deform variants without array iteratio
   assert.ok(released.has('mesh_deform_test'))
   assert.ok(!released.has('foreign'))
 })
+
+for (const method of ['add', Symbol.iterator]) {
+  test(`scene-renderer: previous-frame lookup survives late Set ${method === 'add' ? 'add' : 'iteration'} changes`, async () => {
+    const backend = stubBackend()
+    const sr = new SceneRenderer(backend)
+    await sr.initialize(32, 32)
+    const tree = {
+      getMeshNodes: () => [],
+      getVolumeNodes: () => [],
+      lights: [],
+      settings: { ssao: 0, reflections: 0 },
+      environment: { surface: 'o1', previousFrame: true }
+    }
+    const lookups = []
+    const previous = name => {
+      lookups.push(name)
+      return null
+    }
+    const original = Set.prototype[method]
+    try {
+      Set.prototype[method] = method === 'add'
+        ? function (name) { return name === 'o1' ? this : original.call(this, name) }
+        : function () { return [][Symbol.iterator]() }
+      await assert.rejects(sr.render(tree, { elapsed: 0 }, 'screen', null, null, previous),
+        /Previous-frame surface 'o1' is unavailable/)
+    } finally {
+      Set.prototype[method] = original
+    }
+    assert.deepEqual(lookups, ['o1'])
+  })
+}
+
+test('scene-renderer: shared previous-frame inputs resolve once and a missing input prunes partial bindings', async () => {
+  const backend = stubBackend()
+  const sr = new SceneRenderer(backend)
+  await sr.initialize(32, 32)
+  backend.textures.set('prev1', {})
+  const nodes = ['m', 'n'].map(materialId => ({
+    id: materialId, meshType: 'sphere', materialId,
+    getWorldMatrix: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+  }))
+  const tree = {
+    getMeshNodes: () => nodes,
+    getVolumeNodes: () => [],
+    lights: [],
+    settings: { ssao: 0, reflections: 0 },
+    environment: { surface: 'o1', previousFrame: true },
+    materials: {
+      m: { albedoSurface: 'o1', previousFrame: true },
+      n: { albedoSurface: 'o2', previousFrame: true }
+    }
+  }
+  const lookups = []
+  const previous = name => {
+    lookups.push(name)
+    return name === 'o1' ? 'prev1' : null
+  }
+  await assert.rejects(sr.render(tree, { elapsed: 0 }, 'screen', null, null, previous),
+    /Previous-frame surface 'o2' is unavailable/)
+  assert.deepEqual(lookups, ['o1', 'o2'])
+  assert.deepEqual(sr._surfaceNames, [])
+  assert.deepEqual(Object.keys(sr._frameState.surfaces), [])
+})

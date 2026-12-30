@@ -804,7 +804,7 @@ function collectPreviousSurfaces(environment, meshNodes, forwardNodes, materials
   const add = (surface) => {
     if (typeof surface !== 'string' || surface.length === 0) return
     if (!names) names = new Set()
-    names.add(surface)
+    SET_ADD.call(names, surface)
   }
   if (ownProp(environment, 'previousFrame') === true) {
     add(ownProp(environment, 'surface'))
@@ -1528,7 +1528,7 @@ export class SceneRenderer {
       }
       const requiredPrevious = collectPreviousSurfaces(environment, meshNodes, split?.forward, materials)
       if (requiredPrevious) {
-        for (const name of requiredPrevious) {
+        SET_FOR_EACH.call(requiredPrevious, name => {
           if (typeof previousSurface !== 'function') {
             throw new Error(`Previous-frame surface '${name}' requires a previousSurface lookup`)
           }
@@ -1547,7 +1547,7 @@ export class SceneRenderer {
           if (environmentIsPrevious && environmentSurface === name) {
             previousEnvironmentId = texId
           }
-        }
+        })
       }
     } catch (error) {
       pruneStaleSurfaces(true)
