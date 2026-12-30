@@ -226,3 +226,59 @@ test('createGaussianGL and createGaussianGPU ignore Object.prototype pollution w
     const clsGPU = createGaussianGPU(new ClassGPUBackend(mockGPU.device, mockGPU.queue))
     clsGPU.dispose()
 })
+
+for (const key of ['add', 'has']) {
+    test(`createGaussianGL and createGaussianGPU resolve subclassed backend properties and break prototype cycles after replacing Set.${key}`, () => {
+        const mockGL = makeMinimalGL()
+        const mockGPU = makeMinimalGPU()
+
+        class BaseGLBackend {
+            constructor(gl) { this._gl = gl }
+            get gl() { return this._gl }
+            compileShader() { return {} }
+        }
+        class SubGLBackend extends BaseGLBackend {}
+
+        class BaseGPUBackend {
+            constructor(device, queue) { this._device = device; this._queue = queue }
+            get device() { return this._device }
+            get queue() { return this._queue }
+        }
+        class SubGPUBackend extends BaseGPUBackend {}
+
+        const original = Object.getOwnPropertyDescriptor(Set.prototype, key)
+        const withSetKey = (replacement, run) => {
+            try {
+                Object.defineProperty(Set.prototype, key, { ...original, value: replacement })
+                return run()
+            } finally {
+                Object.defineProperty(Set.prototype, key, original)
+            }
+        }
+
+        const fail = () => { throw new Error(`Set.${key}`) }
+        const glRunner = withSetKey(fail, () => createGaussianGL(new SubGLBackend(mockGL.gl)))
+        glRunner.dispose()
+
+        const gpuRunner = withSetKey(fail, () => createGaussianGPU(new SubGPUBackend(mockGPU.device, mockGPU.queue)))
+        gpuRunner.dispose()
+
+        const silent = key === 'has' ? () => false : function () { return this }
+        for (const make of [createGaussianGL, createGaussianGPU]) {
+            let hops = 0
+            const protoA = {}
+            const cyclic = new Proxy({}, {
+                getPrototypeOf() {
+                    hops += 1
+                    if (hops > 20) throw new Error('unbounded prototype cycle')
+                    return protoA
+                },
+            })
+            Object.setPrototypeOf(protoA, cyclic)
+            withSetKey(silent, () => {
+                assert.throws(() => make(cyclic), TypeError)
+            })
+            assert.ok(hops <= 5, `expected cycle guard to stop promptly, saw ${hops} hops`)
+        }
+    })
+}

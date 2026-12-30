@@ -2,6 +2,8 @@ import { numericViewLength } from '../scene/linalg.js'
 import { gaussianPasses } from './gaussian-shaders.js'
 
 const MAX_PROTO_DEPTH = 64
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
@@ -37,9 +39,13 @@ function readObjectProperty(target, key) {
         const next = Object.getPrototypeOf(current)
         if (next === null || next === current) return undefined
         if (depth > 0) {
-            if (!seen) seen = new Set().add(target).add(current)
-            if (seen.has(next)) return undefined
-            seen.add(next)
+            if (!seen) {
+                seen = new Set()
+                SET_ADD.call(seen, target)
+                SET_ADD.call(seen, current)
+            }
+            if (SET_HAS.call(seen, next)) return undefined
+            SET_ADD.call(seen, next)
         }
         current = next
     }
