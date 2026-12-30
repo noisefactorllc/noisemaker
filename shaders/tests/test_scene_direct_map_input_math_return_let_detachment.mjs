@@ -197,12 +197,12 @@ render(o0)`)
         assert.match(sharedObject(5), /c: map\(pow\(0\.4, b\), vec2\(0, 1\), vec2\(0, 10\)\), other: 0\.5/)
     })
 
-    it('excludes math in ranges, 2/4-arg map, named/mixed map, nested objects, deeper math, non-math, automation, let-bound math, and non-finite args', () => {
+    it('excludes deeper math in ranges, 2/4-arg map, named/mixed map, nested objects, deeper math, non-math, automation, let-bound math, and non-finite args', () => {
         const cases = [
-            ['direct math inside from range', 'search synth\nlet v = 0.4\nreturn map(0.5, vec2(sin(v), 1), vec2(0, 1))\nrender(o0)', /sin\(v\)/],
-            ['object math inside from range', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(sin(v), 1), vec2(0, 1))}\nrender(o0)', /sin\(v\)/],
-            ['direct math inside to range', 'search synth\nlet v = 0.4\nreturn map(0.5, vec2(0, 1), vec2(0, cos(v)))\nrender(o0)', /cos\(v\)/],
-            ['object math inside to range', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(0, 1), vec2(0, cos(v)))}\nrender(o0)', /cos\(v\)/],
+            ['direct deeper math inside from range', 'search synth\nlet v = 0.4\nreturn map(0.5, vec2(abs(sin(v)), 1), vec2(0, 1))\nrender(o0)', /sin\(v\)/],
+            ['object deeper math inside from range', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(abs(sin(v)), 1), vec2(0, 1))}\nrender(o0)', /sin\(v\)/],
+            ['direct deeper math inside to range', 'search synth\nlet v = 0.4\nreturn map(0.5, vec2(0, 1), vec2(0, abs(cos(v))))\nrender(o0)', /cos\(v\)/],
+            ['object deeper math inside to range', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(0, 1), vec2(0, abs(cos(v))))}\nrender(o0)', /cos\(v\)/],
             ['direct 2-arg map', 'search synth\nlet v = 0.4\nreturn map(sin(v), vec2(0, 1))\nrender(o0)', /sin\(v\)/],
             ['object 2-arg map', 'search synth\nlet v = 0.4\nreturn {c: map(sin(v), vec2(0, 1))}\nrender(o0)', /sin\(v\)/],
             ['direct 4-arg map with clamp', 'search synth\nlet v = 0.4\nreturn map(sin(v), vec2(0, 1), vec2(0, 10), true)\nrender(o0)', /sin\(v\)/],

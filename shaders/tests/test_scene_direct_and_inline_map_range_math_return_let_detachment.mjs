@@ -1,0 +1,345 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { compile, unparse } from '../src/lang/index.js'
+
+function findReturnPlan(compiled) {
+    const visit = plans => {
+        for (const plan of plans || []) {
+            if (plan.type === 'Return') return plan
+            const inner = visit(plan.then) || visit(plan.else)
+            if (inner) return inner
+            for (const branch of plan.elif || []) {
+                const found = visit(branch.then)
+                if (found) return found
+            }
+        }
+        return null
+    }
+    return visit(compiled.plans)
+}
+
+function readMapCall(text, propKey = null) {
+    const active = compile(text.replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(active.diagnostics, [])
+    const val = findReturnPlan(active)?.value
+    return propKey ? val?.properties?.[propKey] : val
+}
+
+function stripSources(compiled) {
+    const clear = plans => (plans || []).map(plan => ({
+        ...plan,
+        source: undefined,
+        then: plan.then ? clear(plan.then) : undefined,
+        else: plan.else ? clear(plan.else) : undefined,
+        elif: plan.elif ? plan.elif.map(branch => ({ ...branch, then: clear(branch.then) })) : undefined
+    }))
+    return { ...compiled, ast: undefined, plans: clear(compiled.plans) }
+}
+
+describe('detached math arguments in positional vec2 ranges of direct and inline map returns', () => {
+    const forms = [
+        {
+            label: 'direct from unary sin',
+            wrap: expr => `return /* root */ ${expr}`,
+            propKey: null,
+            expr: 'map(0.5, /* from */ vec2(/* fn */ sin(/* arg */ v), 1), /* to */ vec2(0, 1) /* end */)',
+            rangeIndex: 1,
+            componentIndex: 0,
+            mathName: 'sin',
+            argIndex: 0,
+            expectPattern: /map\(\s*0\.5,\s*\/\* from \*\/\s*vec2\(\s*\/\* fn \*\/\s*sin\(\s*\/\* arg \*\/\s*0\.4\s*\),\s*1\s*\),\s*\/\* to \*\/\s*vec2\(0, 1\)\s*\/\* end \*\/\s*\)/
+        },
+        {
+            label: 'direct to unary cos',
+            wrap: expr => `return /* root */ ${expr}`,
+            propKey: null,
+            expr: 'map(0.5, /* from */ vec2(0, 1), /* to */ vec2(0, /* fn */ cos(/* arg */ v)) /* end */)',
+            rangeIndex: 2,
+            componentIndex: 1,
+            mathName: 'cos',
+            argIndex: 0,
+            expectPattern: /map\(\s*0\.5,\s*\/\* from \*\/\s*vec2\(0, 1\),\s*\/\* to \*\/\s*vec2\(\s*0,\s*\/\* fn \*\/\s*cos\(\s*\/\* arg \*\/\s*0\.4\s*\)\s*\)\s*\/\* end \*\/\s*\)/
+        },
+        {
+            label: 'direct from binary pow',
+            wrap: expr => `return /* root */ ${expr}`,
+            propKey: null,
+            expr: 'map(0.5, /* from */ vec2(/* fn */ pow(/* arg */ v, 2), 1), /* to */ vec2(0, 10) /* end */)',
+            rangeIndex: 1,
+            componentIndex: 0,
+            mathName: 'pow',
+            argIndex: 0,
+            expectPattern: /map\(\s*0\.5,\s*\/\* from \*\/\s*vec2\(\s*\/\* fn \*\/\s*pow\(\s*\/\* arg \*\/\s*0\.4,\s*2\s*\),\s*1\s*\),\s*\/\* to \*\/\s*vec2\(0, 10\)\s*\/\* end \*\/\s*\)/
+        },
+        {
+            label: 'inline from unary sin',
+            wrap: expr => `return /* root */ { /* prop */ c: ${expr} }`,
+            propKey: 'c',
+            expr: 'map(0.5, /* from */ vec2(/* fn */ sin(/* arg */ v), 1), /* to */ vec2(0, 1) /* end */)',
+            rangeIndex: 1,
+            componentIndex: 0,
+            mathName: 'sin',
+            argIndex: 0,
+            expectPattern: /c: map\(\s*0\.5,\s*\/\* from \*\/\s*vec2\(\s*\/\* fn \*\/\s*sin\(\s*\/\* arg \*\/\s*0\.4\s*\),\s*1\s*\),\s*\/\* to \*\/\s*vec2\(0, 1\)\s*\/\* end \*\/\s*\)/
+        },
+        {
+            label: 'inline to unary cos',
+            wrap: expr => `return /* root */ { /* prop */ c: ${expr} }`,
+            propKey: 'c',
+            expr: 'map(0.5, /* from */ vec2(0, 1), /* to */ vec2(0, /* fn */ cos(/* arg */ v)) /* end */)',
+            rangeIndex: 2,
+            componentIndex: 1,
+            mathName: 'cos',
+            argIndex: 0,
+            expectPattern: /c: map\(\s*0\.5,\s*\/\* from \*\/\s*vec2\(0, 1\),\s*\/\* to \*\/\s*vec2\(\s*0,\s*\/\* fn \*\/\s*cos\(\s*\/\* arg \*\/\s*0\.4\s*\)\s*\)\s*\/\* end \*\/\s*\)/
+        },
+        {
+            label: 'inline to binary max',
+            wrap: expr => `return /* root */ { /* prop */ c: ${expr} }`,
+            propKey: 'c',
+            expr: 'map(0.5, /* from */ vec2(0, 1), /* to */ vec2(0, /* fn */ max(1, /* arg */ v)) /* end */)',
+            rangeIndex: 2,
+            componentIndex: 1,
+            mathName: 'max',
+            argIndex: 1,
+            expectPattern: /c: map\(\s*0\.5,\s*\/\* from \*\/\s*vec2\(0, 1\),\s*\/\* to \*\/\s*vec2\(\s*0,\s*\/\* fn \*\/\s*max\(\s*1,\s*\/\* arg \*\/\s*0\.4\s*\)\s*\)\s*\/\* end \*\/\s*\)/
+        }
+    ]
+
+    for (const entry of forms) {
+        it(`retains detached scalar alias in compiled ${entry.label} with and without source`, () => {
+            const source = `search synth\nlet v = 0.4\n${entry.wrap(entry.expr)}\nrender(o0)`
+            const result = compile(source)
+            assert.deepEqual(result.diagnostics, [])
+
+            for (const [variant, compiled] of [
+                ['live', result],
+                ['cloned', structuredClone(result)],
+                ['noSource', stripSources(result)]
+            ]) {
+                const live = unparse(compiled)
+                if (variant !== 'noSource') {
+                    const edited = readMapCall(live.replace('let v = 0.4', 'let v = 0.85'), entry.propKey)
+                    const fnCall = edited?.args?.[entry.rangeIndex]?.args?.[entry.componentIndex]
+                    assert.equal(fnCall?.name, entry.mathName, variant)
+                    assert.equal(fnCall?.args?.[entry.argIndex]?.value, 0.85, variant)
+                }
+
+                const saved = unparse({ ...compiled, vars: [] })
+                const savedMap = readMapCall(saved, entry.propKey)
+                const fnCall = savedMap?.args?.[entry.rangeIndex]?.args?.[entry.componentIndex]
+                assert.equal(savedMap?.name, 'map', variant)
+                assert.equal(savedMap?.args?.[entry.rangeIndex]?.name, 'vec2', variant)
+                assert.equal(fnCall?.name, entry.mathName, variant)
+                assert.equal(fnCall?.args?.[entry.argIndex]?.type, 'Number', variant)
+                assert.equal(fnCall?.args?.[entry.argIndex]?.value, 0.4, variant)
+                assert.doesNotMatch(saved, /\bv\b/, variant)
+
+                if (variant === 'live') {
+                    assert.match(saved, entry.expectPattern)
+                    const markers = entry.propKey
+                        ? ['/* root */', '/* prop */', '/* from */', '/* to */', '/* fn */', '/* arg */', '/* end */']
+                        : ['/* root */', '/* from */', '/* to */', '/* fn */', '/* arg */', '/* end */']
+                    for (const marker of markers) {
+                        assert.equal(saved.split(marker).length, 2, `${entry.label}: ${marker}`)
+                    }
+                }
+
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, result.compileDecisions)
+                assert.equal(unparse(reopened), saved, variant)
+                assert.equal(unparse(compiled), live, variant)
+            }
+        })
+
+        it(`retains detached scalar alias in if (true), maybe(1), maybe(0) and parts for ${entry.label}`, () => {
+            const stmt = entry.wrap(entry.expr)
+            for (const [scope, body] of [
+                ['if (true)', `if (true) {\n  ${stmt}\n}`],
+                ['maybe(1)', `maybe(1) {\n  ${stmt}\n}`],
+                ['maybe(0)', `maybe(0) {\n  ${stmt}\n}`],
+                ['active part', `part p {\n  if (true) {\n    ${stmt}\n  }\n}\nuse(p)`],
+                ['skipped part', `part p {\n  if (true) {\n    ${stmt}\n  }\n}\nmaybe(0) {\n  use(p)\n}`]
+            ]) {
+                const source = `search synth\nlet v = 0.4\n${body}\nrender(o0)`
+                const compiled = compile(source)
+                assert.deepEqual(compiled.diagnostics, [], scope)
+
+                const live = unparse(compiled)
+                const edited = readMapCall(live.replace('let v = 0.4', 'let v = 0.85'), entry.propKey)
+                assert.equal(edited?.args?.[entry.rangeIndex]?.args?.[entry.componentIndex]?.args?.[entry.argIndex]?.value, 0.85, scope)
+
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.match(saved, entry.expectPattern, scope)
+                assert.doesNotMatch(saved, /\bv\b/, scope)
+
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [], scope)
+                if (scope.includes('maybe(0)') || scope === 'skipped part') {
+                    assert.equal(findReturnPlan(reopened), null, scope)
+                }
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions, scope)
+                assert.equal(unparse(reopened), saved, scope)
+                assert.equal(unparse(compiled), live, scope)
+            }
+        })
+    }
+
+    it('preserves partial visibility, signed zero, combined ranges, sibling scalars, and existing map forms', () => {
+        for (const [label, wrap, propKey] of [
+            ['direct', expr => `return ${expr}`, null],
+            ['inline', expr => `return { c: ${expr}, whole: w }`, 'c']
+        ]) {
+            const partial = compile([
+                'search synth',
+                'let a = 0.4',
+                'let b = 2',
+                'let s = 0.25',
+                'let w = map(0.3, vec2(-1, 1), vec2(0, 5))',
+                wrap('map(0.5, vec2(pow(a, b), s), vec2(0, cos(a)))'),
+                'render(o0)'
+            ].join('\n'))
+            assert.deepEqual(partial.diagnostics, [], label)
+
+            const keepB = unparse({ ...partial, vars: partial.vars.filter(item => item.name === 'b') })
+            assert.match(keepB, /map\(0\.5, vec2\(pow\(0\.4, b\), 0\.25\), vec2\(0, cos\(0\.4\)\)\)/, label)
+            if (propKey) assert.match(keepB, /whole: map\(0\.3, vec2\(-1, 1\), vec2\(0, 5\)\)/, label)
+            assert.equal(readMapCall(keepB.replace('let b = 2', 'let b = 5'), propKey)?.args?.[1]?.args?.[0]?.args?.[1]?.value, 5, label)
+
+            const saved = unparse({ ...partial, vars: [] })
+            assert.match(saved, /map\(0\.5, vec2\(pow\(0\.4, 2\), 0\.25\), vec2\(0, cos\(0\.4\)\)\)/, label)
+            assert.equal(unparse(compile(saved)), saved, label)
+
+            const negZero = compile([
+                'search synth',
+                'let v = -0',
+                'let w = map(0.3, vec2(0, 1), vec2(0, 5))',
+                wrap('map(0.5, vec2(sin(v), 1), vec2(0, cos(v)))'),
+                'render(o0)'
+            ].join('\n'))
+            assert.deepEqual(negZero.diagnostics, [], label)
+            const negZeroSaved = unparse({ ...negZero, vars: [] })
+            assert.match(negZeroSaved, /map\(0\.5, vec2\(sin\(-0\), 1\), vec2\(0, cos\(-0\)\)\)/, label)
+            assert.equal(unparse(compile(negZeroSaved)), negZeroSaved, label)
+        }
+    })
+
+    it('preserves local shadowing and per-argument shared-part consensus across live and skipped uses', () => {
+        for (const [label, wrap, propKey] of [
+            ['direct', expr => `return ${expr}`, null],
+            ['inline', expr => `return { c: ${expr}, other: g }`, 'c']
+        ]) {
+            const shadowed = compile([
+                'search synth',
+                'let v = 0.4',
+                'let g = 0.5',
+                'maybe(1) {',
+                '  let v = 0.9',
+                `  ${wrap('map(0.5, vec2(sin(v), 1), vec2(0, cos(v)))')}`,
+                '}',
+                'render(o0)'
+            ].join('\n'))
+            assert.deepEqual(shadowed.diagnostics, [], label)
+            const savedShadow = unparse({ ...shadowed, vars: [] })
+            assert.match(savedShadow, /map\(0\.5, vec2\(sin\(v\), 1\), vec2\(0, cos\(v\)\)\)/, label)
+            assert.equal(readMapCall(savedShadow.replace('v = 0.9', 'v = 0.25'), propKey)?.args?.[1]?.args?.[0]?.args?.[0]?.value, 0.25, label)
+
+            const shared = secondB => {
+                const compiled = compile([
+                    'search synth',
+                    'let a = 0.4',
+                    'let b = 2',
+                    'let d = 0.3',
+                    'let g = 0.5',
+                    'part p {',
+                    '  if (true) {',
+                    `    ${wrap('map(0.5, vec2(pow(a, b), 1), vec2(0, cos(d)))')}`,
+                    '  }',
+                    '}',
+                    'maybe(0) { use(p, _id: "first") }',
+                    `let b = ${secondB}`,
+                    'use(p, _id: "last")',
+                    'render(o0)'
+                ].join('\n'))
+                assert.deepEqual(compiled.diagnostics, [], label)
+                return unparse({ ...compiled, vars: [] })
+            }
+            assert.match(shared(2), /map\(0\.5, vec2\(pow\(0\.4, 2\), 1\), vec2\(0, cos\(0\.3\)\)\)/, label)
+            assert.match(shared(5), /map\(0\.5, vec2\(pow\(0\.4, b\), 1\), vec2\(0, cos\(0\.3\)\)\)/, label)
+
+            const zeroConflict = compile([
+                'search synth',
+                'let v = -0',
+                'let g = 0.5',
+                'part p {',
+                '  if (true) {',
+                `    ${wrap('map(0.5, vec2(sin(v), 1), vec2(0, 1))')}`,
+                '  }',
+                '}',
+                'maybe(0) { use(p, _id: "neg") }',
+                'let v = 0',
+                'use(p, _id: "pos")',
+                'render(o0)'
+            ].join('\n'))
+            assert.deepEqual(zeroConflict.diagnostics, [], label)
+            assert.match(unparse({ ...zeroConflict, vars: [] }), /vec2\(sin\(v\), 1\)/, label)
+
+            const nonFiniteConflict = compile([
+                'search synth',
+                'let v = 0.4',
+                'let g = 0.5',
+                'part p {',
+                '  if (true) {',
+                `    ${wrap('map(0.5, vec2(0, 1), vec2(0, cos(v)))')}`,
+                '  }',
+                '}',
+                'maybe(0) { use(p, _id: "finite") }',
+                'let v = 1 / 0',
+                'use(p, _id: "inf")',
+                'render(o0)'
+            ].join('\n'))
+            assert.deepEqual(nonFiniteConflict.diagnostics, [], label)
+            assert.match(unparse({ ...nonFiniteConflict, vars: [] }), /vec2\(0, cos\(v\)\)/, label)
+        }
+    })
+
+    it('excludes snoise, deeper/named/malformed calls, non-vec2/non-3-arg/named map, nested objects, automation, and aliases', () => {
+        const excluded = [
+            ['snoise in from range direct', 'let v = 0.4\nreturn map(0.5, vec2(snoise(v), 1), vec2(0, 1))', /snoise\(v\)/],
+            ['snoise in to range inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(v))) }', /snoise\(v\)/],
+            ['deeper math in from direct', 'let v = 0.4\nreturn map(0.5, vec2(abs(sin(v)), 1), vec2(0, 1))', /sin\(v\)/],
+            ['deeper math in to inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, sin(cos(v)))) }', /cos\(v\)/],
+            ['named math in from direct', 'let v = 0.4\nreturn map(0.5, vec2(sin(x: v), 1), vec2(0, 1))', /sin\(x: v\)/],
+            ['named math in to inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, pow(a: v, b: 2))) }', /pow\(a: v, b: 2\)/],
+            ['wrong arity unary direct', 'let v = 0.4\nreturn map(0.5, vec2(sin(v, 1), 1), vec2(0, 1))', /sin\(v, 1\)/],
+            ['wrong arity binary inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, pow(v))) }', /pow\(v\)/],
+            ['non-math atan2 direct', 'let v = 0.4\nreturn map(0.5, vec2(atan2(v, 1), 1), vec2(0, 1))', /atan2\(v, 1\)/],
+            ['unknown call inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, foo(v))) }', /foo\(v\)/],
+            ['non-vec2 range direct', 'let v = 0.4\nreturn map(0.5, vec3(sin(v), 1, 2), vec2(0, 1))', /sin\(v\)/],
+            ['malformed 1-arg vec2 inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(sin(v)), vec2(0, 1)) }', /sin\(v\)/],
+            ['named vec2 range direct', 'let v = 0.4\nreturn map(0.5, vec2(x: sin(v), y: 1), vec2(0, 1))', /sin\(v\)/],
+            ['2-arg map direct', 'let v = 0.4\nreturn map(0.5, vec2(sin(v), 1))', /sin\(v\)/],
+            ['4-arg map inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(sin(v), 1), vec2(0, 1), true) }', /sin\(v\)/],
+            ['named map direct', 'let v = 0.4\nreturn map(x: 0.5, from: vec2(sin(v), 1), to: vec2(0, 1))', /sin\(v\)/],
+            ['mixed clamp map inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(sin(v), 1), vec2(0, 1), clamp: true) }', /sin\(v\)/],
+            ['nested object compiled', 'let v = 0.4\nreturn { outer: { c: map(0.5, vec2(sin(v), 1), vec2(0, 1)) } }', /sin\(v\)/],
+            ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { c: map(0.5, vec2(0, 1), vec2(0, cos(v))) } } }', /cos\(v\)/],
+            ['non-finite Infinity direct', 'let v = 1 / 0\nreturn map(0.5, vec2(sin(v), 1), vec2(0, 1))', /sin\(v\)/],
+            ['non-finite NaN inline', 'let v = 0 / 0\nreturn { c: map(0.5, vec2(0, 1), vec2(0, cos(v))) }', /cos\(v\)/],
+            ['automation inside math direct', 'let m = midi(channel: 3)\nreturn map(0.5, vec2(sin(m), 1), vec2(0, 1))', /sin\(m\)/],
+            ['aliased math inside range', 'let v = 0.4\nlet s = sin(v)\nreturn map(0.5, vec2(s, 1), vec2(0, 1))', /vec2\(s, 1\)/],
+            ['aliased vec2 range', 'let v = 0.4\nlet r = vec2(sin(v), 1)\nreturn map(0.5, r, vec2(0, 1))', /map\(0\.5, r,/],
+            ['aliased map direct', 'let v = 0.4\nlet m = map(0.5, vec2(sin(v), 1), vec2(0, 1))\nreturn m', /return m/],
+            ['aliased map inline', 'let v = 0.4\nlet m = map(0.5, vec2(sin(v), 1), vec2(0, 1))\nreturn { c: m }', /c: m/],
+            ['non-literal map input inline', 'let a = 0.5\nlet v = 0.4\nreturn { c: map(a, vec2(sin(v), 1), vec2(0, 1)) }', /sin\(v\)/]
+        ]
+
+        for (const [label, body, pattern] of excluded) {
+            const compiled = compile(`search synth\n${body}\nrender(o0)`)
+            assert.deepEqual(compiled.diagnostics, [], label)
+            const saved = unparse({ ...compiled, vars: [] })
+            assert.match(saved, pattern, `expected exclusion for ${label}, got:\n${saved}`)
+        }
+    })
+})

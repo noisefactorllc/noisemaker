@@ -259,8 +259,8 @@ describe('detached math arguments in direct vector returns', () => {
             ['0.4', 'return vec2(unknown(v), 0)'],
             ['0.4', 'return vec2(sin(x: v), 0)'],
             ['0.4', 'return vec2(sin(v, 0), 0)'],
-            ['0.4', 'return map(0.5, vec2(sin(v), 1), vec2(0, 1))'],
-            ['0.4', 'return {c: map(0.5, vec2(sin(v), 1), vec2(0, 1))}']
+            ['0.4', 'return map(0.5, vec2(abs(sin(v)), 1), vec2(0, 1))'],
+            ['0.4', 'return {c: map(0.5, vec2(sin(x: v), 1), vec2(0, 1))}']
         ]) {
             const compiled = check('search synth\nlet v = ' + decl + '\n' + body + '\nrender(o0)')
             assert.match(unparse({ ...compiled, vars: [] }), /(?:sin|snoise|unknown)\((?:x: )?v\b/)

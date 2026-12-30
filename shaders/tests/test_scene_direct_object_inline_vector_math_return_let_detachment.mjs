@@ -171,7 +171,7 @@ render(o0)`)
     it('preserves direct vector returns and excludes nested objects, map ranges, deeper nesting, non-math/named/unknown calls, automation, let-bound math, and non-finite args', () => {
         const cases = [
             ['direct vector return', 'search synth\nlet v = 0.4\nreturn vec2(sin(v), 0.5)\nrender(o0)', /vec2\(sin\(0\.4\), 0\.5\)/],
-            ['map range vector math', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(sin(v), 1), vec2(0, 1))}\nrender(o0)', /sin\(v\)/],
+            ['map range deeper vector math', 'search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(abs(sin(v)), 1), vec2(0, 1))}\nrender(o0)', /sin\(v\)/],
             ['nested object inline vector math', 'search synth\nlet v = 0.4\nreturn {outer: {c: vec2(sin(v), 0.5)}}\nrender(o0)', /vec2\(sin\(v\), 0\.5\)/],
             ['deeper nested math inside inline vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(abs(sin(v)), 0.5)}\nrender(o0)', /sin\(v\)/],
             ['inline color property with math', 'search synth\nlet v = 0.4\nreturn {c: rgb(sin(v), 0, 0)}\nrender(o0)', /rgb\(sin\(0\.4\), 0, 0\)/],
