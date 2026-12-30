@@ -2262,7 +2262,7 @@ function resolvedReturnColorMix(resolved, inline = false) {
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || ownProp(args[0], '_varRef') || ownProp(args[1], '_varRef')) return null
     const ref = ownProp(args[2], '_varRef')
-    if (inline ? typeof ref !== 'string' : ref) return null
+    if (!inline && ref) return null
     const amount = ownProp(args[2], 'value')
     if (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount)) return null
     for (let i = 0; i < 2; i++) {
@@ -2270,7 +2270,8 @@ function resolvedReturnColorMix(resolved, inline = false) {
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = { type: 'Color', value }
     }
-    args[2] = inline ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
+    args[2] = inline && typeof ref === 'string'
+        ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
     return { type: 'Call', name: 'colorMix', args }
 }
 

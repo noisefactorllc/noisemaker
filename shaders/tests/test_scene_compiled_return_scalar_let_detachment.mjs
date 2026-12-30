@@ -1236,6 +1236,20 @@ describe('inline positional colorMix amounts in direct object returns', () => {
         assert.equal(unparse(compile(saved)), saved)
     })
 
+    it('keeps literal colorMix siblings while detaching the amount and weight', () => {
+        for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(0) { RETURN }']) {
+            const statement = 'return {tint: colorMix(#000, #fff, v), fixed: colorMix(#111, #222, 0.5), weight: w}'
+            const program = compile('search synth\nlet v = 0.25\nlet w = 2\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            const saved = unparse({ ...program, vars: [] })
+            assert.match(saved, /tint: colorMix\(#000000, #ffffff, 0\.25\), fixed: colorMix\(#111111, #222222, 0\.5\), weight: 2/)
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+            assert.equal(unparse(reopened), saved)
+        }
+    })
+
     it('recovers zero only from the matching binding', () => {
         const program = compile('search synth\nlet v = 0\nreturn {tint: colorMix(#000, #fff, v)}\nrender(o0)')
         assert.deepEqual(program.diagnostics, [])
