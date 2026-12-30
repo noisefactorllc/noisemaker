@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import { unchargedBytes } from '../src/renderer/point-view.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
@@ -52,6 +53,58 @@ test('parser rejects sparse token holes under Array.prototype pollution and reje
         () => parse([arrayToken]),
         (err) => err instanceof SyntaxError && /Invalid token at index 0/.test(err.message)
     )
+})
+
+test('parser consumes the validated scene tokens without rereading slots or invoking a custom iterator', () => {
+    const source = 'search synth\nscene(mesh("box")).write(o0)\nrender(o0)'
+    const tokens = lex(source).slice(0, -1)
+    const first = tokens[0]
+    let reads = 0
+    Object.defineProperty(tokens, 0, {
+        get() {
+            reads++
+            return first
+        },
+    })
+    tokens[Symbol.iterator] = () => assert.fail('unexpected token iteration')
+    assert.deepEqual(parse(tokens), parse(lex(source)))
+    assert.equal(reads, 1)
+})
+
+test('parser snapshots token fields and source positions before parsing a scene expression', () => {
+    const source = 'search synth\nscene(mesh("box")).write(o0)'
+    const tokens = lex(source)
+    const i = tokens.findIndex(t => t.lexeme === 'mesh')
+    const original = tokens[i]
+    function once(record) {
+        const reads = new Set()
+        return new Proxy(record, {
+            get(target, key) {
+                assert.ok(!reads.has(key), `duplicate read of ${String(key)}`)
+                reads.add(key)
+                return target[key]
+            },
+        })
+    }
+    tokens[i] = once({ ...original, position: once(original.position) })
+    assert.deepEqual(parse(tokens), parse(lex(source)))
+})
+
+test('parser keeps the input length fixed when a token getter changes the array', () => {
+    const source = 'search synth'
+    for (const shrink of [false, true]) {
+        const tokens = lex(source)
+        const first = tokens[0]
+        Object.defineProperty(tokens, 0, {
+            get() {
+                if (shrink) tokens.length = 1
+                else if (tokens.length === 3) tokens.push(null)
+                return first
+            },
+        })
+        if (shrink) assert.throws(() => parse(tokens), /Invalid token at index 1/)
+        else assert.deepEqual(parse(tokens), parse(lex(source)))
+    }
 })
 
 test('point-view unchargedBytes skips sparse/null/Array entries under Array.prototype pollution', () => {

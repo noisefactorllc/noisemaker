@@ -162,7 +162,13 @@ export function parse(tokens, options = {}) {
     if (!Array.isArray(tokens)) {
         throw parserError('P001', 'Expected token array', null)
     }
-    for (let i = 0; i < tokens.length; i++) {
+    // Parse the same fields we validate, even for caller-supplied token getters.
+    const tokenCount = tokens.length
+    if (!Number.isSafeInteger(tokenCount) || tokenCount < 0) {
+        throw parserError('P001', 'Expected token array', null)
+    }
+    const validated = []
+    for (let i = 0; i < tokenCount; i++) {
         if (!Object.hasOwn(tokens, i)) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
@@ -186,12 +192,21 @@ export function parse(tokens, options = {}) {
         if (!isTokObj || typeof tokType !== 'string' || !validLexeme || !validLoc) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
+        const pos = ownProp(tok, 'position')
+        const position = pos && typeof pos === 'object' && !Array.isArray(pos) ? {
+            line: ownProp(pos, 'line'),
+            column: ownProp(pos, 'column'),
+            start: ownProp(pos, 'start'),
+            end: ownProp(pos, 'end')
+        } : undefined
+        validated.push({ type: tokType, lexeme: tokLexeme, line: tokLine, col: tokCol, position })
     }
+    tokens = validated
     if (tokens.length === 0) {
-        tokens = [SYNTHETIC_EOF]
+        tokens.push(SYNTHETIC_EOF)
     } else if (tokens[tokens.length - 1].type !== 'EOF') {
         const last = tokens[tokens.length - 1]
-        tokens = [...tokens, { type: 'EOF', lexeme: '', line: ownProp(last, 'line') ?? 1, col: ownProp(last, 'col') ?? 1 }]
+        tokens.push({ type: 'EOF', lexeme: '', line: last.line ?? 1, col: last.col ?? 1 })
     }
     const eofToken = tokens[tokens.length - 1]
     const peek = () => tokens[current] ?? eofToken
