@@ -2482,12 +2482,12 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) 
     }
     let text
     if (plan.type === 'Branch') {
-        const condition = node => node ? formatLetExpr(node, options) : formatValue(plan.cond, null, options)
+        const condition = node => node ? formatLetBinding(node, options) : formatValue(plan.cond, null, options)
         text = `if (${condition(source?.condition)}) {\n${block(plan.then || [], source?.then)}}`
         const elif = denseArray(ownProp(plan, 'elif'))
         for (let index = 0; index < elif.length; index++) {
             const elifSource = ownArrayItem(source?.elif, index)
-            const elifCondition = elifSource ? formatLetExpr(elifSource.condition, options) : formatValue(elif[index].cond, null, options)
+            const elifCondition = elifSource ? formatLetBinding(elifSource.condition, options) : formatValue(elif[index].cond, null, options)
             text += ` elif (${elifCondition}) {\n${block(elif[index].then || [], elifSource?.then)}}`
         }
         if (source ? source.else : safeArrayLength(plan.else) > 0) {
