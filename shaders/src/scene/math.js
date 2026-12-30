@@ -1,37 +1,59 @@
 // shaders/src/scene/math.js
-import { vec3, mat4, quat, resolveViewUp } from './linalg.js'
+import { vec3, mat4, quat, resolveViewUp, numericViewLength } from './linalg.js'
 
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
-).get
+const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag).get
+const typedArrayAt = typedArrayProto.at
 
 export function isFloat32View(value) {
   return typedArrayTag.call(value) === 'Float32Array'
 }
 
-function isNumericArrayLike(v) {
-  if (Array.isArray(v)) return true
-  const tag = typedArrayTag.call(v)
-  return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
-}
-
-function assertVec(v, minLen, label) {
-  if (!isNumericArrayLike(v) || v.length < minLen) {
-    throw new TypeError(`${label} requires a ${minLen}-element vector`)
-  }
+function assertVecShape(v, minLen, label) {
   if (Array.isArray(v)) {
+    const len = v.length
+    if (typeof len !== 'number' || !(len >= minLen)) {
+      throw new TypeError(`${label} requires a ${minLen}-element vector`)
+    }
     for (let i = 0; i < minLen; i++) {
       if (!Object.hasOwn(v, i)) {
         throw new TypeError(`${label} requires a ${minLen}-element vector`)
       }
     }
+    return
   }
+  if (ArrayBuffer.isView(v) && numericViewLength(v) >= minLen) return
+  throw new TypeError(`${label} requires a ${minLen}-element vector`)
+}
+
+function snapshotVec(v, minLen, label) {
+  const snap = new Array(minLen)
+  if (Array.isArray(v)) {
+    for (let i = 0; i < minLen; i++) {
+      if (!Object.hasOwn(v, i)) {
+        throw new TypeError(`${label} requires a ${minLen}-element vector`)
+      }
+      snap[i] = v[i]
+    }
+    return snap
+  }
+  for (let i = 0; i < minLen; i++) snap[i] = typedArrayAt.call(v, i)
+  return snap
+}
+
+function readVec(v, minLen, label) {
+  assertVecShape(v, minLen, label)
+  return snapshotVec(v, minLen, label)
 }
 
 function assertOutBuffer(out, minLen, label) {
-  if (Array.isArray(out) && out.length < minLen) out.length = minLen
-  if (isNumericArrayLike(out) && out.length >= minLen) return
+  if (Array.isArray(out)) return
+  if (ArrayBuffer.isView(out) && numericViewLength(out) >= minLen) return
   throw new TypeError(`${label} requires an output buffer of length >= ${minLen}`)
+}
+
+function prepareOutBuffer(out, minLen) {
+  if (Array.isArray(out) && out.length < minLen) out.length = minLen
 }
 
 export function degToRad(deg) {
@@ -45,17 +67,17 @@ export function radToDeg(rad) {
 }
 
 export function eulerToQuat(eulerDeg) {
-  assertVec(eulerDeg, 3, 'eulerToQuat')
+  const e = readVec(eulerDeg, 3, 'eulerToQuat')
   const q = quat.create()
-  quat.fromEuler(q, eulerDeg[0], eulerDeg[1], eulerDeg[2])
+  quat.fromEuler(q, e[0], e[1], e[2])
   return q
 }
 
 const GIMBAL_LOCK_EPS = 1e-6
 
 export function quatToEuler(q) {
-  assertVec(q, 4, 'quatToEuler')
-  const x = q[0], y = q[1], z = q[2], w = q[3]
+  const qv = readVec(q, 4, 'quatToEuler')
+  const x = qv[0], y = qv[1], z = qv[2], w = qv[3]
   const sinp = 2 * (w * y - z * x)
   if (Math.abs(sinp) >= 1 - GIMBAL_LOCK_EPS) {
     // Gimbal lock: pitch at +/-90 degrees.
@@ -78,29 +100,47 @@ export function quatToEuler(q) {
 }
 
 export function composeTransform(position, rotationDeg, scale) {
-  assertVec(position, 3, 'composeTransform position')
-  assertVec(rotationDeg, 3, 'composeTransform rotationDeg')
-  assertVec(scale, 3, 'composeTransform scale')
+  assertVecShape(position, 3, 'composeTransform position')
+  assertVecShape(rotationDeg, 3, 'composeTransform rotationDeg')
+  assertVecShape(scale, 3, 'composeTransform scale')
+  const r = snapshotVec(rotationDeg, 3, 'composeTransform rotationDeg')
+  const p = snapshotVec(position, 3, 'composeTransform position')
+  const s = snapshotVec(scale, 3, 'composeTransform scale')
   const out = mat4.create()
-  const q = eulerToQuat(rotationDeg)
+  const q = quat.create()
+  quat.fromEuler(q, r[0], r[1], r[2])
   mat4.fromRotationTranslationScale(out, q,
-    vec3.fromValues(position[0], position[1], position[2]),
-    vec3.fromValues(scale[0], scale[1], scale[2])
+    vec3.fromValues(p[0], p[1], p[2]),
+    vec3.fromValues(s[0], s[1], s[2])
   )
   return out
 }
 
 export function decomposeTransform(source) {
-  assertVec(source, 16, 'decomposeTransform')
-  let matrix = source
+  const matrix = new Array(16)
   if (Array.isArray(source)) {
+    const len = source.length
+    if (typeof len !== 'number' || !(len >= 16)) {
+      throw new TypeError('decomposeTransform requires a 16-element vector')
+    }
+    for (let i = 0; i < 16; i++) {
+      if (!Object.hasOwn(source, i)) {
+        throw new TypeError('decomposeTransform requires a 16-element vector')
+      }
+    }
     // Read the affine rows once so rotation, scaling and handedness agree.
-    matrix = new Array(16)
     for (let i = 0; i < 16; i++) {
       if (i % 4 === 3) continue
       if (!Object.hasOwn(source, i)) throw new TypeError('decomposeTransform requires a 16-element vector')
       matrix[i] = source[i]
     }
+  } else if (ArrayBuffer.isView(source) && numericViewLength(source) >= 16) {
+    for (let i = 0; i < 16; i++) {
+      if (i % 4 === 3) continue
+      matrix[i] = typedArrayAt.call(source, i)
+    }
+  } else {
+    throw new TypeError('decomposeTransform requires a 16-element vector')
   }
   const position = vec3.create()
   const rotation = quat.create()
@@ -122,21 +162,6 @@ export function decomposeTransform(source) {
     scale: Array.from(scale)
   }
 }
-
-/**
- * Float32 stand-ins for the eye/centre/up a view matrix is built from.
- *
- * The three vectors used to be `vec3.fromValues(...)`, which rounds each
- * component to float32 before matrix arithmetic. Handing
- * `mat4.lookAt` the caller's plain (float64) arrays instead would do the
- * normalisation at double precision and round only the result, moving the
- * matrix by an ulp or two. These buffers keep the original rounding, and
- * keep the call allocation-free: it sits on the per-frame render path, which
- * is single-threaded and never yields between the copy and the call.
- */
-const LOOK_EYE = new Float32Array(3)
-const LOOK_CENTER = new Float32Array(3)
-const LOOK_UP = new Float32Array(3)
 
 /**
  * The up direction a view matrix is built from, written into `out`.
@@ -164,10 +189,14 @@ const LOOK_UP = new Float32Array(3)
  */
 export function viewUp(out, eye, center, up) {
   assertOutBuffer(out, 3, 'viewUp out')
-  assertVec(eye, 3, 'viewUp eye')
-  assertVec(center, 3, 'viewUp center')
-  assertVec(up, 3, 'viewUp up')
-  return resolveViewUp(out, eye, center, up)
+  assertVecShape(eye, 3, 'viewUp eye')
+  assertVecShape(center, 3, 'viewUp center')
+  assertVecShape(up, 3, 'viewUp up')
+  const e = snapshotVec(eye, 3, 'viewUp eye')
+  const c = snapshotVec(center, 3, 'viewUp center')
+  const u = snapshotVec(up, 3, 'viewUp up')
+  prepareOutBuffer(out, 3)
+  return resolveViewUp(out, e, c, u)
 }
 
 /**
@@ -187,15 +216,17 @@ export function viewUp(out, eye, center, up) {
  */
 export function lookAtMatrix(out, eye, center, up) {
   assertOutBuffer(out, 16, 'lookAtMatrix out')
-  assertVec(eye, 3, 'lookAtMatrix eye')
-  assertVec(center, 3, 'lookAtMatrix center')
-  assertVec(up, 3, 'lookAtMatrix up')
-  for (let i = 0; i < 3; i++) {
-    LOOK_EYE[i] = eye[i]
-    LOOK_CENTER[i] = center[i]
-    LOOK_UP[i] = up[i]
-  }
-  mat4.lookAt(out, LOOK_EYE, LOOK_CENTER, LOOK_UP)
+  assertVecShape(eye, 3, 'lookAtMatrix eye')
+  assertVecShape(center, 3, 'lookAtMatrix center')
+  assertVecShape(up, 3, 'lookAtMatrix up')
+  const e = snapshotVec(eye, 3, 'lookAtMatrix eye')
+  const c = snapshotVec(center, 3, 'lookAtMatrix center')
+  const u = snapshotVec(up, 3, 'lookAtMatrix up')
+  const lookEye = new Float32Array(e)
+  const lookCenter = new Float32Array(c)
+  const lookUp = new Float32Array(u)
+  prepareOutBuffer(out, 16)
+  mat4.lookAt(out, lookEye, lookCenter, lookUp)
   return out
 }
 
@@ -253,20 +284,20 @@ function assertTileRect(tile) {
     throw new RangeError('tile must be an object with finite offset and positive dimensions')
   }
   const x = Object.hasOwn(tile, 'x') ? tile.x : undefined
-  const y = Object.hasOwn(tile, 'y') ? tile.y : undefined
-  const width = Object.hasOwn(tile, 'width') ? tile.width : undefined
-  const height = Object.hasOwn(tile, 'height') ? tile.height : undefined
-  const fullWidth = Object.hasOwn(tile, 'fullWidth') ? tile.fullWidth : undefined
-  const fullHeight = Object.hasOwn(tile, 'fullHeight') ? tile.fullHeight : undefined
   if (typeof x !== 'number' || !Number.isFinite(x)) {
     throw new RangeError(`tile.x must be a finite number, got ${formatValue(x)}`)
   }
+  const y = Object.hasOwn(tile, 'y') ? tile.y : undefined
   if (typeof y !== 'number' || !Number.isFinite(y)) {
     throw new RangeError(`tile.y must be a finite number, got ${formatValue(y)}`)
   }
+  const width = Object.hasOwn(tile, 'width') ? tile.width : undefined
   assertPositiveFinite(width, 'tile.width')
+  const height = Object.hasOwn(tile, 'height') ? tile.height : undefined
   assertPositiveFinite(height, 'tile.height')
+  const fullWidth = Object.hasOwn(tile, 'fullWidth') ? tile.fullWidth : undefined
   assertPositiveFinite(fullWidth, 'tile.fullWidth')
+  const fullHeight = Object.hasOwn(tile, 'fullHeight') ? tile.fullHeight : undefined
   assertPositiveFinite(fullHeight, 'tile.fullHeight')
   return { x, y, width, height, fullWidth, fullHeight }
 }
@@ -321,6 +352,7 @@ export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
     m14 = Number.isFinite(rawM14) && rawM14 !== 0 ? rawM14 : 2 * near * (far / (near - far))
   }
   assertProjectionEntries(out, [m0, f, m10, m14], [], 'perspectiveMatrix')
+  prepareOutBuffer(out, 16)
   mat4.perspective(out, degToRad(fovDeg), aspect, near, far)
   return out
 }
@@ -391,6 +423,7 @@ export function tileFrustumMatrix(out, fovDeg, near, far, tile) {
     'tileFrustumMatrix'
   )
 
+  prepareOutBuffer(out, 16)
   mat4.frustum(out, left, tileRight, bottom, tileTop, near, far)
   return out
 }
@@ -483,47 +516,79 @@ function reflectAcrossPlane(out, value, origin, normal) {
   const x = origin ? origin[0] : 0
   const y = origin ? origin[1] : 0
   const z = origin ? origin[2] : 0
-  let twice = 2 * ((value[0] - x) * normal[0] + (value[1] - y) * normal[1] + (value[2] - z) * normal[2])
+  const vx = value[0], vy = value[1], vz = value[2]
+  const nx = normal[0], ny = normal[1], nz = normal[2]
+  let twice = 2 * ((vx - x) * nx + (vy - y) * ny + (vz - z) * nz)
+  prepareOutBuffer(out, 3)
   if (Number.isFinite(twice)) {
-    for (let i = 0; i < 3; i++) out[i] = value[i] - twice * normal[i]
+    out[0] = vx - twice * nx
+    out[1] = vy - twice * ny
+    out[2] = vz - twice * nz
   } else {
     // Scale before subtracting: even a tangent offset can overflow before the dot product.
-    twice = 2 * ((value[0] / 16 - x / 16) * normal[0] +
-      (value[1] / 16 - y / 16) * normal[1] + (value[2] / 16 - z / 16) * normal[2])
-    for (let i = 0; i < 3; i++) {
-      out[i] = normal[i] === 0 ? value[i] : (value[i] / 16 - twice * normal[i]) * 16
-    }
+    twice = 2 * ((vx / 16 - x / 16) * nx + (vy / 16 - y / 16) * ny + (vz / 16 - z / 16) * nz)
+    out[0] = nx === 0 ? vx : (vx / 16 - twice * nx) * 16
+    out[1] = ny === 0 ? vy : (vy / 16 - twice * ny) * 16
+    out[2] = nz === 0 ? vz : (vz / 16 - twice * nz) * 16
   }
   return out
 }
 
 export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
   assertOutBuffer(out, 3, 'reflectPointAcrossPlane out')
-  assertVec(point, 3, 'reflectPointAcrossPlane point')
-  assertVec(planePoint, 3, 'reflectPointAcrossPlane planePoint')
-  assertVec(planeNormal, 3, 'reflectPointAcrossPlane planeNormal')
-  return reflectAcrossPlane(out, point, planePoint, planeNormal)
+  assertVecShape(point, 3, 'reflectPointAcrossPlane point')
+  assertVecShape(planePoint, 3, 'reflectPointAcrossPlane planePoint')
+  assertVecShape(planeNormal, 3, 'reflectPointAcrossPlane planeNormal')
+  const p = snapshotVec(point, 3, 'reflectPointAcrossPlane point')
+  const origin = snapshotVec(planePoint, 3, 'reflectPointAcrossPlane planePoint')
+  const normal = snapshotVec(planeNormal, 3, 'reflectPointAcrossPlane planeNormal')
+  return reflectAcrossPlane(out, p, origin, normal)
 }
 
 export function reflectDirectionAcrossPlane(out, direction, planeNormal) {
   assertOutBuffer(out, 3, 'reflectDirectionAcrossPlane out')
-  assertVec(direction, 3, 'reflectDirectionAcrossPlane direction')
-  assertVec(planeNormal, 3, 'reflectDirectionAcrossPlane planeNormal')
-  return reflectAcrossPlane(out, direction, null, planeNormal)
+  assertVecShape(direction, 3, 'reflectDirectionAcrossPlane direction')
+  assertVecShape(planeNormal, 3, 'reflectDirectionAcrossPlane planeNormal')
+  const dir = snapshotVec(direction, 3, 'reflectDirectionAcrossPlane direction')
+  const normal = snapshotVec(planeNormal, 3, 'reflectDirectionAcrossPlane planeNormal')
+  return reflectAcrossPlane(out, dir, null, normal)
 }
+
+const PLANE_WORLD_INDICES = [12, 13, 14, 0, 1, 2, 8, 9, 10]
 
 export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
   assertOutBuffer(pointOut, 3, 'planeFromWorldMatrix pointOut')
   assertOutBuffer(normalOut, 3, 'planeFromWorldMatrix normalOut')
-  assertVec(worldMatrix, 16, 'planeFromWorldMatrix worldMatrix')
-  pointOut[0] = worldMatrix[12]
-  pointOut[1] = worldMatrix[13]
-  pointOut[2] = worldMatrix[14]
+  const vals = new Array(9)
+  if (Array.isArray(worldMatrix)) {
+    const len = worldMatrix.length
+    if (typeof len !== 'number' || !(len >= 16)) {
+      throw new TypeError('planeFromWorldMatrix worldMatrix requires a 16-element vector')
+    }
+    for (let i = 0; i < 16; i++) {
+      if (!Object.hasOwn(worldMatrix, i)) {
+        throw new TypeError('planeFromWorldMatrix worldMatrix requires a 16-element vector')
+      }
+    }
+    for (let j = 0; j < PLANE_WORLD_INDICES.length; j++) {
+      const idx = PLANE_WORLD_INDICES[j]
+      if (!Object.hasOwn(worldMatrix, idx)) {
+        throw new TypeError('planeFromWorldMatrix worldMatrix requires a 16-element vector')
+      }
+      vals[j] = worldMatrix[idx]
+    }
+  } else if (ArrayBuffer.isView(worldMatrix) && numericViewLength(worldMatrix) >= 16) {
+    for (let j = 0; j < PLANE_WORLD_INDICES.length; j++) {
+      vals[j] = typedArrayAt.call(worldMatrix, PLANE_WORLD_INDICES[j])
+    }
+  } else {
+    throw new TypeError('planeFromWorldMatrix worldMatrix requires a 16-element vector')
+  }
 
   // The local plane spans X/Z. Their transformed cross product remains a
   // valid normal even when parent non-uniform scale introduces shear.
-  let x0 = worldMatrix[0], x1 = worldMatrix[1], x2 = worldMatrix[2]
-  let z0 = worldMatrix[8], z1 = worldMatrix[9], z2 = worldMatrix[10]
+  let x0 = vals[3], x1 = vals[4], x2 = vals[5]
+  let z0 = vals[6], z1 = vals[7], z2 = vals[8]
   const maxX = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(x2))
   const maxZ = Math.max(Math.abs(z0), Math.abs(z1), Math.abs(z2))
   if (maxX > 0 && Number.isFinite(maxX)) {
@@ -537,6 +602,11 @@ export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
   const nz = z0 * x1 - z1 * x0
   // Nearly parallel tangents still define a plane. Keep a collapsed plane at zero.
   const length = Math.hypot(nx, ny, nz) || 1
+  prepareOutBuffer(pointOut, 3)
+  prepareOutBuffer(normalOut, 3)
+  pointOut[0] = vals[0]
+  pointOut[1] = vals[1]
+  pointOut[2] = vals[2]
   normalOut[0] = nx / length
   normalOut[1] = ny / length
   normalOut[2] = nz / length

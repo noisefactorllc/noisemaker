@@ -1,13 +1,16 @@
 // Column-major linear algebra for scene transforms.
 const inverseScratch = new Float64Array(32)
 let inverseScratchInUse = false
-const normalizeScratch = new Float64Array(3)
-const viewUpScratch = new Float64Array(3)
-const lookAtEyeScratch = new Float64Array(3)
-const lookAtCenterScratch = new Float64Array(3)
 
-function readAt(buffer, isArr, index) {
-  return isArr && !Object.hasOwn(buffer, index) ? undefined : buffer[index]
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
+const typedArrayAt = typedArrayPrototype.at
+
+function readAt(buffer, isArr, isView, index) {
+  if (isArr) return Object.hasOwn(buffer, index) ? buffer[index] : undefined
+  if (isView) return typedArrayAt.call(buffer, index)
+  return buffer[index]
 }
 
 export function resolveViewUp(out, eye, center, up) {
@@ -15,12 +18,12 @@ export function resolveViewUp(out, eye, center, up) {
   assertNumericBuffer(eye, 3, 'resolveViewUp', 'eye')
   assertNumericBuffer(center, 3, 'resolveViewUp', 'center')
   assertNumericBuffer(up, 3, 'resolveViewUp', 'up')
-  const isArrEye = Array.isArray(eye)
-  const isArrCenter = Array.isArray(center)
-  const isArrUp = Array.isArray(up)
-  const eye0 = readAt(eye, isArrEye, 0), eye1 = readAt(eye, isArrEye, 1), eye2 = readAt(eye, isArrEye, 2)
-  const ctr0 = readAt(center, isArrCenter, 0), ctr1 = readAt(center, isArrCenter, 1), ctr2 = readAt(center, isArrCenter, 2)
-  const up0 = readAt(up, isArrUp, 0), up1 = readAt(up, isArrUp, 1), up2 = readAt(up, isArrUp, 2)
+  const isArrEye = Array.isArray(eye), isViewEye = !isArrEye && ArrayBuffer.isView(eye)
+  const isArrCenter = Array.isArray(center), isViewCenter = !isArrCenter && ArrayBuffer.isView(center)
+  const isArrUp = Array.isArray(up), isViewUp = !isArrUp && ArrayBuffer.isView(up)
+  const eye0 = readAt(eye, isArrEye, isViewEye, 0), eye1 = readAt(eye, isArrEye, isViewEye, 1), eye2 = readAt(eye, isArrEye, isViewEye, 2)
+  const ctr0 = readAt(center, isArrCenter, isViewCenter, 0), ctr1 = readAt(center, isArrCenter, isViewCenter, 1), ctr2 = readAt(center, isArrCenter, isViewCenter, 2)
+  const up0 = readAt(up, isArrUp, isViewUp, 0), up1 = readAt(up, isArrUp, isViewUp, 1), up2 = readAt(up, isArrUp, isViewUp, 2)
   const e0 = Math.fround(eye0), e1 = Math.fround(eye1), e2 = Math.fround(eye2)
   const c0 = Math.fround(ctr0), c1 = Math.fround(ctr1), c2 = Math.fround(ctr2)
   const u0 = Math.fround(up0), u1 = Math.fround(up1), u2 = Math.fround(up2)
@@ -73,14 +76,17 @@ export function resolveViewUp(out, eye, center, up) {
   return out
 }
 
-const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
-const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
-const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
-
 export function numericViewLength(value) {
+  if (!ArrayBuffer.isView(value)) return 0
   const tag = typedArrayTag.call(value)
   if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return 0
-  return typedArrayLength.call(value)
+  try {
+    const len = typedArrayLength.call(value)
+    if (len > 0) typedArrayAt.call(value, 0)
+    return len
+  } catch {
+    return 0
+  }
 }
 
 function isNumericBuffer(value, minLength) {
@@ -154,23 +160,26 @@ export const mat4 = {
     assertNumericBuffer(out, 16, 'mat4.copy', 'out')
     assertNumericBuffer(a, 16, 'mat4.copy', 'a')
     const isArrA = Array.isArray(a)
-    for (let i = 0; i < 16; i++) out[i] = readAt(a, isArrA, i)
+    const isViewA = !isArrA && ArrayBuffer.isView(a)
+    const snap = new Array(16)
+    for (let i = 0; i < 16; i++) snap[i] = readAt(a, isArrA, isViewA, i)
+    for (let i = 0; i < 16; i++) out[i] = snap[i]
     return out
   },
   multiply(out, a, b) {
     assertNumericBuffer(out, 16, 'mat4.multiply', 'out')
     assertNumericBuffer(a, 16, 'mat4.multiply', 'a')
     assertNumericBuffer(b, 16, 'mat4.multiply', 'b')
-    const isArrA = Array.isArray(a)
-    const isArrB = Array.isArray(b)
-    const a00 = readAt(a, isArrA, 0), a01 = readAt(a, isArrA, 1), a02 = readAt(a, isArrA, 2), a03 = readAt(a, isArrA, 3)
-    const a10 = readAt(a, isArrA, 4), a11 = readAt(a, isArrA, 5), a12 = readAt(a, isArrA, 6), a13 = readAt(a, isArrA, 7)
-    const a20 = readAt(a, isArrA, 8), a21 = readAt(a, isArrA, 9), a22 = readAt(a, isArrA, 10), a23 = readAt(a, isArrA, 11)
-    const a30 = readAt(a, isArrA, 12), a31 = readAt(a, isArrA, 13), a32 = readAt(a, isArrA, 14), a33 = readAt(a, isArrA, 15)
-    const b00 = readAt(b, isArrB, 0), b01 = readAt(b, isArrB, 1), b02 = readAt(b, isArrB, 2), b03 = readAt(b, isArrB, 3)
-    const b10 = readAt(b, isArrB, 4), b11 = readAt(b, isArrB, 5), b12 = readAt(b, isArrB, 6), b13 = readAt(b, isArrB, 7)
-    const b20 = readAt(b, isArrB, 8), b21 = readAt(b, isArrB, 9), b22 = readAt(b, isArrB, 10), b23 = readAt(b, isArrB, 11)
-    const b30 = readAt(b, isArrB, 12), b31 = readAt(b, isArrB, 13), b32 = readAt(b, isArrB, 14), b33 = readAt(b, isArrB, 15)
+    const isArrA = Array.isArray(a), isViewA = !isArrA && ArrayBuffer.isView(a)
+    const isArrB = Array.isArray(b), isViewB = !isArrB && ArrayBuffer.isView(b)
+    const a00 = readAt(a, isArrA, isViewA, 0), a01 = readAt(a, isArrA, isViewA, 1), a02 = readAt(a, isArrA, isViewA, 2), a03 = readAt(a, isArrA, isViewA, 3)
+    const a10 = readAt(a, isArrA, isViewA, 4), a11 = readAt(a, isArrA, isViewA, 5), a12 = readAt(a, isArrA, isViewA, 6), a13 = readAt(a, isArrA, isViewA, 7)
+    const a20 = readAt(a, isArrA, isViewA, 8), a21 = readAt(a, isArrA, isViewA, 9), a22 = readAt(a, isArrA, isViewA, 10), a23 = readAt(a, isArrA, isViewA, 11)
+    const a30 = readAt(a, isArrA, isViewA, 12), a31 = readAt(a, isArrA, isViewA, 13), a32 = readAt(a, isArrA, isViewA, 14), a33 = readAt(a, isArrA, isViewA, 15)
+    const b00 = readAt(b, isArrB, isViewB, 0), b01 = readAt(b, isArrB, isViewB, 1), b02 = readAt(b, isArrB, isViewB, 2), b03 = readAt(b, isArrB, isViewB, 3)
+    const b10 = readAt(b, isArrB, isViewB, 4), b11 = readAt(b, isArrB, isViewB, 5), b12 = readAt(b, isArrB, isViewB, 6), b13 = readAt(b, isArrB, isViewB, 7)
+    const b20 = readAt(b, isArrB, isViewB, 8), b21 = readAt(b, isArrB, isViewB, 9), b22 = readAt(b, isArrB, isViewB, 10), b23 = readAt(b, isArrB, isViewB, 11)
+    const b30 = readAt(b, isArrB, isViewB, 12), b31 = readAt(b, isArrB, isViewB, 13), b32 = readAt(b, isArrB, isViewB, 14), b33 = readAt(b, isArrB, isViewB, 15)
     out[0] = a00 * b00 + a10 * b01 + a20 * b02 + a30 * b03
     out[1] = a01 * b00 + a11 * b01 + a21 * b02 + a31 * b03
     out[2] = a02 * b00 + a12 * b01 + a22 * b02 + a32 * b03
@@ -192,11 +201,11 @@ export const mat4 = {
   transpose(out, a) {
     assertNumericBuffer(out, 16, 'mat4.transpose', 'out')
     assertNumericBuffer(a, 16, 'mat4.transpose', 'a')
-    const isArrA = Array.isArray(a)
-    const a00 = readAt(a, isArrA, 0), a01 = readAt(a, isArrA, 1), a02 = readAt(a, isArrA, 2), a03 = readAt(a, isArrA, 3)
-    const a10 = readAt(a, isArrA, 4), a11 = readAt(a, isArrA, 5), a12 = readAt(a, isArrA, 6), a13 = readAt(a, isArrA, 7)
-    const a20 = readAt(a, isArrA, 8), a21 = readAt(a, isArrA, 9), a22 = readAt(a, isArrA, 10), a23 = readAt(a, isArrA, 11)
-    const a30 = readAt(a, isArrA, 12), a31 = readAt(a, isArrA, 13), a32 = readAt(a, isArrA, 14), a33 = readAt(a, isArrA, 15)
+    const isArrA = Array.isArray(a), isViewA = !isArrA && ArrayBuffer.isView(a)
+    const a00 = readAt(a, isArrA, isViewA, 0), a01 = readAt(a, isArrA, isViewA, 1), a02 = readAt(a, isArrA, isViewA, 2), a03 = readAt(a, isArrA, isViewA, 3)
+    const a10 = readAt(a, isArrA, isViewA, 4), a11 = readAt(a, isArrA, isViewA, 5), a12 = readAt(a, isArrA, isViewA, 6), a13 = readAt(a, isArrA, isViewA, 7)
+    const a20 = readAt(a, isArrA, isViewA, 8), a21 = readAt(a, isArrA, isViewA, 9), a22 = readAt(a, isArrA, isViewA, 10), a23 = readAt(a, isArrA, isViewA, 11)
+    const a30 = readAt(a, isArrA, isViewA, 12), a31 = readAt(a, isArrA, isViewA, 13), a32 = readAt(a, isArrA, isViewA, 14), a33 = readAt(a, isArrA, isViewA, 15)
     out[0] = a00; out[1] = a10; out[2] = a20; out[3] = a30
     out[4] = a01; out[5] = a11; out[6] = a21; out[7] = a31
     out[8] = a02; out[9] = a12; out[10] = a22; out[11] = a32
@@ -206,13 +215,14 @@ export const mat4 = {
   invert(out, a) {
     if (!isNumericBuffer(a, 16) || !isNumericBuffer(out, 16)) return null
     const isArrayA = Array.isArray(a)
+    const isViewA = !isArrayA && ArrayBuffer.isView(a)
     const usesScratch = !inverseScratchInUse
     if (usesScratch) inverseScratchInUse = true
     const m = usesScratch ? inverseScratch : new Float64Array(32)
     try {
       for (let i = 0; i < 16; i++) {
         if (isArrayA && !Object.hasOwn(a, i)) return null
-        const v = a[i]
+        const v = isViewA ? typedArrayAt.call(a, i) : a[i]
         if (typeof v !== 'number' || !Number.isFinite(v)) return null
         m[(i & 3) * 8 + (i >> 2)] = v
       }
@@ -249,12 +259,12 @@ export const mat4 = {
     assertNumericBuffer(q, 4, 'mat4.fromRotationTranslationScale', 'q')
     assertNumericBuffer(p, 3, 'mat4.fromRotationTranslationScale', 'p')
     assertNumericBuffer(s, 3, 'mat4.fromRotationTranslationScale', 's')
-    const isArrQ = Array.isArray(q)
-    const isArrP = Array.isArray(p)
-    const isArrS = Array.isArray(s)
-    const x = readAt(q, isArrQ, 0), y = readAt(q, isArrQ, 1), z = readAt(q, isArrQ, 2), w = readAt(q, isArrQ, 3)
-    const px = readAt(p, isArrP, 0), py = readAt(p, isArrP, 1), pz = readAt(p, isArrP, 2)
-    const sx = readAt(s, isArrS, 0), sy = readAt(s, isArrS, 1), sz = readAt(s, isArrS, 2)
+    const isArrQ = Array.isArray(q), isViewQ = !isArrQ && ArrayBuffer.isView(q)
+    const isArrP = Array.isArray(p), isViewP = !isArrP && ArrayBuffer.isView(p)
+    const isArrS = Array.isArray(s), isViewS = !isArrS && ArrayBuffer.isView(s)
+    const x = readAt(q, isArrQ, isViewQ, 0), y = readAt(q, isArrQ, isViewQ, 1), z = readAt(q, isArrQ, isViewQ, 2), w = readAt(q, isArrQ, isViewQ, 3)
+    const px = readAt(p, isArrP, isViewP, 0), py = readAt(p, isArrP, isViewP, 1), pz = readAt(p, isArrP, isViewP, 2)
+    const sx = readAt(s, isArrS, isViewS, 0), sy = readAt(s, isArrS, isViewS, 1), sz = readAt(s, isArrS, isViewS, 2)
     const xx = x * x * 2, yy = y * y * 2, zz = z * z * 2
     const xy = x * y * 2, xz = x * z * 2, yz = y * z * 2
     const wx = w * x * 2, wy = w * y * 2, wz = w * z * 2
@@ -267,21 +277,29 @@ export const mat4 = {
   getTranslation(out, m) {
     assertNumericBuffer(out, 3, 'mat4.getTranslation', 'out')
     assertNumericBuffer(m, 16, 'mat4.getTranslation', 'm')
-    const isArrM = Array.isArray(m)
-    out[0] = readAt(m, isArrM, 12); out[1] = readAt(m, isArrM, 13); out[2] = readAt(m, isArrM, 14); return out
+    const isArrM = Array.isArray(m), isViewM = !isArrM && ArrayBuffer.isView(m)
+    const tx = readAt(m, isArrM, isViewM, 12)
+    const ty = readAt(m, isArrM, isViewM, 13)
+    const tz = readAt(m, isArrM, isViewM, 14)
+    out[0] = tx; out[1] = ty; out[2] = tz
+    return out
   },
   getScaling(out, m) {
     assertNumericBuffer(out, 3, 'mat4.getScaling', 'out')
     assertNumericBuffer(m, 16, 'mat4.getScaling', 'm')
-    const isArrM = Array.isArray(m)
-    out[0] = Math.hypot(readAt(m, isArrM, 0), readAt(m, isArrM, 1), readAt(m, isArrM, 2))
-    out[1] = Math.hypot(readAt(m, isArrM, 4), readAt(m, isArrM, 5), readAt(m, isArrM, 6))
-    out[2] = Math.hypot(readAt(m, isArrM, 8), readAt(m, isArrM, 9), readAt(m, isArrM, 10))
+    const isArrM = Array.isArray(m), isViewM = !isArrM && ArrayBuffer.isView(m)
+    const m0 = readAt(m, isArrM, isViewM, 0), m1 = readAt(m, isArrM, isViewM, 1), m2 = readAt(m, isArrM, isViewM, 2)
+    const m4 = readAt(m, isArrM, isViewM, 4), m5 = readAt(m, isArrM, isViewM, 5), m6 = readAt(m, isArrM, isViewM, 6)
+    const m8 = readAt(m, isArrM, isViewM, 8), m9 = readAt(m, isArrM, isViewM, 9), m10 = readAt(m, isArrM, isViewM, 10)
+    out[0] = Math.hypot(m0, m1, m2)
+    out[1] = Math.hypot(m4, m5, m6)
+    out[2] = Math.hypot(m8, m9, m10)
     return out
   },
   getRotation(out, m) {
     assertNumericBuffer(out, 4, 'mat4.getRotation', 'out')
     const isArrayM = Array.isArray(m)
+    const isViewM = !isArrayM && ArrayBuffer.isView(m)
     if (
       !isNumericBuffer(m, 16) ||
       (isArrayM && (
@@ -293,9 +311,9 @@ export const mat4 = {
       out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
       return out
     }
-    const m0 = m[0], m1 = m[1], m2 = m[2]
-    const m4 = m[4], m5 = m[5], m6 = m[6]
-    const m8 = m[8], m9 = m[9], m10 = m[10]
+    const m0 = readAt(m, isArrayM, isViewM, 0), m1 = readAt(m, isArrayM, isViewM, 1), m2 = readAt(m, isArrayM, isViewM, 2)
+    const m4 = readAt(m, isArrayM, isViewM, 4), m5 = readAt(m, isArrayM, isViewM, 5), m6 = readAt(m, isArrayM, isViewM, 6)
+    const m8 = readAt(m, isArrayM, isViewM, 8), m9 = readAt(m, isArrayM, isViewM, 9), m10 = readAt(m, isArrayM, isViewM, 10)
     if (
       typeof m0 !== 'number' || typeof m1 !== 'number' || typeof m2 !== 'number' ||
       typeof m4 !== 'number' || typeof m5 !== 'number' || typeof m6 !== 'number' ||
@@ -440,10 +458,10 @@ export const mat4 = {
     assertNumericBuffer(eye, 3, 'mat4.lookAt', 'eye')
     assertNumericBuffer(center, 3, 'mat4.lookAt', 'center')
     assertNumericBuffer(up, 3, 'mat4.lookAt', 'up')
-    const isArrEye = Array.isArray(eye)
-    const isArrCenter = Array.isArray(center)
-    const ex = readAt(eye, isArrEye, 0), ey = readAt(eye, isArrEye, 1), ez = readAt(eye, isArrEye, 2)
-    const cx = readAt(center, isArrCenter, 0), cy = readAt(center, isArrCenter, 1), cz = readAt(center, isArrCenter, 2)
+    const isArrEye = Array.isArray(eye), isViewEye = !isArrEye && ArrayBuffer.isView(eye)
+    const isArrCenter = Array.isArray(center), isViewCenter = !isArrCenter && ArrayBuffer.isView(center)
+    const ex = readAt(eye, isArrEye, isViewEye, 0), ey = readAt(eye, isArrEye, isViewEye, 1), ez = readAt(eye, isArrEye, isViewEye, 2)
+    const cx = readAt(center, isArrCenter, isViewCenter, 0), cy = readAt(center, isArrCenter, isViewCenter, 1), cz = readAt(center, isArrCenter, isViewCenter, 2)
     let zx = ex - cx, zy = ey - cy, zz = ez - cz
     if (!Number.isFinite(zx) || !Number.isFinite(zy) || !Number.isFinite(zz)) {
       const scale = Math.max(
@@ -457,23 +475,25 @@ export const mat4 = {
       }
     }
     if (zx === 0 && zy === 0 && zz === 0) return mat4.identity(out)
-    normalize3Into(normalizeScratch, zx, zy, zz)
-    zx = normalizeScratch[0]; zy = normalizeScratch[1]; zz = normalizeScratch[2]
-    lookAtEyeScratch[0] = ex; lookAtEyeScratch[1] = ey; lookAtEyeScratch[2] = ez
-    lookAtCenterScratch[0] = cx; lookAtCenterScratch[1] = cy; lookAtCenterScratch[2] = cz
-    const axis = resolveViewUp(viewUpScratch, lookAtEyeScratch, lookAtCenterScratch, up)
+    const normScratch = new Float64Array(3)
+    const viewUpBuf = new Float64Array(3)
+    const eyeBuf = new Float64Array([ex, ey, ez])
+    const centerBuf = new Float64Array([cx, cy, cz])
+    normalize3Into(normScratch, zx, zy, zz)
+    zx = normScratch[0]; zy = normScratch[1]; zz = normScratch[2]
+    const axis = resolveViewUp(viewUpBuf, eyeBuf, centerBuf, up)
     let ux = axis[0], uy = axis[1], uz = axis[2]
     const upMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
     if (upMax > 1e150 || (upMax > 0 && upMax < 1e-150)) {
-      normalize3Into(normalizeScratch, ux, uy, uz)
-      ux = normalizeScratch[0]; uy = normalizeScratch[1]; uz = normalizeScratch[2]
+      normalize3Into(normScratch, ux, uy, uz)
+      ux = normScratch[0]; uy = normScratch[1]; uz = normScratch[2]
     }
     let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx
-    normalize3Into(normalizeScratch, xx, xy, xz)
-    xx = normalizeScratch[0]; xy = normalizeScratch[1]; xz = normalizeScratch[2]
+    normalize3Into(normScratch, xx, xy, xz)
+    xx = normScratch[0]; xy = normScratch[1]; xz = normScratch[2]
     let yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx
-    normalize3Into(normalizeScratch, yx, yy, yz)
-    yx = normalizeScratch[0]; yy = normalizeScratch[1]; yz = normalizeScratch[2]
+    normalize3Into(normScratch, yx, yy, yz)
+    yx = normScratch[0]; yy = normScratch[1]; yz = normScratch[2]
     out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0
     out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0
     out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0
