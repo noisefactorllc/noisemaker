@@ -2086,21 +2086,24 @@ function formatSourceStatement(node, options = {}, indent = '') {
         switch (el.type) {
             case 'Use':
                 return callText({ name: 'use', args: [el.target], kwargs: el.kwargs })
-            case 'Write': {
-                const id = idPart(el)
-                const surface = el.surface?.name ?? el.surface
-                const snapped = new WeakMap()
-                if (commentsBefore(el.surface, snapped).length || commentsBefore(el._id, snapped).length ||
-                    commentsAtEnd(el, snapped).length) {
-                    const entries = [{ node: el.surface, text: surface }]
-                    if (id) appendOwnArrayItem(entries, { node: el._id, text: id })
-                    return `write(\n${blockLines(entries, el, lineIndent + '  ', snapped)}\n${lineIndent})`
-                }
-                return `write(${surface}${id ? `, ${id}` : ''})`
-            }
+            case 'Write':
             case 'Write3D': {
+                const is3d = el.type === 'Write3D'
+                const name = is3d ? 'write3d' : 'write'
+                const first = is3d ? el.tex3d : el.surface
+                const second = is3d ? el.geo : undefined
+                const target = first?.name ?? first
+                const geo = second?.name ?? second
                 const id = idPart(el)
-                return `write3d(${el.tex3d?.name ?? el.tex3d}, ${el.geo?.name ?? el.geo}${id ? `, ${id}` : ''})`
+                const snapped = new WeakMap()
+                if (commentsBefore(first, snapped).length || commentsBefore(second, snapped).length ||
+                    commentsBefore(el._id, snapped).length || commentsAtEnd(el, snapped).length) {
+                    const entries = [{ node: first, text: target }]
+                    if (is3d) appendOwnArrayItem(entries, { node: second, text: geo })
+                    if (id) appendOwnArrayItem(entries, { node: el._id, text: id })
+                    return `${name}(\n${blockLines(entries, el, lineIndent + '  ', snapped)}\n${lineIndent})`
+                }
+                return `${name}(${target}${is3d ? `, ${geo}` : ''}${id ? `, ${id}` : ''})`
             }
             case 'Read': {
                 const surface = el.surface?.name ?? expr(el.surface)

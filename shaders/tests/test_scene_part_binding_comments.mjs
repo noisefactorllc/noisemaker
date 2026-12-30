@@ -57,6 +57,42 @@ render(o0)`)
     })
 }
 
+for (const write of [
+    'write3d(vol1, geo1, _id: "both")',
+    `write3d(
+        // volume
+        vol1,
+        // geometry
+        geo1,
+        // identity
+        _id: "both"
+        // end
+      )`,
+    `write3d(
+        vol1,
+        geo1
+        // end
+      )`
+]) {
+    test(`a scene part keeps paired outputs in ${write}`, () => {
+        const program = compile(`search synth
+part layer {
+    scene(mesh("box")).write(o1)
+    read3d(vol0, geo0).${write}
+}
+use(layer)
+render(o0)`)
+        assert.deepEqual(program.diagnostics, [])
+        const saved = unparse(program)
+        assert.ok(saved.includes(write), saved)
+        const reopened = compile(saved)
+        assert.deepEqual(reopened.diagnostics, [])
+        assert.deepEqual(reopened.plans[0].then[1], program.plans[0].then[1])
+        assert.deepEqual(compileScene(reopened), compileScene(program))
+        assert.equal(unparse(reopened), saved)
+    })
+}
+
 for (const read of [
     'read(o1)',
     'read3d(vol0, geo0)',

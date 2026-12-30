@@ -1539,23 +1539,16 @@ export function parse(tokens, options = {}) {
                 throw parserError('P005', `write() requires an explicit surface reference (e.g., o0, o1, xyz0, vel0, rgba0, mesh0, none) at line ${peek().line} col ${peek().col}`, peek())
             }
             keepComments(surface, 'commentsBefore', before)
-            const pending = collectComments()
-            const id = parseWriteId(pending)
-            const trailing = id === undefined ? pending : collectComments()
-            expect('RPAREN', "Expect ')'")
-            const node = {
+            return finishWrite({
                 type: 'Write',
                 surface: surface,
                 loc: locOf(token)
-            }
-            keepComments(node, 'commentsAtEnd', trailing)
-            if (id !== undefined) node._id = id
-            return node
+            })
         } else if (tokenType === 'WRITE3D') {
             advance() // consume 'write3d'
             collectComments()
             expect('LPAREN', "Expect '('")
-            collectComments()
+            const before = collectComments()
             // Parse tex3d reference
             let tex3d = null
             if (peek().type === 'IDENT' || peek().type === 'OUTPUT_REF' || peek().type === 'VOL_REF') {
@@ -1568,9 +1561,10 @@ export function parse(tokens, options = {}) {
             } else {
                 throw parserError('P005', `Expected tex3d reference in write3d() at line ${peek().line} col ${peek().col}`, peek())
             }
-            collectComments()
+            keepComments(tex3d, 'commentsBefore', before)
+            const beforeGeo = collectComments()
             expect('COMMA', "Expect ',' between tex3d and geo in write3d()")
-            collectComments()
+            collectComments(beforeGeo)
             // Parse geo reference
             let geo = null
             if (peek().type === 'IDENT' || peek().type === 'OUTPUT_REF' || peek().type === 'GEO_REF') {
@@ -1583,20 +1577,25 @@ export function parse(tokens, options = {}) {
             } else {
                 throw parserError('P005', `Expected geo reference in write3d() at line ${peek().line} col ${peek().col}`, peek())
             }
-            collectComments()
-            const id = parseWriteId()
-            collectComments()
-            expect('RPAREN', "Expect ')'")
-            const node = {
+            keepComments(geo, 'commentsBefore', beforeGeo)
+            return finishWrite({
                 type: 'Write3D',
                 tex3d: tex3d,
                 geo: geo,
                 loc: locOf(token)
-            }
-            if (id !== undefined) node._id = id
-            return node
+            })
         }
         throw parserError('P005', `Expected write or write3d at line ${tokenLine} col ${tokenCol}`, { line: tokenLine, col: tokenCol })
+    }
+
+    function finishWrite(node) {
+        const pending = collectComments()
+        const id = parseWriteId(pending)
+        const trailing = id === undefined ? pending : collectComments()
+        expect('RPAREN', "Expect ')'")
+        keepComments(node, 'commentsAtEnd', trailing)
+        if (id !== undefined) node._id = id
+        return node
     }
 
     /**
@@ -1604,7 +1603,7 @@ export function parse(tokens, options = {}) {
      * or `write3d(vol0, geo0, _id: "out")`. Returns its value node, which the
      * validator checks, or undefined when the call has none.
      */
-    function parseWriteId(before = []) {
+    function parseWriteId(before) {
         // Anything else after the targets is left for the closing paren's
         // error, as before element ids.
         if (peek().type !== 'COMMA') return undefined
