@@ -1449,3 +1449,81 @@ describe('inline map range aliases in direct object returns', () => {
         }
     })
 })
+
+describe('editable numeric components in inline map return ranges', () => {
+    const read = source => {
+        const compiled = compile(source.replace('maybe(0)', 'maybe(1)'))
+        assert.deepEqual(compiled.diagnostics, [])
+        const call = findReturnPlan(compiled).value
+        assert.equal(call.name, 'map')
+        const [x, from, to] = call.args
+        const values = range => {
+            assert.equal(range.name, 'vec2')
+            assert.deepEqual(range.args.map(arg => arg.type), ['Number', 'Number'])
+            return range.args.map(arg => arg.value)
+        }
+        return [x.value, values(from), values(to)]
+    }
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(0) { RETURN }', 'maybe(1) { RETURN }']) {
+        it('retains numeric range edits in ' + body, () => {
+            for (const expr of ['map(0.5, vec2(0, v), vec2(0, 10))', 'map(0, vec2(0, 1), vec2(v, 0))',
+                'map(0.5, /* from */ vec2(/* first */ w, v /* end */), vec2(v, /* last */ w))']) {
+                const source = 'search synth\nlet v = 0.4\nlet w = 2\n' +
+                    body.replace('RETURN', 'return ' + expr) + '\nrender(o0)'
+                const original = compile(source)
+                assert.deepEqual(original.diagnostics, [])
+                for (const compiled of body.includes('maybe') ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('v = 0.4', 'v = 0')), read(source.replace('v = 0.4', 'v = 0')))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                    assert.deepEqual(read(partial.replace('w = 2', 'w = 4')), read(source.replace('w = 2', 'w = 4')))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), read(source))
+                    if (compiled === original && expr.includes('/* from */')) {
+                        for (const marker of ['/* from */', '/* first */', '/* end */', '/* last */']) assert.equal(saved.split(marker).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('keeps local components editable and requires per-component agreement', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn map(0, vec2(v, 1), vec2(0, 10)) }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /vec2\(v, 1\)/)
+        assert.deepEqual(read(saved.replace('v = 2', 'v = 4')), [0, [4, 1], [0, 10]])
+        const save = n => {
+            const compiled = compile('search synth\nlet v = 1\nlet w = 2\n' +
+                'part p { if (true) { return map(0, vec2(v, w), vec2(0, 10)) } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(1), /map\(0, vec2\(1, 2\), vec2\(0, 10\)\)/)
+        assert.match(save(3), /map\(0, vec2\(v, 2\), vec2\(0, 10\)\)/)
+    })
+
+    it('keeps a source component when its resolved binding differs', () => {
+        const compiled = compile('search synth\nlet v = 0.4\nreturn map(0.5, vec2(0, v), vec2(0, 10))\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        findReturnPlan(compiled).value.args[1].args[1]._varRef = 'other'
+        assert.match(unparse({ ...compiled, vars: [] }), /map\(0\.5, vec2\(0, v\), vec2\(0, 10\)\)/)
+    })
+
+    it('leaves extra and named controls, automation and unsupported ranges unchanged', () => {
+        for (const expr of ['map(0, vec2(v, 1), to: vec2(0, 10))', 'map(0, vec2(v, 1), vec2(0, 10), false)',
+            'map(0, vec2(v, 1), vec3(0, 1, 2))', 'map(0, vec2(v, 1), vec2(m, 2))',
+            'map(m, vec2(0, v), vec2(0, 10))', 'map(0, vec2(v, 1 / 0), vec2(0, 1))']) {
+            const compiled = compile('search synth\nlet v = 2\nlet m = midi(channel: 3)\nreturn ' + expr + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})

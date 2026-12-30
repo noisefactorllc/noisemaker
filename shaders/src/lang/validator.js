@@ -4946,7 +4946,9 @@ export function validate(ast, options = {}) {
             } else if (skippingMaybe && isReturnMapInput(stmt.value, safeArrayLength(stmt.value?.args), SIGNAL_PARAMETERS.map)
                 && Object.hasOwn(stmt.value.args, 0) && (stmt.value.args[0]?.type === 'Ident'
                     || (stmt.value.args[0]?.type === 'Number' && !stmt.value.kwargs && safeArrayLength(stmt.value.args) === 3
-                        && someOwnArray(stmt.value.args, arg => arg?.type === 'Ident')))) {
+                        && someOwnArray(stmt.value.args, arg => arg?.type === 'Ident'
+                            || (arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2
+                                && someOwnArray(arg.args, field => field?.type === 'Ident')))))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const args = stmt.value.args

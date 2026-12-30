@@ -2320,6 +2320,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         args[0] = allowInputRef && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
+    const inlineRanges = allowRangeRefs && !allowInputRef && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
         if (ref && (!allowRangeRefs || ownProp(x, '_varRef'))) return null
@@ -2327,7 +2328,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         if (range?.name !== 'vec2') return null
         for (let j = 0; j < range.args.length; j++) {
             const component = range.args[j]
-            if (ownProp(component, '_varRef')) return null
+            if (!inlineRanges && ownProp(component, '_varRef')) return null
             range.args[j] = { type: 'Number', value: ownProp(component, 'value') }
         }
         args[i] = allowInputRef && typeof ref === 'string' ? { ...range, _varRef: ref } : range
@@ -2368,6 +2369,11 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         if (call.name === 'map' && i !== 0) {
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
             const range = mapped?.args[i]
+            if (range && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && !ownProp(component, '_varRef')
+                && safeArrayLength(arg.args) === 2 && (!prior || Array.isArray(priorVal))) {
+                appendOwnArrayItem(components, numericReturnComponents(arg, component, 2, priorVal))
+                continue
+            }
             const matches = range && typeof ref === 'string' && ownProp(component, '_varRef') === ref
                 && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(range)))
             appendOwnArrayItem(components, matches ? range : undefined)
@@ -2540,6 +2546,11 @@ function returnExpression(source, options, resolved) {
         }
         if (kwargs !== result.kwargs) result = { ...result, kwargs, commentsAtEnd: commentsAtEnd(result) }
     }
+    result = applyReturnComponents(result, components, visible, options)
+    return colorMixOperands ? applyColorMixReturnOperands(result, colorMixOperands, visible, options) : result
+}
+
+function applyReturnComponents(result, components, visible, options) {
     if (components) {
         const args = denseArray(result.args)
         if (args.length === components.length) {
@@ -2549,7 +2560,15 @@ function returnExpression(source, options, resolved) {
                 const entry = ownArrayItem(components, i)
                 const arg = args[i]
                 if (entry === undefined) continue
-                const range = expression.name === 'map' && entry?.type === 'Call'
+                if (result.name === 'map' && Array.isArray(entry)) {
+                    const vector = applyReturnComponents(arg, entry, visible, options)
+                    if (vector !== arg) {
+                        args[i] = { ...vector, commentsBefore: commentsBefore(arg) }
+                        changed = true
+                    }
+                    continue
+                }
+                const range = result.name === 'map' && entry?.type === 'Call'
                 const ref = range && arg.type === 'Call' ? ownProp(arg, '_varRef') : arg.name ?? ownProp(arg, '_varRef')
                 if (safeSetHas(visible, ref)) continue
                 if (typeof entry === 'number') {
@@ -2573,7 +2592,7 @@ function returnExpression(source, options, resolved) {
             if (changed) result = { ...result, args, commentsAtEnd: commentsAtEnd(result) }
         }
     }
-    return colorMixOperands ? applyColorMixReturnOperands(result, colorMixOperands, visible, options) : result
+    return result
 }
 
 const AUTOMATION_NUMERIC_CONTROL_FIELDS = Object.freeze({
