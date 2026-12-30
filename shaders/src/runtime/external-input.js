@@ -12,14 +12,23 @@ const retainedResetControllers = new Set([0, 32, 7, 10, 70, 71, 72, 73, 74, 75, 
 const MAX_ANALYSER_BINS = 65536
 const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag).get
-const typedArrayBuffer = Object.getOwnPropertyDescriptor(typedArrayProto, 'buffer').get
+const typedArrayAt = typedArrayProto.at
 const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayProto, 'length').get
 
 function numericViewLength(data) {
     if (!ArrayBuffer.isView(data)) return -1
     const tag = typedArrayTag.call(data)
     if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
-    return typedArrayBuffer.call(data).detached ? -1 : typedArrayLength.call(data)
+    const length = typedArrayLength.call(data)
+    if (length === 0) {
+        // The length getter also returns zero for detached and out-of-bounds views.
+        try {
+            typedArrayAt.call(data, 0)
+        } catch {
+            return -1
+        }
+    }
+    return length
 }
 
 function setAudioSamples(target, data, silence) {

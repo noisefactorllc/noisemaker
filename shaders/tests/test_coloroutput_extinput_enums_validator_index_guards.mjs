@@ -77,6 +77,37 @@ test('audio ignores foreign bigint views and inherited input samples', () => {
     assert.equal(state.waveform[0], 0.5)
 })
 
+test('audio ignores out-of-bounds and detached views but honors empty views', () => {
+    const audio = new AudioState()
+    const fixed = runInNewContext('new Uint8Array(new ArrayBuffer(8, { maxByteLength: 8 }), 2, 4)')
+    fixed.buffer.resize(1)
+    const detached = new Uint8Array(4)
+    structuredClone(detached.buffer, { transfer: [detached.buffer] })
+    audio.setSpectrum([255])
+    audio.setWaveform([0])
+    for (const invalid of [fixed, detached]) {
+        audio.setSpectrum(invalid)
+        audio.setWaveform(invalid)
+        assert.equal(audio.spectrum[0], 1)
+        assert.equal(audio.waveform[0], 0)
+    }
+    audio.setSpectrum(new Uint8Array(0))
+    audio.setWaveform(new Uint8Array(0))
+    assert.equal(audio.spectrum[0], 0)
+    assert.equal(audio.waveform[0], 0.5)
+})
+
+test('audio and MIDI do not read a shadowed buffer detached property', () => {
+    const data = runInNewContext('new Uint8Array([0xd0, 23])')
+    Object.defineProperty(data.buffer, 'detached', { get() { throw new Error('shadow detached') } })
+    const audio = new AudioState()
+    const midi = new MidiState()
+    audio.setSpectrum(data)
+    midi.handleMessage(data)
+    assert.equal(audio.spectrum[0], Math.fround(0xd0 / 255))
+    assert.equal(midi.getChannel(1).pressure, 23)
+})
+
 test('numeric audio and MIDI views use their actual buffer and extent', () => {
     const data = new Uint8Array([0xd0, 23])
     Object.defineProperties(data, {
