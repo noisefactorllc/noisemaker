@@ -7,6 +7,11 @@
 
 import { ControlFactory } from './control-factory.js'
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+)?.get
+
 function isRecord(value) {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -33,7 +38,8 @@ function safeText(value) {
 function filterChoiceRecords(raw) {
     const out = []
     if (!Array.isArray(raw)) return out
-    for (let i = 0; i < raw.length; i++) {
+    const len = raw.length
+    for (let i = 0; i < len; i++) {
         if (!Object.hasOwn(raw, i)) continue
         const entry = raw[i]
         if (isRecord(entry)) out.push(entry)
@@ -74,9 +80,11 @@ function finiteOr(value, fallback = 0) {
 }
 
 function isNumericSequence(value) {
-    return Array.isArray(value) ||
-        (ArrayBuffer.isView(value) && !value.buffer?.detached && !(value instanceof DataView) &&
-         !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+    if (Array.isArray(value)) return true
+    if (!ArrayBuffer.isView(value)) return false
+    const tag = typedArrayTag ? typedArrayTag.call(value) : undefined
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return false
+    return !value.buffer?.detached
 }
 
 function setScalarAttribute(el, name, value) {

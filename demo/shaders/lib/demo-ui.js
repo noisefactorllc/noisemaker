@@ -144,11 +144,18 @@ function finiteChannel(raw, fallback) {
     return Number.isFinite(n) ? n : fallback
 }
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+)?.get
+const mapSizeGetter = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
+const mapGetMethod = Map.prototype.get
+
 function isVectorSequence(value) {
     if (Array.isArray(value)) return true
-    if (!ArrayBuffer.isView(value) || value instanceof DataView) return false
-    if (typeof BigInt64Array === 'function' && value instanceof BigInt64Array) return false
-    if (typeof BigUint64Array === 'function' && value instanceof BigUint64Array) return false
+    if (!ArrayBuffer.isView(value)) return false
+    const tag = typedArrayTag ? typedArrayTag.call(value) : undefined
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return false
     try {
         return !(value.buffer && value.buffer.detached)
     } catch {
@@ -1800,20 +1807,34 @@ export class UIController {
     populateEffectSelector(effects) {
         if (!this._effectSelect) return
 
-        const list = Array.isArray(effects)
-            ? effects.filter(effect => effect && typeof effect === 'object' && typeof effect.namespace === 'string' && typeof effect.name === 'string')
-            : []
+        const list = []
+        const snapshots = []
+        if (Array.isArray(effects)) {
+            const count = effects.length
+            for (let i = 0; i < count; i++) {
+                if (!Object.hasOwn(effects, i)) continue
+                const effect = effects[i]
+                const namespace = ownProp(effect, 'namespace')
+                const name = ownProp(effect, 'name')
+                if (typeof namespace === 'string' && typeof name === 'string') {
+                    const rawDesc = ownProp(effect, 'description')
+                    const description = rawDesc == null ? '' : safeString(rawDesc)
+                    list.push(effect)
+                    snapshots.push({ namespace, name, description })
+                }
+            }
+        }
         this._allEffects = list
 
         // Check if this is a custom effect-select component
         if (typeof this._effectSelect.setEffects === 'function') {
-            this._effectSelect.setEffects(effects)
+            this._effectSelect.setEffects(snapshots)
         } else {
             // Fallback to native select element
             this._effectSelect.innerHTML = ''
 
             const grouped = Object.create(null)
-            list.forEach(effect => {
+            snapshots.forEach(effect => {
                 if (!grouped[effect.namespace]) {
                     grouped[effect.namespace] = []
                 }
@@ -1838,9 +1859,8 @@ export class UIController {
                     option.value = `${namespace}/${effect.name}`
                     const effectName = camelToSpaceCase(effect.name)
                     // Include description if available
-                    const description = effect.description == null ? '' : safeString(effect.description)
-                    if (description) {
-                        option.textContent = `${effectName}: ${description}`
+                    if (effect.description) {
+                        option.textContent = `${effectName}: ${effect.description}`
                     } else {
                         option.textContent = effectName
                     }
@@ -2937,6 +2957,16 @@ render(o1)`
         }
         if (!version) return null
         if (editions instanceof Map) return editions.get(version) || null
+        if (!(editions instanceof Object)) {
+            try {
+                if (mapSizeGetter) {
+                    mapSizeGetter.call(editions)
+                    return mapGetMethod.call(editions, version) || null
+                }
+            } catch {
+                // Not a cross-realm Map; fall through to own-property lookup.
+            }
+        }
         return Object.hasOwn(editions, version) ? editions[version] : null
     }
 
@@ -4934,31 +4964,42 @@ render(o1)`
         visited.add(condition)
         try {
             // Handle OR conditions
-            if (Object.hasOwn(condition, 'or') && Array.isArray(condition.or)) {
-                const results = []
-                for (let i = 0; i < condition.or.length; i++) {
-                    if (!Object.hasOwn(condition.or, i)) continue
-                    results.push(this._evaluateCondition(condition.or[i], params, visited))
+            if (Object.hasOwn(condition, 'or')) {
+                const orList = condition.or
+                if (Array.isArray(orList)) {
+                    const results = []
+                    const len = orList.length
+                    for (let i = 0; i < len; i++) {
+                        if (!Object.hasOwn(orList, i)) continue
+                        results.push(this._evaluateCondition(orList[i], params, visited))
+                    }
+                    if (results.includes(true)) return true
+                    return results.includes(null) ? null : false
                 }
-                if (results.includes(true)) return true
-                return results.includes(null) ? null : false
             }
 
             // Handle AND conditions (explicit)
-            if (Object.hasOwn(condition, 'and') && Array.isArray(condition.and)) {
-                const results = []
-                for (let i = 0; i < condition.and.length; i++) {
-                    if (!Object.hasOwn(condition.and, i)) continue
-                    results.push(this._evaluateCondition(condition.and[i], params, visited))
+            if (Object.hasOwn(condition, 'and')) {
+                const andList = condition.and
+                if (Array.isArray(andList)) {
+                    const results = []
+                    const len = andList.length
+                    for (let i = 0; i < len; i++) {
+                        if (!Object.hasOwn(andList, i)) continue
+                        results.push(this._evaluateCondition(andList[i], params, visited))
+                    }
+                    if (results.includes(false)) return false
+                    return results.includes(null) ? null : true
                 }
-                if (results.includes(false)) return false
-                return results.includes(null) ? null : true
             }
 
             // Handle NOT condition
-            if (Object.hasOwn(condition, 'not') && condition.not !== undefined) {
-                const result = this._evaluateCondition(condition.not, params, visited)
-                return result === null ? null : !result
+            if (Object.hasOwn(condition, 'not')) {
+                const notCond = condition.not
+                if (notCond !== undefined) {
+                    const result = this._evaluateCondition(notCond, params, visited)
+                    return result === null ? null : !result
+                }
             }
 
             // Standard condition object with param and operators
@@ -4970,9 +5011,20 @@ render(o1)`
             const value = hasParams && Object.hasOwn(params, paramName) ? params[paramName] : undefined
             if (this._isAutomationValue(value)) return null
 
-            // If no operators specified, use legacy truthy check
-            const operators = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'notIn']
-            const hasOperator = operators.some(op => Object.hasOwn(condition, op) && condition[op] !== undefined)
+            // Snapshot own operators once
+            const eqVal = Object.hasOwn(condition, 'eq') ? condition.eq : undefined
+            const neqVal = Object.hasOwn(condition, 'neq') ? condition.neq : undefined
+            const gtVal = Object.hasOwn(condition, 'gt') ? condition.gt : undefined
+            const gteVal = Object.hasOwn(condition, 'gte') ? condition.gte : undefined
+            const ltVal = Object.hasOwn(condition, 'lt') ? condition.lt : undefined
+            const lteVal = Object.hasOwn(condition, 'lte') ? condition.lte : undefined
+            const inVal = Object.hasOwn(condition, 'in') ? condition.in : undefined
+            const notInVal = Object.hasOwn(condition, 'notIn') ? condition.notIn : undefined
+
+            const hasOperator = eqVal !== undefined || neqVal !== undefined ||
+                gtVal !== undefined || gteVal !== undefined ||
+                ltVal !== undefined || lteVal !== undefined ||
+                inVal !== undefined || notInVal !== undefined
 
             if (!hasOperator) {
                 return this._isControlEnabled(value)
@@ -4981,35 +5033,36 @@ render(o1)`
             // Evaluate all operators (AND logic for multiple operators)
             let result = true
 
-            if (Object.hasOwn(condition, 'eq') && condition.eq !== undefined) {
-                result = result && this._valuesEqual(value, condition.eq)
+            if (eqVal !== undefined) {
+                result = result && this._valuesEqual(value, eqVal)
             }
 
-            if (Object.hasOwn(condition, 'neq') && condition.neq !== undefined) {
-                result = result && !this._valuesEqual(value, condition.neq)
+            if (neqVal !== undefined) {
+                result = result && !this._valuesEqual(value, neqVal)
             }
 
-            if (Object.hasOwn(condition, 'gt') && condition.gt !== undefined) {
-                result = result && (typeof value === 'number' && typeof condition.gt === 'number' && value > condition.gt)
+            if (gtVal !== undefined) {
+                result = result && (typeof value === 'number' && typeof gtVal === 'number' && value > gtVal)
             }
 
-            if (Object.hasOwn(condition, 'gte') && condition.gte !== undefined) {
-                result = result && (typeof value === 'number' && typeof condition.gte === 'number' && value >= condition.gte)
+            if (gteVal !== undefined) {
+                result = result && (typeof value === 'number' && typeof gteVal === 'number' && value >= gteVal)
             }
 
-            if (Object.hasOwn(condition, 'lt') && condition.lt !== undefined) {
-                result = result && (typeof value === 'number' && typeof condition.lt === 'number' && value < condition.lt)
+            if (ltVal !== undefined) {
+                result = result && (typeof value === 'number' && typeof ltVal === 'number' && value < ltVal)
             }
 
-            if (Object.hasOwn(condition, 'lte') && condition.lte !== undefined) {
-                result = result && (typeof value === 'number' && typeof condition.lte === 'number' && value <= condition.lte)
+            if (lteVal !== undefined) {
+                result = result && (typeof value === 'number' && typeof lteVal === 'number' && value <= lteVal)
             }
 
-            if (Object.hasOwn(condition, 'in') && condition.in !== undefined && Array.isArray(condition.in)) {
+            if (inVal !== undefined && Array.isArray(inVal)) {
                 let matched = false
-                for (let i = 0; i < condition.in.length; i++) {
-                    if (!Object.hasOwn(condition.in, i)) continue
-                    if (this._valuesEqual(value, condition.in[i])) {
+                const len = inVal.length
+                for (let i = 0; i < len; i++) {
+                    if (!Object.hasOwn(inVal, i)) continue
+                    if (this._valuesEqual(value, inVal[i])) {
                         matched = true
                         break
                     }
@@ -5017,11 +5070,12 @@ render(o1)`
                 result = result && matched
             }
 
-            if (Object.hasOwn(condition, 'notIn') && condition.notIn !== undefined && Array.isArray(condition.notIn)) {
+            if (notInVal !== undefined && Array.isArray(notInVal)) {
                 let matched = false
-                for (let i = 0; i < condition.notIn.length; i++) {
-                    if (!Object.hasOwn(condition.notIn, i)) continue
-                    if (this._valuesEqual(value, condition.notIn[i])) {
+                const len = notInVal.length
+                for (let i = 0; i < len; i++) {
+                    if (!Object.hasOwn(notInVal, i)) continue
+                    if (this._valuesEqual(value, notInVal[i])) {
                         matched = true
                         break
                     }
@@ -5049,7 +5103,8 @@ render(o1)`
         // Handle arrays and TypedArrays (vec2/vec3/vec4 or lists of strings/values)
         if (isVectorSequence(a) && isVectorSequence(b)) {
             try {
-                if (a.length !== b.length) return false
+                const len = a.length
+                if (len !== b.length) return false
                 const pairs = seen || new WeakMap()
                 let matched = pairs.get(a)
                 if (matched && matched.has(b)) return true
@@ -5060,7 +5115,7 @@ render(o1)`
                 matched.add(b)
                 const aIsArray = Array.isArray(a)
                 const bIsArray = Array.isArray(b)
-                for (let i = 0; i < a.length; i++) {
+                for (let i = 0; i < len; i++) {
                     const aHas = !aIsArray || Object.hasOwn(a, i)
                     const bHas = !bIsArray || Object.hasOwn(b, i)
                     if (aHas !== bHas) return false

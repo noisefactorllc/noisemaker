@@ -346,13 +346,19 @@ class EffectSelect extends BaseElement {
     setEffects(effects) {
         const filtered = []
         if (Array.isArray(effects)) {
-            for (let i = 0; i < effects.length; i++) {
+            const count = effects.length
+            for (let i = 0; i < count; i++) {
                 if (!Object.hasOwn(effects, i)) continue
                 const effect = effects[i]
                 const namespace = ownProp(effect, 'namespace')
                 const name = ownProp(effect, 'name')
                 if (typeof namespace === 'string' && typeof name === 'string') {
-                    filtered.push(effect)
+                    const desc = ownProp(effect, 'description')
+                    filtered.push({
+                        namespace,
+                        name,
+                        description: desc == null ? '' : safeString(desc)
+                    })
                 }
             }
         }

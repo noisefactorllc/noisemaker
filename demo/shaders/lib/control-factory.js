@@ -83,6 +83,76 @@
  * Default control factory using native HTML elements.
  * Override methods to substitute custom web components.
  */
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+)?.get
+const dateGetTime = Date.prototype.getTime
+const regExpSource = Object.getOwnPropertyDescriptor(RegExp.prototype, 'source')?.get
+const regExpFlags = Object.getOwnPropertyDescriptor(RegExp.prototype, 'flags')?.get
+const mapSize = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
+const mapHas = Map.prototype.has
+const mapGet = Map.prototype.get
+const mapEntries = Map.prototype.entries
+const setSize = Object.getOwnPropertyDescriptor(Set.prototype, 'size')?.get
+const setHas = Set.prototype.has
+const setValues = Set.prototype.values
+const dataViewByteLength = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
+
+function dateTimeOrNull(value) {
+    if (value instanceof Date) return dateGetTime.call(value)
+    if (value instanceof Object) return null
+    try {
+        return dateGetTime.call(value)
+    } catch {
+        return null
+    }
+}
+
+function regExpPartsOrNull(value) {
+    if (value instanceof RegExp) return [regExpSource.call(value), regExpFlags.call(value)]
+    if (value instanceof Object) return null
+    try {
+        const source = regExpSource.call(value)
+        return [source, regExpFlags.call(value)]
+    } catch {
+        return null
+    }
+}
+
+function isMapInstance(value) {
+    if (value instanceof Map) return true
+    if (value instanceof Object) return false
+    try {
+        mapSize.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isSetInstance(value) {
+    if (value instanceof Set) return true
+    if (value instanceof Object) return false
+    try {
+        setSize.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function viewTag(value) {
+    const tag = typedArrayTag ? typedArrayTag.call(value) : undefined
+    if (tag) return tag
+    try {
+        dataViewByteLength.call(value)
+        return 'DataView'
+    } catch {
+        return undefined
+    }
+}
+
 function isRecord(value) {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -109,7 +179,8 @@ function safeText(value) {
 function filterChoiceRecords(raw) {
     const out = []
     if (!Array.isArray(raw)) return out
-    for (let i = 0; i < raw.length; i++) {
+    const len = raw.length
+    for (let i = 0; i < len; i++) {
         if (!Object.hasOwn(raw, i)) continue
         const entry = raw[i]
         if (isRecord(entry)) out.push(entry)
@@ -173,9 +244,11 @@ function finiteOr(value, fallback = 0) {
 }
 
 function isNumericSequence(value) {
-    return Array.isArray(value) ||
-        (ArrayBuffer.isView(value) && !value.buffer?.detached && !(value instanceof DataView) &&
-         !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+    if (Array.isArray(value)) return true
+    if (!ArrayBuffer.isView(value)) return false
+    const tag = typedArrayTag ? typedArrayTag.call(value) : undefined
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return false
+    return !value.buffer?.detached
 }
 
 export class ControlFactory {
@@ -564,18 +637,24 @@ export class ControlFactory {
         }
         matched.add(b)
         try {
-            if (a instanceof Date || b instanceof Date) {
-                if (!(a instanceof Date) || !(b instanceof Date)) return false
-                return Object.is(a.getTime(), b.getTime())
+            const timeA = dateTimeOrNull(a)
+            const timeB = dateTimeOrNull(b)
+            if (timeA !== null || timeB !== null) {
+                if (timeA === null || timeB === null) return false
+                return Object.is(timeA, timeB)
             }
-            if (a instanceof RegExp || b instanceof RegExp) {
-                if (!(a instanceof RegExp) || !(b instanceof RegExp)) return false
-                return a.source === b.source && a.flags === b.flags
+            const reA = regExpPartsOrNull(a)
+            const reB = regExpPartsOrNull(b)
+            if (reA !== null || reB !== null) {
+                if (reA === null || reB === null) return false
+                return reA[0] === reB[0] && reA[1] === reB[1]
             }
             if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
                 if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false
-                if (a.constructor !== b.constructor) return false
                 if (a.buffer?.detached || b.buffer?.detached) return false
+                const tagA = viewTag(a)
+                const tagB = viewTag(b)
+                if (!tagA || tagA !== tagB) return false
                 if (a.byteLength !== b.byteLength) return false
                 const bytesA = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
                 const bytesB = new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
@@ -584,25 +663,30 @@ export class ControlFactory {
                 }
                 return true
             }
-            if (a instanceof Map || b instanceof Map) {
-                if (!(a instanceof Map) || !(b instanceof Map)) return false
-                if (a.size !== b.size) return false
-                for (const [k, v] of a) {
-                    if (!b.has(k) || !this._valuesEqual(v, b.get(k), pairs)) return false
+            const mapA = isMapInstance(a)
+            const mapB = isMapInstance(b)
+            if (mapA || mapB) {
+                if (!mapA || !mapB) return false
+                if (mapSize.call(a) !== mapSize.call(b)) return false
+                for (const [k, v] of mapEntries.call(a)) {
+                    if (!mapHas.call(b, k) || !this._valuesEqual(v, mapGet.call(b, k), pairs)) return false
                 }
                 return true
             }
-            if (a instanceof Set || b instanceof Set) {
-                if (!(a instanceof Set) || !(b instanceof Set)) return false
-                if (a.size !== b.size) return false
-                for (const v of a) {
-                    if (!b.has(v)) return false
+            const setA = isSetInstance(a)
+            const setB = isSetInstance(b)
+            if (setA || setB) {
+                if (!setA || !setB) return false
+                if (setSize.call(a) !== setSize.call(b)) return false
+                for (const v of setValues.call(a)) {
+                    if (!setHas.call(b, v)) return false
                 }
                 return true
             }
             if (Array.isArray(a)) {
-                if (a.length !== b.length) return false
-                for (let i = 0; i < a.length; i++) {
+                const len = a.length
+                if (len !== b.length) return false
+                for (let i = 0; i < len; i++) {
                     const hasA = Object.hasOwn(a, i)
                     const hasB = Object.hasOwn(b, i)
                     if (hasA !== hasB) return false
@@ -614,7 +698,10 @@ export class ControlFactory {
             const keysB = Object.keys(b)
             if (keysA.length !== keysB.length) return false
             for (const key of keysA) {
-                if (!Object.hasOwn(b, key)) return false
+                if (
+                    !Object.prototype.propertyIsEnumerable.call(a, key) ||
+                    !Object.prototype.propertyIsEnumerable.call(b, key)
+                ) return false
                 if (!this._valuesEqual(a[key], b[key], pairs)) return false
             }
             return true
