@@ -1591,7 +1591,7 @@ export function validate(ast, options = {}) {
     // Preserve its private use-site position when rebuilding that value.
     function withLiteralSource(node, result) {
         const source = resolveArrays && WEAK_MAP_GET.call(literalSources, node)
-        if (source) literalSources.set(result, source)
+        if (source) WEAK_MAP_SET.call(literalSources, result, source)
         return carrySourceInfo(node, result)
     }
 
@@ -1612,7 +1612,7 @@ export function validate(ast, options = {}) {
             const out = Array.isArray(value) ? [] : {}
             copies.set(value, out)
             const source = value.type === 'Ident' ? literalSource(value) : WEAK_MAP_GET.call(literalSources, value)
-            if (source) literalSources.set(out, source)
+            if (source) WEAK_MAP_SET.call(literalSources, out, source)
             if (Array.isArray(value)) {
                 const valueLen = safeArrayLength(value)
                 for (let i = 0; i < valueLen; i++) {
@@ -1643,7 +1643,7 @@ export function validate(ast, options = {}) {
         // Identifier positions are private, so JSON drops them when copying a let.
         if (!isLegacy1x && copy.type === 'Ident') {
             const loc = literalSource(source)
-            if (loc) literalSources.set(copy, loc)
+            if (loc) WEAK_MAP_SET.call(literalSources, copy, loc)
         }
         if (source._choiceLiteral && !Object.prototype.hasOwnProperty.call(copy, '_choiceLiteral')) {
             Object.defineProperty(copy, '_choiceLiteral', { __proto__: null, value: true, enumerable: false, configurable: true, writable: true })
@@ -1774,7 +1774,7 @@ export function validate(ast, options = {}) {
                 const loc = call.loc ?? val.loc
                 if (loc) merged.loc = loc
                 if (sceneProgram && merged.name !== 'scene' && call.loc) {
-                    literalSources.set(merged, call.loc)
+                    WEAK_MAP_SET.call(literalSources, merged, call.loc)
                 }
                 if (mergedKw) merged.kwargs = mergedKw
                 if (call.namespace) {
@@ -1924,7 +1924,8 @@ export function validate(ast, options = {}) {
     // Saturation avoids counting an already over-limit value without a bound.
     function storedSize(node) {
         if (!node || typeof node !== 'object') return { size: 0, limited: false }
-        if (storedSizes.has(node)) return storedSizes.get(node)
+        const cached = WEAK_MAP_GET.call(storedSizes, node)
+        if (cached) return cached
         const result = {
             size: typeof node.type === 'string' ? 1 : 0,
             limited: (node.type === 'ArrayLiteral' || node.type === 'Object') && !!node._sceneLiteralLimit
@@ -1940,7 +1941,7 @@ export function validate(ast, options = {}) {
             result.limited ||= child.limited
         }
         // Leaf weights are cheaper to recompute than to retain in the cache.
-        if (hasChildren) storedSizes.set(node, result)
+        if (hasChildren) WEAK_MAP_SET.call(storedSizes, node, result)
         return result
     }
 
@@ -2048,7 +2049,7 @@ export function validate(ast, options = {}) {
             if (result && typeof result === 'object') {
                 result._varRef = node.name
                 if (blockedForOuterLet) markOuterBinders(result, blockedForOuterLet)
-                if (resolveArrays && literalSource(node)) literalSources.set(result, literalSource(node))
+                if (resolveArrays && literalSource(node)) WEAK_MAP_SET.call(literalSources, result, literalSource(node))
             }
             return result
         }
