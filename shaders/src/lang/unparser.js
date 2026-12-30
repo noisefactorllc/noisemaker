@@ -2251,6 +2251,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
             }
             case 'Read':
             case 'Read3D':
+                if (edit?.readerEntries) el = readerTargets(el, edit.readerEntries, ownProp(options, 'visibleLets'))
                 if (edit?.readerSkip !== undefined && el._skip?.type === 'Ident'
                     && !safeSetHas(ownProp(options, 'visibleLets'), el._skip.name)) {
                     el = editedSurfaceNode(el, { _skip: edit.readerSkip })
@@ -2378,6 +2379,32 @@ const hasStructureCalls = calls => {
 }
 const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructureCalls(ownProp(node, 'chain'))
 
+// In a shared part only a target common to all instances can replace a binding.
+function readerTargets(source, entries, visibleLets) {
+    const first = entries[0].step
+    let node = source
+    const resolve = (field, key) => {
+        const ref = ownProp(source, field)
+        const original = ownProp(first.sourceArgValues, key)
+        if (ref?.type !== 'Ident' || original === undefined) return
+        const target = ownProp(first.args, key)
+        if (safeSetHas(visibleLets, ref.name) && argValueKey(target) === original) return
+        const name = target?.name ?? target
+        if (typeof name !== 'string' || !arrayEvery(entries, entry => {
+            const value = ownProp(entry.step.args, key)
+            return (value?.name ?? value) === name
+        })) return
+        if (node === source) node = { ...source, commentsAtEnd: commentsAtEnd(source) }
+        node[field] = { type: 'Ident', name, commentsBefore: commentsBefore(ref) }
+    }
+    if (source.type === 'Read') resolve('surface', 'tex')
+    else {
+        resolve('tex3d', 'tex3d')
+        resolve('geo', 'geo')
+    }
+    return node
+}
+
 // Keep the authored surface references and their annotations. A host edit
 // changes only the requested metadata, never the original part definition.
 function editedSurfaceNode(source, override) {
@@ -2413,8 +2440,8 @@ function editedSurfaceNode(source, override) {
 function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPlans = null, planChains = null) {
     const entriesByCall = new Map()
     const recordStep = (step, stepIndex, inStructured) => {
-        const boundSkip = (step.op === '_read' || step.op === '_read3d') && ownProp(step.sourceArgValues, '_skip') !== undefined
-        const source = step.sourceCall ?? ((boundSkip || Object.hasOwn(overrides, stepIndex)) && isSurfaceStep(step) ? step.source : null)
+        const boundReader = (step.op === '_read' || step.op === '_read3d') && step.sourceArgValues
+        const source = step.sourceCall ?? ((boundReader || Object.hasOwn(overrides, stepIndex)) && isSurfaceStep(step) ? step.source : null)
         if (!source) return
         let list = MAP_GET.call(entriesByCall, source)
         if (!list) {
@@ -2447,13 +2474,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         // A shared part may use the common resolved flag, never an override
         // from just one of its instances.
         let readerSkip
-        if ((sourceCall.type === 'Read' || sourceCall.type === 'Read3D') && sourceCall._skip?.type === 'Ident') {
+        const readerEntries = sourceCall.type === 'Read' || sourceCall.type === 'Read3D' ? entries : undefined
+        if (readerEntries && sourceCall._skip?.type === 'Ident') {
             const value = ownProp(entries[0].step.args, '_skip') === true
             if (arrayEvery(entries, e => (ownProp(e.step.args, '_skip') === true) === value)) {
                 readerSkip = value
-                MAP_SET.call(editsByCall, sourceCall, { readerSkip })
             }
         }
+        if (readerEntries) MAP_SET.call(editsByCall, sourceCall, { readerSkip, readerEntries })
         if (entries.length !== 1) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
@@ -2465,7 +2493,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (safeMapGet(ownProp(options, 'sourceCallEdits'), sourceCall)?.surfaceNode) return
             const override = snapshotStepOverride(ownProp(overrides, idx))
             const surfaceNode = override && editedSurfaceNode(sourceCall, override)
-            if (surfaceNode) MAP_SET.call(editsByCall, sourceCall, { surfaceNode, readerSkip })
+            if (surfaceNode) MAP_SET.call(editsByCall, sourceCall, { surfaceNode, readerSkip, readerEntries })
             return
         }
 
