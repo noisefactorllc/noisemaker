@@ -328,6 +328,45 @@ render(o0)`)
     }
 }
 
+for (const [form, prefix] of [['named', 'amount: '], ['positional', '']]) {
+    const filter = `.diagFilter(/* bounds */ ${prefix}osc(min: lo, max: hi))`
+    const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
+    for (const [kind, body] of [
+        ['part', part],
+        ['maybe', `maybe(1) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(1) { ${filter} }.write(o0)`],
+        ['shared', part + '\nuse(layer, _id: "second")']
+    ]) {
+        test(`${kind} keeps detached ${form} oscillator bounds in a direct filter`, () => {
+            const expected = pair => kind === 'shared' ? [pair, pair] : [pair]
+            const bounds = text => values(text).map(({ amount }) => amount.type === 'Oscillator'
+                ? [amount.min, amount.max] : amount)
+            for (const [lo, hi] of [[0.2, 0.8], [0, 1]]) {
+                const compiled = program(`search synth
+let lo = ${lo}
+let hi = ${hi}
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+                const live = unparse(compiled)
+                for (const drop of ['all', 'lo', 'hi', 'none']) {
+                    const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                    const saved = unparse({ ...compiled, vars })
+                    assert.deepEqual(bounds(saved), expected([lo, hi]))
+                    assert.equal(saved.split('/* bounds */').length, 2)
+                    assert.equal(unparse(program(saved)), saved)
+                    const edited = saved.replace(`lo = ${lo}`, 'lo = 0.3').replace(`hi = ${hi}`, 'hi = 0.6')
+                    const held = name => drop === 'all' || drop === name
+                    assert.deepEqual(bounds(edited), expected([held('lo') ? lo : 0.3, held('hi') ? hi : 0.6]))
+                }
+                const override = unparse({ ...compiled, vars: [] }, { 3: { amount: 0.75 } })
+                assert.deepEqual(bounds(override), expected(kind === 'shared' ? [lo, hi] : 0.75))
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+}
+
 test('structured filters retain visible oscillator speed and recover a detached default', () => {
     const compiled = program(`search synth
 let f = 1

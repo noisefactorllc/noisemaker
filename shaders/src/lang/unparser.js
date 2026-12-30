@@ -425,6 +425,8 @@ const VALUE_NODE_FIELDS = Object.freeze({
     Midi: { name: 'midi', keys: ['channel', 'mode', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'zone', 'members', 'name', 'id'] }
 })
 
+const OSCILLATOR_FILTER_FIELDS = ['min', 'max', 'speed']
+
 /** A value node's call name and its written fields, as [keyword, node] pairs. */
 function valueNodeFields(node) {
     const nodeType = ownProp(node, 'type')
@@ -2392,10 +2394,15 @@ function formatSourceStatement(node, options = {}, indent = '') {
                     }
                     if (rendered !== value) rendered = { type: '_RawDsl', text: formatAudioAst(rendered, options) }
                 }
-                if (value?.type === 'Oscillator' && value.speed?.type === 'Ident'
-                    && !safeSetHas(ownProp(options, 'visibleLets'), value.speed.name)) {
-                    const speed = safeMapGet(edit?.argumentFallbacks, value.speed)
-                    if (typeof speed === 'number') rendered = { ...value, speed: { type: 'Number', value: speed } }
+                if (value?.type === 'Oscillator' && edit?.argumentFallbacks) {
+                    for (let i = 0; i < OSCILLATOR_FILTER_FIELDS.length; i++) {
+                        const field = OSCILLATOR_FILTER_FIELDS[i]
+                        const ref = ownProp(value, field)
+                        const resolved = safeMapGet(edit.argumentFallbacks, ref)
+                        if (typeof resolved !== 'number' || safeSetHas(ownProp(options, 'visibleLets'), ref.name)) continue
+                        if (rendered === value) rendered = { ...value }
+                        rendered[field] = { type: 'Number', value: resolved }
+                    }
                 }
                 text = detached ? fallback : expr(rendered, safeMapGet(slots, value))
             }
@@ -2759,11 +2766,16 @@ function filterArgumentFallbacks(entries, source, options) {
             }
             continue
         }
-        if (step.from != null && arg?.type === 'Oscillator' && arg.speed?.type === 'Ident') {
-            const speed = ownProp(value, 'speed')
-            if (Number.isFinite(speed) && arrayEvery(entries, entry => ownProp(ownProp(entry.step.args, key), 'speed') === speed)) {
+        if (step.from != null && arg?.type === 'Oscillator' && control === 'Oscillator') {
+            for (let i = 0; i < OSCILLATOR_FILTER_FIELDS.length; i++) {
+                const field = OSCILLATOR_FILTER_FIELDS[i]
+                const ref = ownProp(arg, field)
+                if (ref?.type !== 'Ident') continue
+                const resolved = ownProp(value, field)
+                if (!Number.isFinite(resolved)) continue
+                if (!arrayEvery(entries, entry => ownProp(ownProp(entry.step.args, key), field) === resolved)) continue
                 fallbacks ??= new Map()
-                MAP_SET.call(fallbacks, arg.speed, speed)
+                MAP_SET.call(fallbacks, ref, resolved)
             }
             continue
         }
