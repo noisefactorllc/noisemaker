@@ -8,6 +8,7 @@ const MAX_FLOW_FREQ = 4096
 const MAX_FLOW_FIELD_ELEMENTS = 16384 * 16384
 const MAX_WORM_COUNT = 1000000
 const MAX_WORM_ITERATIONS = 1000000
+const applyMethod = Reflect.apply
 
 function safeNumber(value, fallback = 0) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : fallback
@@ -319,10 +320,10 @@ export async function traceWorms(ctx, opts) {
 
             // Draw segment with alpha modulated by exposure
             ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${a * exposure})`
-            beginPath.call(ctx)
-            moveTo.call(ctx, wx, wy)
-            lineTo.call(ctx, newX, newY)
-            stroke.call(ctx)
+            applyMethod(beginPath, ctx, [])
+            applyMethod(moveTo, ctx, [wx, wy])
+            applyMethod(lineTo, ctx, [newX, newY])
+            applyMethod(stroke, ctx, [])
 
             wx = newX
             wy = newY

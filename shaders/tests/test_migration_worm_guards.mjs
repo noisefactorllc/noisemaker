@@ -175,4 +175,29 @@ test('wormTracer.js validates required ctx drawing methods before allocating or 
     })
     assert.deepEqual(methodReads, { beginPath: 1, moveTo: 1, lineTo: 1, stroke: 1 })
     assert.ok(boundStrokes > 0)
+
+    // Callable ctx methods with a shadowed .call property must still draw via Reflect.apply.
+    let shadowedStrokes = 0
+    const shadowedCtx = {
+        canvas: {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        stroke() {
+            assert.equal(this, shadowedCtx)
+            shadowedStrokes++
+        },
+    }
+    for (const name of methods) {
+        Object.defineProperty(shadowedCtx[name], 'call', { value: null, configurable: true })
+    }
+    await traceWorms(shadowedCtx, {
+        ...baseOpts,
+        width: 2,
+        height: 2,
+        density: 1,
+        duration: 1,
+        colorFn: () => ({ r: 1, g: 2, b: 3, a: 1 }),
+    })
+    assert.equal(shadowedStrokes, 2)
 })
