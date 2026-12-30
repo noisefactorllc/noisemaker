@@ -12,7 +12,7 @@ import * as grammar from '../src/portable/grammar.js'
 import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
 import { validateDeclaredIncludes } from '../src/portable/includes.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
-import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles, readFileMap } from '../src/portable/package.js'
+import { fileMapFromZip, loadPortablePackage, normalizePackagePath, overlappingZipEntry, packageFiles, readFileMap } from '../src/portable/package.js'
 import { packWorkspace, readPortable, serializeWorkspace, unpackWorkspace } from '../src/portable/workspace.js'
 import { readPackage } from '../../demo/shaders/lib/portable-host.js'
 
@@ -1345,6 +1345,53 @@ test('file maps reject detached bytes in both copy modes while accepting empty f
         assert.equal(readFileMap({ [path]: new Uint8Array() }, { copy }).files.get(path).length, 0)
     }
     assert.equal(loadPortablePackage(files).diagnostics[0].code, 'invalid-file')
+})
+
+test('readFileMap keeps the actual byte window when a subclass changes the reported length', () => {
+    class Bytes extends Uint8Array {
+        get length() { return 0 }
+        get byteOffset() { return 0 }
+        get byteLength() { return 0 }
+    }
+    const source = new Uint8Array([10, 20, 30, 40])
+    const bytes = new Bytes(source.buffer, 1, 2)
+    const loaded = readFileMap({ 'data.bin': bytes }, { copy: false }).files.get('data.bin')
+    assert.equal(loaded.length, 2)
+    assert.equal(loaded.byteLength, 2)
+    assert.equal(loaded.byteOffset, 1)
+    assert.equal(loaded.buffer, source.buffer)
+    assert.deepEqual([...loaded], [20, 30])
+})
+
+test('archive entries keep the same offsets for sorting and comparison', () => {
+    let reads = 0
+    const left = { name: 'a', localOffset: 0, start: 20, compressedSize: 10 }
+    const right = { name: 'b', get localOffset() { return ++reads === 1 ? 30 : 0 }, start: 50, compressedSize: 1 }
+    assert.equal(overlappingZipEntry([right, left]), null)
+    assert.equal(reads, 1)
+    assert.throws(() => overlappingZipEntry({ length: 0 }), TypeError)
+})
+
+test('archive comparison visits only the original own slots of a record array', () => {
+    const records = [{ name: 'a', localOffset: 0, start: 20, compressedSize: 10 }]
+    Object.defineProperty(records, 1, {
+        get() {
+            records.push({ name: 'late', localOffset: 1, start: 21, compressedSize: 2 })
+            return { name: 'b', localOffset: 30, start: 50, compressedSize: 1 }
+        },
+    })
+    assert.equal(overlappingZipEntry(records), null)
+})
+
+test('archive comparison rejects holes before reading inherited records or offsets', () => {
+    const records = [{ name: 'a', localOffset: 0, start: 20, compressedSize: 10 }]
+    records.length = 2
+    const prototype = Object.create(Array.prototype)
+    Object.defineProperty(prototype, 1, { get: () => assert.fail('inherited entry') })
+    Object.setPrototypeOf(records, prototype)
+    assert.throws(() => overlappingZipEntry(records), TypeError)
+    const inherited = Object.create({ get localOffset() { assert.fail('inherited offset') } })
+    assert.throws(() => overlappingZipEntry([inherited, { name: 'b', localOffset: 30, start: 50, compressedSize: 1 }]), TypeError)
 })
 
 test('GAP-793: readFileMap requires own copy option property', () => {

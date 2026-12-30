@@ -180,7 +180,7 @@ function toBytes(content, copy = true) {
     if (slice) {
         const view = new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)
         if (copy) return new Uint8Array(view)
-        return content instanceof Uint8Array && !hasSpoofedViewGetters(content) ? content : view
+        return Object.getPrototypeOf(content) === Uint8Array.prototype && !hasSpoofedViewGetters(content) ? content : view
     }
     if (typeof content === 'string') return new TextEncoder().encode(content)
     return null
@@ -620,12 +620,24 @@ export function isZipLink(madeBy, external) {
 export function overlappingZipEntry(records) {
     // No two entries share bytes: shared data would let a small archive give
     // many large files. Sorted by offset, each entry must end before the next begins.
-    const byOffset = [...records].sort((a, b) => a.localOffset - b.localOffset)
+    const entries = Array.isArray(records) ? records : [...records]
+    const byOffset = []
+    for (let i = 0, count = entries.length; i < count; i++) {
+        const entry = Object.hasOwn(entries, i) ? entries[i] : null
+        const localOffset = ownProp(entry, 'localOffset')
+        const start = ownProp(entry, 'start')
+        const compressedSize = ownProp(entry, 'compressedSize')
+        if (localOffset === undefined || start === undefined || compressedSize === undefined) {
+            throw new TypeError('Archive entries require their own offsets and compressed size')
+        }
+        byOffset.push({ entry, localOffset, end: start + compressedSize })
+    }
+    byOffset.sort((a, b) => a.localOffset - b.localOffset)
     for (let index = 1; index < byOffset.length; index++) {
         const previous = byOffset[index - 1]
-        if (byOffset[index].localOffset < previous.start + previous.compressedSize) {
-            const { name } = byOffset[index]
-            return { name, message: `${name} shares archive bytes with ${previous.name}` }
+        if (byOffset[index].localOffset < previous.end) {
+            const name = ownProp(byOffset[index].entry, 'name')
+            return { name, message: `${name} shares archive bytes with ${ownProp(previous.entry, 'name')}` }
         }
     }
     return null
