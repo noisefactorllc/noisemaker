@@ -71,6 +71,12 @@ const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
 const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
 const MAP_KEYS = Map.prototype.keys
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_HAS = Map.prototype.has
+const MAP_DELETE = Map.prototype.delete
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
 
 function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -347,11 +353,11 @@ export class WorldLight {
 
   /** A refused build must not invalidate the guide that the current scene uses. */
   plan(config, lightCount, cube, shadowed, meanProgram, batch) {
-    const layout = this._layouts.get(batch)
+    const layout = WEAK_MAP_GET.call(this._layouts, batch)
     if (layout && (layout.cube !== cube || layout.meanProgram !== meanProgram || layout.shadowed !== shadowed)) {
       throw new Error('Joint scene staging cannot mix world lighting layouts')
     }
-    if (!layout) this._layouts.set(batch, { cube, meanProgram, shadowed })
+    if (!layout) WEAK_MAP_SET.call(this._layouts, batch, { cube, meanProgram, shadowed })
     if (!layout && (this._cube !== cube || this._meanProgram !== meanProgram || this._shadowed !== shadowed)) {
       appendOwnArrayItem(batch.accept, () => {
         this._cube = cube
@@ -424,9 +430,9 @@ export class WorldLight {
     this._want(SMALL, Math.ceil(width / 2), Math.ceil(height / 2), 'rgba32f', topDown)
     this._want(SPREAD, width, height, 'rgba32f', topDown)
 
-    this._textures.set(BODIES, null)
-    this._textures.set(TREE, null)
-    this._textures.set(EMITTERS, null)
+    MAP_SET.call(this._textures, BODIES, null)
+    MAP_SET.call(this._textures, TREE, null)
+    MAP_SET.call(this._textures, EMITTERS, null)
     if (!this._sent) {
       const { table, nodes, rows, nodeRows } = bodies
       const hasTable = readNumericTypedArrayLength(table) > 0
@@ -449,21 +455,21 @@ export class WorldLight {
 
   /** Returns whether it had to create the texture. */
   _want(id, width, height, format, rowOrder) {
-    const texture = this._textures.get(id)
+    const texture = MAP_GET.call(this._textures, id)
     if (texture && texture.width === width && texture.height === height && texture.format === format) return false
     // When the new one cannot be created, a later frame has to miss it.
     if (texture) this._drop(id)
     const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
     if (rowOrder) spec.rowOrder = rowOrder
     this.backend.createTexture(id, spec)
-    this._textures.set(id, { width, height, format })
+    MAP_SET.call(this._textures, id, { width, height, format })
     return true
   }
 
   _drop(id) {
-    if (!this._textures.has(id)) return
+    if (!MAP_HAS.call(this._textures, id)) return
     this.backend.destroyTexture(id)
-    this._textures.delete(id)
+    MAP_DELETE.call(this._textures, id)
   }
 
   /**
