@@ -355,8 +355,8 @@ describe('detached positional signal aliases with aliased inputs in map and colo
             ['automation inside alias', 'let m = midi(channel: 3)\nlet w = sin(m)\nlet u = cos(w)\nreturn map(u, vec2(0, 1), vec2(1, 2))', /map\(u, vec2\(0, 1\), vec2\(1, 2\)\)/],
             ['named colorMix amount', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nreturn colorMix(#ffffff, #000000, amount: u)', /amount: u/],
             ['4-arg map direct', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nreturn map(u, vec2(0, 1), vec2(1, 2), true)', /map\(u, vec2\(0, 1\), vec2\(1, 2\), true\)/],
-            ['inline map range nested alias slot', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nreturn map(0.5, vec2(u, 1), vec2(1, 2))', /map\(0\.5, vec2\(u, 1\), vec2\(1, 2\)\)/],
-            ['inline colorMix endpoint nested alias slot', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nreturn colorMix(rgb(u, 0, 0), #000000, 0.5)', /colorMix\(rgb\(u, 0, 0\), #000000, 0\.5\)/],
+            ['inline map range deeper alias slot', 'let v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet u = cos(t)\nreturn map(0.5, vec2(u, 1), vec2(1, 2))', /map\(0\.5, vec2\(u, 1\), vec2\(1, 2\)\)/],
+            ['inline colorMix endpoint deeper alias slot', 'let v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet u = cos(t)\nreturn colorMix(rgb(u, 0, 0), #000000, 0.5)', /colorMix\(rgb\(u, 0, 0\), #000000, 0\.5\)/],
             ['nested object colorMix', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nreturn { outer: { c: colorMix(#ffffff, #000000, u) } }', /colorMix\(#ffffff, #000000, u\)/]
         ]
 

@@ -609,3 +609,99 @@ describe('aliases inside colorMix endpoint signals', () => {
         })
     }
 })
+
+describe('detached signal aliases with aliased inputs in inline ranges and endpoints', () => {
+    const program = source => {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => 'return ' + (inline ? '{ c: ' + expr + ' }' : expr)
+        const inner = text => {
+            const value = findReturnPlan(program(text.replace('maybe(0)', 'maybe(1)')))?.value
+            return inline ? value.properties.c : value
+        }
+        const defs = 'search synth\nlet x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = snoise(1, v)\nlet u = cos(w)\nlet p = snoise(t, x)\n'
+        for (const [expr, offset] of [
+            ['map(x, vec2(u, 1), vec2(2, p))', 1],
+            ['colorMix(rgb(u, 0, 1), hsl(0, p, 0), x)', 0],
+            ['colorMix(rgba(u, 0, 1, 1), rgb(1, p, 0), 0.8)', 0]
+        ]) {
+            const call = wrap(expr.replace('u,', '/* keep */ u,'))
+            const check = (text, number) => {
+                const root = inner(text)
+                const a = root.args[offset].args[0]
+                const b = root.args[offset + 1].args[1]
+                assert.equal(a.name, 'cos')
+                assert.equal(a.args[0].name, 'sin')
+                assert.equal(a.args[0].args[0].value, number)
+                assert.equal(b.name, 'snoise')
+                assert.equal(b.args[0].name, 'snoise')
+                assert.deepEqual(b.args[0].args.map(item => item.value), [1, number])
+                assert.equal(b.args[1].value, 0.8)
+                assert.equal(root.args[offset ? 0 : 2].value, 0.8)
+            }
+            for (const mode of ['active', 'skipped']) {
+                it('restores ' + mode + ' ' + shape + ' ' + expr, () => {
+                    const body = mode === 'active' ? call : 'part q { if (true) { ' + call + ' } }\nmaybe(0) { use(q) }'
+                    const compiled = program(defs + body + '\nrender(o0)')
+                    const save = names => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
+                    const live = unparse(compiled)
+                    check(live.replace('v = 0.4', 'v = 0.9'), 0.9)
+                    const saved = save([])
+                    check(saved, 0.4)
+                    assert.equal(saved.split('/* keep */').length, 2)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    check(save(['v']).replace('v = 0.4', 'v = 0.7'), 0.7)
+                    assert.equal(unparse(compiled), live)
+                    if (mode === 'active') check(unparse({ ...stripSources(compiled), vars: [] }), 0.4)
+                })
+            }
+        }
+        for (const [expr, prefix] of [
+            ['map(x, vec2(u, 1), vec2(2, 3))', 'vec2'],
+            ['colorMix(rgb(u, 0, 1), #ffffff, x)', 'rgb']
+        ]) {
+            const stmt = wrap(expr)
+            const save = (body, keep = []) => {
+                const compiled = program(defs + body + '\nrender(o0)')
+                return unparse({ ...compiled, vars: compiled.vars.filter(v => keep.includes(v.name)) })
+            }
+            it('retains only contested names in shared ' + shape + ' ' + prefix, () => {
+                const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }\n'
+                const shared = decl => save(part + decl + '\nuse(q, _id: "last")')
+                const conflict = shared('let v = 0.9\nlet w = sin(v)\nlet u = cos(w)')
+                assert.ok(conflict.includes(prefix + '(u,'))
+                assert.match(conflict, /map\(0\.8,|, 0\.8\)/)
+                const inverse = shared('let x = 0.6')
+                assert.ok(inverse.includes(prefix + '(cos(sin(0.4)),'))
+                assert.match(inverse, /map\(x,|, x\)/)
+            })
+            it('respects live and shadowed names in ' + shape + ' ' + prefix, () => {
+                assert.ok(save(stmt, ['v', 'w']).includes(prefix + '(cos(w),'))
+                for (const name of ['w', 'v']) {
+                    const text = save('if (true) { let ' + name + ' = 0.9\n' + stmt + ' }', name === 'w' ? ['v', 'w'] : ['v'])
+                    const root = inner(text)
+                    const value = root.args[prefix === 'rgb' ? 0 : 1].args[0]
+                    assert.equal(value.args[0].args[0].value, 0.4)
+                }
+            })
+            it('requires valid resolved components in ' + shape + ' ' + prefix, () => {
+                const saved = mutate => {
+                    const compiled = program(defs + stmt + '\nrender(o0)')
+                    const root = findReturnPlan(compiled).value
+                    const arg = (inline ? root.properties.c : root).args[prefix === 'rgb' ? 0 : 1].args[0]
+                    mutate(arg)
+                    return unparse({ ...compiled, vars: [] })
+                }
+                assert.ok(saved(arg => { arg._varRef = 'other' }).includes(prefix + '(u,'))
+                assert.ok(saved(arg => { delete arg.args[0].args[0] }).includes(prefix + '(u,'))
+                assert.ok(saved(arg => { arg.args[0].args[0].value = Infinity }).includes(prefix + '(u,'))
+            })
+        }
+    }
+})
