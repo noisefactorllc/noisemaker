@@ -40,6 +40,11 @@ const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'l
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
 const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_FOR_EACH = Map.prototype.forEach
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
 
 function isBufferDetached(buffer) {
@@ -535,12 +540,12 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                         appendOwnArrayItem(diagnostics, diagnostic('invalid-name', `${entryPath}.name`, `${entryPath}.name must be a DSL identifier`))
                     } else if (containsString(RESERVED_KEYS, nameProp.value)) {
                         appendOwnArrayItem(diagnostics, diagnostic('reserved-key', `${entryPath}.name`, `${entryPath}.name uses reserved name ${nameProp.value}`))
-                    } else if (seenNames.has(nameProp.value)) {
+                    } else if (SET_HAS.call(seenNames, nameProp.value)) {
                         isDuplicateName = true
                         appendOwnArrayItem(diagnostics, diagnostic('duplicate-attribute-name', `${entryPath}.name`, `${entryPath}.name declares attribute '${nameProp.value}' more than once`))
                     } else {
                         name = nameProp.value
-                        seenNames.add(name)
+                        SET_ADD.call(seenNames, name)
                     }
                 }
 
@@ -619,11 +624,11 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                     if (!isValidAssetPath(assetProp.value)) {
                         appendOwnArrayItem(diagnostics, diagnostic('invalid-attribute-asset', `${entryPath}.asset`,
                             `${entryPath}.asset must be a normalized relative assets/*.bin path`))
-                    } else if (seenAssets.has(assetProp.value)) {
+                    } else if (SET_HAS.call(seenAssets, assetProp.value)) {
                         appendOwnArrayItem(diagnostics, diagnostic('duplicate-attribute-asset', `${entryPath}.asset`,
                             `${entryPath}.asset references '${assetProp.value}' more than once`))
                     } else {
-                        seenAssets.add(assetProp.value)
+                        SET_ADD.call(seenAssets, assetProp.value)
                         asset = assetProp.value
                     }
                 } else if (!assetProp.accessor) {
@@ -641,7 +646,7 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                 const requiredNames = kind === 'gaussians' ? GAUSSIAN_REQUIRED_POINT_ATTRIBUTES : CORE_REQUIRED_POINT_ATTRIBUTES
                 for (let i = 0; i < requiredNames.length; i++) {
                     const req = requiredNames[i]
-                    if (!seenNames.has(req)) {
+                    if (!SET_HAS.call(seenNames, req)) {
                         appendOwnArrayItem(diagnostics, diagnostic('missing-required-attribute', `${basePath}.attributes`,
                             `${basePath}.attributes is missing required ${kind} attribute '${req}'`))
                     }
@@ -821,7 +826,7 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
                 `current layout attribute at index ${index} must have a non-empty string name`))
             continue
         }
-        currentByName.set(attrName, { name: attrName, format: ownProp(attr, 'format') })
+        MAP_SET.call(currentByName, attrName, { name: attrName, format: ownProp(attr, 'format') })
     }
     const candidateByName = new Map()
     const candidateEntries = []
@@ -836,18 +841,18 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
             continue
         }
         const entry = { index, name: attrName, format: ownProp(attr, 'format') }
-        candidateByName.set(attrName, entry)
+        MAP_SET.call(candidateByName, attrName, entry)
         appendOwnArrayItem(candidateEntries, entry)
     }
-    for (const existing of Map.prototype.values.call(currentByName)) {
-        if (!candidateByName.has(existing.name)) {
+    MAP_FOR_EACH.call(currentByName, existing => {
+        if (!MAP_HAS.call(candidateByName, existing.name)) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-live-attribute', `${basePath}.attributes`,
                 `replacement layout is missing live attribute '${existing.name}' (${existing.format})`))
         }
-    }
+    })
     for (let i = 0; i < candidateEntries.length; i++) {
         const entry = candidateEntries[i]
-        const existing = currentByName.get(entry.name)
+        const existing = MAP_GET.call(currentByName, entry.name)
         if (existing && existing.format !== entry.format) {
             appendOwnArrayItem(diagnostics, diagnostic('attribute-format-mismatch', `${basePath}.attributes.${entry.index}.format`,
                 `attribute '${entry.name}' format '${entry.format}' does not match live resource format '${existing.format}'`))

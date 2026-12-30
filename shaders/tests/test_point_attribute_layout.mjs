@@ -442,6 +442,57 @@ test('point transforms must remain finite in the float32 resource matrix', () =>
     assert.equal(result.layout, null)
 })
 
+function pointLayout() {
+    return {
+        version: 1, kind: 'points', width: 1, height: 1, capacity: 1,
+        attributes: ['xyz', 'vel', 'legacyRgba', 'ids'].map(name => ({
+            name, format: name === 'legacyRgba' ? 'rgba8' : 'rgba32f', asset: `assets/${name}.bin`,
+        })),
+    }
+}
+
+test('point layouts retain duplicate and required attribute checks after Set methods change', () => {
+    const layout = pointLayout()
+    const invalid = pointLayout()
+    invalid.attributes[3] = invalid.attributes[0]
+    const { has, add } = Set.prototype
+    let valid, rejected
+    try {
+        Set.prototype.has = Set.prototype.add = () => { throw new Error('unexpected Set method') }
+        valid = normalizePointAttributeLayout(layout)
+        rejected = normalizePointAttributeLayout(invalid)
+    } finally {
+        Set.prototype.has = has
+        Set.prototype.add = add
+    }
+    assert.deepEqual(valid.diagnostics, [])
+    assert.deepEqual(valid.layout.attributes.map(a => a.asset), layout.attributes.map(a => a.asset))
+    assert.equal(rejected.layout, null)
+    assert.deepEqual(rejected.diagnostics.map(d => d.code), [
+        'duplicate-attribute-name', 'duplicate-attribute-asset', 'missing-required-attribute',
+    ])
+})
+
+test('point layout replacement retains live and format checks after Map methods change', () => {
+    const current = pointLayout()
+    const candidate = pointLayout()
+    candidate.attributes.pop()
+    candidate.attributes[0].format = 'rgba8'
+    const { get, has, set, values, forEach } = Map.prototype
+    let valid, rejected
+    try {
+        Map.prototype.get = Map.prototype.has = Map.prototype.set = Map.prototype.values = Map.prototype.forEach =
+            () => { throw new Error('unexpected Map method') }
+        valid = checkPointAttributeLayoutCompatibility(current, current)
+        rejected = checkPointAttributeLayoutCompatibility(current, candidate)
+    } finally {
+        Object.assign(Map.prototype, { get, has, set, values, forEach })
+    }
+    assert.deepEqual(valid, { ok: true, diagnostics: [] })
+    assert.equal(rejected.ok, false)
+    assert.deepEqual(rejected.diagnostics.map(d => d.code), ['missing-live-attribute', 'attribute-format-mismatch'])
+})
+
 test('a missing attribute never becomes a duplicate through the array prototype', () => {
     const attributes = ['xyz', 'vel', 'legacyRgba', 'ids'].map(name => ({
         name, format: name === 'legacyRgba' ? 'rgba8' : 'rgba32f',
