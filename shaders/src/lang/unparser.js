@@ -2073,7 +2073,7 @@ function isReturnObjectLiteral(node) {
     return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
 }
 
-function resolvedReturnObject(resolved, visibleLets, direct = false) {
+function resolvedReturnObject(resolved, visibleLets, direct = false, allowColor = direct) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
     if (!isRecord(raw)) return null
@@ -2106,14 +2106,14 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
             continue
         }
         if (direct && type === 'Object') {
-            const nested = resolvedReturnObject(node, visibleLets)
-            if (!nested) return null
             const ref = ownProp(node, '_varRef')
+            const nested = resolvedReturnObject(node, visibleLets, false, typeof ref !== 'string')
+            if (!nested) return null
             properties[key] = visibleLets === null && typeof ref === 'string' ? { ...nested, _varRef: ref } : nested
             continue
         }
         const rawValue = ownProp(node, 'value')
-        const color = direct && type === 'Color' && returnColorComponents(rawValue)
+        const color = allowColor && type === 'Color' && returnColorComponents(rawValue)
         const value = color || rawValue
         if (!color && !(type === 'Number' && Number.isFinite(value))
             && !(type === 'String' && typeof value === 'string')
@@ -2126,8 +2126,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets, options, direct = true) {
-    const normalized = resolvedReturnObject(resolved, visibleLets, direct)
+function returnObjectExpression(expression, resolved, visibleLets, options, direct = true, allowColor = direct) {
+    const normalized = resolvedReturnObject(resolved, visibleLets, direct, allowColor)
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
@@ -2138,7 +2138,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
         if (direct && isReturnObjectLiteral(node) && isReturnObjectLiteral(propValue)) {
-            const nested = returnObjectExpression(node, propValue, visibleLets, options, false)
+            const nested = returnObjectExpression(node, propValue, visibleLets, options, false, true)
             properties[key] = nested === node ? node : { ...nested, commentsBefore: commentsBefore(node) }
             if (nested !== node) changed = true
         } else if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && propValue) {
