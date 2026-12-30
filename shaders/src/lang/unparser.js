@@ -1498,8 +1498,17 @@ function formatSurfaceStep(step, override, read, indent) {
     if (!read && id) add('_id', id)
 
     const snapped = new WeakMap()
-    if (commentsAtEnd(source, snapped).length || arraySome(entries, entry => commentsBefore(entry.node, snapped).length)) {
-        return `${name}(\n${blockLines(entries, source, indent + '  ', snapped)}\n${indent})`
+    const omittedId = !id ? commentsBefore(ownProp(source, '_id'), snapped) : []
+    let container = source
+    if (omittedId.length) {
+        const trailing = []
+        for (let i = 0; i < omittedId.length; i++) appendOwnArrayItem(trailing, omittedId[i])
+        const existingEnd = commentsAtEnd(source, snapped)
+        for (let i = 0; i < existingEnd.length; i++) appendOwnArrayItem(trailing, existingEnd[i])
+        container = { commentsAtEnd: trailing }
+    }
+    if (commentsAtEnd(container, snapped).length || arraySome(entries, entry => commentsBefore(entry.node, snapped).length)) {
+        return `${name}(\n${blockLines(entries, container, indent + '  ', snapped)}\n${indent})`
     }
     const parts = []
     for (let i = 0; i < entries.length; i++) appendOwnArrayItem(parts, entries[i].text)
