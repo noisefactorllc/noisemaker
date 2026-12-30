@@ -2089,6 +2089,12 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             continue
         }
         if (literal && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
+            if (direct && ownProp(node, 'name') === 'map') {
+                const mapped = resolvedReturnMap(node)
+                if (!mapped) return null
+                properties[key] = visibleLets === null ? { ...mapped, _varRef: ownProp(node, '_varRef') } : mapped
+                continue
+            }
             const call = resolvedReturnNumericCall(node, direct)
             if (!call) return null
             for (let j = 0; j < call.args.length; j++) {
@@ -2197,6 +2203,28 @@ function resolvedReturnNumericCall(resolved, allowSignal = false) {
 
 function resolvedReturnVector(resolved) {
     return resolvedReturnNumericCall(resolved, false)
+}
+
+function resolvedReturnMap(resolved) {
+    const args = denseArray(ownProp(resolved, 'args'))
+    if (args.length !== 3 || ownProp(resolved, 'kwargs')
+        || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
+    const x = args[0]
+    const value = ownProp(x, 'value')
+    if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || ownProp(x, '_varRef')) return null
+    args[0] = { type: 'Number', value }
+    for (let i = 1; i < args.length; i++) {
+        if (ownProp(args[i], '_varRef')) return null
+        const range = resolvedReturnVector(args[i])
+        if (range?.name !== 'vec2') return null
+        for (let j = 0; j < range.args.length; j++) {
+            const component = range.args[j]
+            if (ownProp(component, '_varRef')) return null
+            range.args[j] = { type: 'Number', value: ownProp(component, 'value') }
+        }
+        args[i] = range
+    }
+    return { type: 'Call', name: 'map', args }
 }
 
 function isReturnVectorCall(call, count) {

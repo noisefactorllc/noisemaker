@@ -174,3 +174,84 @@ describe('direct vector properties in compiled returns', () => {
         assert.equal(unparse(reopened), saved)
     })
 })
+
+function returnFields(source) {
+    const compiled = compile(source.replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(compiled.diagnostics, [])
+    const first = compiled.plans[0]
+    const plan = first.type === 'Branch' ? first.then.at(-1) : first
+    assert.equal(plan.type, 'Return')
+    return plan.value.properties
+}
+
+describe('detached map properties in direct returns', () => {
+    const values = source => {
+        const { c } = returnFields(source)
+        assert.equal(c.type, 'Call')
+        assert.equal(c.name, 'map')
+        assert.equal(c.args.length, 3)
+        const [x, from, to] = c.args
+        assert.equal(x.type, 'Number')
+        for (const range of [from, to]) {
+            assert.equal(range.name, 'vec2')
+            assert.equal(range.args.length, 2)
+        }
+        return [x.value, ...from.args.map(n => n.value), ...to.args.map(n => n.value)]
+    }
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+        it('retains finite input and ranges in ' + body, () => {
+            const statement = 'return /* result */ {/* input */ c: v, on: true /* end */}'
+            const original = compile('search synth\nlet v = map(0.4, vec2(0, 1), vec2(0, 10))\n' +
+                body.replace('RETURN', statement) + '\nrender(o0)')
+            assert.deepEqual(original.diagnostics, [])
+            for (const compiled of body.includes('maybe') ? [original] : [original, structuredClone(original)]) {
+                const live = unparse(compiled)
+                assert.deepEqual(values(live.replace('0.4', '0').replace('0, 10', '10, -2')), [0, 0, 1, 10, -2])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(values(saved), [0.4, 0, 1, 0, 10])
+                assert.equal(returnFields(saved).on.value, true)
+                if (compiled === original) {
+                    for (const note of ['/* result */', '/* input */', '/* end */']) assert.equal(saved.split(note).length, 2)
+                }
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                if (body.includes('maybe(0)')) assert.ok(!reopened.plans.some(plan => plan.type === 'Return'))
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('preserves local references and compares shared ranges independently of locations', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = map(-1, vec2(-2, 0), vec2(2, 1))\nreturn {c: v} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /c: v\b/)
+        assert.deepEqual(values(saved.replace('2, 1', '4, 1')), [-1, -2, 0, 4, 1])
+        const save = n => {
+            const result = compile('search synth\nlet v = map(1, vec2(0, 1), vec2(0, 2))\nlet b = false\n' +
+                'part p { if (true) { return {c: v, on: b} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = map(1, vec2(0, 1), vec2(0, ' + n + '))\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return unparse({ ...result, vars: [] })
+        }
+        assert.match(save(2), /c: map\(1, vec2\(0, 1\), vec2\(0, 2\)\)/)
+        assert.match(save(3), /c: v, on: false/)
+    })
+
+    it('only restores direct aliases with a literal input and two literal vec2 ranges', () => {
+        for (const args of ['1', '1, vec2(0, 1), vec2(0, 2), true', '1, from: vec2(0, 1), to: vec2(0, 2)',
+            'midi(channel: 1), vec2(0, 1), vec2(0, 2)', 'x, vec2(0, 1), vec2(0, 2)', '1, r, vec2(0, 2)',
+            '1, vec2(x, 1), vec2(0, 2)', '1, vec3(0, 1, 2), vec2(0, 2)', '1, vec2(0, 1), vec2(0, 1 / 0)']) {
+            const compiled = compile('search synth\nlet x = 0\nlet r = vec2(0, 1)\nlet v = map(' + args + ')\nreturn {c: v}\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.match(unparse({ ...compiled, vars: [] }), /c: v\b/)
+        }
+        for (const expr of ['{outer: {c: v}}', '{c: map(x, vec2(0, 1), vec2(0, 2))}']) {
+            const compiled = compile('search synth\nlet x = 1\nlet v = map(1, vec2(0, 1), vec2(0, 2))\nreturn ' + expr + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})
