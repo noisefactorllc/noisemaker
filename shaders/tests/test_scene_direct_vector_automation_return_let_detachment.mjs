@@ -191,7 +191,7 @@ describe('detached automation components in direct vector returns', () => {
         })
     }
 
-    it('preserves mixed components, partial visibility, inner comments, local scope, no-source compiled plans, shared-part consensus, and excludes color constructors', () => {
+    it('preserves mixed components, partial visibility, inner comments, local scope, no-source compiled plans and shared-part consensus', () => {
         // Mixed detached numeric + automation components + partial inner visibility
         const mixed = program([
             'search synth',
@@ -296,13 +296,73 @@ describe('detached automation components in direct vector returns', () => {
         assert.doesNotMatch(matchSaved, /\bm\b/)
         assert.equal(unparse(program(matchSaved)), matchSaved)
 
-        // Color constructors remain excluded
         const colorCall = program([
             'search synth',
             'let m = midi(channel: 3)',
             'return rgb(m, 0.2, 0.8)',
             'render(o0)'
         ].join('\n'))
-        assert.match(unparse({ ...colorCall, vars: [] }), /return rgb\(m, 0\.2, 0\.8\)/)
+        const colorSaved = unparse({ ...colorCall, vars: [] })
+        assert.match(colorSaved, /return rgb\(midi\(channel: 3\), 0\.2, 0\.8\)/)
+        assert.equal(findReturn(program(colorSaved)).value.args[0].channel.value, 3)
+    })
+})
+
+describe('detached automation in positional color returns', () => {
+    for (const [expression, decl, edit, type, index, field] of [
+        ['rgb(v, 0.2, 0.8)', 'midi(channel: 3)', 'midi(channel: 7)', 'Midi', 0, 'channel'],
+        ['rgba(1, 0, 0, v)', 'osc(type: sine, speed: 2)', 'osc(type: sine, speed: 4)', 'Oscillator', 3, 'speed'],
+        ['hsl(1, v, 0.8)', 'audio(band: mid, channel: 2)', 'audio(band: high, channel: 4)', 'Audio', 1, 'channel']
+    ]) {
+        for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+            it('preserves ' + expression + ' in ' + body, () => {
+                const statement = 'return /* color */ ' + expression.replace('v', '/* control */ v')
+                const original = program('search synth\nlet v = ' + decl + '\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+                const read = source => {
+                    const call = findReturn(program(source.replace('maybe(0)', 'maybe(1)'))).value
+                    assert.equal(call.name, expression.split('(')[0])
+                    const arg = call.args[index]
+                    assert.equal(arg.type, type)
+                    return arg[field].value
+                }
+                const copies = body.includes('maybe') ? [original] : [original, structuredClone(original)]
+                for (const compiled of copies) {
+                    const live = unparse(compiled)
+                    assert.equal(read(live.replace(decl, edit)), type === 'Midi' ? 7 : 4)
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.equal(read(saved), type === 'Midi' ? 3 : 2)
+                    if (compiled === original) {
+                        for (const comment of ['/* color */', '/* control */']) assert.equal(saved.split(comment).length, 2)
+                    }
+                    const reopened = program(saved)
+                    if (body.includes('maybe(0)')) assert.equal(findReturn(reopened), null)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            })
+        }
+    }
+
+    it('leaves other calls and incorrect arities unchanged', () => {
+        for (const call of ['other(v, 0.2, 0.8)', 'rgb(v, 0.2)', 'hsl(v, 0.2, 0.8, 1)']) {
+            const compiled = program('search synth\nlet v = midi(channel: 3)\nreturn ' + call + '\nrender(o0)')
+            assert.ok(unparse({ ...compiled, vars: [] }).includes('return ' + call))
+        }
+    })
+
+    it('preserves local names and detaches only components that agree across part uses', () => {
+        const local = program('search synth\nlet v = midi(channel: 3)\nif (true) { let v = midi(channel: 5)\nreturn rgb(v, 0, 1) }\nrender(o0)')
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /return rgb\(v, 0, 1\)/)
+        assert.equal(findReturn(program(saved.replace('channel: 5', 'channel: 7'))).value.args[0].channel.value, 7)
+        const save = channel => {
+            const compiled = program('search synth\nlet v = midi(channel: 3)\nlet y = 0.2\n' +
+                'part p { if (true) { return rgb(v, y, 0.8) } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = midi(channel: ' + channel + ')\nuse(p, _id: "last")\nrender(o0)')
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(3), /rgb\(midi\(channel: 3\), 0\.2, 0\.8\)/)
+        assert.match(save(7), /rgb\(v, 0\.2, 0\.8\)/)
     })
 })

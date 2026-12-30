@@ -2204,7 +2204,7 @@ function numericReturnValue(arg, component, fromPlan) {
         && ownProp(component, 'type') === 'Number' && Number.isFinite(value) ? value : undefined
 }
 
-function numericReturnComponents(call, resolved, count, prior, allowAutomation = false) {
+function numericReturnComponents(call, resolved, count, prior) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
         && !ownProp(resolved, 'kwargs') && safeArrayLength(args) === count
@@ -2218,7 +2218,7 @@ function numericReturnComponents(call, resolved, count, prior, allowAutomation =
         if (sameCall && value !== undefined) {
             const matches = !prior || Object.is(priorVal, value)
             appendOwnArrayItem(components, matches ? value : undefined)
-        } else if (sameCall && allowAutomation) {
+        } else if (sameCall) {
             const componentType = ownProp(component, 'type')
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
             if (typeof ref === 'string' && ownProp(component, '_varRef') === ref && isAutomationNodeType(componentType)) {
@@ -2332,9 +2332,9 @@ function returnExpression(source, options, resolved) {
     if (resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
         if (!components) {
             const count = safeArrayLength(expression.args)
-            if (isReturnVectorCall(expression, count)) components = numericReturnComponents(expression, resolved, count, undefined, true)
-            else if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
-            else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
+            if (isReturnVectorCall(expression, count) || isReturnColorCall(expression, count)) {
+                components = numericReturnComponents(expression, resolved, count)
+            } else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
         }
         if (!colorMixOperands) colorMixOperands = colorMixReturnOperands(expression, resolved)
     }
@@ -2804,13 +2804,11 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             if (name === 'scene') {
                 return formatSceneAst(expr, null, ownProp(options, 'searchNamespaces'))
             }
-            // A vector constructor with a bound component is a value, not an
-            // effect call: its osc(), midi() and audio() arguments are parser
-            // nodes, which unparseCall would format as compiled values
-            // (`min: [object Object]`). Numeric constructors keep the path
-            // they had.
+            // Bound vector and color components need the expression writer
+            // to preserve automation nodes and their detached arguments.
             const denseArgs = getSnappedArray(expr, 'args', snapped)
-            if ((name === 'vec2' || name === 'vec3' || name === 'vec4') && !kwargs &&
+            const vector = !kwargs && (name === 'vec2' || name === 'vec3' || name === 'vec4')
+            if ((vector || isReturnColorCall({ name, kwargs }, denseArgs.length)) &&
                 arraySome(denseArgs, arg => {
                     const argType = ownProp(arg, 'type')
                     return argType === 'Oscillator' || argType === 'Midi' || argType === 'Audio' || trustedRawDslText(arg) !== null
@@ -3654,10 +3652,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         const count = safeArrayLength(call.args)
-        const vector = isReturnVectorCall(call, count)
-        if (!vector && !isReturnColorCall(call, count)) return
+        if (!isReturnVectorCall(call, count) && !isReturnColorCall(call, count)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
-        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior, vector)
+        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
         MAP_SET.call(editsByCall, source, { returnComponents: components })
     }
     for (let i = 0; i < plans.length; i++) {
