@@ -201,6 +201,59 @@ render(o0)`)
     assert.equal(unparse(program(saved)), saved)
 })
 
+for (const [form, prefix] of [['named', 'tint: '], ['positional', '0.5, false, ']]) {
+    for (const [color, alpha] of [['vec3(x, 0.5, y)', []], ['vec4(x, 0.5, y, 0.75)', [0.75]]]) {
+        const filter = `.diagFilter(${prefix}/* tint */ ${color})`
+        const chain = `read(o1)${filter}.write(o0)`
+        const part = `part layer { ${chain} }\nuse(layer, _id: "first")`
+        for (const [scope, body] of [
+            ['part', part],
+            ['shared', part + '\nuse(layer, _id: "second")'],
+            ['maybe', `maybe(1) { ${chain} }`],
+            ['tail', `read(o1) maybe(1) { ${filter} }.write(o0)`]
+        ]) {
+            test(`${scope} restores detached components in a ${form} ${color} color`, () => {
+                const compiled = program(`search synth
+let x = 0.25
+let y = 0.8
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+                const live = unparse(compiled)
+                const expected = tint => scope === 'shared' ? [tint, tint] : [tint]
+                const tints = text => values(text).map(value => value.tint)
+                const original = [0.25, 0.5, 0.8, ...alpha]
+                for (const drop of ['all', 'x', 'y', 'none']) {
+                    const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                    const saved = unparse({ ...compiled, vars })
+                    assert.deepEqual(tints(saved), expected(original))
+                    assert.equal(saved.split('/* tint */').length, 2)
+                    assert.equal(unparse(program(saved)), saved)
+                    const edited = saved.replace('x = 0.25', 'x = 0.3').replace('y = 0.8', 'y = 0.6')
+                    const held = key => drop === 'all' || drop === key
+                    assert.deepEqual(tints(edited), expected([held('x') ? 0.25 : 0.3, 0.5, held('y') ? 0.8 : 0.6, ...alpha]))
+                }
+                const detached = { ...compiled, vars: [] }
+                const override = unparse(detached, { 3: { tint: [1, 0, 0, 1] } })
+                assert.deepEqual(tints(override), expected(scope === 'shared' ? original : [1, 0, 0, 1]))
+                assert.equal(unparse(compiled), live)
+            })
+        }
+    }
+}
+
+test('unresolved color component names keep their diagnostics on save', () => {
+    const src = `search synth
+scene(mesh("box")).write(o1)
+maybe(1) { read(o1).diagFilter(tint: vec3(missing, 0.5, 0.8)).write(o0) }
+render(o0)`
+    const compiled = compile(src)
+    assert.deepEqual(compiled.diagnostics.map(d => d.code), ['S002'])
+    const saved = unparse(compiled)
+    assert.match(saved, /\bmissing\b/)
+    assert.deepEqual(compile(saved).diagnostics.map(d => d.code), ['S002'])
+})
+
 registerOp('synth.diagVec', {
     name: 'diagVec',
     args: [

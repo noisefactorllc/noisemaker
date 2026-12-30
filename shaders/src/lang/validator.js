@@ -3686,8 +3686,9 @@ export function validate(ast, options = {}) {
                     let node = substitute(binding.node)
                     const argKey = def.name
                     // A zero substituted after a diagnostic is not a captured component.
-                    if (current != null && binding.node?.type === 'Call' && binding.node.name === def.type
-                        && (def.type === 'vec2' || def.type === 'vec3' || def.type === 'vec4')
+                    if (current != null && binding.node?.type === 'Call'
+                        && ((binding.node.name === def.type && (def.type === 'vec2' || def.type === 'vec3' || def.type === 'vec4'))
+                            || (!skippingMaybe && def.type === 'color' && (binding.node.name === 'vec3' || binding.node.name === 'vec4')))
                         && someOwnArray(binding.node.args, part => part?.type === 'Ident')) {
                         const resolved = storedSavedArgValue(def.type, node)
                         if (resolved) defineOwnProp(vectorBindings ??= {}, argKey, argValueKey(resolved))
