@@ -3123,6 +3123,9 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
+                    if (surfaceNode._varRef) {
+                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: { tex: argValueKey(surface) } })
+                    }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     appendOwnArrayItem(chain, withSource(step, original))
@@ -3183,6 +3186,12 @@ export function validate(ast, options = {}) {
                         from: null,
                         temp: idx,
                         builtin: true
+                    }
+                    if (tex3dNode._varRef || geoNode._varRef) {
+                        const sourceArgValues = {}
+                        if (tex3dNode._varRef) defineOwnProp(sourceArgValues, 'tex3d', argValueKey(tex3d))
+                        if (geoNode._varRef) defineOwnProp(sourceArgValues, 'geo', argValueKey(geo))
+                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }

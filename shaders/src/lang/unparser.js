@@ -1472,15 +1472,20 @@ function isSurfaceStep(step) {
         step.op === '_write' || step.op === '_write3d')
 }
 
-// Use the source only for comments. The editor can change the compiled
-// targets, skip state and identity independently of the original call.
-function formatSurfaceStep(step, override, read, indent) {
+// Preserve a reader's binding only while its target is unchanged. The editor
+// can change the targets, skip state and identity independently of the call.
+function formatSurfaceStep(step, override, read, indent, visibleLets) {
     const source = ownProp(step, 'source')
     const name = step.op.slice(1)
     const is3d = name === 'read3d' || name === 'write3d'
     const args = step.args
-    const target = is3d ? args?.tex3d : args?.tex
-    const surface = target?.name || target
+    const targetName = (key, sourceKey) => {
+        const target = ownProp(args, key)
+        const node = ownProp(source, sourceKey)
+        if (read && node?.type === 'Ident' && SET_HAS.call(visibleLets, node.name)
+            && ownProp(step.sourceArgValues, key) === argValueKey(target)) return node.name
+        return target?.name || target
+    }
     const id = builtinIdPart(step, override)
     const skip = read ? ownProp(override, '_skip') : undefined
     const skipped = read && (skip !== undefined ? skip === true : args?._skip === true)
@@ -1489,9 +1494,10 @@ function formatSurfaceStep(step, override, read, indent) {
     const add = (key, text) => appendOwnArrayItem(entries, { node: ownProp(source, key), text })
     if (read && id) add('_id', id)
     const key = is3d ? 'tex3d' : 'surface'
+    const surface = targetName(is3d ? 'tex3d' : 'tex', key)
     add(key, named ? `${key}: ${surface}` : `${surface}`)
     if (is3d) {
-        const geo = args?.geo?.name || args?.geo
+        const geo = targetName('geo', 'geo')
         add('geo', named ? `geo: ${geo}` : `${geo}`)
     }
     if (skipped) add('_skip', '_skip: true')
@@ -3042,7 +3048,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     currentChain = []
                 }
                 const indent = currentChain.length ? (inSubchain ? '    ' : '  ') : ''
-                appendOwnArrayItem(currentChain, makeChainElement(formatSurfaceStep(step, curOverride, read, indent)))
+                appendOwnArrayItem(currentChain, makeChainElement(formatSurfaceStep(step, curOverride, read, indent, visibleLets)))
                 cursor.index++
                 continue
             }
