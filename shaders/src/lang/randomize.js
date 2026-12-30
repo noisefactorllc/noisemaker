@@ -22,7 +22,13 @@ import {
 } from './draws.js'
 
 /** The names a random call can have. They are not keywords. */
-export const RANDOM_FUNCTIONS = new Set(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
+export const RANDOM_FUNCTIONS = new Set()
+    .add('rand')
+    .add('randInt')
+    .add('pick')
+    .add('chance')
+    .add('randColor')
+    .add('choices')
 
 /** Arguments by position and name, for the calls with a fixed signature. */
 const SIGNATURES = Object.freeze(Object.assign(Object.create(null), {
@@ -66,6 +72,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(arr, value) {
     Object.defineProperty(arr, arr.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -103,6 +110,7 @@ function cloneNode(node, known, overrides) {
         if (!desc || !desc.enumerable) continue
         const value = Object.hasOwn(known, key) ? known[key] : node[key]
         Object.defineProperty(out, key, {
+            __proto__: null,
             value,
             writable: true,
             enumerable: true,
@@ -115,6 +123,7 @@ function cloneNode(node, known, overrides) {
         const desc = Object.getOwnPropertyDescriptor(overrides, key)
         if (!desc || !desc.enumerable) continue
         Object.defineProperty(out, key, {
+            __proto__: null,
             value: overrides[key],
             writable: true,
             enumerable: true,
@@ -221,6 +230,7 @@ export function sourceCallsRandom(src) {
         if (random && (token === '(' || token === '`')) found = true
         if (token === '(') {
             Object.defineProperty(groups, depth, {
+                __proto__: null,
                 value: operand,
                 writable: true,
                 enumerable: true,
@@ -322,7 +332,7 @@ function drawFor(node, ctx, path, fnName, nodeKwargs) {
 // write the seed that reproduces it.
 function recordDraw(node, u) {
     if (!isPlainRecord(node) || !Object.isExtensible(node)) return
-    Object.defineProperty(node, '_draw', { value: u, configurable: true, writable: true })
+    Object.defineProperty(node, '_draw', { __proto__: null, value: u, configurable: true, writable: true })
 }
 
 function rangeError(node, error) {
@@ -353,7 +363,7 @@ function resolveChoices(node, ctx) {
         const name = names[i]
         if (typeof name !== 'string' || !name) continue
         const ident = withLoc({ type: 'Ident', name }, node)
-        Object.defineProperty(ident, '_choiceLiteral', { value: true, configurable: true, writable: true })
+        Object.defineProperty(ident, '_choiceLiteral', { __proto__: null, value: true, configurable: true, writable: true })
         appendOwnArrayItem(out, ident)
     }
     return out
@@ -450,7 +460,7 @@ function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, 
                 }
                 const position = ownProp(node, 'position')
                 const resolved = cloneNode(node, { type: nodeType, position }, { elements: resolvedElements })
-                if (position) Object.defineProperty(resolved, 'position', { value: position, enumerable: false })
+                if (position) Object.defineProperty(resolved, 'position', { __proto__: null, value: position, enumerable: false })
                 return resolved
             }
             case 'Object': {
@@ -461,6 +471,7 @@ function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, 
                     for (let i = 0; i < propKeys.length; i++) {
                         const key = propKeys[i]
                         Object.defineProperty(properties, key, {
+                            __proto__: null,
                             value: resolveRandomNode(rawProps[key], safeCtx, appendPath(safePath, pathSegment.named(key)), active),
                             writable: true,
                             enumerable: true,
@@ -488,6 +499,7 @@ function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, 
                     for (let i = 0; i < kwKeys.length; i++) {
                         const key = kwKeys[i]
                         Object.defineProperty(resolvedKwargs, key, {
+                            __proto__: null,
                             value: resolveRandomNode(callKwargs[key], safeCtx, appendPath(safePath, pathSegment.named(key)), active),
                             writable: true,
                             enumerable: true,

@@ -15,6 +15,7 @@ import { includeGiLayout } from '../scene/gi.js'
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
@@ -33,6 +34,7 @@ function safeArrayLength(value) {
 
 function defineOwnIndex(arr, index, value) {
     Object.defineProperty(arr, index, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -102,6 +104,7 @@ function readObjectProperty(target, key) {
 
 function appendOwnArrayItem(arr, value) {
     Object.defineProperty(arr, arr.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -150,6 +153,7 @@ export function compileGraph(source, options = {}) {
     if (initialDiagCount > 0) {
         let hasErrors = false
         for (let i = 0; i < initialDiagCount; i++) {
+            if (!Object.hasOwn(compilationResult.diagnostics, i)) continue
             const d = compilationResult.diagnostics[i]
             if (d?.severity === 'warning') {
                 console.warn(`[noisemaker] ${d.code}: ${d.message}`)
@@ -186,7 +190,7 @@ export function compileGraph(source, options = {}) {
                 const lights = ir.lights
                 const lightLen = safeArrayLength(lights)
                 for (let j = 0; j < lightLen; j++) {
-                    if (lights[j]?.shadow === true) {
+                    if (Object.hasOwn(lights, j) && lights[j]?.shadow === true) {
                         hasShadow = true
                         break
                     }
@@ -201,6 +205,7 @@ export function compileGraph(source, options = {}) {
         : compileScene(compilationResult)
     const postDiagCount = safeArrayLength(compilationResult.diagnostics)
     for (let i = known; i < postDiagCount; i++) {
+        if (!Object.hasOwn(compilationResult.diagnostics, i)) continue
         const w = compilationResult.diagnostics[i]
         console.warn(`[noisemaker] ${w.code}: ${w.message}`)
     }
@@ -362,6 +367,7 @@ function findSceneVolumeProducers(sceneIR, passes, drawStart) {
     if (firstSceneIdx === undefined || firstSceneIdx === null) {
         firstSceneIdx = -1
         for (let i = 0; i < passCount; i++) {
+            if (!Object.hasOwn(passes, i)) continue
             const pass = passes[i]
             if (!pass || typeof pass !== 'object' || !isRecord(pass.inputs)) continue
             const inKeys = Object.keys(pass.inputs)
@@ -489,7 +495,7 @@ function collectSceneVolumeAtlasScopes(volumeProducers) {
         const { surface, producer } = volumeProducers[i]
         if (typeof producer.uniforms?.volumeSize !== 'number') continue
         const scopeName = producer.scopedParams?.volumeSize || 'volumeSize'
-        scopes[scopeName] = { surface, size: VOLUME_ATLAS_SIZE }
+        defineOwnIndex(scopes, scopeName, { surface, size: VOLUME_ATLAS_SIZE })
     }
     return scopes
 }
@@ -562,7 +568,7 @@ function extractTextureSpecs(passes, options, textureSpecs = {}) {
                 const texId = pass.outputs[outKeys[k]]
                 // Skip non-string ids, global_ textures (handled via surfaces), and already-defined textures
                 if (typeof texId !== 'string' || texId.startsWith('global_')) continue
-                if (textures.has(texId)) continue
+                if (MAP_HAS.call(textures, texId)) continue
 
                 // Use 'screen' to enable dynamic resizing
                 MAP_SET.call(textures, texId, {
@@ -854,7 +860,7 @@ export function swapGraph(pipeline, newGraph) {
         if (!parked || !parkingDestroyTexture) return
         if (readObjectProperty(backend, 'destroyTexture') !== parkingDestroyTexture) return
         if (hasOwnDestroyTexture && ownDestroyTextureDesc) {
-            Object.defineProperty(backend, 'destroyTexture', ownDestroyTextureDesc)
+            Object.defineProperty(backend, 'destroyTexture', Object.assign(Object.create(null), ownDestroyTextureDesc))
         } else {
             delete backend.destroyTexture
         }

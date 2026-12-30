@@ -17,6 +17,24 @@ function ownProp(obj, key) {
     return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return 0
+    const len = value.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+}
+
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        __proto__: null,
+        value: item,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
 function snapshotFinitePosition(position) {
     if (!Array.isArray(position) || position.length !== 3) return null
     const snapped = [0, 0, 0]
@@ -41,18 +59,69 @@ function centerSource(dsl, nodeId) {
         throw new TypeError('centerSource requires a non-empty string nodeId')
     }
     const tokens = lex(dsl)
-    const groups = parse(tokens).plans.flatMap(plan => plan.chain ?? [])
-        .filter(call => call.name === 'scene')
-        .flatMap(call => call.args)
-        .filter(group => group.name === 'group' && group.kwargs?.id?.value === nodeId)
+    const parsed = parse(tokens)
+    const plans = parsed?.plans
+    const planCount = safeArrayLength(plans)
+    const groups = []
+    for (let i = 0; i < planCount; i++) {
+        if (!Object.hasOwn(plans, i)) continue
+        const chain = plans[i]?.chain
+        const chainCount = safeArrayLength(chain)
+        for (let j = 0; j < chainCount; j++) {
+            if (!Object.hasOwn(chain, j)) continue
+            const call = chain[j]
+            if (call?.name !== 'scene') continue
+            const args = call.args
+            const argCount = safeArrayLength(args)
+            for (let k = 0; k < argCount; k++) {
+                if (!Object.hasOwn(args, k)) continue
+                const candidate = args[k]
+                if (candidate?.name === 'group' && candidate.kwargs?.id?.value === nodeId) {
+                    appendOwnArrayItem(groups, candidate)
+                }
+            }
+        }
+    }
     const group = groups[0]
     const pos = group?.kwargs?.pos
-    if (groups.length !== 1 || group.args.length || pos?.type !== 'ArrayLiteral' ||
-        pos.elements.length !== 3 || !pos.elements.every(v => v.type === 'Number' && Number.isFinite(Math.fround(v.value)))) {
+    let validPos = groups.length === 1 && safeArrayLength(group.args) === 0 &&
+        pos?.type === 'ArrayLiteral' && safeArrayLength(pos.elements) === 3
+    if (validPos) {
+        for (let i = 0; i < 3; i++) {
+            if (!Object.hasOwn(pos.elements, i)) {
+                validPos = false
+                break
+            }
+            const v = pos.elements[i]
+            if (v?.type !== 'Number' || !Number.isFinite(Math.fround(v.value))) {
+                validPos = false
+                break
+            }
+        }
+    }
+    if (!validPos) {
         throw new TypeError('Expected an empty scene group with a literal id and finite pos vector')
     }
-    const start = tokens.findIndex(t => t.line === pos.loc.line && t.col === pos.loc.col && t.type === 'LBRACKET')
-    const end = tokens.findIndex((t, i) => i > start && t.type === 'RBRACKET')
+    const tokenCount = safeArrayLength(tokens)
+    let start = -1
+    for (let i = 0; i < tokenCount; i++) {
+        if (!Object.hasOwn(tokens, i)) continue
+        const t = tokens[i]
+        if (t.line === pos.loc.line && t.col === pos.loc.col && t.type === 'LBRACKET') {
+            start = i
+            break
+        }
+    }
+    let end = -1
+    if (start >= 0) {
+        for (let i = start + 1; i < tokenCount; i++) {
+            if (!Object.hasOwn(tokens, i)) continue
+            if (tokens[i].type === 'RBRACKET') {
+                end = i
+                break
+            }
+        }
+    }
     if (start < 0 || end < 0) throw new Error('Cannot locate the group position')
     return { prefix: dsl.slice(0, tokens[start].position.start), suffix: dsl.slice(tokens[end].position.end) }
 }
