@@ -27,6 +27,19 @@ const MOST_ASIDE = 3
  */
 const ROOM = 0.034
 
+// The renderer supplies typed buffers. For ordinary arrays, read each
+// coordinate once before any repeated passes or changes to the loop.
+function gridSlots(values, length) {
+  if (!Array.isArray(values)) return values
+  if (values.length < length) throw new RangeError('Missing world grid values')
+  const snapshot = new Float64Array(length)
+  for (let i = 0; i < length; i++) {
+    if (!Object.hasOwn(values, i)) throw new RangeError('Missing world grid values')
+    snapshot[i] = values[i]
+  }
+  return snapshot
+}
+
 /** The box of each body of a scene, over several times. */
 export class LoopBoxes {
   constructor() {
@@ -39,7 +52,18 @@ export class LoopBoxes {
    * Widen each box by that of the same body at another time.
    * @param {{count: number, boxes: Float64Array, flats: Float64Array}} bodies
    */
-  widen({ count, boxes, flats }) {
+  widen(bodies) {
+    this._widen(bodies, false)
+  }
+
+  _widen({ count, boxes, flats }, replace) {
+    boxes = gridSlots(boxes, count * 6)
+    flats = gridSlots(flats, count)
+    if (replace) {
+      this.count = 0
+      this.boxes = new Float64Array(0)
+      this.flats = new Float64Array(0)
+    }
     if (count > this.count) {
       const [oldBoxes, oldFlats] = [this.boxes, this.flats]
       this.boxes = new Float64Array(count * 6)
@@ -64,6 +88,7 @@ export class LoopBoxes {
   /** Whether every body lies in its box, but for rounding. */
   holds({ count, boxes }) {
     if (count > this.count) return false
+    boxes = gridSlots(boxes, count * 6)
     for (let i = 0; i < count; i++) {
       for (let k = 0; k < 3; k++) {
         const room = (this.boxes[i * 6 + 3 + k] - this.boxes[i * 6 + k]) * ROOM
@@ -73,11 +98,8 @@ export class LoopBoxes {
     return true
   }
 
-  copy({ count, boxes, flats }) {
-    this.count = 0
-    this.boxes = new Float64Array(0)
-    this.flats = new Float64Array(0)
-    this.widen({ count, boxes, flats })
+  copy(bodies) {
+    this._widen(bodies, true)
     return this
   }
 }
@@ -163,6 +185,8 @@ export class WorldGrid {
 
   /** Take the box of the bodies, without floors that have no end. */
   _setAside({ count, boxes, flats }) {
+    boxes = gridSlots(boxes, count * 6)
+    flats = gridSlots(flats, count)
     const longest = []
     for (let i = 0; i < count; i++) {
       if (!(flats[i] > 0)) continue

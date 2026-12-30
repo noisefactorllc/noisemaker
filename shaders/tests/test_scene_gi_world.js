@@ -462,6 +462,47 @@ test('ray shape distances are nonnegative for mirrored primitive dimensions', ()
     }
 })
 
+test('grid fits repeated bounds from a single read of each array slot', () => {
+    const boxes = [-50, -1, -50, 50, 0, 50, -1, 0, -1, 1, 2, 1]
+    const flats = [100, 0]
+    const grid = new WorldGrid()
+    assert.equal(grid.fit({ count: 2, boxes, flats }), true)
+    for (const values of [boxes, flats]) {
+        const wrapped = values.slice()
+        let reads = 0
+        Object.defineProperty(wrapped, 0, {
+            get() {
+                assert.equal(++reads, 1)
+                return values[0]
+            },
+        })
+        assert.equal(grid.fit({ count: 2, boxes: values === boxes ? wrapped : boxes, flats: values === flats ? wrapped : flats }), false)
+        assert.equal(reads, 1)
+    }
+})
+
+test('grid and loop reject inherited dimensions without reading them or replacing the previous fit', () => {
+    const bodies = { count: 1, boxes: [0, 0, 0, 1, 1, 1], flats: [0] }
+    const grid = new WorldGrid()
+    grid.fit(bodies)
+    const loop = new LoopBoxes().copy(bodies)
+    for (const field of ['boxes', 'flats']) {
+        const sparse = bodies[field].slice()
+        delete sparse[0]
+        const proto = Object.create(Array.prototype)
+        Object.defineProperty(proto, 0, { get: () => assert.fail('inherited dimension') })
+        Object.setPrototypeOf(sparse, proto)
+        const invalid = { ...bodies, [field]: sparse }
+        assert.throws(() => grid.fit(invalid), RangeError)
+        assert.throws(() => loop.widen(invalid), RangeError)
+        assert.throws(() => loop.copy(invalid), RangeError)
+        if (field === 'boxes') assert.throws(() => loop.holds(invalid), RangeError)
+        assert.equal(grid.fit(bodies), false)
+        assert.deepEqual([...loop.boxes], bodies.boxes)
+        assert.deepEqual([...loop.flats], bodies.flats)
+    }
+})
+
 test('the grid rejects overflow without corrupting a previous fit', () => {
     const grid = gridOf(sceneAt(program(mesh('sphere'))))
     const previous = told(grid)
