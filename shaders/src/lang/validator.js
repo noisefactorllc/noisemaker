@@ -216,36 +216,69 @@ function visitSceneReads(node, visit, seen = new Set()) {
     seen.add(node)
     try {
         if (Array.isArray(node)) {
-            for (let i = 0; i < node.length; i++) {
+            const len = node.length
+            for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i)) visitSceneReads(node[i], visit, seen)
             }
             return
         }
-        if (node.type === 'Call') {
-            let ref
-            if (node.name === 'surface' || node.name === 'environment' || node.name === 'volume') {
-                ref = Array.isArray(node.args) && Object.hasOwn(node.args, 0) ? node.args[0] : undefined
-            } else if (node.name === 'deform') {
-                ref = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs) && Object.hasOwn(node.kwargs, 'heightMap')
-                    ? node.kwargs.heightMap
-                    : undefined
-            } else if (node.name === 'scatter') {
-                ref = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs) && Object.hasOwn(node.kwargs, 'source')
-                    ? node.kwargs.source
-                    : undefined
-            }
-            if (ref && typeof ref === 'object' && !Array.isArray(ref) &&
-                (ref.type === 'OutputRef' || ref.type === 'VolRef' || ref.type === 'XyzRef')) {
-                visit(ref, ref.loc ?? node.loc)
+        const nodeType = ownProp(node, 'type')
+        const nodeArgs = ownProp(node, 'args')
+        const nodeKwargs = ownProp(node, 'kwargs')
+        const argsSnap = Array.isArray(nodeArgs) ? snapshotOwnArray(nodeArgs) : null
+        let kwEntries = null
+        if (isPlainRecord(nodeKwargs)) {
+            kwEntries = []
+            const kwKeys = Object.keys(nodeKwargs)
+            for (let i = 0; i < kwKeys.length; i++) {
+                const k = kwKeys[i]
+                if (!Object.prototype.propertyIsEnumerable.call(nodeKwargs, k)) continue
+                kwEntries.push([k, nodeKwargs[k]])
             }
         }
-        for (const key of ['args', 'chain', 'elements']) {
+        if (nodeType === 'Call') {
+            const nodeName = ownProp(node, 'name')
+            let ref
+            if (nodeName === 'surface' || nodeName === 'environment' || nodeName === 'volume') {
+                ref = argsSnap && argsSnap.length > 0 ? argsSnap[0] : undefined
+            } else if (nodeName === 'deform' && kwEntries) {
+                for (let i = 0; i < kwEntries.length; i++) {
+                    if (kwEntries[i][0] === 'heightMap') {
+                        ref = kwEntries[i][1]
+                        break
+                    }
+                }
+            } else if (nodeName === 'scatter' && kwEntries) {
+                for (let i = 0; i < kwEntries.length; i++) {
+                    if (kwEntries[i][0] === 'source') {
+                        ref = kwEntries[i][1]
+                        break
+                    }
+                }
+            }
+            if (isPlainRecord(ref)) {
+                const refType = ownProp(ref, 'type')
+                if (refType === 'OutputRef' || refType === 'VolRef' || refType === 'XyzRef') {
+                    visit(ref, ownProp(ref, 'loc') ?? ownProp(node, 'loc'))
+                }
+            }
+        }
+        if (argsSnap) visitSceneReads(argsSnap, visit, seen)
+        for (const key of ['chain', 'elements']) {
             if (Object.hasOwn(node, key)) visitSceneReads(node[key], visit, seen)
         }
-        for (const key of ['kwargs', 'properties']) {
-            const container = Object.hasOwn(node, key) ? node[key] : undefined
-            if (container && typeof container === 'object' && !Array.isArray(container)) {
-                visitSceneReads(Object.values(container), visit, seen)
+        if (kwEntries) {
+            for (let i = 0; i < kwEntries.length; i++) {
+                visitSceneReads(kwEntries[i][1], visit, seen)
+            }
+        }
+        const propsContainer = ownProp(node, 'properties')
+        if (isPlainRecord(propsContainer)) {
+            const propKeys = Object.keys(propsContainer)
+            for (let i = 0; i < propKeys.length; i++) {
+                const k = propKeys[i]
+                if (!Object.prototype.propertyIsEnumerable.call(propsContainer, k)) continue
+                visitSceneReads(propsContainer[k], visit, seen)
             }
         }
     } finally {
@@ -283,6 +316,16 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function snapshotOwnArray(arr) {
+    if (!Array.isArray(arr)) return []
+    const len = arr.length
+    const out = []
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(arr, i)) out.push(arr[i])
+    }
+    return out
+}
+
 function isStandaloneUseStmt(node) {
     const chain = ownProp(node, 'chain')
     if (!Array.isArray(chain) || chain.length !== 1 || !Object.hasOwn(chain, 0)) return false
@@ -308,7 +351,8 @@ export function resolveActivePlans(plans) {
     }
     const flattenPlans = (list, out = [], seen = new Set()) => {
         if (!Array.isArray(list)) return out
-        for (let i = 0; i < list.length; i++) {
+        const listLen = list.length
+        for (let i = 0; i < listLen; i++) {
             if (!Object.hasOwn(list, i)) continue
             const entry = list[i]
             const cond = resolvedStatementCond(entry)
@@ -317,7 +361,8 @@ export function resolveActivePlans(plans) {
                 seen.add(entry)
                 const thenList = ownProp(entry, 'then')
                 if (cond && Array.isArray(thenList)) {
-                    for (let j = 0; j < thenList.length; j++) {
+                    const thenLen = thenList.length
+                    for (let j = 0; j < thenLen; j++) {
                         if (!Object.hasOwn(thenList, j)) continue
                         const child = thenList[j]
                         if (ownProp(child, 'type') === 'VarAssign') continue
@@ -341,23 +386,34 @@ export function resolveActivePlans(plans) {
 export function analyzeSceneDependencies(plans, isFeedback) {
     if (!Array.isArray(plans)) return { order: [], diagnostics: [] }
     const feedbackFn = typeof isFeedback === 'function' ? isFeedback : null
-    const indices = []
+    const planCount = plans.length
+    const indices = new Array(planCount)
+    const planSnapshots = new Array(planCount)
     const connected = new Set()
-    for (let i = 0; i < plans.length; i++) {
-        indices.push(i)
+    for (let i = 0; i < planCount; i++) {
+        indices[i] = i
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
-        const chain = ownProp(plan, 'chain')
-        if (!Array.isArray(chain)) continue
-        for (let j = 0; j < chain.length; j++) {
-            if (!Object.hasOwn(chain, j)) continue
-            const step = chain[j]
-            const stepArgs = ownProp(step, 'args')
-            if (ownProp(step, 'op') === '_scene.scene' && ownProp(stepArgs, '_skip') !== true) {
-                connected.add(i)
-                break
+        if (!isPlainRecord(plan)) continue
+        const rawChain = ownProp(plan, 'chain')
+        const stepSnaps = []
+        if (Array.isArray(rawChain)) {
+            const chainLen = rawChain.length
+            for (let j = 0; j < chainLen; j++) {
+                if (!Object.hasOwn(rawChain, j)) continue
+                const step = rawChain[j]
+                if (!isPlainRecord(step)) continue
+                const stepOp = ownProp(step, 'op')
+                const rawStepArgs = ownProp(step, 'args')
+                const stepArgs = isPlainRecord(rawStepArgs) ? rawStepArgs : null
+                const skip = ownProp(stepArgs, '_skip') === true
+                if (!skip && stepOp === '_scene.scene') {
+                    connected.add(i)
+                }
+                stepSnaps.push({ step, stepOp, stepArgs, skip })
             }
         }
+        planSnapshots[i] = { plan, stepSnaps }
     }
     if (connected.size < 2) return { order: indices, diagnostics: [] }
 
@@ -373,10 +429,10 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         if (!surfaces.has(name)) surfaces.set(name, { writers: [], reads: [] })
         return surfaces.get(name)
     }
-    for (let index = 0; index < plans.length; index++) {
-        if (!Object.hasOwn(plans, index)) continue
-        const plan = plans[index]
-        if (!isPlainRecord(plan)) continue
+    for (let index = 0; index < planCount; index++) {
+        const snap = planSnapshots[index]
+        if (!snap) continue
+        const { plan, stepSnaps } = snap
         function write(ref) {
             const refName = ownProp(ref, 'name')
             if (typeof refName !== 'string' || !refName || refName === 'none') return
@@ -385,15 +441,9 @@ export function analyzeSceneDependencies(plans, isFeedback) {
             if (writers.length) precede(writers.at(-1), index)
             writers.push(index)
         }
-        const rawChain = ownProp(plan, 'chain')
-        const chain = Array.isArray(rawChain) ? rawChain : []
-        for (let j = 0; j < chain.length; j++) {
-            if (!Object.hasOwn(chain, j)) continue
-            const step = chain[j]
-            if (!isPlainRecord(step)) continue
-            const rawStepArgs = ownProp(step, 'args')
-            const stepArgs = isPlainRecord(rawStepArgs) ? rawStepArgs : {}
-            if (ownProp(stepArgs, '_skip') === true) continue
+        for (let j = 0; j < stepSnaps.length; j++) {
+            const { step, stepOp, stepArgs, skip } = stepSnaps[j]
+            if (skip) continue
             const read = (ref, loc) => {
                 const refName = ownProp(ref, 'name')
                 if (typeof refName !== 'string' || !refName || refName === 'none' || feedbackFn?.(step, ref)) return
@@ -402,15 +452,18 @@ export function analyzeSceneDependencies(plans, isFeedback) {
                 if (writers.at(-1) === index) return
                 reads.push({ index, name: refName, loc, version: Math.max(0, writers.length - 1) })
             }
-            const stepOp = ownProp(step, 'op')
             if (stepOp === '_scene.scene') {
                 visitSceneReads(ownProp(stepArgs, '_ast'), read)
             } else if (stepOp === '_write' || stepOp === '_write3d') {
                 write(ownProp(stepArgs, 'tex'))
                 write(ownProp(stepArgs, 'tex3d'))
                 write(ownProp(stepArgs, 'geo'))
-            } else {
-                for (const [key, ref] of Object.entries(stepArgs)) {
+            } else if (stepArgs) {
+                const argKeys = Object.keys(stepArgs)
+                for (let k = 0; k < argKeys.length; k++) {
+                    const key = argKeys[k]
+                    if (!Object.prototype.propertyIsEnumerable.call(stepArgs, key)) continue
+                    const ref = stepArgs[key]
                     const refKind = ownProp(ref, 'kind')
                     if (typeof refKind === 'string' && ['output', 'vol', 'tex3d', 'geo', 'xyz', 'vel', 'rgba'].includes(refKind)) {
                         read(ref, ownProp(ownProp(ownProp(step, 'rawKwargs'), key), 'loc') ?? ownProp(ownProp(step, 'sourceCall'), 'loc') ?? ownProp(step, 'sourceLoc'))
@@ -756,22 +809,30 @@ export function validate(ast, options = {}) {
 
     // Number each `_id:` written in a `let` value, once, so that every use of
     // the value carries the same origin through `clone()`.
-    function markLetIds(node) {
-        if (!node || typeof node !== 'object') return
-        if (Array.isArray(node)) { node.forEach(markLetIds); return }
-        for (const holder of [node, node.kwargs]) {
-            const idNode = holder && typeof holder === 'object' ? holder._id : undefined
+    function markLetIds(node, seen = new Set()) {
+        if (!node || typeof node !== 'object' || seen.has(node)) return
+        seen.add(node)
+        if (Array.isArray(node)) {
+            const len = node.length
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(node, i)) markLetIds(node[i], seen)
+            }
+            return
+        }
+        for (const holder of [node, ownProp(node, 'kwargs')]) {
+            const idNode = holder && typeof holder === 'object' ? ownProp(holder, '_id') : undefined
             if (idNode && typeof idNode === 'object' && idNode._letIdOrigin === undefined) {
                 idNode._letIdOrigin = ++letIdOrigins
             }
         }
-        for (const value of Object.values(node)) markLetIds(value)
+        for (const value of Object.values(node)) markLetIds(value, seen)
     }
 
     const rawSearchOrder = ownProp(ownProp(ast, 'namespace'), 'searchOrder')
     const programSearchOrder = []
     if (Array.isArray(rawSearchOrder)) {
-        for (let i = 0; i < rawSearchOrder.length; i++) {
+        const searchLen = rawSearchOrder.length
+        for (let i = 0; i < searchLen; i++) {
             if (!Object.hasOwn(rawSearchOrder, i)) continue
             const ns = rawSearchOrder[i]
             if (typeof ns === 'string' && ns) programSearchOrder.push(ns)
@@ -780,6 +841,19 @@ export function validate(ast, options = {}) {
     if (programSearchOrder.length === 0) {
         throw new Error("Missing required 'search' directive. Every program must start with 'search <namespace>, ...' to specify namespace search order.")
     }
+
+    const rawAstPlans = ownProp(ast, 'plans')
+    const rawAstPlansLen = Array.isArray(rawAstPlans) ? rawAstPlans.length : 0
+    const statements = new Array(rawAstPlansLen)
+    for (let i = 0; i < rawAstPlansLen; i++) {
+        statements[i] = Object.hasOwn(rawAstPlans, i) ? rawAstPlans[i] : undefined
+    }
+    const rawAstParts = ownProp(ast, 'parts')
+    const astPartsSnap = snapshotOwnArray(rawAstParts)
+    const rawAstVars = ownProp(ast, 'vars')
+    const topLevelVars = snapshotOwnArray(rawAstVars).filter(v => v && typeof v === 'object')
+    const rawCameraStatements = ownProp(ast, 'cameraStatements')
+    const programCameraStatements = snapshotOwnArray(rawCameraStatements).filter(s => s && typeof s === 'object')
 
     const symbols = new Map()
 
@@ -803,9 +877,17 @@ export function validate(ast, options = {}) {
 
     function authoredIds(nodes) {
         const ids = new Set()
+        const seen = new Set()
         const visit = (node) => {
-            if (!node || typeof node !== 'object') return
-            if (Array.isArray(node)) { node.forEach(visit); return }
+            if (!node || typeof node !== 'object' || seen.has(node)) return
+            seen.add(node)
+            if (Array.isArray(node)) {
+                const len = node.length
+                for (let i = 0; i < len; i++) {
+                    if (Object.hasOwn(node, i)) visit(node[i])
+                }
+                return
+            }
             if (node.type === 'PartDecl') return
             for (const idNode of [node._id, node.kwargs?._id]) {
                 if (idNode?.type === 'String' && ELEMENT_ID.test(idNode.value)) ids.add(idNode.value)
@@ -867,11 +949,18 @@ export function validate(ast, options = {}) {
     // their elements are written in the let, so their steps record no names.
     const letCallPositions = new Set()
     const sourcePosition = loc => loc && `${loc.line}:${loc.col}`
-    function recordLetCalls(node) {
-        if (!node || typeof node !== 'object') return
-        if (Array.isArray(node)) { for (const item of node) recordLetCalls(item); return }
+    function recordLetCalls(node, seen = new Set()) {
+        if (!node || typeof node !== 'object' || seen.has(node)) return
+        seen.add(node)
+        if (Array.isArray(node)) {
+            const len = node.length
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(node, i)) recordLetCalls(node[i], seen)
+            }
+            return
+        }
         if (node.type === 'Call' && node.loc) letCallPositions.add(sourcePosition(node.loc))
-        for (const value of Object.values(node)) recordLetCalls(value)
+        for (const value of Object.values(node)) recordLetCalls(value, seen)
     }
     // Declarations of each `let` name in one key scope.
     let letDeclarations = new Map()
@@ -970,15 +1059,23 @@ export function validate(ast, options = {}) {
 
     // Parts, by name. A part is expanded where it is used; its source stays.
     const partDecls = new Map()
-    for (const decl of Array.isArray(ast.parts) ? ast.parts : []) {
+    for (let i = 0; i < astPartsSnap.length; i++) {
+        const decl = astPartsSnap[i]
         if (!decl || typeof decl !== 'object') continue
-        if (partDecls.has(decl.name)) pushDiag('S012', decl, `part '${formatIdentValue(decl.name)}' is declared twice`)
-        else partDecls.set(decl.name, decl)
-        for (const item of Array.isArray(decl.body) ? decl.body : []) {
-            if (!item || typeof item !== 'object') continue
-            // `_` names are meta keywords on a use, so a part's lets cannot take them.
-            if (item.type === 'VarAssign' && typeof item.name === 'string' && item.name.startsWith('_')) {
-                pushDiag('S012', decl, `part '${formatIdentValue(decl.name)}': a let name may not start with '_': '${item.name}'`)
+        const declName = ownProp(decl, 'name')
+        if (partDecls.has(declName)) pushDiag('S012', decl, `part '${formatIdentValue(declName)}' is declared twice`)
+        else partDecls.set(declName, decl)
+        const rawBody = ownProp(decl, 'body')
+        if (Array.isArray(rawBody)) {
+            const bodyLen = rawBody.length
+            for (let j = 0; j < bodyLen; j++) {
+                if (!Object.hasOwn(rawBody, j)) continue
+                const item = rawBody[j]
+                if (!item || typeof item !== 'object') continue
+                // `_` names are meta keywords on a use, so a part's lets cannot take them.
+                if (item.type === 'VarAssign' && typeof item.name === 'string' && item.name.startsWith('_')) {
+                    pushDiag('S012', decl, `part '${formatIdentValue(declName)}': a let name may not start with '_': '${item.name}'`)
+                }
             }
         }
     }
@@ -1254,7 +1351,8 @@ export function validate(ast, options = {}) {
         } else {
             return undefined
         }
-        for (let i = 1; i < path.length; i++) {
+        const pathLen = path.length
+        for (let i = 1; i < pathLen; i++) {
             if (!Object.hasOwn(path, i)) return undefined
             const part = path[i]
             if (typeof part === 'string' && cur && Object.prototype.hasOwnProperty.call(cur, part)) {
@@ -1319,11 +1417,15 @@ export function validate(ast, options = {}) {
             const source = value.type === 'Ident' ? literalSource(value) : literalSources.get(value)
             if (source) literalSources.set(out, source)
             if (Array.isArray(value)) {
-                for (let i = 0; i < value.length; i++) {
+                const valueLen = value.length
+                for (let i = 0; i < valueLen; i++) {
                     out.push(Object.hasOwn(value, i) ? (copy(value[i]) ?? null) : null)
                 }
             } else {
-                for (const key of Object.keys(value)) {
+                const keys = Object.keys(value)
+                for (let i = 0; i < keys.length; i++) {
+                    const key = keys[i]
+                    if (!Object.prototype.propertyIsEnumerable.call(value, key)) continue
                     const child = copy(value[key])
                     if (child !== undefined) {
                         defineOwnProp(out, key, child)
@@ -1420,15 +1522,21 @@ export function validate(ast, options = {}) {
                 // My previous logic was: mergedArgs[i] = call.args[i] (Override/Overlay)
 
                 // Let's fix this to APPEND.
-                const callArgs = call.args || []
-                for (let i = 0; i < callArgs.length; i++) {
-                    mergedArgs.push(callArgs[i])
+                const callArgs = Array.isArray(call.args) ? call.args : []
+                const callArgCount = callArgs.length
+                for (let i = 0; i < callArgCount; i++) {
+                    if (Object.hasOwn(callArgs, i)) mergedArgs.push(callArgs[i])
                 }
 
-                let mergedKw = val.kwargs ? {...val.kwargs} : undefined
-                if (call.kwargs) {
+                let mergedKw = isPlainRecord(val.kwargs) ? {...val.kwargs} : undefined
+                if (isPlainRecord(call.kwargs)) {
                     mergedKw = mergedKw || {}
-                    for (const [k, v] of Object.entries(call.kwargs)) defineOwnProp(mergedKw, k, v)
+                    const kwKeys = Object.keys(call.kwargs)
+                    for (let i = 0; i < kwKeys.length; i++) {
+                        const k = kwKeys[i]
+                        if (!Object.prototype.propertyIsEnumerable.call(call.kwargs, k)) continue
+                        defineOwnProp(mergedKw, k, call.kwargs[k])
+                    }
                 }
                 const merged = {type:'Call', name: val.name, args: mergedArgs}
                 if (val.namespace) merged.namespace = val.namespace
@@ -1515,9 +1623,13 @@ export function validate(ast, options = {}) {
             }
             return isStarterOp(name) ? {call: node, index: 0} : null
         }
-        if (node.type === 'Chain' && Array.isArray(node.chain)) {
-            for (let i = 0; i < node.chain.length; i++) {
-                const entry = node.chain[i]
+        if (node.type === 'Chain') {
+            const nodeChain = ownProp(node, 'chain')
+            if (!Array.isArray(nodeChain)) return null
+            const chainLen = nodeChain.length
+            for (let i = 0; i < chainLen; i++) {
+                if (!Object.hasOwn(nodeChain, i)) continue
+                const entry = nodeChain[i]
                 if (entry && entry.type === 'Call') {
                     let name = entry.name
                     if (typeof entry.namespace?.resolved === 'string' && entry.namespace.resolved && typeof entry.name === 'string') {
@@ -1542,16 +1654,36 @@ export function validate(ast, options = {}) {
 
     const isLegacy1x = typeof ast.shaders?.value === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(ast.shaders.value)
     // A scene can be called directly or through a binding.
-    function namesScene(node) {
-        if (!node || typeof node !== 'object') return false
-        if (Array.isArray(node)) return node.some(namesScene)
+    function namesScene(node, seen = new Set()) {
+        if (!node || typeof node !== 'object' || seen.has(node)) return false
+        seen.add(node)
+        if (Array.isArray(node)) {
+            const len = node.length
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(node, i) && namesScene(node[i], seen)) return true
+            }
+            return false
+        }
         if ((node.type === 'Call' || node.type === 'Ident') && node.name === 'scene') return true
-        return Object.values(node).some(namesScene)
+        for (const value of Object.values(node)) {
+            if (namesScene(value, seen)) return true
+        }
+        return false
     }
-    const sceneProgram = namesScene(ast)
-    const programCameraStatements = Array.isArray(ast.cameraStatements)
-        ? ast.cameraStatements.filter(s => s && typeof s === 'object')
-        : []
+    const astNamesScene = () => {
+        if (namesScene(statements) || namesScene(astPartsSnap) || namesScene(topLevelVars) || namesScene(programCameraStatements)) {
+            return true
+        }
+        const astKeys = Object.keys(ast)
+        for (let i = 0; i < astKeys.length; i++) {
+            const k = astKeys[i]
+            if (k === 'plans' || k === 'parts' || k === 'vars' || k === 'cameraStatements') continue
+            if (!Object.prototype.propertyIsEnumerable.call(ast, k)) continue
+            if (namesScene(ast[k])) return true
+        }
+        return false
+    }
+    const sceneProgram = astNamesScene()
     // A program camera needs the same declaration-time array capture as a scene.
     const resolveArrays = sceneProgram || programCameraStatements.length > 0
 
@@ -1570,7 +1702,10 @@ export function validate(ast, options = {}) {
         if (!node || typeof node !== 'object' || seen.has(node) || blockedNames.size === 0) return
         seen.add(node)
         if (Array.isArray(node)) {
-            for (const item of node) markOuterBinders(item, blockedNames, seen)
+            const len = node.length
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(node, i)) markOuterBinders(node[i], blockedNames, seen)
+            }
             return
         }
         if ((node.type === 'Member' && Array.isArray(node.path) && blockedNames.has(node.path[0])) ||
@@ -1972,10 +2107,14 @@ export function validate(ast, options = {}) {
     // Remove the marks this function leaves on call and array literal nodes
     // while it compiles. They are its own, and no compiled plan carries one:
     // outside scene() an array literal keeps only its elements as written.
-    function dropMarks(node) {
-        if (!node || typeof node !== 'object') return
+    function dropMarks(node, seen = new Set()) {
+        if (!node || typeof node !== 'object' || seen.has(node)) return
+        seen.add(node)
         if (Array.isArray(node)) {
-            for (const item of node) dropMarks(item)
+            const len = node.length
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(node, i)) dropMarks(node[i], seen)
+            }
             return
         }
         if (node.type === 'Call') {
@@ -1986,7 +2125,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'ArrayLiteral') delete node._resolvedElements
         if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit === true) delete node._sceneLiteralLimit
         delete node._letIdOrigin
-        for (const value of Object.values(node)) dropMarks(value)
+        for (const value of Object.values(node)) dropMarks(value, seen)
     }
 
     // The op a call names, as the compiler resolves it, or null.
@@ -2007,7 +2146,9 @@ export function validate(ast, options = {}) {
         // must be walked with its own cursor rather than indexed by slot
         // — otherwise the first keyword shifts every later positional
         // and the trailing one falls off the end.
-        const positionals = call.args || []
+        const positionals = Array.isArray(call.args) ? call.args : []
+        const posCount = positionals.length
+        const specCount = specArgs.length
         let posCursor = 0
         // A call not written in the mixed form binds each positional
         // to the slot at its own index instead: a call with no
@@ -2021,7 +2162,7 @@ export function validate(ast, options = {}) {
         let splatValues = null
         let splatSource
         const bound = []
-        for (let i = 0; i < specArgs.length; i++) {
+        for (let i = 0; i < specCount; i++) {
             const def = specArgs[i]
             if (byIndex) posCursor = i
             const fromKeyword = Boolean(kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined)
@@ -2038,7 +2179,7 @@ export function validate(ast, options = {}) {
             // positional.
             if (posCursor < colorSplatLimit && def.type !== 'color' && def.name === 'r' &&
                 specArgs[i + 1]?.name === 'g' && specArgs[i + 2]?.name === 'b') {
-                const source = positionals[posCursor]
+                const source = Object.hasOwn(positionals, posCursor) ? positionals[posCursor] : undefined
                 const positional = substitute(source)
                 if (positional && positional.type === 'Color') {
                     splatSource = source
@@ -2060,15 +2201,15 @@ export function validate(ast, options = {}) {
             let node
             if (fromKeyword) {
                 node = kw[def.name]
-            } else if (posCursor < positionals.length) {
-                node = positionals[posCursor]
+            } else if (posCursor < posCount) {
+                node = Object.hasOwn(positionals, posCursor) ? positionals[posCursor] : undefined
                 posCursor++
             }
             bound.push({ def, node })
         }
         // How many positionals the parameters took, for the check of extra
         // positionals.
-        bound.consumed = byIndex ? specArgs.length : posCursor
+        bound.consumed = byIndex ? specCount : posCursor
         return bound
     }
     // The values of a call that the compiler builds as elements of their
@@ -2280,7 +2421,6 @@ export function validate(ast, options = {}) {
     // Top-level lets are declared in statement order (see the plan loop).
     // `pendingLets` holds the names of the lets that come after the current
     // statement.
-    const topLevelVars = Array.isArray(ast.vars) ? ast.vars.filter(v => v && typeof v === 'object') : []
     function readsRandomLet(node) {
         if (!node || typeof node !== 'object') return false
         if (Array.isArray(node)) return node.some(readsRandomLet)
@@ -2680,7 +2820,10 @@ export function validate(ast, options = {}) {
             const chainSplitOrigins = options.chainSplitOrigins || new Map()
             const subOptions = { ...options, chainSplitOrigins }
             let current = input
-            for (const original of calls) {
+            const callCount = calls.length
+            for (let callIdx = 0; callIdx < callCount; callIdx++) {
+                if (!Object.hasOwn(calls, callIdx)) continue
+                const original = calls[callIdx]
                 if (!original || typeof original !== 'object') continue
                 if (original.type === 'MaybeTail') {
                     const maybeKey = nextOccurrence('maybe')
@@ -4103,7 +4246,10 @@ export function validate(ast, options = {}) {
         // A `let` inside a block applies to the rest of that block only, so a
         // block cannot change how statements outside it compile.
         const shadowed = new Map()
-        for (const s of Array.isArray(body) ? body : []) {
+        const bodyLen = Array.isArray(body) ? body.length : 0
+        for (let i = 0; i < bodyLen; i++) {
+            if (!Object.hasOwn(body, i)) continue
+            const s = body[i]
             if (!s || typeof s !== 'object') continue
             if (s.type === 'VarAssign') {
                 if (!shadowed.has(s.name)) {
@@ -4199,7 +4345,11 @@ export function validate(ast, options = {}) {
             if (cond === false) compileDecisions.length = beforeThen
             const elif = []
             let branch = 0
-            for (const e of Array.isArray(stmt.elif) ? stmt.elif : []) {
+            const rawElif = ownProp(stmt, 'elif')
+            const elifLen = Array.isArray(rawElif) ? rawElif.length : 0
+            for (let ei = 0; ei < elifLen; ei++) {
+                if (!Object.hasOwn(rawElif, ei)) continue
+                const e = rawElif[ei]
                 if (!e || typeof e !== 'object') continue
                 branch++
                 reportReadsBeforeLet(e.condition)
@@ -4264,7 +4414,11 @@ export function validate(ast, options = {}) {
             const body = []
             if (decl) {
                 withPart(decl, use, useKey, declare => {
-                    for (const item of Array.isArray(decl.body) ? decl.body : []) {
+                    const declBody = ownProp(decl, 'body')
+                    const bodyLen = Array.isArray(declBody) ? declBody.length : 0
+                    for (let bi = 0; bi < bodyLen; bi++) {
+                        if (!Object.hasOwn(declBody, bi)) continue
+                        const item = declBody[bi]
                         if (!item || typeof item !== 'object') continue
                         if (item.type === 'VarAssign') {
                             declare(item)
@@ -4289,7 +4443,6 @@ export function validate(ast, options = {}) {
     // Statements compile in order. Each one sees the lets written before it,
     // and the latest assignment of a name wins. Lets that come after the
     // last statement are still declared, so their own checks run.
-    const statements = Array.isArray(ast.plans) ? ast.plans : []
     namingBody = newNamingBody([statements, topLevelVars])
     // The parser keeps a program's camera(…) statements beside its plans, as
     // it keeps its lets. Each one is declared in statement order: after the
@@ -4308,8 +4461,10 @@ export function validate(ast, options = {}) {
         statementIndex = index
         declareCamerasBefore(index)
         declareVarsBefore(index)
+        const stmt = statements[index]
+        if (!stmt || typeof stmt !== 'object') continue
         try {
-            const compiled = compileStmt(statements[index])
+            const compiled = compileStmt(stmt)
             if (compiled) plans.push(compiled)
         } catch (error) {
             if (error !== partLimitReached) throw error
@@ -4335,7 +4490,7 @@ export function validate(ast, options = {}) {
     dropMarks(plans)
 
     // Include original variable declarations for unparsing
-    const vars = ast.vars || []
+    const vars = rawAstVars || []
 
     // Include search order for transform operations
     const searchNamespaces = programSearchOrder || []
@@ -4348,7 +4503,7 @@ export function validate(ast, options = {}) {
     if (ast.gamut) { result.gamut = ast.gamut.value }
     if (ast.migration) { result.migration = ast.migration.value }
     if (ast.shaders) { result.shaders = ast.shaders.value }
-    if (ast.parts) { result.parts = ast.parts }
+    if (rawAstParts) { result.parts = rawAstParts }
     Object.defineProperty(result, 'letSources', { value: letSources, enumerable: false })
     Object.defineProperty(result, 'compileDecisions', { value: compileDecisions, enumerable: false })
     // The program's camera statement, kept beside the plans like the lets: its
