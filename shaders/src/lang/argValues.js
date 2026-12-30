@@ -313,8 +313,10 @@ export function argValueKey(value) {
     return serializeArgValue(value === undefined ? null : value, '', new Map())
 }
 
-export function isNumericReturnSignal(call, count, parameters) {
-    return !call.kwargs && call.name === 'snoise' && count > 0 && count <= parameters.snoise.length
+export function isNumericReturnSignal(call, count, parameters, mathArity) {
+    if (call.kwargs) return false
+    if (call.name === 'snoise') return count > 0 && count <= parameters.snoise.length
+    return typeof call.name === 'string' && Object.hasOwn(mathArity, call.name) && mathArity[call.name] === count
 }
 
 export function isReturnColorCall(call, count) {

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { compile, unparse } from '../src/lang/index.js'
+import { MATH_ARITY } from '../src/scene/signal-specs.js'
 
 function findReturnPlan(compiled) {
     let found = null
@@ -487,5 +488,88 @@ render(o0)`)
         const saved = unparse({ ...program, vars: [] })
         assert.match(saved, /colorMix\(#0080ff80, #ffffff, 0\.25, sp\)/)
         assert.match(unparse({ ...program, vars: [] }, {}, { visibleLets: ['t'] }), /colorMix\(#0080ff80, #ffffff, t, sp\)/)
+    })
+})
+
+describe('positional numeric math arguments in direct returns', () => {
+    for (const [scope, wrap] of [
+        ['compiled', expr => `return /* value */ ${expr}`],
+        ['active', expr => `maybe(1) { return /* value */ ${expr} }`],
+        ['skipped', expr => `maybe(0) { if (true) { return /* value */ ${expr} } }`],
+        ['part', expr => `part p { if (true) { return /* value */ ${expr} } }\nuse(p)`],
+        ['skipped part', expr => `part p { if (true) { return /* value */ ${expr} } }\nmaybe(0) { use(p) }`]
+    ]) {
+        it(`restores numeric math arguments in the ${scope} return`, () => {
+            for (const [name, arity] of Object.entries(MATH_ARITY)) {
+                const body = wrap(`${name}(/* input */ v${arity === 2 ? ', 2' : ''})`)
+                const source = `search synth\nlet v = 0\n${body}\nrender(o0)`
+                const program = compile(source)
+                assert.deepEqual(program.diagnostics, [])
+                const read = text => {
+                    const compiled = compile(text.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(compiled.diagnostics, [])
+                    const call = findReturnPlan(compiled).value
+                    assert.equal(call.name, name)
+                    assert.equal(call.args.length, arity)
+                    assert.equal(call.args[0].type, 'Number')
+                    return call.args.map(arg => arg.value)
+                }
+                const live = unparse(program)
+                assert.equal(read(live.replace('v = 0', 'v = 0.4'))[0], 0.4)
+                const detached = { ...program, vars: [] }
+                const saved = unparse(detached)
+                assert.deepEqual(read(saved), read(source))
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+                for (const comment of ['/* value */', '/* input */']) assert.equal(saved.split(comment).length, 2)
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /\bv\b/)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(program), live)
+            }
+        })
+    }
+
+    it('keeps local bindings and unresolved names editable', () => {
+        for (const declaration of ['let v = 0.5', '']) {
+            const program = compile(`search synth\nlet unused = 1\nmaybe(0) { ${declaration}\nreturn sin(v) }\nrender(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /\bv\b/)
+        }
+    })
+
+    it('only detaches a shared argument when active and skipped uses agree', () => {
+        const save = value => {
+            const program = compile(`search synth
+let v = 0.1
+part p { if (true) { return sin(v) } }
+maybe(0) { use(p, _id: "skipped") }
+let v = ${value}
+use(p, _id: "live")
+render(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save(0.1), /0\.1\)/)
+        assert.match(save(0.2), /\bv\b/)
+    })
+
+    it('leaves other shapes and nonnumeric references alone', () => {
+        for (const [value, expr] of [
+            ['1', 'sin(v, 1)'], ['1', 'pow(v)'], ['1', 'sin(x: v)'],
+            ['1', 'foo(v)'], ['midi(channel: 3)', 'cos(v)']
+        ]) {
+            const program = compile(`search synth\nlet v = ${value}\nreturn ${expr}\nrender(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /\bv\b/)
+        }
+    })
+
+    it('resolves each argument independently when one binding remains', () => {
+        const program = compile('search synth\nlet x = 2\nlet y = 3\nreturn pow(x, y)\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        const saved = unparse({ ...program, vars: program.vars.slice(0, 1) })
+        assert.match(saved, /pow\(x, 3\)/)
+        assert.equal(unparse(compile(saved)), saved)
     })
 })

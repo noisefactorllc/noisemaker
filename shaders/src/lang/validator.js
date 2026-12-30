@@ -9,7 +9,7 @@ import { checkEffectAlias } from './effectAliases.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { sceneCameras } from '../scene/hierarchy.js'
-import { isStatefulSignalCall, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
+import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall } from './argValues.js'
@@ -4895,7 +4895,7 @@ export function validate(ast, options = {}) {
                 const { name, args } = stmt.value
                 const count = safeArrayLength(args)
                 const vector = count >= 2 && count <= 4 && name === `vec${count}`
-                if ((vector || isReturnColorCall(stmt.value, count) || isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS))
+                if ((vector || isReturnColorCall(stmt.value, count) || isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                     && someOwnArray(args, arg => arg?.type === 'Ident')) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }

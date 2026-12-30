@@ -6,7 +6,7 @@
  */
 
 import { isBareName } from './descriptorEnums.js'
-import { SIGNAL_PARAMETERS, STATEFUL_PARAMETERS } from '../scene/signal-specs.js'
+import { MATH_ARITY, SIGNAL_PARAMETERS, STATEFUL_PARAMETERS } from '../scene/signal-specs.js'
 import { bareMemberName, enumArguments, parameterChoices, choiceValue } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
@@ -2359,7 +2359,7 @@ function returnExpression(source, options, resolved) {
         const count = safeArrayLength(expression.args)
         if (!components) {
             if (isReturnVectorCall(expression, count) || isReturnColorCall(expression, count)
-                || isNumericReturnSignal(expression, count, SIGNAL_PARAMETERS)) {
+                || isNumericReturnSignal(expression, count, SIGNAL_PARAMETERS, MATH_ARITY)) {
                 components = numericReturnComponents(expression, resolved, count)
             } else if (isMixedReturnHslCall(expression, count, SIGNAL_PARAMETERS.hsl)) {
                 components = numericReturnComponents(expression, resolved, count, undefined, true)
@@ -3691,7 +3691,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         if (!isReturnVectorCall(call, count) && !isReturnColorCall(call, count)
-            && !isNumericReturnSignal(call, count, SIGNAL_PARAMETERS)) return
+            && !isNumericReturnSignal(call, count, SIGNAL_PARAMETERS, MATH_ARITY)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
         const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
         MAP_SET.call(editsByCall, source, { returnComponents: components })
