@@ -2087,9 +2087,9 @@ function inlineReturnArguments(node, visibleLets, allowMath, localLets = null, c
                 ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
         } else if (allowMath && allowMath !== 'alias' && !ref && ownProp(component, 'type') === 'Call'
             && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, componentSignals && 'alias') })
+            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, componentSignals && componentSignals !== 'alias' && 'alias') })
         } else if (allowMath === 'component' || allowMath === 'alias') {
-            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets, componentSignals === 'positional'))
+            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets, componentSignals === 'positional' || componentSignals === 'alias'))
         } else {
             appendOwnArrayItem(args, null)
         }
@@ -2353,11 +2353,11 @@ function resolvedMixColorCall(node) {
     const raw = ownProp(node, 'args')
     if (ownProp(node, 'type') !== 'Call' || !isReturnColorCall(node, safeArrayLength(raw))) return null
     const ref = ownProp(node, '_varRef')
-    const args = inlineReturnArguments(node, null, 'component', null, !ref && 'positional')
+    const args = inlineReturnArguments(node, null, 'component', null, ref ? 'alias' : 'positional')
     const call = { type: 'Call', name: node.name, args }
     if (!ref) return call
     const hasAlias = arraySome(args, arg => arg?.type === 'Call' && ownProp(arg, '_varRef'))
-    return typeof ref === 'string' && hasAlias && arrayEvery(args, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false)))
+    return typeof ref === 'string' && hasAlias && arrayEvery(args, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false, Boolean(ownProp(arg, '_varRef')))))
         ? { ...call, _varRef: ref } : null
 }
 
