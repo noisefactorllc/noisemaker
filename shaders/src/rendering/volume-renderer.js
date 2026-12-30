@@ -71,6 +71,7 @@ const SET_HAS = Set.prototype.has
 const SET_ADD = Set.prototype.add
 const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
+const MAP_CLEAR = Map.prototype.clear
 const WEAK_MAP_GET = WeakMap.prototype.get
 const WEAK_MAP_SET = WeakMap.prototype.set
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
@@ -280,13 +281,13 @@ export class VolumeRenderer {
 
   dispose() {
     // Box geometry belongs to the mesh renderer's cache, which disposes it.
-    this._passStates.clear()
-    this._variantStates.clear()
+    MAP_CLEAR.call(this._passStates)
+    MAP_CLEAR.call(this._variantStates)
   }
 
   /** Forget the reusable passes. See MeshRenderer.forgetPasses(). */
   forgetPasses() {
-    this._passStates.clear()
+    MAP_CLEAR.call(this._passStates)
   }
 
   /**
