@@ -4806,6 +4806,7 @@ export function validate(ast, options = {}) {
             }
             reportReadsBeforeLet(stmt.condition)
             const cond = evalCondition(resolveCondition(stmt.condition, 0))
+            let hasBoundCond = stmt.condition?.type === 'Ident' && typeof cond === 'boolean'
             const ifEntry = ['if', joinScopeKey(keyScope, ifKey), typeof cond === 'boolean' ? cond : 'dynamic']
             appendOwnArrayItem(compileDecisions, ifEntry)
             let staticTaken = cond === true ? 0 : -1
@@ -4823,6 +4824,7 @@ export function validate(ast, options = {}) {
                 branch++
                 reportReadsBeforeLet(e.condition)
                 const eCond = evalCondition(resolveCondition(e.condition, branch))
+                if (e.condition?.type === 'Ident' && typeof eCond === 'boolean') hasBoundCond = true
                 const reachable = staticTaken === -1
                 if (reachable) {
                     appendOwnArrayItem(ifEntry, typeof eCond === 'boolean' ? eCond : 'dynamic')
@@ -4836,7 +4838,9 @@ export function validate(ast, options = {}) {
             const beforeElse = compileDecisions.length
             const elseBranch = inBranch(branch + 1, stmt.else)
             if (staticTaken !== -1) compileDecisions.length = beforeElse
-            return withSource({type:'Branch', cond, then: thenBranch, elif, else: elseBranch}, stmt)
+            const compiled = withSource({type:'Branch', cond, then: thenBranch, elif, else: elseBranch}, stmt)
+            if (skippingMaybe && hasBoundCond) appendOwnArrayItem(skippedAliases ??= [], compiled)
+            return compiled
         }
         if (stmt.type === 'Break') {
             return withSource({type:'Break'}, stmt)
