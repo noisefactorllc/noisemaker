@@ -318,8 +318,8 @@ describe('whole vec2 aliases opposite math and snoise ranges with signal map inp
         const excluded = [
             ['non-vector second range direct', 'let a = vec2(0, 1)\nlet b = vec3(0, 10, 1)\nlet x = 0.8\nreturn map(sin(x), a, b)', /map\(sin\(0\.8\), a, b\)/],
             ['non-vector second range inline', 'let a = vec2(0, 1)\nlet b = vec3(0, 10, 1)\nlet x = 0.8\nreturn { c: map(sin(x), a, b) }', /c: map\(sin\(x\), a, b\)/],
-            ['non-literal whole vec2 alias direct', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(sin(x), bounds, vec2(0, snoise(v)))', /map\(sin\(0\.8\), bounds, vec2\(0, snoise\(v\)\)\)/],
-            ['non-literal whole vec2 alias inline', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(sin(x), bounds, vec2(0, snoise(v))) }', /c: map\(sin\(x\), bounds, vec2\(0, snoise\(v\)\)\)/],
+            ['nested math in whole vec2 alias direct', 'let a = 0\nlet bounds = vec2(abs(sin(a)), 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(sin(x), bounds, vec2(0, snoise(v)))', /map\(sin\(0\.8\), bounds, vec2\(0, snoise\(v\)\)\)/],
+            ['nested math in whole vec2 alias inline', 'let a = 0\nlet bounds = vec2(abs(sin(a)), 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(sin(x), bounds, vec2(0, snoise(v))) }', /c: map\(sin\(x\), bounds, vec2\(0, snoise\(v\)\)\)/],
             ['deeper input signal direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(abs(sin(x)), bounds, vec2(0, snoise(v)))', /map\(abs\(sin\(x\)\), bounds, vec2\(0, snoise\(v\)\)\)/],
             ['deeper input signal inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(snoise(snoise(x)), vec2(sin(v), 1), bounds) }', /c: map\(snoise\(snoise\(x\)\), vec2\(sin\(v\), 1\), bounds\)/],
             ['deeper range signal direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(sin(x), bounds, vec2(0, abs(snoise(v))))', /map\(sin\(0\.8\), bounds, vec2\(0, abs\(snoise\(v\)\)\)\)/],

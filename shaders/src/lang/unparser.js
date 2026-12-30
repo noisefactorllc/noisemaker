@@ -2414,8 +2414,6 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const opposite = allowWholeRange && singleWholeRange
         ? resolvedReturnVector(ref1 ? args[2] : args[1]) : null
     const oppositeLiteral = opposite?.name === 'vec2' && arrayEvery(opposite.args, arg => !ownProp(arg, '_varRef'))
-    const allowRangeComponents = allowWholeRange && (literalInput || pairedRanges
-        || (singleWholeRange && hasNumericMapArguments(ref1 ? args[2] : args[1], allowMissing)))
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
         && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
@@ -2486,7 +2484,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         for (let j = 0; j < range.args.length; j++) {
             const component = range.args[j]
             const componentRef = ownProp(component, '_varRef')
-            if (componentRef && !allowRangeComponents) return null
+            if (componentRef && !allowWholeRange) return null
             const value = ownProp(component, 'value')
             const keepRef = typeof componentRef === 'string'
                 && (visibleLets === null || (safeSetHas(visibleLets, componentRef) && !safeSetHas(localLets, componentRef)))

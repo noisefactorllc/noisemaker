@@ -622,7 +622,7 @@ describe('detached scalar-backed vec2 aliases with positional map signals', () =
             for (const expr of [
                 'map(sin(x: x), r, vec2(0, 10))', 'map(sin(x, v), r, vec2(0, 10))',
                 'map(snoise(x), r, vec2(0, 10), true)', 'map(snoise(x), r, vec3(0, v, 1))',
-                'map(sin(x), r, vec2(0, sin(v)))', 'map(snoise(x), r, vec2(0, snoise(v)))',
+                'map(sin(x), r, vec2(0, sin(v, 1)))', 'map(snoise(x), r, vec2(0, snoise(sin(v))))',
                 'map(snoise(x), r, vec2(0, 1 / 0))', 'map(snoise(x), r, vec2(0, abs(sin(v))))'
             ]) {
                 const compiled = build('return ' + wrap(expr))
@@ -692,6 +692,58 @@ describe('detached scalar lets in whole and inline vec2 map ranges', () => {
             const call = inline ? result.properties.c : result
             call.args[2]._varRef = 'other'
             assert.match(unparse({ ...compiled, vars: [] }), /, r\)/)
+        })
+    }
+})
+
+describe('detached scalar-backed vec2 alias opposite a signal component', () => {
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => inline ? '{ c: ' + expr + ' }' : expr
+        const build = body => program('search synth\nlet x = 0.8\nlet v = 0.4\nlet r = vec2(v, 1)\n' + body + '\nrender(o0)')
+        const values = text => readMap(text, inline).args.map(arg => arg.args?.map(item => item.args?.map(field => field.value) ?? item.value) ?? arg.value)
+        for (const [input, x] of [['x', 0.8], ['sin(x)', [0.8]], ['snoise(x)', [0.8]]]) {
+            for (const reverse of [false, true]) {
+                const ranges = reverse ? 'vec2(2, snoise(/* to */ v)), /* from */ r' : '/* from */ r, vec2(2, sin(/* to */ v))'
+                const expected = v => [x, ...(reverse ? [[2, [v]], [v, 1]] : [[v, 1], [2, [v]]])]
+                const statement = 'return ' + wrap('map(' + input + ', ' + ranges + ')')
+                for (const [label, body] of [
+                    ['active', statement], ['skipped', 'maybe(0) { ' + statement + ' }'],
+                    ['skipped part', 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p) }']
+                ]) {
+                    it('restores ' + shape + ' ' + label + ' map with ' + input + ' and ' + ranges, () => {
+                        const compiled = build(body)
+                        const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'v') })
+                        assert.deepEqual(values(partial.replace('v = 0.4', 'v = 0.7')), expected(0.7))
+                        const saved = unparse({ ...compiled, vars: [] })
+                        assert.deepEqual(values(saved), expected(0.4))
+                        for (const comment of ['/* from */', '/* to */']) assert.equal(saved.split(comment).length, 2)
+                        const reopened = program(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                    })
+                }
+            }
+        }
+
+        const statement = 'return ' + wrap('map(snoise(x), r, vec2(2, sin(v)))')
+        it('respects ' + shape + ' live children, local shadows and source-free returns', () => {
+            const compiled = build(statement)
+            const live = unparse(compiled)
+            assert.deepEqual(values(live.replace('v = 0.4', 'v = 0.7')), [[0.8], [0.7, 1], [2, [0.7]]])
+            const saved = unparse({ ...stripSources(compiled), vars: [], ast: undefined })
+            assert.deepEqual(values(saved), [[0.8], [0.4, 1], [2, [0.4]]])
+            assert.equal(unparse(program(saved)), saved)
+            const local = build('if (true) { let v = 0.9\n' + statement + ' }')
+            assert.deepEqual(values(unparse({ ...local, vars: [] })), [[0.8], [0.4, 1], [2, [0.9]]])
+        })
+
+        it('preserves ' + shape + ' agreement for individual mixed range arguments', () => {
+            const part = 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => unparse({ ...build(part + 'let ' + decl + '\nuse(p, _id: "last")'), vars: [] })
+            assert.match(shared('r = vec2(v, 1)'), /map\(snoise\(0\.8\), vec2\(0\.4, 1\), vec2\(2, sin\(0\.4\)\)\)/)
+            assert.match(shared('r = vec2(3, 4)'), /map\(snoise\(0\.8\), r, vec2\(2, sin\(0\.4\)\)\)/)
+            assert.match(shared('v = 0.7'), /map\(snoise\(0\.8\), vec2\(0\.4, 1\), vec2\(2, sin\(v\)\)\)/)
         })
     }
 })
