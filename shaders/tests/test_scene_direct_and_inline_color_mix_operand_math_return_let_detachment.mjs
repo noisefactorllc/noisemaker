@@ -785,3 +785,88 @@ describe('dependent aliases in positional map input and colorMix amount signals'
         }
     }
 })
+
+describe('detached whole scalar color constructors in colorMix returns', () => {
+    const program = source => {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    const defs = 'search synth\nlet v = 0.4\nlet x = 0.8\n'
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => 'return ' + (inline ? '{ c: ' + expr + ' }' : expr)
+        const read = text => readColorMix(text, inline ? 'c' : null)
+        const stmt = wrap('colorMix(/* keep */ a, b, x)')
+        for (const [ctor, channels] of [
+            ['rgb(0, 1, 1)', [0, 1, 1]],
+            ['rgba(0, 1, 1, 1)', [0, 1, 1, 1]],
+            ['hsl(0, 1, 0)', [0, 1, 0]],
+            ['rgb(x, 1, v)', [0.8, 1, 0.4]]
+        ]) {
+            for (const skipped of [false, true]) {
+                it('restores ' + shape + ' ' + ctor + (skipped ? ' in skipped part' : ''), () => {
+                    const body = skipped ? 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q) }' : stmt
+                    const compiled = program(defs + 'let a = ' + ctor + '\nlet b = rgb(v, 0, 0)\n' + body + '\nrender(o0)')
+                    const save = names => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
+                    const check = (text, value) => {
+                        const [a, b, amount] = read(text).args
+                        assert.equal(a.name, ctor.split('(')[0])
+                        assert.deepEqual(a.args.map(arg => arg.value), channels.map(n => n === 0.4 ? value : n))
+                        assert.equal(b.name, 'rgb')
+                        assert.deepEqual(b.args.map(arg => arg.value), [value, 0, 0])
+                        assert.equal(amount.value, 0.8)
+                    }
+                    const live = unparse(compiled)
+                    check(live.replace('v = 0.4', 'v = 0.9'), 0.9)
+                    const saved = save([])
+                    check(saved, 0.4)
+                    assert.equal(saved.split('/* keep */').length, 2)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    check(save(['v']).replace('v = 0.4', 'v = 0.7'), 0.7)
+                    assert.equal(unparse(compiled), live)
+                    if (!skipped) check(unparse({ ...stripSources(compiled), vars: [] }), 0.4)
+                })
+            }
+        }
+        const prefix = defs + 'let a = rgb(x, 1, v)\n'
+        const single = wrap('colorMix(a, #ffffff, 0.5)')
+        const save = (body, keep = []) => {
+            const compiled = program(prefix + body + '\nrender(o0)')
+            return unparse({ ...compiled, vars: compiled.vars.filter(v => keep.includes(v.name)) })
+        }
+        it('respects visible and shadowed names in ' + shape, () => {
+            assert.match(save(single, ['x', 'v', 'a']), /colorMix\(a, #ffffff, 0\.5\)/i)
+            const text = save('if (true) { let v = 0.9\n' + single + ' }', ['v'])
+            assert.deepEqual(read(text).args[0].args.map(arg => arg.value), [0.8, 1, 0.4])
+        })
+        it('keeps partial ' + shape + ' bindings at either endpoint', () => {
+            const body = 'let b = rgba(0, v, 1, 1)\n' + wrap('colorMix(a, b, x)')
+            const left = save(body, ['a', 'x', 'v'])
+            assert.match(left, /colorMix\(a, rgba\(0, v, 1, 1\), x\)/)
+            const right = save(body, ['b', 'v'])
+            assert.match(right, /colorMix\(rgb\(0\.8, 1, v\), b, 0\.8\)/)
+            const saved = save(wrap('colorMix(#ffffff, a, x)'))
+            assert.deepEqual(read(saved).args[1].args.map(arg => arg.value), [0.8, 1, 0.4])
+        })
+        it('preserves conflicting ' + shape + ' aliases in shared parts', () => {
+            const part = 'part q { if (true) { ' + single + ' } }\nmaybe(0) { use(q, _id: "first") }\n'
+            const text = save(part + 'let a = rgb(0, 0, 1)\nuse(q, _id: "last")')
+            assert.match(text, /colorMix\(a, #ffffff, 0\.5\)/i)
+        })
+        it('requires valid finite ' + shape + ' constructor arguments', () => {
+            for (const mutate of [
+                a => { delete a.args[1] },
+                a => { a.args[0].value = Infinity },
+                a => { a._varRef = 'other' }
+            ]) {
+                const compiled = program(prefix + single + '\nrender(o0)')
+                const root = findReturnPlan(compiled).value
+                mutate((inline ? root.properties.c : root).args[0])
+                assert.match(unparse({ ...compiled, vars: [] }), /colorMix\(a, #ffffff, 0\.5\)/i)
+            }
+        })
+    }
+})

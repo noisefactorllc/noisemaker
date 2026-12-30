@@ -2360,6 +2360,7 @@ function resolvedMixColorCall(node) {
     const args = inlineReturnArguments(node, null, 'component', null, 'component')
     const call = { type: 'Call', name: node.name, args }
     if (!ref) return call
+    if (typeof ref === 'string' && arrayEvery(args, arg => arg?.type === 'Number')) return { ...call, _varRef: ref }
     const isDependentSignal = item => item?.type === 'Call' && ownProp(item, '_varRef')
         && arraySome(item.args, child => child?.type === 'Call' && ownProp(child, '_varRef'))
     const hasAlias = arraySome(args, arg => arg?.type === 'Call'
