@@ -324,10 +324,10 @@ describe('detached scalar range components alongside positional math inputs of d
         }
     })
 
-    it('excludes snoise/deeper/named/invalid math inputs, nested calls in ranges, non-vec2/4-arg/named map, nested objects, automation, and aliases', () => {
+    it('excludes named snoise and deeper, named or invalid math inputs, nested calls in ranges, non-vec2/4-arg/named map, nested objects, automation, and aliases', () => {
         const excluded = [
-            ['snoise input direct', 'let x = 0.8\nlet v = 0.4\nreturn map(snoise(x), vec2(v, 1), vec2(0, 10))', /vec2\(v, 1\)/],
-            ['snoise input inline', 'let x = 0.8\nlet v = 0.4\nreturn { c: map(snoise(x), vec2(v, 1), vec2(0, 10)) }', /vec2\(v, 1\)/],
+            ['named snoise input direct', 'let x = 0.8\nlet v = 0.4\nreturn map(snoise(x: x), vec2(v, 1), vec2(0, 10))', /vec2\(v, 1\)/],
+            ['named snoise input inline', 'let x = 0.8\nlet v = 0.4\nreturn { c: map(snoise(x: x), vec2(v, 1), vec2(0, 10)) }', /vec2\(v, 1\)/],
             ['math inside range with math input direct', 'let x = 0.8\nlet v = 0.4\nreturn map(sin(x), vec2(cos(v), 1), vec2(0, 10))', /cos\(v\)/],
             ['math inside range with math input inline', 'let x = 0.8\nlet v = 0.4\nreturn { c: map(sin(x), vec2(0, 1), vec2(0, cos(v))) }', /cos\(v\)/],
             ['snoise inside range with math input direct', 'let x = 0.8\nlet v = 0.4\nreturn map(sin(x), vec2(snoise(v), 1), vec2(0, 10))', /snoise\(v\)/],

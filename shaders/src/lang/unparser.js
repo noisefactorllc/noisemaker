@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2377,18 +2377,15 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
-    let mathInput = false
+    let signalInput = false
     if (allowInputRef && x === null) {
         args[0] = null
     } else if ((allowInputRef || allowRangeRefs) && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
-        && (allowInputRef
-            ? isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-            : isReturnMathCall(x, safeArrayLength(ownProp(x, 'args')), MATH_ARITY))) {
+        && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
         const rawXArgs = denseArray(ownProp(x, 'args'))
-        const mathCall = isReturnMathCall(x, rawXArgs.length, MATH_ARITY)
-        mathInput = mathCall && arrayEvery(rawXArgs, item => (allowInputRef && item === null)
+        signalInput = rawXArgs.length === safeArrayLength(ownProp(x, 'args')) && arrayEvery(rawXArgs, item => (allowInputRef && item === null)
             || (ownProp(item, 'type') === 'Number' && Number.isFinite(ownProp(item, 'value'))))
-        if (!allowInputRef && !mathInput) return null
+        if (!allowInputRef && !signalInput) return null
         args[0] = { type: 'Call', name: x.name, args: inlineReturnArguments(x, null, false) }
     } else {
         const value = ownProp(x, 'value')
@@ -2398,7 +2395,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     const literalInput = ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
-    const inlineRanges = allowRangeRefs && (x === null || ownProp(x, 'type') === 'Number' || mathInput)
+    const inlineRanges = allowRangeRefs && (x === null || ownProp(x, 'type') === 'Number' || signalInput)
         && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
@@ -4117,7 +4114,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                         || (args[0]?.type === 'Call' && !ownProp(args[0], '_varRef')
                                             && prevArgs[0]?.type === 'Call' && !ownProp(prevArgs[0], '_varRef')
                                             && args[0].name === prevArgs[0].name
-                                            && isReturnMathCall(args[0], safeArrayLength(args[0].args), MATH_ARITY)
+                                            && isNumericReturnSignal(args[0], safeArrayLength(args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
                                             && safeArrayLength(args[0].args) === safeArrayLength(prevArgs[0].args)))
                                     && args[1]?.type === 'Call' && !ownProp(args[1], '_varRef')
                                     && prevArgs[1]?.type === 'Call' && !ownProp(prevArgs[1], '_varRef')

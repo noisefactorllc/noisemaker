@@ -405,3 +405,66 @@ describe('detached snoise inputs in map ranges', () => {
         })
     }
 })
+
+describe('detached scalar ranges with snoise map inputs', () => {
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => inline ? '{ /* prop */ c: ' + expr + ' }' : expr
+        const values = text => {
+            const args = readMap(text, inline).args
+            return [...args[0].args.map(arg => arg.value), args[1].args[0].value, args[2].args[1].value]
+        }
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores both ranges of ' + shape + ' ' + name + ' returns', () => {
+                const statement = 'return /* root */ ' + wrap(
+                    'map(snoise(/* x */ v, u, 3, 4), vec2(/* from */ v, 1), vec2(0, /* to */ u))')
+                const compiled = program('search synth\nlet v = 0.4\nlet u = 2\n' +
+                    body.replace('RETURN', statement) + '\nrender(o0)')
+                const live = unparse(compiled)
+                assert.deepEqual(values(live.replace('v = 0.4', 'v = 0.7')), [0.7, 2, 3, 4, 0.7, 2])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                assert.deepEqual(values(partial.replace('u = 2', 'u = 3')), [0.4, 3, 3, 4, 0.4, 3])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(values(saved), [0.4, 2, 3, 4, 0.4, 2])
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+
+        const statement = 'return ' + wrap('map(snoise(x), vec2(v, 1), vec2(0, u))')
+        const build = body => program('search synth\nlet x = 0.8\nlet v = 0.4\nlet u = 2\n' + body + '\nrender(o0)')
+
+        it('keeps shared ' + shape + ' inputs and range components independent', () => {
+            const part = 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => unparse({ ...build(part + 'let ' + decl + '\nuse(p, _id: "last")'), vars: [] })
+            assert.match(shared('v = 0.4'), /map\(snoise\(0\.8\), vec2\(0\.4, 1\), vec2\(0, 2\)\)/)
+            assert.match(shared('v = 0.7'), /map\(snoise\(0\.8\), vec2\(v, 1\), vec2\(0, 2\)\)/)
+            assert.match(shared('x = 0.7'), /map\(snoise\(x\), vec2\(0\.4, 1\), vec2\(0, 2\)\)/)
+        })
+
+        it('keeps ' + shape + ' source-free ranges and honors visible and local lets', () => {
+            const compiled = build(statement)
+            const saved = unparse({ ...stripSources(compiled), vars: [], ast: undefined })
+            assert.deepEqual(values(saved), [0.8, 0.4, 2])
+            assert.equal(unparse(program(saved)), saved)
+            assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /vec2\(v, 1\)/)
+            const local = build('if (true) { let v = 0.7\n' + statement + ' }')
+            assert.match(unparse({ ...local, vars: [] }), /vec2\(v, 1\)/)
+        })
+
+        it('leaves unsupported ' + shape + ' inputs and non-finite ranges attached', () => {
+            for (const input of ['snoise(x: x)', 'snoise(x, 1, 2, 3, 4)', 'snoise(sin(x))']) {
+                const compiled = build(statement.replace('snoise(x)', input))
+                assert.match(unparse({ ...compiled, vars: [] }), /vec2\(v, 1\)/)
+            }
+            assert.match(unparse({ ...build('let v = 1 / 0\n' + statement), vars: [] }), /vec2\(v, 1\)/)
+        })
+    }
+})
