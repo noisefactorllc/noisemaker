@@ -207,6 +207,7 @@ test('instantiatePortableEffect reads lifecycle hooks, methods, and declaration 
     let methodReads = 0
     let methodsPropReads = 0
     let optionReads = 0
+    let receivedOptions = null
     let initCalls = 0
     let updateCalls = 0
 
@@ -219,7 +220,8 @@ test('instantiatePortableEffect reads lifecycle hooks, methods, and declaration 
             options: { flag: { type: 'boolean' } },
             methods: ['ping'],
         },
-        create() {
+        create({ options }) {
+            receivedOptions = options
             return {
                 get onInit() {
                     onInitReads += 1
@@ -257,7 +259,7 @@ test('instantiatePortableEffect reads lifecycle hooks, methods, and declaration 
         version: 1,
         get options() {
             optionReads += 1
-            return { flag: true }
+            return optionReads === 1 ? { flag: true } : { flag: false }
         },
     }
     const definition = {
@@ -286,5 +288,6 @@ test('instantiatePortableEffect reads lifecycle hooks, methods, and declaration 
     assert.equal(onUpdateReads, 1)
     assert.equal(methodsPropReads, 1)
     assert.equal(methodReads, 1)
-    assert.equal(optionReads, 2)
+    assert.equal(optionReads, 1)
+    assert.deepEqual(receivedOptions, { flag: true })
 })
