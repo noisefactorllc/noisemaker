@@ -2422,13 +2422,17 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         || (allowMissing && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
     const pairedRanges = (typeof ref1 === 'string' || (allowMissing && args[1] === null))
         && (typeof ref2 === 'string' || (allowMissing && args[2] === null))
-    const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && (singleWholeRange || pairedRanges)))
+    const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput || aliasInput) && (singleWholeRange || pairedRanges)))
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput || aliasInput)
         && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
         if (ref && !allowWholeRange) return null
         if (allowMissing && allowWholeRange && args[i] === null) continue
+        if (aliasInput && allowWholeRange) {
+            const range = resolvedReturnVector(args[i])
+            if (range?.name !== 'vec2' || arraySome(range.args, item => ownProp(item, '_varRef'))) return null
+        }
         if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
             const rawRange = denseArray(ownProp(args[i], 'args'))
@@ -4218,13 +4222,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                     && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
                                     && Object.is(args[0].value, prevArgs[0].value)
                                 const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
+                                const signalAlias = wholeRange(args[0], prevArgs[0])
                                 const mixedRanges = args.length === 3
-                                    && (((literalSharedInput || scalarInput || signalInput)
+                                    && (((literalSharedInput || scalarInput || signalInput || signalAlias)
                                             && wholeRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2]))
                                         || (literalSharedInput && opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
                                             && arraySome(opposite.args, component => ownProp(component, '_varRef')
                                                 || (component?.type === 'Call' && arraySome(component.args, arg => ownProp(arg, '_varRef')))))
-                                        || ((scalarInput || signalInput)
+                                        || ((scalarInput || signalInput || signalAlias)
                                             && ((wholeRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2]))
                                                 || (inlineRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2])))))
                                 if (!inlineRanges && !mixedRanges && (args.length !== 3 || !args[1] || !prevArgs[1] || !args[2] || !prevArgs[2]

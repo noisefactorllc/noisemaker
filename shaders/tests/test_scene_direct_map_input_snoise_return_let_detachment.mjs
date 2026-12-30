@@ -829,3 +829,82 @@ describe('detached map signal input aliases with literal ranges', () => {
         })
     }
 })
+
+describe('detached map signal input aliases with whole literal vec2 ranges', () => {
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => 'return ' + (inline ? '{ c: ' + expr + ' }' : expr)
+        const defs = 'search synth\nlet x = 0.8\nlet a = vec2(0, 1)\nlet b = vec2(2, 10)\n'
+        const build = (signal, body) => program(defs + 'let w = ' + signal + '\n' + body + '\nrender(o0)')
+        for (const fn of ['sin', 'snoise']) {
+            for (const ranges of ['a, vec2(2, 10)', 'vec2(0, 1), b', 'a, b']) {
+                const expr = wrap('map(/* keep */ w, ' + ranges + ')')
+                for (const [phase, body] of [
+                    ['active', expr], ['skipped', 'part p { if (true) { ' + expr + ' } }\nmaybe(0) { use(p) }']
+                ]) {
+                    it('restores ' + shape + ' ' + phase + ' ' + fn + ' input with ' + ranges, () => {
+                        const compiled = build(fn + '(x)', body)
+                        const live = unparse(compiled)
+                        const partial = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name !== 'w') })
+                        assert.ok(partial.replace(/\s+/g, ' ').includes(fn + '(x), ' + ranges))
+                        const saved = unparse({ ...compiled, vars: [] })
+                        const [input, from, to] = readMap(saved, inline).args
+                        assert.equal(input.name, fn)
+                        assert.equal(input.args[0].value, 0.8)
+                        assert.deepEqual([from, to].map(r => [r.name, ...r.args.map(a => a.value)]),
+                            [['vec2', 0, 1], ['vec2', 2, 10]])
+                        assert.equal(saved.split('/* keep */').length, 2)
+                        const reopened = program(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        assert.equal(unparse(compiled), live)
+                    })
+                }
+            }
+        }
+        const call = wrap('map(w, a, b)')
+        it('respects source-free and shadowed ' + shape + ' range aliases', () => {
+            const compiled = build('sin(x)', call)
+            const detached = { ...stripSources(compiled), ast: undefined, vars: [] }
+            const saved = unparse(detached)
+            assert.match(saved, /map\(sin\(0\.8\), vec2\(0, 1\), vec2\(2, 10\)\)/)
+            assert.equal(unparse(program(saved)), saved)
+            assert.match(unparse(detached, {}, { visibleLets: ['w', 'b'] }), /map\(w, vec2\(0, 1\), b\)/)
+            const local = build('sin(x)', 'if (true) { let a = vec2(1, 3)\n' + call + ' }')
+            assert.match(unparse({ ...local, vars: [] }), /map\(sin\(0\.8\), a, vec2\(2, 10\)\)/)
+            const shadow = build('sin(x)', 'if (true) { let x = 0.3\n' + call + ' }')
+            assert.match(unparse({ ...shadow, vars: [] }), /map\(sin\(0\.8\), vec2\(0, 1\), vec2\(2, 10\)\)/)
+        })
+
+        it('handles shared ' + shape + ' whole ranges without selecting conflicting values', () => {
+            const part = 'part p { if (true) { ' + call + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const save = range => unparse({ ...build('sin(x)', part + range + '\nuse(p, _id: "last")'), vars: [] })
+            assert.match(save(''), /map\(sin\(0\.8\), vec2\(0, 1\), vec2\(2, 10\)\)/)
+            assert.match(save('let a = vec2(1, 3)'), /map\(sin\(0\.8\), a, vec2\(2, 10\)\)/)
+        })
+
+        it('preserves the agreed ' + shape + ' arguments across mixed range conflicts', () => {
+            for (const [ranges, updated, pattern] of [
+                ['a, vec2(2, 10)', 'let a = vec2(1, 3)', /map\(sin\(0\.8\), a, vec2\(2, 10\)\)/],
+                ['vec2(0, 1), b', 'let b = vec2(2, 3)', /map\(sin\(0\.8\), vec2\(0, 1\), b\)/],
+                ['a, b', 'let w = cos(x)', /map\(w, vec2\(0, 1\), vec2\(2, 10\)\)/]
+            ]) {
+                const expr = wrap('map(w, ' + ranges + ')')
+                const part = 'part p { if (true) { ' + expr + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const compiled = build('sin(x)', part + updated + '\nuse(p, _id: "last")')
+                assert.match(unparse({ ...compiled, vars: [] }), pattern)
+            }
+        })
+        it('rejects malformed or mismatched ' + shape + ' whole ranges', () => {
+            for (const range of ['vec3(0, 1, 2)', 'vec2(x: 0, y: 1)', 'vec2(0, 1 / 0)', 'vec2(0, sin(cos(x)))']) {
+                const compiled = build('sin(x)', 'let a = ' + range + '\n' + call)
+                assert.match(unparse({ ...compiled, vars: [] }), /map\(w, a, b\)/, range)
+            }
+            const compiled = build('sin(x)', call)
+            const result = findReturn(compiled).value
+            const map = inline ? result.properties.c : result
+            map.args[1]._varRef = 'other'
+            assert.match(unparse({ ...compiled, vars: [] }), /map\([^,]+, a, /)
+        })
+    }
+})
