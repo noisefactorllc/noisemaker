@@ -189,11 +189,11 @@ export class GiLightingPrograms {
     // A retry can reuse the initial ID, but a different in-flight layout cannot.
     const fragment = source()
     const first = this._initialVariant ??= { count, shadowed, id: this.id }
-    const id = !cache.size && first.count === count && first.shadowed === shadowed
+    const id = !MAP_SIZE.call(cache) && first.count === count && first.shadowed === shadowed
       ? first.id : `${this._name}@${GiLightingPrograms.nextGeneration()}`
     setSpec(batch.specs, id, { fragment, perBindingUniforms: true, targets })
     MAP_SET.call(plan.pending, count, id)
-    if (plan.pending.size === 1) appendOwnArrayItem(batch.accept, () => this._install(plan))
+    if (MAP_SIZE.call(plan.pending) === 1) appendOwnArrayItem(batch.accept, () => this._install(plan))
     return true
   }
 
@@ -207,13 +207,13 @@ export class GiLightingPrograms {
     if (compatible) {
       MAP_FOR_EACH.call(pending, (_id, count) => MAP_DELETE.call(cache, count))
     }
-    const keep = compatible ? Math.max(0, MAX_GI_LIGHTING_PROGRAMS - pending.size) : 0
-    const evictLimit = Math.max(0, cache.size - keep)
+    const keep = compatible ? Math.max(0, MAX_GI_LIGHTING_PROGRAMS - MAP_SIZE.call(pending)) : 0
+    const evictLimit = Math.max(0, MAP_SIZE.call(cache) - keep)
     const retiredPrograms = []
     let deleteProgram
     let hasDelete = false
     let checkedDelete = false
-    for (let i = 0; i < evictLimit && cache.size > keep; i++) {
+    for (let i = 0; i < evictLimit && MAP_SIZE.call(cache) > keep; i++) {
       const oldest = firstMapKey(cache)
       const retired = MAP_GET.call(cache, oldest)
       MAP_DELETE.call(cache, oldest)

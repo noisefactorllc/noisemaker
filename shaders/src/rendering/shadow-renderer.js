@@ -377,8 +377,8 @@ export class ShadowRenderer {
       program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined
     })
     this.lightingProgram = id
-    const evictLimit = Math.max(0, this._lightingPrograms.size - MAX_SHADOW_LIGHTING_PROGRAMS)
-    for (let i = 0; i < evictLimit && this._lightingPrograms.size > MAX_SHADOW_LIGHTING_PROGRAMS; i++) {
+    const evictLimit = Math.max(0, MAP_SIZE.call(this._lightingPrograms) - MAX_SHADOW_LIGHTING_PROGRAMS)
+    for (let i = 0; i < evictLimit && MAP_SIZE.call(this._lightingPrograms) > MAX_SHADOW_LIGHTING_PROGRAMS; i++) {
       const oldestCount = firstMapKey(this._lightingPrograms)
       const oldest = MAP_GET.call(this._lightingPrograms, oldestCount)
       MAP_DELETE.call(this._lightingPrograms, oldestCount)
@@ -492,7 +492,7 @@ export class ShadowRenderer {
       perBindingUniforms: true
     })
     MAP_SET.call(plan.pending, lightCount, id)
-    if (plan.pending.size === 1) {
+    if (MAP_SIZE.call(plan.pending) === 1) {
       // A later tree may need the oldest live program. Protect it only on install.
       appendAccept(batch.accept, () => {
         SET_FOR_EACH.call(plan.cached, count => {
