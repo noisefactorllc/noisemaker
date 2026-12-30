@@ -958,3 +958,91 @@ describe('numeric arguments in positional snoise returns', () => {
         }
     })
 })
+
+describe('numeric map inputs in direct returns', () => {
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+        it('keeps the positional input and leaves ranges and clamp intact in ' + body, () => {
+            const read = source => {
+                const reopened = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(reopened.diagnostics, [])
+                const call = findReturnPlan(reopened).value
+                assert.equal(call.name, 'map')
+                const [input, ...controls] = call.args
+                assert.equal(input.type, 'Number')
+                const range = vector => vector?.args.map(n => n.value)
+                return [input.value, [
+                    range(controls[0] ?? call.kwargs?.from),
+                    range(controls[1] ?? call.kwargs?.to),
+                    (controls[2] ?? call.kwargs?.clamp)?.value
+                ]]
+            }
+            for (const expr of [
+                'map(v, vec2(0, 1), vec2(0, 10))',
+                'map(v)',
+                'map(v, vec2(2, 4), to: vec2(0, 1), clamp: false)',
+                'map(/* input */ v, vec2(-1, 1), vec2(10, 0), false)',
+                'map(v, from: vec2(0, 1), to: vec2(0, 10), clamp: true)'
+            ]) {
+                const source = 'search synth\nlet v = 0.4\n' + body.replace('RETURN', 'return ' + expr) + '\nrender(o0)'
+                const original = compile(source)
+                assert.deepEqual(original.diagnostics, [])
+                const [, controls] = read(source)
+                for (const compiled of body.includes('maybe') ? [original] : [original, structuredClone(original)]) {
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), [0.4, controls])
+                    if (compiled === original && expr.includes('/* input */')) assert.equal(saved.split('/* input */').length, 2)
+                    const edited = unparse(compiled).replace('v = 0.4', 'v = 0')
+                    assert.deepEqual(read(edited), [0, controls])
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                }
+            }
+        })
+    }
+
+    it('leaves editable range and clamp references intact when only the input is detached', () => {
+        const compiled = compile('search synth\nlet v = 0.4\nlet a = vec2(1, 2)\nlet b = vec2(3, 4)\n' +
+            'let flag = false\nreturn map(v, a, b, flag)\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name !== 'v') })
+        assert.match(saved, /map\(0\.4, a, b, flag\)/)
+        const edited = compile(saved.replace('1, 2', '0, 5').replace('false', 'true'))
+        assert.deepEqual(edited.diagnostics, [])
+        const [x, from, to, clamp] = findReturnPlan(edited).value.args
+        assert.equal(x.value, 0.4)
+        assert.deepEqual(from.args.map(n => n.value), [0, 5])
+        assert.deepEqual(to.args.map(n => n.value), [3, 4])
+        assert.equal(clamp.value, true)
+    })
+
+    it('respects local edits and requires agreement across shared part uses', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn map(v) }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /map\(v\)/)
+        const edited = compile(saved.replace('v = 2', 'v = 3'))
+        assert.deepEqual(edited.diagnostics, [])
+        assert.equal(findReturnPlan(edited).value.args[0].value, 3)
+        const save = n => {
+            const compiled = compile('search synth\nlet v = 1\npart p { if (true) { return map(v) } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(1), /map\(1\)/)
+        assert.match(save(4), /map\(v\)/)
+    })
+
+    it('leaves non-input aliases, automation, ambiguous and unrelated calls alone', () => {
+        for (const expr of ['map(x: v)', 'map(v, x: 1)', 'map(v, other: 2)', 'map(0, v, v, v)',
+            'map(v, 0, 1, true, v)', 'map(m)', 'other(v)']) {
+            const compiled = compile('search synth\nlet v = 1\nlet m = midi(channel: 3)\nreturn ' + expr + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            const expected = unparse(compiled).split('return ')[1]
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], expected)
+        }
+    })
+})

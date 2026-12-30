@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2222,6 +2222,10 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
     const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
     // Only detach an identifier whose value agrees across part uses.
     for (let i = 0; i < count; i++) {
+        if (call.name === 'map' && i !== 0) {
+            appendOwnArrayItem(components, undefined)
+            continue
+        }
         const arg = ownArrayItem(call.args, i)
         const component = ownArrayItem(args, i)
         const value = numericReturnValue(arg, component, call === resolved)
@@ -2366,10 +2370,10 @@ function returnExpression(source, options, resolved) {
         const count = safeArrayLength(expression.args)
         if (!components) {
             if (isReturnVectorCall(expression, count) || isReturnColorCall(expression, count)
-                || isNumericReturnSignal(expression, count, SIGNAL_PARAMETERS, MATH_ARITY)) {
-                components = numericReturnComponents(expression, resolved, count)
-            } else if (isMixedReturnHslCall(expression, count, SIGNAL_PARAMETERS.hsl)) {
-                components = numericReturnComponents(expression, resolved, count, undefined, true)
+                || isNumericReturnSignal(expression, count, SIGNAL_PARAMETERS, MATH_ARITY)
+                || isMixedReturnHslCall(expression, count, SIGNAL_PARAMETERS.hsl)
+                || isReturnMapInput(expression, count, SIGNAL_PARAMETERS.map)) {
+                components = numericReturnComponents(expression, resolved, count, undefined, !!expression.kwargs)
             }
         }
         if (!keywords) keywords = numericReturnKeywords(expression, resolved)
@@ -3686,7 +3690,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         const count = safeArrayLength(call.args)
-        if (call.kwargs) {
+        const mapInput = isReturnMapInput(call, count, SIGNAL_PARAMETERS.map)
+        if (call.kwargs && !mapInput) {
             const existing = MAP_GET.call(editsByCall, source)
             const returnKeywords = numericReturnKeywords(call, ownProp(plan, 'value'), existing?.returnKeywords)
             const returnComponents = isMixedReturnHslCall(call, count, SIGNAL_PARAMETERS.hsl)
@@ -3697,10 +3702,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (returnKeywords || returnComponents) MAP_SET.call(editsByCall, source, next)
             return
         }
-        if (!isReturnVectorCall(call, count) && !isReturnColorCall(call, count)
+        if (!mapInput && !isReturnVectorCall(call, count) && !isReturnColorCall(call, count)
             && !isNumericReturnSignal(call, count, SIGNAL_PARAMETERS, MATH_ARITY)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
-        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
+        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior, !!call.kwargs)
         MAP_SET.call(editsByCall, source, { returnComponents: components })
     }
     for (let i = 0; i < plans.length; i++) {

@@ -324,9 +324,17 @@ export function isReturnColorCall(call, count) {
         || (count === 4 && call.name === 'rgba'))
 }
 
+export function isReturnMapInput(call, count, fields) {
+    return call?.type === 'Call' && call.name === 'map' && count > 0 && count <= fields.length
+        && (!call.kwargs || hasReturnKeywordTail(call, count, fields))
+}
+
 export function isMixedReturnHslCall(call, count, fields) {
-    if (call?.type !== 'Call' || call.name !== 'hsl'
-        || !call.kwargs || typeof call.kwargs !== 'object' || Array.isArray(call.kwargs) || ArrayBuffer.isView(call.kwargs)) {
+    return call?.type === 'Call' && call.name === 'hsl' && hasReturnKeywordTail(call, count, fields)
+}
+
+function hasReturnKeywordTail(call, count, fields) {
+    if (!call.kwargs || typeof call.kwargs !== 'object' || Array.isArray(call.kwargs) || ArrayBuffer.isView(call.kwargs)) {
         return false
     }
     if (count < 1 || count >= fields.length) return false

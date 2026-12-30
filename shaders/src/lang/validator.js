@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4890,6 +4890,9 @@ export function validate(ast, options = {}) {
                             && safeArrayLength(stmt.value.args) <= 4)))
                     || ownProp(stmt.value.kwargs, 'a')?.type === 'Ident'
                     || ownProp(stmt.value.kwargs, 'b')?.type === 'Ident')) {
+                appendOwnArrayItem(skippedAliases ??= [], compiled)
+            } else if (skippingMaybe && isReturnMapInput(stmt.value, safeArrayLength(stmt.value?.args), SIGNAL_PARAMETERS.map)
+                && Object.hasOwn(stmt.value.args, 0) && stmt.value.args[0]?.type === 'Ident') {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const { name, args } = stmt.value
