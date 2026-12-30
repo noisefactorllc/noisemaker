@@ -44,6 +44,26 @@ render(o0)`)
     assert.ok(text.includes('mesh("box", pos: [amount, 0, 0])'), `expected single-line mesh reference, got:\n${text}`)
 })
 
+test('folded scene let arguments retain operator comments on the bound value', () => {
+    const { text } = roundTrip(`search synth
+let offset = [2 + /* horizontal */ 3, sin(1 /* phase */ + 2), smooth(time, tau: 1 / // settle
+10, _id: "slide")]
+scene(mesh("box", pos: offset)).write(o0)
+render(o0)`)
+
+    assert.match(text, /\/\* horizontal \*\/\s+5,/)
+    assert.match(text, /\/\* phase \*\/\s+3\s*\)/)
+    assert.match(text, /\/\/ settle\s+tau: 0\.1,/)
+    assert.match(text, /mesh\("box", pos: offset\)/)
+})
+
+test('folded vector annotations do not enable scene signals in ordinary let arithmetic', () => {
+    assert.throws(() => compile(`search synth
+let offset = [time /* phase */ + 1, 0, 0]
+scene(mesh("box", pos: offset)).write(o0)
+render(o0)`), /Expected number/)
+})
+
 test('scene let preserves positional, keyword, trailing, and nested comments once across bound calls and arrays', () => {
     const stateful = roundTrip(`search synth
 let amount = smooth(

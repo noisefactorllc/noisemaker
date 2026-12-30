@@ -170,7 +170,7 @@ export function parse(tokens, options = {}) {
     const opts = isRecord(options) ? options : {}
     let current = 0
     // A newline before a dot ends a part's let only at its outermost depth.
-    let partLetDepth = null
+    let letContext = null
     // Opt-in strict subchain-argument validation. Default parsing
     // acceptance is unchanged; strict mode rejects unknown keys, duplicate
     // keys, and missing separators with stable diagnostic codes.
@@ -290,10 +290,10 @@ export function parse(tokens, options = {}) {
         const type = token.type
         if (type === 'LPAREN' || type === 'LBRACKET' || type === 'LBRACE') {
             enter(token)
-            if (partLetDepth !== null) partLetDepth++
+            if (letContext) letContext.depth++
         } else if (type === 'RPAREN' || type === 'RBRACKET' || type === 'RBRACE') {
             nesting--
-            if (partLetDepth !== null) partLetDepth--
+            if (letContext) letContext.depth--
         }
         return token
     }
@@ -765,7 +765,7 @@ export function parse(tokens, options = {}) {
     function isPartLetTailDot(index) {
         // Member lookahead crosses only dots and names, so the depth is
         // also valid for a dot ahead of the cursor.
-        if (partLetDepth !== 0 || tokens[index]?.type !== 'DOT') return false
+        if (!letContext?.inPartBody || letContext.depth !== 0 || tokens[index]?.type !== 'DOT') return false
         let previous = index - 1
         while (tokens[previous]?.type === 'COMMENT') previous--
         const line = tokens[index].position?.line ?? tokens[index].line
@@ -1214,13 +1214,13 @@ export function parse(tokens, options = {}) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
             }
-            const previousDepth = partLetDepth
-            partLetDepth = inPartBody ? 0 : null
+            const previousLet = letContext
+            letContext = { inPartBody, depth: 0 }
             let expr
             try {
                 expr = parseAdditive()
             } finally {
-                partLetDepth = previousDepth
+                letContext = previousLet
             }
             return {type: 'VarAssign', name, expr}
         }
@@ -2035,7 +2035,8 @@ export function parse(tokens, options = {}) {
     }
 
     function parseArg(comments) {
-        const expr = parseAdditive(sceneExprDepth > 0 ? comments : undefined)
+        // Let arguments retain annotations without enabling scene-only signal arithmetic.
+        const expr = parseAdditive(sceneExprDepth > 0 || letContext ? comments : undefined)
         const nextTok = sceneExprDepth > 0 ? afterComments(current) : null
         if (nextTok?.type === 'EQUAL') {
             const target = expr?.type === 'Member'
