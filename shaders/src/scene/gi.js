@@ -23,6 +23,8 @@ const MAX_ARRAY_LENGTH = 0xffffffff
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
 
 function includesOwn(list, target) {
     for (let i = 0, len = list.length; i < len; i++) {
@@ -92,10 +94,10 @@ function snapshotNodes(ir) {
 function scopeReader() {
     const fields = new WeakMap()
     return (node, key) => {
-        let snapshot = fields.get(node)
+        let snapshot = WEAK_MAP_GET.call(fields, node)
         if (!snapshot) {
             snapshot = Object.create(null)
-            fields.set(node, snapshot)
+            WEAK_MAP_SET.call(fields, node, snapshot)
         }
         if (!Object.hasOwn(snapshot, key)) snapshot[key] = ownOption(node, key)
         return snapshot[key]
