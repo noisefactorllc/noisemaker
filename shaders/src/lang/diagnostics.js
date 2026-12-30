@@ -77,12 +77,13 @@ export function copySourceLocation(from, to) {
 export function diagnosticLocation(loc) {
   if (!loc || typeof loc !== 'object' || Array.isArray(loc)) return loc
   const saved = sourceLocations.get(loc)
+  if (!saved) return loc
   // An editor can change the existing location object in place.
-  const ownColumn = Object.hasOwn(loc, 'column') ? loc.column : undefined
+  if (Object.hasOwn(loc, 'column') && loc.column != null) return loc
   const ownLine = Object.hasOwn(loc, 'line') ? loc.line : undefined
+  if (saved.line !== ownLine) return loc
   const ownCol = Object.hasOwn(loc, 'col') ? loc.col : undefined
-  if (!saved || ownColumn != null || saved.line !== ownLine || saved.col !== ownCol) return loc
-  return saved.source
+  return saved.col === ownCol ? saved.source : loc
 }
 
 export default diagnostics

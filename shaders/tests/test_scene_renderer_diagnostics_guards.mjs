@@ -149,6 +149,37 @@ test('SceneRenderer rejects Array sceneTree and guards sparse fog.color, lights,
     assert.deepEqual(Array.from(sparseDirState.pass.uniforms['u_lights[0].direction']), [0, -1, 0])
 })
 
+test('diagnosticLocation leaves caller coordinates untouched when no source mapping applies', () => {
+    const loc = {
+        get line() { throw new Error('unexpected line read') },
+        get col() { throw new Error('unexpected col read') },
+        get column() { throw new Error('unexpected column read') },
+    }
+    assert.equal(diagnosticLocation(loc), loc)
+})
+
+test('diagnosticLocation stops reading legacy coordinates when an editor overrides the position', () => {
+    const loc = { line: 1, col: 2 }
+    rememberSourceLocation(loc, { line: 5, column: 7 })
+    let reads = 0
+    Object.defineProperty(loc, 'col', {
+        get() {
+            reads++
+            return 2
+        },
+    })
+    loc.column = 8
+    assert.equal(diagnosticLocation(loc), loc)
+    assert.equal(reads, 0)
+    delete loc.column
+    loc.line = 3
+    assert.equal(diagnosticLocation(loc), loc)
+    assert.equal(reads, 0)
+    loc.line = 1
+    assert.deepEqual(diagnosticLocation(loc), { line: 5, col: 7 })
+    assert.equal(reads, 1)
+})
+
 test('diagnostics rejects Array targets in copySourceLocation and ignores inherited column in diagnosticLocation', () => {
     const loc = Object.assign(Object.create({ column: 99 }), { line: 1, col: 2 })
     rememberSourceLocation(loc, { line: 5, column: 7 })
