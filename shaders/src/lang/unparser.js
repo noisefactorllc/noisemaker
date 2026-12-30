@@ -2087,9 +2087,12 @@ function inlineReturnArguments(node, visibleLets, allowMath, localLets = null, c
                 ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
         } else if (allowMath && allowMath !== 'alias' && !ref && ownProp(component, 'type') === 'Call'
             && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, componentSignals && componentSignals !== 'alias' && 'alias') })
+            const aliases = componentSignals && componentSignals !== 'alias' && 'alias'
+            const inputs = inlineReturnArguments(component, null, aliases, null, componentSignals === 'component' && 'positional')
+            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inputs })
         } else if (allowMath === 'component' || allowMath === 'alias') {
-            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets, componentSignals === 'positional' || componentSignals === 'alias'))
+            const dependent = componentSignals === 'positional' || componentSignals === 'alias' || componentSignals === 'component'
+            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets, dependent))
         } else {
             appendOwnArrayItem(args, null)
         }
@@ -2162,7 +2165,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
-            const args = inlineReturnArguments(node, visibleLets, 'component', localLets, 'positional')
+            const component = isReturnVectorCall(node, count) || isReturnColorCall(node, count)
+            const args = inlineReturnArguments(node, visibleLets, 'component', localLets, component ? 'component' : 'positional')
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2246,11 +2250,11 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             || (resArgs[0]?.type === 'Call'
                                 && isNumericReturnSignal(resArgs[0], safeArrayLength(ownProp(resArgs[0], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)))
                         const componentSignal = isReturnVectorCall(node, nodeArgs.length) || isReturnColorCall(node, nodeArgs.length)
-                            || isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY)
-                        const operandSignal = mapInput || (ownProp(node, 'name') === 'colorMix' && j === 2)
+                        const numericSignal = isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY)
+                        const operandSignal = componentSignal || mapInput || (ownProp(node, 'name') === 'colorMix' && j === 2)
                         const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false,
                             mixColor ? 'mixColor' : mapNestedRange ? 'mapRange'
-                                : (componentSignal || operandSignal) && 'signalAlias', operandSignal)
+                                : (numericSignal || operandSignal) && 'signalAlias', operandSignal)
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
                         if (nested !== arg) {
                             nodeArgs[j] = { ...nested, commentsBefore: commentsBefore(arg) }
@@ -2591,7 +2595,9 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 : isNestedReturnSignal(call, count, arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
             if (innerAllowed && (!prior || Array.isArray(priorVal))) {
                 const aliases = (mapInputMath && i === 0) || (allowNestedMath === true && nestedMath) || allowNestedMath === 'mapRange' || allowNestedMath === 'mixColor'
-                appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, aliases && 'signalAlias', mapInputMath && i === 0))
+                const componentSignal = allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))
+                appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false,
+                    aliases && 'signalAlias', componentSignal || (mapInputMath && i === 0)))
                 continue
             }
         }
