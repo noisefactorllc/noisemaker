@@ -19,7 +19,7 @@ function ownProp(obj, key) {
 
 function snapshotFinitePosition(position) {
     if (!Array.isArray(position) || position.length !== 3) return null
-    const snapped = new Array(3)
+    const snapped = [0, 0, 0]
     for (let i = 0; i < 3; i++) {
         if (!Object.hasOwn(position, i)) return null
         const value = position[i]

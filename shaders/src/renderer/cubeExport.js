@@ -132,7 +132,9 @@ export function crossLayout(faces) {
         `crossLayout face ${f} data is too short (${inspected.byteLength} < ${expectedBytes} bytes)`
       )
     }
-    faceData[f] = faceBytes
+    Object.defineProperty(faceData, f, {
+      value: faceBytes, enumerable: true, writable: true, configurable: true
+    })
   }
   const W = size * 4, H = size * 3
   const data = new Uint8Array(W * H * 4)

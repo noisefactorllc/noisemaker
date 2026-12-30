@@ -82,8 +82,16 @@ function matrixSet() {
     return { projection: mat4.create(), viewProjection: mat4.create(), inverseViewProjection: mat4.create() }
 }
 
+function defineOwnSlot(out, index, value) {
+    Object.defineProperty(out, index, { value, enumerable: true, writable: true, configurable: true })
+}
+
 function copyInto(out, values, length) {
-    for (let i = 0; i < length; i++) out[i] = values[i]
+    const array = Array.isArray(out)
+    for (let i = 0; i < length; i++) {
+        if (array && !Object.hasOwn(out, i)) defineOwnSlot(out, i, values[i])
+        else out[i] = values[i]
+    }
     return out
 }
 
@@ -99,7 +107,7 @@ function snapshotFiniteVector(value, length, float32 = false) {
         if (typeof component !== 'number' || !Number.isFinite(component) || (float32 && !Number.isFinite(Math.fround(component)))) {
             return null
         }
-        out[i] = component
+        defineOwnSlot(out, i, component)
     }
     return out
 }
@@ -487,7 +495,7 @@ export class ViewContext {
         const ensureArray = (key, length) => {
             const existing = Object.hasOwn(globals, key) ? globals[key] : undefined
             if (Array.isArray(existing)) return existing
-            const next = new Array(length).fill(0)
+            const next = new Array(length)
             globals[key] = next
             return next
         }
