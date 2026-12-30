@@ -485,6 +485,31 @@ render(o0)`)
 
 for (const [form, arg] of [['named', 'amount: signal'], ['positional', 'signal']]) {
     const filter = `.diagFilter(/* signal */ ${arg})`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} recovers a detached ${form} audio alias when re-enabled`, () => {
+            const compiled = program(`search synth
+let signal = audio(band: mid, channel: 2)
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const live = unparse(compiled)
+            const saved = unparse({ ...compiled, vars: [] }, { 3: { amount: 0.75 } })
+            const reopened = program(saved)
+            assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+            assert.deepEqual(values(saved), [])
+            assert.equal(unparse(reopened), saved)
+            assert.equal(saved.split('/* signal */').length, 2)
+            const controls = text => values(text.replace('maybe(0)', 'maybe(1)'))
+                .map(({ amount }) => [amount.type, amount.band, amount.channel])
+            assert.deepEqual(controls(saved), [['Audio', 1, 2]])
+            assert.deepEqual(controls(live.replace('channel: 2', 'channel: 4')), [['Audio', 1, 4]])
+            assert.equal(unparse(compiled), live)
+        })
+    }
+
     const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
     for (const [kind, body] of [
         ['part', part],

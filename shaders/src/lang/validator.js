@@ -4654,6 +4654,7 @@ export function validate(ast, options = {}) {
                         }
                         if (ownProp(value, 'type') === 'Audio') {
                             const ast = ownProp(value, '_ast')
+                            if (node?.type === 'Ident' && ownProp(ast, '_varRef') === node.name) return true
                             return someOwnArray(AUTOMATION_FIELDS.Audio, field =>
                                 field !== 'name' && field !== 'id' && typeof ownProp(ownProp(ast, field), '_varRef') === 'string')
                         }
