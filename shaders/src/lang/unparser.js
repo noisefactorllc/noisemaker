@@ -2061,6 +2061,23 @@ function callHasLetAstExpression(call, snapped) {
     return false
 }
 
+function resolvedReturnArray(resolved, visibleLets) {
+    if (ownProp(resolved, 'type') !== 'ArrayLiteral') return null
+    const raw = ownProp(resolved, 'elements')
+    if (!Array.isArray(raw)) return null
+    const entries = ownArrayEntries(raw)
+    const elements = []
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]
+        const value = ownProp(entry, 'value')
+        if (ownProp(entry, 'type') !== 'Number' || !Number.isFinite(value)) return null
+        const ref = ownProp(entry, '_varRef')
+        appendOwnArrayItem(elements, typeof ref === 'string' && safeSetHas(visibleLets, ref)
+            ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
+    }
+    return { type: 'ArrayLiteral', elements }
+}
+
 function resolvedReturnVector(resolved) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
@@ -3050,21 +3067,11 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
             return
         }
-        if (type === 'ArrayLiteral') {
-            const rawElements = ownProp(resolved, 'elements')
-            if (Array.isArray(rawElements)) {
-                const entries = ownArrayEntries(rawElements)
-                if (arrayEvery(entries, el => ownProp(el, 'type') === 'Number' && Number.isFinite(ownProp(el, 'value')))) {
-                    const elements = []
-                    for (let i = 0; i < entries.length; i++) {
-                        appendOwnArrayItem(elements, { type: 'Number', value: ownProp(entries[i], 'value') })
-                    }
-                    const arrayValue = { type: 'ArrayLiteral', elements }
-                    const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(arrayValue))
-                    MAP_SET.call(editsByCall, source, { returnValue: common ? arrayValue : undefined })
-                    return
-                }
-            }
+        const arrayValue = resolvedReturnArray(resolved)
+        if (arrayValue) {
+            const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(arrayValue))
+            MAP_SET.call(editsByCall, source, { returnValue: common ? arrayValue : undefined })
+            return
         }
         if (scalar) {
             const value = ownProp(resolved, 'value')
@@ -3452,6 +3459,8 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         if (detachedRef && (isResolvedScalar || resolvedType === 'Color')) {
             value = { type: resolvedType, value: ownProp(resolved, 'value') }
             text = `return ${formatLetBinding(value, options)}`
+        } else if (detachedRef && resolvedType === 'ArrayLiteral') {
+            text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
             const formatted = resolvedType === 'Audio'
                 ? formatAudioAst(resolved, options, true)
