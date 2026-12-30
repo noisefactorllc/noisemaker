@@ -341,6 +341,16 @@ render(o0)`)
     }
 })
 
+test('an undeclared vector component keeps its diagnostic on save', () => {
+    const compiled = compile(`search synth
+scene(mesh("box")).write(o1)
+part layer { read(o1).diagVec(v2: vec2(x, 0.5)).write(o0) }
+use(layer)
+render(o0)`)
+    assert.deepEqual(compiled.diagnostics.map(d => [d.code, d.identifier]), [['S002', 'x']])
+    assert.deepEqual(compile(unparse(compiled)).diagnostics, compiled.diagnostics)
+})
+
 test('a structured vec4 edit survives even within the same hex color', () => {
     const declarations = vectorLets.replace('vec4(1, 2, 3, 4)', 'vec4(0.1229, 0.45, 0.7, 0.8)')
     const compiled = program(`${declarations}

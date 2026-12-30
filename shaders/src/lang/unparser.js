@@ -2750,19 +2750,21 @@ function filterArgumentFallbacks(entries, source, options) {
         const value = ownProp(step.args, key)
         const bound = ownProp(step.sourceArgValues, key) !== undefined
         const control = ownProp(value, 'type')
-        const vectorArg = step.from != null && Array.isArray(value) && value.length >= 2 && value.length <= 4
-        if (!bound && !vectorArg && control !== 'Oscillator' && control !== 'Audio' && control !== 'Midi') continue
+        if (!bound && control !== 'Oscillator' && control !== 'Audio' && control !== 'Midi') continue
         const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
-        if (vectorArg && arg?.type === 'Call' && arg.name === `vec${value.length}` && !arg._varRef && !key.startsWith('_')) {
+        if (bound && step.from != null && Array.isArray(value) && arg?.type === 'Call'
+            && arg.name === `vec${value.length}` && !arg._varRef && !key.startsWith('_')) {
             const parts = denseArray(arg.args)
-            if (parts.length !== value.length || !arraySome(opArgs, spec => spec?.name === key && spec.type === arg.name)) continue
+            if (parts.length !== value.length) continue
+            const original = ownProp(step.sourceArgValues, key)
+            if (!arrayEvery(entries, e => ownProp(e.step.sourceArgValues, key) === original
+                && argValueKey(ownProp(e.step.args, key)) === original)) continue
             let components
             for (let j = 0; j < parts.length; j++) {
                 const ref = parts[j]
                 if (ref?.type !== 'Ident') continue
                 const resolved = ownArrayItem(value, j)
-                if (!Number.isFinite(resolved) || !arrayEvery(entries, entry => entry.stepIndex !== null
-                    && ownArrayItem(ownProp(entry.step.args, key), j) === resolved)) continue
+                if (!Number.isFinite(resolved)) continue
                 components ??= new Map()
                 MAP_SET.call(components, ref, formatNumber(resolved))
             }

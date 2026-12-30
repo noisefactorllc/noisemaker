@@ -3675,6 +3675,7 @@ export function validate(ast, options = {}) {
                 const specArgs = spec.args || []
                 markChoices(call)
                 const bindings = bindArguments(call, specArgs, kw)
+                let vectorBindings
                 for (const binding of ownArrayItems(bindings)) {
                     const def = binding.def
                     // A splatted colour supplies this slot.
@@ -3684,6 +3685,13 @@ export function validate(ast, options = {}) {
                     }
                     let node = substitute(binding.node)
                     const argKey = def.name
+                    // A zero substituted after a diagnostic is not a captured component.
+                    if (!skippingMaybe && current != null && binding.node?.type === 'Call' && binding.node.name === def.type
+                        && (def.type === 'vec2' || def.type === 'vec3' || def.type === 'vec4')
+                        && someOwnArray(binding.node.args, part => part?.type === 'Ident')) {
+                        const resolved = storedSavedArgValue(def.type, node)
+                        if (resolved) defineOwnProp(vectorBindings ??= {}, argKey, argValueKey(resolved))
+                    }
                     if (authoredInputs && binding.node !== undefined &&
                         (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
                         appendOwnArrayItem(authoredInputs, def.name)
@@ -4556,7 +4564,7 @@ export function validate(ast, options = {}) {
                 }
                 if (original) {
                     Object.defineProperty(step, 'sourceCall', { __proto__: null, value: original })
-                    const sourceArgValues = {}
+                    const sourceArgValues = vectorBindings ?? {}
                     for (const { 0: key, 1: value } of ownArrayItems(Object.entries(original.kwargs || {}))) {
                         if (value?.type === 'Ident' && Object.hasOwn(args, key)) {
                             defineOwnProp(sourceArgValues, key, argValueKey(args[key]))
