@@ -186,3 +186,31 @@ render(o0)`)
         assert.deepEqual(compileScene(edited).nodes[0].meshParams.size, [4, 4, 4])
     })
 }
+
+for (const [scope, open, close] of [
+    ['part', 'part layer {', '}\nuse(layer)'],
+    ['maybe', 'maybe(1) {', '}']
+]) {
+    test(`structured ${scope} keeps mesh dimensions when size lets are detached`, () => {
+        const original = validated(`search synth
+let n = 2
+let h = 3
+${open}
+scene(mesh("box", size: [n, /* height */ h, n])).write(o0)
+${close}
+render(o0)`)
+        const live = unparse(original)
+        for (const missing of ['n', 'h', 'both']) {
+            const vars = original.vars.filter(v => missing !== 'both' && v.name !== missing)
+            const text = unparse({ ...original, vars })
+            const reopened = validated(text)
+            assert.deepEqual(compileScene(reopened), compileScene(original))
+            assert.equal(text.split('/* height */').length, 2)
+            assert.equal(unparse(reopened), text)
+            const edited = validated(text.replace('let n = 2', 'let n = 4').replace('let h = 3', 'let h = 5'))
+            const width = missing === 'h' ? 4 : 2
+            assert.deepEqual(compileScene(edited).nodes[0].meshParams.size, [width, missing === 'n' ? 5 : 3, width])
+        }
+        assert.equal(unparse(original), live)
+    })
+}

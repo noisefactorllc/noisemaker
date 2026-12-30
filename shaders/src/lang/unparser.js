@@ -512,6 +512,15 @@ function sceneChildren(node, snapped = new WeakMap()) {
     }
 }
 
+// Keep the written scene intact unless a resolved binding has lost its declaration.
+function hasDetachedSceneLet(node, visible, snapped, seen = new Set()) {
+    if (!isRecord(node) || SET_HAS.call(seen, node)) return false
+    SET_ADD.call(seen, node)
+    const name = ownProp(node, '_varRef')
+    if (typeof name === 'string') return !safeSetHas(visible, name)
+    return arraySome(sceneChildren(node, snapped), child => hasDetachedSceneLet(child, visible, snapped, seen))
+}
+
 /**
  * Whether a comment is written anywhere inside a node: before one of its
  * entries, after its last entry, or before a link of a chain within it.
@@ -2389,8 +2398,12 @@ function formatSourceStatement(node, options = {}, indent = '') {
     const element = (el, lineIndent) => {
         const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), el)
         if (ownProp(edit, 'surfaceNode')) el = edit.surfaceNode
-        if (ownProp(edit, 'sceneAst') && !safeSetHas(ownProp(options, 'visibleLets'), el.name)) {
-            el = edit.sceneAst
+        if (ownProp(edit, 'sceneAst')) {
+            const visible = ownProp(options, 'visibleLets')
+            const snapped = new WeakMap()
+            if (el.name === 'scene' ? hasDetachedSceneLet(edit.sceneAst, visible, snapped) : !safeSetHas(visible, el.name)) {
+                return formatSceneAst(edit.sceneAst, lineIndent, ownProp(options, 'searchNamespaces'), new Set(), snapped, visible)
+            }
         }
         if (el.type === 'Use') {
             const snapped = new WeakMap()
