@@ -3356,8 +3356,8 @@ export class SceneRenderer {
     this._lightingPrograms.set(count, { id, program: compiled })
     this._lightingProgram = id
     this._lastLightCount = count
-    let evictBudget = this._lightingPrograms.size
-    while (this._lightingPrograms.size > MAX_DIRECT_LIGHTING_PROGRAMS && evictBudget-- > 0) {
+    let evictBudget = MAP_SIZE.call(this._lightingPrograms)
+    while (MAP_SIZE.call(this._lightingPrograms) > MAX_DIRECT_LIGHTING_PROGRAMS && evictBudget-- > 0) {
       const oldestCount = this._lightingPrograms.keys().next().value
       const oldest = this._lightingPrograms.get(oldestCount)
       this._lightingPrograms.delete(oldestCount)

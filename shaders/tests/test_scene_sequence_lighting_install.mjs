@@ -67,3 +67,31 @@ test('a failed or discarded sequence preserves the current lighting cache until 
     assert.equal(lightingCount(plan(renderer, [1, 3, 4, 5, 6, 7, 8, 9])), 0)
     assert.equal(lightingCount(plan(renderer, [2])), 1)
 })
+
+for (const size of [0, 99]) {
+    test(`direct lighting evicts only the least recently used count when Map.size reports ${size}`, () => {
+        const programs = new Map()
+        const released = []
+        const renderer = new SceneRenderer({ programs, releaseProgram: program => released.push(program) })
+        const register = count => {
+            const id = `light-${count}`
+            programs.set(id, { count })
+            renderer._registerLightingProgram(count, id)
+        }
+        for (let count = 1; count <= 8; count++) register(count)
+        renderer._touchLightingProgram(1)
+        const oldest = programs.get('light-2')
+        const original = Object.getOwnPropertyDescriptor(Map.prototype, 'size')
+        try {
+            Object.defineProperty(Map.prototype, 'size', { ...original, get: () => size })
+            register(9)
+        } finally {
+            Object.defineProperty(Map.prototype, 'size', original)
+        }
+        assert.deepEqual([...renderer._lightingPrograms.keys()], [3, 4, 5, 6, 7, 8, 1, 9])
+        assert.equal(released.length, 1)
+        assert.equal(released[0], oldest)
+        assert.equal(programs.has('light-2'), false)
+        assert.equal(programs.size, 8)
+    })
+}
