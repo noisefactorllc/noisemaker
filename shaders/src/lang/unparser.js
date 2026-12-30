@@ -2091,6 +2091,10 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
             properties[key] = visibleLets === null ? { ...vector, _varRef: ownProp(node, '_varRef') } : vector
             continue
         }
+        if (direct && isAutomationNodeType(type)) {
+            properties[key] = node
+            continue
+        }
         const rawValue = ownProp(node, 'value')
         const color = direct && type === 'Color' && returnColorComponents(rawValue)
         const value = color || rawValue
@@ -2105,19 +2109,36 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets) {
+function returnObjectExpression(expression, resolved, visibleLets, options) {
     const normalized = resolvedReturnObject(resolved, visibleLets, true)
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
+    const sceneFormat = hasSceneComments(expression)
     let changed = false
     for (let i = 0; i < entries.length; i++) {
         const [key, node] = entries[i]
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
-        const scalar = ownProp(normalized.properties, key)
-        if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && scalar) {
-            properties[key] = { ...scalar, commentsBefore: commentsBefore(node) }
-            changed = true
+        const propValue = ownProp(normalized.properties, key)
+        if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && propValue) {
+            if (isAutomationNodeType(ownProp(propValue, 'type'))) {
+                if (sceneFormat) {
+                    const stripped = { ...propValue, _varRef: undefined, commentsBefore: commentsBefore(node) }
+                    properties[key] = directAutomationReturnExpression(stripped, propValue, visibleLets, false, options, true)
+                    changed = true
+                } else {
+                    const text = formatResolvedAutomation(propValue, options)
+                    if (typeof text === 'string') {
+                        properties[key] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(node) }
+                        changed = true
+                    } else {
+                        properties[key] = node
+                    }
+                }
+            } else {
+                properties[key] = { ...propValue, commentsBefore: commentsBefore(node) }
+                changed = true
+            }
         } else {
             properties[key] = node
         }
@@ -3027,7 +3048,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 return `${comments}${indent}return ${formatLetBinding(fallback, options, indent, expr)}`
             }
             const nextValue = edit?.returnObject
-                ? returnObjectExpression(node.value, edit.returnObject, ownProp(options, 'visibleLets'))
+                ? returnObjectExpression(node.value, edit.returnObject, ownProp(options, 'visibleLets'), options)
                 : returnExpression(node, options)
             const renderedValue = nextValue === node.value ? structuredAutomationReturnExpression(node, options) : nextValue
             return `${comments}${indent}return ${formatLetBinding(renderedValue, options, indent, expr)}`
@@ -3491,11 +3512,15 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             const prior = MAP_GET.call(editsByCall, source)
             if (object && prior) {
                 // A shared part may agree on only some of its returned properties.
+                const propertyKey = prop => {
+                    const propType = ownProp(prop, 'type')
+                    return isAutomationNodeType(propType) ? automationReturnKey(prop, propType) : argValueKey(prop)
+                }
                 const keys = Object.keys(object.properties)
                 for (let i = 0; i < keys.length; i++) {
                     const key = keys[i]
                     const previous = ownProp(prior.returnObject?.properties, key)
-                    if (!previous || argValueKey(previous) !== argValueKey(object.properties[key])) delete object.properties[key]
+                    if (!previous || propertyKey(previous) !== propertyKey(object.properties[key])) delete object.properties[key]
                 }
             }
             MAP_SET.call(editsByCall, source, { returnObject: object })
@@ -3866,7 +3891,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         } else if (detachedRef && resolvedType === 'Object') {
             text = `return ${formatLetBinding(resolvedReturnObject(resolved, visibleLets) ?? value, options)}`
         } else if (resolvedType === 'Object' && value?.type === 'Object' && !ref && isNativeSet(visibleLets)) {
-            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets), options)}`
+            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets, options), options)}`
         } else if (detachedRef && resolvedType === 'ArrayLiteral') {
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
