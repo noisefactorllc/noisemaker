@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isReturnColorCall } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isReturnColorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2204,10 +2204,11 @@ function numericReturnValue(arg, component, fromPlan) {
         && ownProp(component, 'type') === 'Number' && Number.isFinite(value) ? value : undefined
 }
 
-function numericReturnComponents(call, resolved, count, prior) {
+function numericReturnComponents(call, resolved, count, prior, allowKwargs = false) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
-        && !ownProp(resolved, 'kwargs') && safeArrayLength(args) === count
+        && (allowKwargs ? isRecord(ownProp(resolved, 'kwargs')) : !ownProp(resolved, 'kwargs'))
+        && safeArrayLength(args) === count
     const components = []
     // Only detach an identifier whose value agrees across part uses.
     for (let i = 0; i < count; i++) {
@@ -2218,7 +2219,7 @@ function numericReturnComponents(call, resolved, count, prior) {
         if (sameCall && value !== undefined) {
             const matches = !prior || Object.is(priorVal, value)
             appendOwnArrayItem(components, matches ? value : undefined)
-        } else if (sameCall) {
+        } else if (sameCall && !allowKwargs) {
             const componentType = ownProp(component, 'type')
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
             if (typeof ref === 'string' && ownProp(component, '_varRef') === ref && isAutomationNodeType(componentType)) {
@@ -2239,7 +2240,8 @@ function numericReturnKeywords(call, resolved, prior) {
     if (!isRecord(call.kwargs)) return null
     const count = safeArrayLength(call.args)
     const mix = call.name === 'colorMix' && count >= 0 && count <= 2
-    if (!mix && !(call.name === 'hsl' && count === 0)) return null
+    const mixedHsl = isMixedReturnHslCall(call, count, SIGNAL_PARAMETERS.hsl)
+    if (!mix && !(call.name === 'hsl' && count === 0) && !mixedHsl) return null
     const values = Object.create(null)
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'name') !== call.name
         || safeArrayLength(ownProp(resolved, 'args')) !== count) return values
@@ -2248,6 +2250,7 @@ function numericReturnKeywords(call, resolved, prior) {
     for (let i = 0; i < fields.length; i++) {
         const key = fields[i]
         if (mix && key !== 'amount') continue
+        if (mixedHsl && i < count) continue
         const value = numericReturnValue(ownProp(call.kwargs, key), ownProp(kwargs, key), call === resolved)
         if (value !== undefined && (!prior || Object.is(ownProp(prior, key), value))) values[key] = value
     }
@@ -2338,12 +2341,15 @@ function returnExpression(source, options, resolved) {
     let keywords = edit?.returnKeywords
     let colorMixOperands = edit?.returnColorMixOperands
     if (resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
+        const count = safeArrayLength(expression.args)
         if (!components) {
-            const count = safeArrayLength(expression.args)
             if (isReturnVectorCall(expression, count) || isReturnColorCall(expression, count)) {
                 components = numericReturnComponents(expression, resolved, count)
-            } else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
+            } else if (isMixedReturnHslCall(expression, count, SIGNAL_PARAMETERS.hsl)) {
+                components = numericReturnComponents(expression, resolved, count, undefined, true)
+            }
         }
+        if (!keywords) keywords = numericReturnKeywords(expression, resolved)
         if (!colorMixOperands) colorMixOperands = colorMixReturnOperands(expression, resolved)
     }
     const visible = ownProp(options, 'visibleLets')
@@ -2359,7 +2365,8 @@ function returnExpression(source, options, resolved) {
             kwargs[key] = { type: 'Number', value: keywords[key], commentsBefore: commentsBefore(arg) }
         }
         if (kwargs !== result.kwargs) result = { ...result, kwargs, commentsAtEnd: commentsAtEnd(result) }
-    } else if (components) {
+    }
+    if (components) {
         const args = denseArray(result.args)
         if (args.length === components.length) {
             const sceneFormat = hasSceneComments(result)
@@ -3653,13 +3660,18 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (returnColorMixOperands || returnKeywords) MAP_SET.call(editsByCall, source, next)
             return
         }
+        const count = safeArrayLength(call.args)
         if (call.kwargs) {
-            const prior = MAP_GET.call(editsByCall, source)?.returnKeywords
-            const returnKeywords = numericReturnKeywords(call, ownProp(plan, 'value'), prior)
-            if (returnKeywords) MAP_SET.call(editsByCall, source, { returnKeywords })
+            const existing = MAP_GET.call(editsByCall, source)
+            const returnKeywords = numericReturnKeywords(call, ownProp(plan, 'value'), existing?.returnKeywords)
+            const returnComponents = isMixedReturnHslCall(call, count, SIGNAL_PARAMETERS.hsl)
+                ? numericReturnComponents(call, ownProp(plan, 'value'), count, existing?.returnComponents, true) : null
+            const next = { ...existing }
+            if (returnKeywords) next.returnKeywords = returnKeywords
+            if (returnComponents) next.returnComponents = returnComponents
+            if (returnKeywords || returnComponents) MAP_SET.call(editsByCall, source, next)
             return
         }
-        const count = safeArrayLength(call.args)
         if (!isReturnVectorCall(call, count) && !isReturnColorCall(call, count)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
         const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)

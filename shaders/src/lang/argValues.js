@@ -317,3 +317,25 @@ export function isReturnColorCall(call, count) {
     return !call.kwargs && ((count === 3 && (call.name === 'rgb' || call.name === 'hsl'))
         || (count === 4 && call.name === 'rgba'))
 }
+
+export function isMixedReturnHslCall(call, count, fields) {
+    if (call?.type !== 'Call' || call.name !== 'hsl'
+        || !call.kwargs || typeof call.kwargs !== 'object' || Array.isArray(call.kwargs) || ArrayBuffer.isView(call.kwargs)) {
+        return false
+    }
+    if (count < 1 || count >= fields.length) return false
+    const keys = Object.keys(call.kwargs)
+    if (!keys.length) return false
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        let index = -1
+        for (let j = 0; j < fields.length; j++) {
+            if (fields[j] === key) {
+                index = j
+                break
+            }
+        }
+        if (index < count) return false
+    }
+    return true
+}

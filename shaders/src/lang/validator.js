@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isReturnColorCall } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isReturnColorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4875,9 +4875,12 @@ export function validate(ast, options = {}) {
                 && ownProp(stmt.value.kwargs, 'amount')?.type === 'Ident'
                 && safeArrayLength(stmt.value.args) <= 2) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
-            } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'hsl'
-                && safeArrayLength(stmt.value.args) === 0 && stmt.value.kwargs
-                && someOwnArray(SIGNAL_PARAMETERS.hsl, key => ownProp(stmt.value.kwargs, key)?.type === 'Ident')) {
+            } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'hsl' && stmt.value.kwargs
+                && ((safeArrayLength(stmt.value.args) === 0
+                    && someOwnArray(SIGNAL_PARAMETERS.hsl, key => ownProp(stmt.value.kwargs, key)?.type === 'Ident'))
+                    || (isMixedReturnHslCall(stmt.value, safeArrayLength(stmt.value.args), SIGNAL_PARAMETERS.hsl)
+                        && (someOwnArray(stmt.value.args, arg => arg?.type === 'Ident')
+                            || someOwnArray(SIGNAL_PARAMETERS.hsl, key => ownProp(stmt.value.kwargs, key)?.type === 'Ident'))))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
                 && ((Array.isArray(stmt.value.args)
