@@ -13,6 +13,19 @@ import {
   composeWorldMatrix, determinant3x3, surfaceBindingKey, validateInstanceTransform, validateSceneInstancingBudget
 } from '../rendering/mesh-instancing.js'
 
+const MAP_CLEAR = Map.prototype.clear
+const MAP_ENTRIES = Map.prototype.entries
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_KEYS = Map.prototype.keys
+const MAP_SET = Map.prototype.set
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+const SET_DELETE = Set.prototype.delete
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const SET_VALUES = Set.prototype.values
+
 export const REPLICATE_VECTORS = Object.freeze(['origin', 'translation', 'rotation', 'orientation', 'scale'])
 export const REPLICATE_MODES = Object.freeze(['lerp', 'step'])
 
@@ -198,8 +211,8 @@ function collectLeaves(ir, nodes, materials = null) {
   const irNodes = mapOwn(sourceNodes, null, 0, nodeCount)
   const liveNodes = new Map()
   const liveAt = index => {
-    if (!liveNodes.has(index)) liveNodes.set(index, Object.hasOwn(nodes, index) ? nodes[index] : undefined)
-    return liveNodes.get(index)
+    if (!MAP_HAS.call(liveNodes, index)) MAP_SET.call(liveNodes, index, Object.hasOwn(nodes, index) ? nodes[index] : undefined)
+    return MAP_GET.call(liveNodes, index)
   }
   const irMaterials = ownProp(ir, 'materials')
   const activeMaterials = materials ?? irMaterials
@@ -210,13 +223,13 @@ function collectLeaves(ir, nodes, materials = null) {
   const types = mapOwn(irNodes, node => ownProp(node, 'type'))
   const reflections = new Map()
   const reflects = node => {
-    if (!reflections.has(node)) reflections.set(node, Boolean(ownProp(node, 'planarReflection')))
-    return reflections.get(node)
+    if (!MAP_HAS.call(reflections, node)) MAP_SET.call(reflections, node, Boolean(ownProp(node, 'planarReflection')))
+    return MAP_GET.call(reflections, node)
   }
   const empty = new Set()
   for (let index = 0; index < nodeCount; index++) {
     const type = types[index]
-    if (type === 'replicate' || type === 'scatter' || type === 'echo') empty.add(index)
+    if (type === 'replicate' || type === 'scatter' || type === 'echo') SET_ADD.call(empty, index)
   }
   for (let index = 0; index < nodeCount; index++) {
     const desc = irNodes[index]
@@ -227,7 +240,7 @@ function collectLeaves(ir, nodes, materials = null) {
       const part = irNodes[i]
       const partType = types[i]
       if (partType === 'replicate') {
-        empty.delete(i)
+        SET_DELETE.call(empty, i)
         let repeat
         if (nodes) {
           const liveReplication = ownProp(liveAt(i), 'replication')
@@ -237,12 +250,12 @@ function collectLeaves(ir, nodes, materials = null) {
           repeat = liveReplication
         } else {
           // Share authored inputs, but give each leaf its own resolved vectors.
-          if (!repeatSpecs.has(part)) {
+          if (!MAP_HAS.call(repeatSpecs, part)) {
             const spec = { copies: ownProp(part, 'copies'), mode: ownProp(part, 'mode'), curve: ownProp(part, 'curve') }
             for (const field of ownItems(REPLICATE_VECTORS)) spec[field] = ownProp(part, field)
-            repeatSpecs.set(part, spec)
+            MAP_SET.call(repeatSpecs, part, spec)
           }
-          repeat = { ...repeatSpecs.get(part) }
+          repeat = { ...MAP_GET.call(repeatSpecs, part) }
         }
         const copies = ownProp(repeat, 'copies')
         const mode = ownProp(repeat, 'mode')
@@ -262,14 +275,14 @@ function collectLeaves(ir, nodes, materials = null) {
           hasBinder: someOwn(REPLICATE_VECTORS, field => hasBinderSignal(ownProp(repeat, field)))
         })
       } else if (partType === 'echo') {
-        empty.delete(i)
+        SET_DELETE.call(empty, i)
         if (someOwn(chain, p => p.echo)) throw new RangeError('Nested echo() is not supported')
         appendOwnArrayItem(multipliers, ownProp(part, 'copies'))
         appendOwnArrayItem(chain, { echo: part })
       } else if (partType === 'scatter') {
-        empty.delete(i)
-        if (!scatterCounts.has(part)) scatterCounts.set(part, ownProp(part, 'count'))
-        const count = scatterCounts.get(part)
+        SET_DELETE.call(empty, i)
+        if (!MAP_HAS.call(scatterCounts, part)) MAP_SET.call(scatterCounts, part, ownProp(part, 'count'))
+        const count = MAP_GET.call(scatterCounts, part)
         if (!Number.isSafeInteger(count) || count < 1) throw new RangeError('scatter() requires a positive count')
         appendOwnArrayItem(multipliers, count)
         appendOwnArrayItem(chain, { scatter: part, count })
@@ -361,8 +374,8 @@ function collectLeaves(ir, nodes, materials = null) {
       batchKey: JSON.stringify([meshType, geometry, surfaceKey, ownProp(desc, 'deform'), reflects(desc)])
     })
   }
-  if (empty.size) {
-    const first = empty.values().next().value
+  if (SET_SIZE.call(empty)) {
+    const first = SET_VALUES.call(empty).next().value
     throw new Error(`${types[first]}() requires a mesh descendant`)
   }
   return { leaves, hasPlanarReflection: () => someOwn(irNodes, reflects) }
@@ -560,7 +573,7 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
   let written = 0
   let previous
   for (let slot = 0; slot < count; slot++) {
-    signalCache.clear()
+    MAP_CLEAR.call(signalCache)
     context.bound = chainBound
     context.boundScale = chainBoundScale
     // Mixed-radix paths keep the inner index contiguous within a template.
@@ -692,12 +705,12 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
     }
   }
   if (records) records.length = written
-  if (positive) keys.add(batchKey + ':back')
-  if (negative) keys.add(batchKey + ':front')
-  if (keys.size > MAX_INSTANCED_BATCH_KEYS) {
+  if (positive) SET_ADD.call(keys, batchKey + ':back')
+  if (negative) SET_ADD.call(keys, batchKey + ':front')
+  if (SET_SIZE.call(keys) > MAX_INSTANCED_BATCH_KEYS) {
     throw new SceneInstancingError('ERR_SCENE_INSTANCE_BATCH_KEYS',
-      `Scene instanced batch key count ${keys.size} exceeds the maximum of ${MAX_INSTANCED_BATCH_KEYS}`,
-      { field: 'batchKeys', nodeId, actual: keys.size, limit: MAX_INSTANCED_BATCH_KEYS })
+      `Scene instanced batch key count ${SET_SIZE.call(keys)} exceeds the maximum of ${MAX_INSTANCED_BATCH_KEYS}`,
+      { field: 'batchKeys', nodeId, actual: SET_SIZE.call(keys), limit: MAX_INSTANCED_BATCH_KEYS })
   }
 }
 
@@ -710,8 +723,8 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   for (const leaf of ownItems(leaves)) {
     const { meshType, params, geometryKey } = leaf
     if (meshType === 'loaded' && !nodes) continue
-    if (!counts.has(geometryKey)) counts.set(geometryKey, createMeshGeometry(meshType, params).vertexCount)
-    leaf.vertexCount = counts.get(geometryKey)
+    if (!MAP_HAS.call(counts, geometryKey)) MAP_SET.call(counts, geometryKey, createMeshGeometry(meshType, params).vertexCount)
+    leaf.vertexCount = MAP_GET.call(counts, geometryKey)
   }
   const irSettings = ownProp(ir, 'settings')
   const reflected = ownProp(irSettings, 'reflections') !== 0
@@ -741,7 +754,7 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   const sources = new Map()
   const echoes = new Map()
   function sampleEchoes(phase) {
-    for (const { 0: spec, 1: parts } of echoes) {
+    for (const { 0: spec, 1: parts } of MAP_ENTRIES.call(echoes)) {
       const samples = expandEcho({ ...spec.options, copies: spec.copies, phase })
       for (const part of ownItems(parts)) part.samples = samples
     }
@@ -751,23 +764,23 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
       if (part.scatter) {
         const spec = part.scatter
         if (ownProp(spec, 'source') !== undefined) {
-          if (!sources.has(spec)) {
+          if (!MAP_HAS.call(sources, spec)) {
             try {
               sampleScatter(spec, undefined, [])
             } catch (error) {
               error.location = ownProp(spec, 'scatterLoc')
               throw error
             }
-            sources.set(spec, [])
+            MAP_SET.call(sources, spec, [])
           }
-          appendOwnArrayItem(sources.get(spec), part)
+          appendOwnArrayItem(MAP_GET.call(sources, spec), part)
         } else {
-          if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, part.count, scratch.q))
-          part.matrices = placements.get(spec)
+          if (!MAP_HAS.call(placements, spec)) MAP_SET.call(placements, spec, scatterMatrices(spec, part.count, scratch.q))
+          part.matrices = MAP_GET.call(placements, spec)
         }
       } else if (part.echo) {
-        if (!echoes.has(part.echo)) echoes.set(part.echo, [])
-        appendOwnArrayItem(echoes.get(part.echo), part)
+        if (!MAP_HAS.call(echoes, part.echo)) MAP_SET.call(echoes, part.echo, [])
+        appendOwnArrayItem(MAP_GET.call(echoes, part.echo), part)
       } else if (!part.iterate) part.matrix = new Float32Array(16)
     }
   }
@@ -780,23 +793,23 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   // Only publish a complete frame. Reuse the two sets of records alternately
   // so an invalid late copy cannot change the previously published records.
   const buffers = [new Map(), new Map()]
-  for (const { mesh } of ownItems(leaves)) for (const buffer of ownItems(buffers)) buffer.set(mesh, [])
+  for (const { mesh } of ownItems(leaves)) for (const buffer of ownItems(buffers)) MAP_SET.call(buffer, mesh, [])
   let next = 0
   return {
     budget,
-    readFrame: sources.size ? pipeline => bindScatterSources(sources.keys(), pipeline) : null,
+    readFrame: MAP_SIZE.call(sources) ? pipeline => bindScatterSources(MAP_KEYS.call(sources), pipeline) : null,
     expand(phase = 0, frame, preview = false) {
       // A preview reserves the declared count before the producer runs.
       // A live frame with no data draws nothing.
-      for (const { 0: spec, 1: parts } of sources) {
-        const rows = preview ? null : frame?.samples.get(spec) ?? []
+      for (const { 0: spec, 1: parts } of MAP_ENTRIES.call(sources)) {
+        const rows = preview ? null : (frame == null ? [] : MAP_GET.call(frame.samples, spec) ?? [])
         for (const part of ownItems(parts)) part.rows = rows
       }
       const buffer = buffers[next]
-      keys.clear()
+      SET_CLEAR.call(keys)
       sampleEchoes(phase)
-      for (const leaf of ownItems(leaves)) expandLeaf(leaf, scratch, keys, buffer.get(leaf.mesh), phase)
-      for (const { 0: mesh, 1: records } of buffer) mesh.instances = records
+      for (const leaf of ownItems(leaves)) expandLeaf(leaf, scratch, keys, MAP_GET.call(buffer, leaf.mesh), phase)
+      for (const { 0: mesh, 1: records } of MAP_ENTRIES.call(buffer)) mesh.instances = records
       next = 1 - next
       return buffer
     },

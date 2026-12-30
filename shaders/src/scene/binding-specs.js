@@ -11,6 +11,13 @@
 import { mat4 } from './linalg.js'
 import { hasBinderSignal } from './signals.js'
 
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_VALUES = Set.prototype.values
+
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
@@ -79,7 +86,10 @@ export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
     light: Object.freeze(['falloff', 'angle', 'penumbra', 'shadow'])
 })
 
-export const UNSAFE_CHANNEL_KEYS = new Set().add('__proto__').add('constructor').add('prototype')
+export const UNSAFE_CHANNEL_KEYS = new Set()
+SET_ADD.call(UNSAFE_CHANNEL_KEYS, '__proto__')
+SET_ADD.call(UNSAFE_CHANNEL_KEYS, 'constructor')
+SET_ADD.call(UNSAFE_CHANNEL_KEYS, 'prototype')
 
 const MAX_PROTO_DEPTH = 64
 
@@ -102,8 +112,8 @@ function readNonObjectProtoProp(obj, key) {
     if (!obj || typeof obj !== 'object') return undefined
     const seen = new Set()
     let current = obj
-    for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH && !seen.has(current); depth++) {
-        seen.add(current)
+    for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current); depth++) {
+        SET_ADD.call(seen, current)
         if (current !== obj && isObjectPrototype(current)) break
         if (Object.hasOwn(current, key)) return Reflect.get(current, key, obj)
         current = Object.getPrototypeOf(current)
@@ -170,11 +180,13 @@ function assertNonZeroDirection(dir, scope, dirLen, knownIndex = -1, knownValue 
 function isInsideIteratedScope(node) {
     const seen = new Set()
     for (let cur = node; cur && typeof cur === 'object'; cur = readNonObjectProtoProp(cur, 'parent')) {
-        if (seen.has(cur)) throw new RangeError('Scene binding detected a parent cycle')
-        seen.add(cur)
+        if (SET_HAS.call(seen, cur)) throw new RangeError('Scene binding detected a parent cycle')
+        SET_ADD.call(seen, cur)
         if (readNonObjectProtoProp(cur, 'iteration')) return true
     }
-    for (const key of ['_position', '_rotation', '_scale']) {
+    const fields = ['_position', '_rotation', '_scale']
+    for (let field = 0; field < fields.length; field++) {
+        const key = fields[field]
         const arr = readNonObjectProtoProp(node, key)
         if (Array.isArray(arr)) {
             const len = arr.length
@@ -252,7 +264,7 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         const target = ownProp(b, 'target')
         if (!isRecord(target)) continue
         const channel = ownProp(b, 'channel')
-        if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) continue
+        if (typeof channel !== 'string' || !channel || SET_HAS.call(UNSAFE_CHANNEL_KEYS, channel)) continue
         const kind = ownProp(b, 'kind')
         const index = ownProp(b, 'index')
         const field = ownProp(b, 'field')
@@ -266,8 +278,8 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             if (!Number.isInteger(index) || index < 0 || index >= arrLen) continue
             const elem = Object.hasOwn(arr, index) ? arr[index] : undefined
             assertFiniteScalar(elem, scope, `${formatDiagnosticValue(channel)}[${index}]`)
-            if (channel === 'scale' && !checkedParents.has(target)) {
-                checkedParents.add(target)
+            if (channel === 'scale' && !SET_HAS.call(checkedParents, target)) {
+                SET_ADD.call(checkedParents, target)
                 assertNonSingularParent(target, scope)
             }
             continue
@@ -275,15 +287,15 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
 
         if (kind === 'light-vector') {
             if (channel === 'direction') {
-                let snapshot = checkedDirections.get(target)
+                let snapshot = MAP_GET.call(checkedDirections, target)
                 if (snapshot === undefined) {
                     const arr = Object.hasOwn(target, 'direction') ? target.direction : null
                     if (!Array.isArray(arr)) {
-                        checkedDirections.set(target, null)
+                        MAP_SET.call(checkedDirections, target, null)
                         continue
                     }
                     snapshot = { arr, arrLen: arr.length, vals: null, extras: new Map() }
-                    checkedDirections.set(target, snapshot)
+                    MAP_SET.call(checkedDirections, target, snapshot)
                 }
                 if (snapshot === null) continue
                 if (!Number.isInteger(index) || index < 0 || index >= snapshot.arrLen) continue
@@ -291,11 +303,11 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
                 let elem
                 if (snapshot.vals !== null && index < 3) {
                     elem = snapshot.vals[index]
-                } else if (snapshot.extras.has(index)) {
-                    elem = snapshot.extras.get(index)
+                } else if (MAP_HAS.call(snapshot.extras, index)) {
+                    elem = MAP_GET.call(snapshot.extras, index)
                 } else {
                     elem = Object.hasOwn(snapshot.arr, index) ? snapshot.arr[index] : undefined
-                    if (index >= 3) snapshot.extras.set(index, elem)
+                    if (index >= 3) MAP_SET.call(snapshot.extras, index, elem)
                 }
                 assertFiniteScalar(elem, scope, `${fieldLabel}[${index}]`)
                 if (snapshot.vals === null) {
@@ -318,20 +330,20 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         }
 
         if (kind === 'vector') {
-            let targetVectors = checkedVectors.get(target)
+            let targetVectors = MAP_GET.call(checkedVectors, target)
             if (!targetVectors) {
                 targetVectors = new Map()
-                checkedVectors.set(target, targetVectors)
+                MAP_SET.call(checkedVectors, target, targetVectors)
             }
-            let snapshot = targetVectors.get(channel)
+            let snapshot = MAP_GET.call(targetVectors, channel)
             if (snapshot === undefined) {
                 const arr = Object.hasOwn(target, channel) ? target[channel] : null
                 if (!Array.isArray(arr)) {
-                    targetVectors.set(channel, null)
+                    MAP_SET.call(targetVectors, channel, null)
                     continue
                 }
                 snapshot = { arr, arrLen: arr.length, vals: new Map() }
-                targetVectors.set(channel, snapshot)
+                MAP_SET.call(targetVectors, channel, snapshot)
             }
             if (snapshot === null) continue
             if (!Number.isInteger(index) || index < 0 || index >= snapshot.arrLen) continue
@@ -339,11 +351,11 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             const nonNegative = Boolean(ownProp(b, 'nonNegative'))
             for (let k = 0; k < snapshot.arrLen; k++) {
                 let elem
-                if (snapshot.vals.has(k)) {
-                    elem = snapshot.vals.get(k)
+                if (MAP_HAS.call(snapshot.vals, k)) {
+                    elem = MAP_GET.call(snapshot.vals, k)
                 } else {
                     elem = Object.hasOwn(snapshot.arr, k) ? snapshot.arr[k] : undefined
-                    snapshot.vals.set(k, elem)
+                    MAP_SET.call(snapshot.vals, k, elem)
                 }
                 if (k !== index && hasBinderSignal(elem)) continue
                 assertFiniteScalar(elem, scope, `${fieldLabel}[${k}]`)
@@ -354,19 +366,19 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             continue
         }
 
-        let targetScalars = scalarReads.get(target)
+        let targetScalars = MAP_GET.call(scalarReads, target)
         let val
-        if (targetScalars && targetScalars.has(channel)) {
-            val = targetScalars.get(channel)
+        if (targetScalars && MAP_HAS.call(targetScalars, channel)) {
+            val = MAP_GET.call(targetScalars, channel)
         } else {
             if (!Object.hasOwn(target, channel)) continue
             val = target[channel]
             if (channel === 'near' || channel === 'far') {
                 if (!targetScalars) {
                     targetScalars = new Map()
-                    scalarReads.set(target, targetScalars)
+                    MAP_SET.call(scalarReads, target, targetScalars)
                 }
-                targetScalars.set(channel, val)
+                MAP_SET.call(targetScalars, channel, val)
             }
         }
         if (isNumericVectorLike(val)) continue
@@ -380,16 +392,16 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         if (typeof max === 'number' && val > max) {
             throw new RangeError(`Scene binding ${scope}.${fieldLabel} evaluated above maximum ${max} (got ${val})`)
         }
-        if ((channel === 'near' || channel === 'far') && kind === 'fog') fogTargets.add(target)
+        if ((channel === 'near' || channel === 'far') && kind === 'fog') SET_ADD.call(fogTargets, target)
     }
 
     const treeFog = ownProp(tree, 'fog')
-    if (isRecord(treeFog)) fogTargets.add(treeFog)
-    for (const fog of fogTargets) {
+    if (isRecord(treeFog)) SET_ADD.call(fogTargets, treeFog)
+    for (const fog of SET_VALUES.call(fogTargets)) {
         if (ownProp(fog, 'mode') !== 'linear') continue
-        const cached = scalarReads.get(fog)
-        const near = cached && cached.has('near') ? cached.get('near') : ownProp(fog, 'near')
-        const far = cached && cached.has('far') ? cached.get('far') : ownProp(fog, 'far')
+        const cached = MAP_GET.call(scalarReads, fog)
+        const near = cached && MAP_HAS.call(cached, 'near') ? MAP_GET.call(cached, 'near') : ownProp(fog, 'near')
+        const far = cached && MAP_HAS.call(cached, 'far') ? MAP_GET.call(cached, 'far') : ownProp(fog, 'far')
         assertFiniteScalar(near, 'fog', 'near')
         assertFiniteScalar(far, 'fog', 'far')
         if (near < 0) throw new RangeError('Scene binding fog.near evaluated below minimum 0')
