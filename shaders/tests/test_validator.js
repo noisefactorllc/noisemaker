@@ -955,14 +955,21 @@ test('a let that holds a call written in the mixed form keeps that binding',
 const validatorUrl = new URL('../src/lang/validator.js', import.meta.url)
 const observedSource = readFileSync(validatorUrl, 'utf8')
     .replace(/from '(\.[^']+)'/g, (_, path) => `from '${new URL(path, validatorUrl).href}'`)
-    .replace('    return result\n}', `    Object.defineProperty(result, 'observation', {
+    .replace(/^ {4}Object\.defineProperty\(result, 'planOrder', .+$/m, `$&
+    Object.defineProperty(result, 'observation', {
         value: { symbols, clone, useResolvedElements }
-    })
-    return result
-}`)
+    })`)
 const observedValidator = await import(`data:text/javascript,${encodeURIComponent(observedSource + '\n//# sourceURL=validator-observation.js')}`)
 observedValidator.registerStarterOps(['synth.noise'])
 const observe = source => observedValidator.validate(parse(lex(source)))
+
+const observedLetSource = 'search synth\nlet amount = 3\nnoise(amount).write(o0)'
+test('validator observation belongs to the completed plan when copying let scopes', observedLetSource, result => {
+    const observed = observe(observedLetSource)
+    assert.equal(Object.hasOwn(result, 'observation'), false)
+    assert.equal(observed.observation.symbols.get('amount').value, 3)
+    assert.deepEqual(observed.plans, result.plans)
+})
 
 function objectsIn(value, seen = new Set()) {
     if (!value || typeof value !== 'object' || seen.has(value)) return seen
