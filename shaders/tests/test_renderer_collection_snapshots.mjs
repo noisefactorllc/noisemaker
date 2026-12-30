@@ -5,7 +5,8 @@ import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { ProgramCamera, programCameraWrites } from '../src/scene/camera-contract.js'
 import { ViewContext } from '../src/renderer/view-context.js'
-import { getAllEffects } from '../src/runtime/registry.js'
+import { getAllEffects, withEffectsMap } from '../src/runtime/registry.js'
+import { getStarterOps, withStarterOps } from '../src/lang/validator.js'
 
 function withoutIterator(Type, run) {
     const prior = Object.getOwnPropertyDescriptor(Type.prototype, Symbol.iterator)
@@ -101,4 +102,117 @@ test('canvas composition snapshots add scoped effects without changing the regis
     assert.equal(withoutIterator(Set, read), effect)
     assert.equal(getAllEffects(), before)
     assert.equal(before.has('demo.temp'), false)
+})
+
+function withPatchedProto(proto, key, value, run) {
+    const prior = Object.getOwnPropertyDescriptor(proto, key)
+    Object.defineProperty(proto, key, { ...prior, value })
+    try {
+        return run()
+    } finally {
+        Object.defineProperty(proto, key, prior)
+    }
+}
+
+test('canvas composition scope retains global and scoped effects and starterOps under Map.set/entries and Set.values/add replacement', () => {
+    const canvas = Object.create(CanvasRenderer.prototype)
+    const store = canvas._createCompositionStore()
+    const globalEffect = { id: 'global' }
+    const scopedEffect = { id: 'scoped' }
+    const overrideEffect = { id: 'override' }
+    store.effects.set('demo.scoped', scopedEffect)
+    store.effects.set('demo.shared', overrideEffect)
+    store.starterOps.add('scopedStarter')
+
+    const globalEffects = new Map([
+        ['demo.global', globalEffect],
+        ['demo.shared', { id: 'baseShared' }]
+    ])
+    const globalStarters = new Set(['globalStarter'])
+
+    const patches = [
+        [Map.prototype, 'set', function () { return this }],
+        [Map.prototype, 'entries', function* () {}],
+        [Set.prototype, 'values', function* () {}],
+        [Set.prototype, 'add', function () { return this }]
+    ]
+
+    for (const [proto, key, replacement] of patches) {
+        withEffectsMap(globalEffects, () => {
+            withStarterOps(globalStarters, () => {
+                const inside = withPatchedProto(proto, key, replacement, () =>
+                    canvas._withCompositionScope(store, () => {
+                        const activeEffects = getAllEffects()
+                        const activeStarters = getStarterOps()
+                        return {
+                            hasGlobalEffect: Map.prototype.get.call(activeEffects, 'demo.global') === globalEffect,
+                            hasScopedEffect: Map.prototype.get.call(activeEffects, 'demo.scoped') === scopedEffect,
+                            scopedOverridesGlobal: Map.prototype.get.call(activeEffects, 'demo.shared') === overrideEffect,
+                            hasGlobalStarter: Set.prototype.has.call(activeStarters, 'globalStarter'),
+                            hasScopedStarter: Set.prototype.has.call(activeStarters, 'scopedStarter')
+                        }
+                    })
+                )
+                assert.deepEqual(inside, {
+                    hasGlobalEffect: true,
+                    hasScopedEffect: true,
+                    scopedOverridesGlobal: true,
+                    hasGlobalStarter: true,
+                    hasScopedStarter: true
+                }, `failed under ${proto.constructor.name}.prototype.${key}`)
+
+                // Global registries are isolated and restored after scope exit.
+                assert.equal(getAllEffects(), globalEffects)
+                assert.equal(globalEffects.has('demo.scoped'), false)
+                assert.deepEqual(globalEffects.get('demo.shared'), { id: 'baseShared' })
+                assert.equal(getStarterOps().has('globalStarter'), true)
+                assert.equal(getStarterOps().has('scopedStarter'), false)
+            })
+        })
+    }
+})
+
+test('canvas composition scope retains custom iterable effect tables and restores registries on throw', () => {
+    const canvas = Object.create(CanvasRenderer.prototype)
+    const store = canvas._createCompositionStore()
+    const customGlobal = { id: 'custom-global' }
+    const scopedEffect = { id: 'custom-scoped' }
+    store.effects.set('demo.scoped', scopedEffect)
+    store.starterOps.add('scopedStarter')
+
+    const backing = new Map([['demo.custom', customGlobal]])
+    const customTable = {
+        get: key => backing.get(key),
+        set: (key, value) => { backing.set(key, value); return customTable },
+        delete: key => backing.delete(key),
+        [Symbol.iterator]: () => backing.entries()
+    }
+    const globalStarters = new Set(['globalStarter'])
+
+    withEffectsMap(customTable, () => {
+        withStarterOps(globalStarters, () => {
+            const inside = withPatchedProto(Map.prototype, 'set', function () { return this }, () =>
+                canvas._withCompositionScope(store, () => ({
+                    hasCustomGlobal: getAllEffects().get('demo.custom') === customGlobal,
+                    hasScoped: getAllEffects().get('demo.scoped') === scopedEffect,
+                    hasGlobalStarter: getStarterOps().has('globalStarter'),
+                    hasScopedStarter: getStarterOps().has('scopedStarter')
+                }))
+            )
+            assert.deepEqual(inside, {
+                hasCustomGlobal: true,
+                hasScoped: true,
+                hasGlobalStarter: true,
+                hasScopedStarter: true
+            })
+            assert.equal(getAllEffects(), customTable)
+            assert.equal(backing.has('demo.scoped'), false)
+
+            assert.throws(() => canvas._withCompositionScope(store, () => {
+                throw new Error('boom')
+            }), /boom/)
+            assert.equal(getAllEffects(), customTable)
+            assert.equal(getStarterOps().has('scopedStarter'), false)
+        })
+    })
 })

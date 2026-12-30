@@ -113,6 +113,8 @@ function loopBoxesOf(sceneIR, meshes) {
 }
 import { writeBoundVectorComponents, writeUniformAliases } from '../runtime/uniform-aliases.js'
 
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SET = Map.prototype.set
 const SET_ADD = Set.prototype.add
 const SET_FOR_EACH = Set.prototype.forEach
 const SET_HAS = Set.prototype.has
@@ -179,6 +181,21 @@ function effectEntries(effects) {
         return Map.prototype.entries.call(effects)
     } catch {
         return effects
+    }
+}
+
+function copyEffectsInto(target, effects) {
+    try {
+        MAP_FOR_EACH.call(effects, (value, key) => {
+            MAP_SET.call(target, key, value)
+        })
+        return
+    } catch {
+        // The registry also accepts iterable Map-compatible stores.
+    }
+    for (const entry of effects) {
+        if (!entry || typeof entry !== 'object') continue
+        MAP_SET.call(target, entry[0], entry[1])
     }
 }
 
@@ -4027,13 +4044,16 @@ export class CanvasRenderer {
             error.code = 'scope-disposed'
             throw error
         }
-        const mergedEffects = new Map(effectEntries(getAllEffects()))
-        for (const { 0: key, 1: value } of effectEntries(store.effects)) mergedEffects.set(key, value)
+        const mergedEffects = new Map()
+        copyEffectsInto(mergedEffects, getAllEffects())
+        copyEffectsInto(mergedEffects, store.effects)
         const mergedOps = Object.create(null)
         for (const key of ownItems(Reflect.ownKeys(ops))) mergedOps[key] = ops[key]
         for (const key of ownItems(Object.keys(store.ops))) mergedOps[key] = store.ops[key]
         const mergedStarterOps = getStarterOps()
-        for (const op of Set.prototype.values.call(store.starterOps)) mergedStarterOps.add(op)
+        SET_FOR_EACH.call(store.starterOps, op => {
+            SET_ADD.call(mergedStarterOps, op)
+        })
         const activeEnumStore = this._compositionEnumStore(store, globalEnums)
         const run = () => withEffectsMap(mergedEffects, () =>
             withOpsMap(mergedOps, () =>

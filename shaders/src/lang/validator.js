@@ -101,7 +101,7 @@ const RANDOM_LET_NODE_TYPES = buildSet(['Oscillator', 'Midi', 'Audio'])
 let STARTER_OPS = new Set()
 
 export function getStarterOps() {
-    return new Set(Set.prototype.values.call(STARTER_OPS))
+    return copySet(STARTER_OPS)
 }
 
 export function withStarterOps(nextStarterOps, fn) {
