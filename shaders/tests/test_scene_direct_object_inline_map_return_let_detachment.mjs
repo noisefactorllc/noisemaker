@@ -132,7 +132,7 @@ render(o0)`)
         assert.match(shared(0.7), /c: map\(a, vec2\(0, 1\), vec2\(0, 10\)\), other: 3/)
     })
 
-    it('excludes nested objects, extra arguments, named controls, non-literal ranges, and automation', () => {
+    it('excludes nested objects, extra arguments, named controls, whole range aliases, and automation', () => {
         const cases = [
             ['nested object inline map', 'search synth\nlet v = 0.4\nreturn {outer: {c: map(v, vec2(0, 1), vec2(0, 10))}}\nrender(o0)', /c: map\(v, vec2\(0, 1\), vec2\(0, 10\)\)/],
             ['1-arg map', 'search synth\nlet v = 0.4\nreturn {c: map(v)}\nrender(o0)', /c: map\(v\)/],
@@ -143,7 +143,7 @@ render(o0)`)
             ['clamp keyword map', 'search synth\nlet v = 0.4\nreturn {c: map(v, vec2(0, 1), vec2(0, 10), clamp: true)}\nrender(o0)', /clamp: true,\s*v/],
             ['automation input', 'search synth\nlet m = midi(channel: 3)\nreturn {c: map(m, vec2(0, 1), vec2(0, 10))}\nrender(o0)', /c: map\(m, vec2\(0, 1\), vec2\(0, 10\)\)/],
             ['aliased vec2 range', 'search synth\nlet v = 0.4\nlet r = vec2(0, 1)\nreturn {c: map(v, r, vec2(0, 10))}\nrender(o0)', /c: map\(v, r, vec2\(0, 10\)\)/],
-            ['aliased range component', 'search synth\nlet v = 0.4\nlet lo = 0\nreturn {c: map(v, vec2(lo, 1), vec2(0, 10))}\nrender(o0)', /c: map\(v, vec2\(lo, 1\), vec2\(0, 10\)\)/],
+            ['non-finite range alias', 'search synth\nlet v = 0.4\nlet lo = 1 / 0\nreturn {c: map(v, vec2(lo, 1), vec2(0, 10))}\nrender(o0)', /c: map\(v, vec2\(lo, 1\), vec2\(0, 10\)\)/],
             ['non-vec2 range', 'search synth\nlet v = 0.4\nreturn {c: map(v, vec3(0, 1, 2), vec2(0, 10))}\nrender(o0)', /c: map\(v, vec3\(0, 1, 2\), vec2\(0, 10\)\)/],
             ['non-finite range component', 'search synth\nlet v = 0.4\nreturn {c: map(v, vec2(0, 1), vec2(0, 1 / 0))}\nrender(o0)', /c: map\(v, vec2\(0, 1\), vec2\(0, 1 \/ 0\)\)/]
         ]
@@ -154,4 +154,56 @@ render(o0)`)
             assert.match(saved, pattern, label)
         }
     })
+})
+
+describe('detached scalar map inputs with scalar range bindings', () => {
+    for (const [label, wrap] of [['direct', expr => expr], ['inline', expr => '{c: ' + expr + '}']]) {
+        const build = source => {
+            const result = compile(source)
+            assert.deepEqual(result.diagnostics, [])
+            return result
+        }
+        const program = body => build('search synth\nlet x = 0.8\nlet v = 0.4\nlet u = 10\n' + body + '\nrender(o0)')
+        const statement = 'return ' + wrap('map(x, vec2(v, 1), vec2(0, u))')
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'],
+            ['active', 'maybe(1) { RETURN }'], ['skipped', 'maybe(0) { RETURN }'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('retains both ranges in ' + label + ' ' + name + ' returns', () => {
+                const expr = 'map(/* input */ x, vec2(/* from */ v, 1), vec2(0, /* to */ u))'
+                const compiled = program(body.replace('RETURN', 'return ' + wrap(expr)))
+                const read = text => {
+                    const value = findReturnPlan(build(text.replace('maybe(0)', 'maybe(1)'))).value
+                    const [x, from, to] = (value.properties?.c ?? value).args
+                    assert.equal(from.args[0].type, 'Number')
+                    return [x.value, from.args[0].value, to.args[1].value]
+                }
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved), [0.8, 0.4, 10])
+                for (const marker of ['/* input */', '/* from */', '/* to */']) assert.equal(saved.split(marker).length, 2)
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name !== 'v') })
+                assert.deepEqual(read(partial.replace('x = 0.8', 'x = 0.6').replace('u = 10', 'u = 7')), [0.6, 0.4, 7])
+                const reopened = build(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+            })
+        }
+
+        it('preserves local names and conflicting values in ' + label + ' maps', () => {
+            const save = body => unparse({ ...program(body), vars: [] })
+            const compiled = program(statement)
+            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+            assert.match(unparse({ ...compiled, vars: [], ast: undefined, plans }), /map\(0\.8, vec2\(0\.4, 1\), vec2\(0, 10\)\)/)
+            assert.match(save('if (true) { let v = 0.9\n' + statement + ' }'), /map\(0\.8, vec2\(v, 1\), vec2\(0, 10\)\)/)
+            const part = 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => save(part + 'let ' + decl + '\nuse(p, _id: "last")')
+            assert.match(shared('x = 0.1'), /map\(x, vec2\(0\.4, 1\), vec2\(0, 10\)\)/)
+            assert.match(shared('v = 0.3'), /map\(0\.8, vec2\(v, 1\), vec2\(0, 10\)\)/)
+            assert.match(shared('u = 8'), /map\(0\.8, vec2\(0\.4, 1\), vec2\(0, u\)\)/)
+            for (const field of ['sin(v)', 'snoise(v)']) {
+                assert.match(save(statement.replace('vec2(v', 'vec2(' + field)), /\bv\b/)
+            }
+        })
+    }
 })

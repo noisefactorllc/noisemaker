@@ -2384,11 +2384,12 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     } else {
         const value = ownProp(x, 'value')
         const ref = ownProp(x, '_varRef')
-        if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || (!allowInputRef && ref)) return null
+        if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || (!allowInputRef && !allowRangeRefs && ref)) return null
         args[0] = allowInputRef && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
-    const inlineRanges = allowRangeRefs && x !== null && ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
+    const literalInput = ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
+    const inlineRanges = allowRangeRefs && (x === null || ownProp(x, 'type') === 'Number')
         && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
@@ -2408,7 +2409,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                 if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
                     appendOwnArrayItem(rangeArgs, allowInputRef && typeof componentRef === 'string'
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
-                } else if (!componentRef && ownProp(component, 'type') === 'Call'
+                } else if (literalInput && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
                 } else {
@@ -4097,9 +4098,11 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             if (args.length !== prevArgs.length) {
                                 delete current.properties[key]
                             } else if (ownProp(field, 'name') === 'map') {
-                                const inlineRanges = args.length === 3 && ownProp(args[0], 'type') === 'Number' && !ownProp(args[0], '_varRef')
-                                    && ownProp(prevArgs[0], 'type') === 'Number' && !ownProp(prevArgs[0], '_varRef')
-                                    && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value'))
+                                const inlineRanges = args.length === 3 && ownProp(args[0], 'type') === 'Number'
+                                    && (ownProp(args[0], '_varRef')
+                                        ? prevArgs[0] === null || ownProp(prevArgs[0], 'type') === 'Number'
+                                        : ownProp(prevArgs[0], 'type') === 'Number' && !ownProp(prevArgs[0], '_varRef')
+                                            && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value')))
                                     && args[1]?.type === 'Call' && !ownProp(args[1], '_varRef')
                                     && prevArgs[1]?.type === 'Call' && !ownProp(prevArgs[1], '_varRef')
                                     && args[2]?.type === 'Call' && !ownProp(args[2], '_varRef')
