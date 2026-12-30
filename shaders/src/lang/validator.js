@@ -918,7 +918,7 @@ export function validate(ast, options = {}) {
             }
             letIdUses.add(origin)
         }
-        elementIdRecords.set(args, { id, at, scope: idScope() })
+        MAP_SET.call(elementIdRecords, args, { id, at, scope: idScope() })
     }
 
     // A read() or read3d() passed as a parameter value is a surface, not a
@@ -942,13 +942,13 @@ export function validate(ast, options = {}) {
                 } else {
                     const args = {}
                     elementId(node.kwargs._id, node, args)
-                    if (elementIdRecords.has(args)) appendOwnArrayItem(signals, { args, temp: step.temp })
+                    if (MAP_HAS.call(elementIdRecords, args)) appendOwnArrayItem(signals, { args, temp: step.temp })
                 }
             }
             for (const child of ownArrayItems(Object.values(node))) visit(child)
         }
         visit(step.args._ast)
-        if (signals.length) sceneIdSteps.set(step, signals)
+        if (signals.length) MAP_SET.call(sceneIdSteps, step, signals)
     }
 
     function settleElementIds(plans) {
@@ -961,8 +961,8 @@ export function validate(ast, options = {}) {
             }
             if (Array.isArray(node.chain)) {
                 for (const step of ownArrayItems(node.chain)) {
-                    if (step?.args && elementIdRecords.has(step.args)) appendOwnArrayItem(steps, step)
-                    for (const signal of ownArrayItems(sceneIdSteps.get(step))) appendOwnArrayItem(steps, signal)
+                    if (step?.args && MAP_HAS.call(elementIdRecords, step.args)) appendOwnArrayItem(steps, step)
+                    for (const signal of ownArrayItems(MAP_GET.call(sceneIdSteps, step))) appendOwnArrayItem(steps, signal)
                 }
             }
             visit(node.then)
@@ -975,13 +975,13 @@ export function validate(ast, options = {}) {
         // Ids inside a part body are a namespace of their own for each use
         // of the part.
         for (const step of ownArrayItems(steps)) {
-            const record = { ...elementIdRecords.get(step.args), step }
+            const record = { ...MAP_GET.call(elementIdRecords, step.args), step }
             // A step in a part body carries its use path: its id names it
             // within that use only.
             if (record.scope) step.idScope = record.scope
             const key = `${record.scope}\u0000${record.id}`
-            if (!byId.has(key)) byId.set(key, [])
-            appendOwnArrayItem(byId.get(key), record)
+            if (!MAP_HAS.call(byId, key)) MAP_SET.call(byId, key, [])
+            appendOwnArrayItem(MAP_GET.call(byId, key), record)
         }
         for (const records of MAP_VALUES.call(byId)) {
             const id = records[0].id
@@ -1126,8 +1126,8 @@ export function validate(ast, options = {}) {
     }
 
     function nextOccurrence(effectName) {
-        const n = (occurrenceCounts.get(effectName) || 0) + 1
-        occurrenceCounts.set(effectName, n)
+        const n = (MAP_GET.call(occurrenceCounts, effectName) || 0) + 1
+        MAP_SET.call(occurrenceCounts, effectName, n)
         return `${effectName}_${n}`
     }
     let ifCount = 0
@@ -1608,9 +1608,9 @@ export function validate(ast, options = {}) {
             if (typeof value === 'bigint') throw new TypeError('Cannot copy a BigInt AST field')
             if (typeof value === 'undefined' || typeof value === 'function' || typeof value === 'symbol') return undefined
             if (!value || typeof value !== 'object') return value
-            if (copies.has(value)) return copies.get(value)
+            if (MAP_HAS.call(copies, value)) return MAP_GET.call(copies, value)
             const out = Array.isArray(value) ? [] : {}
-            copies.set(value, out)
+            MAP_SET.call(copies, value, out)
             const source = value.type === 'Ident' ? literalSource(value) : WEAK_MAP_GET.call(literalSources, value)
             if (source) WEAK_MAP_SET.call(literalSources, out, source)
             if (Array.isArray(value)) {
@@ -1690,7 +1690,7 @@ export function validate(ast, options = {}) {
 
     function resolveCall(call, storedCall = false) {
         // console.log('Resolving call:', call.name, symbols.has(call.name));
-        if (symbols.has(call.name)) {
+        if (MAP_HAS.call(symbols, call.name)) {
             const val = symbols.get(call.name)
             // A `let` that holds the scene call of its own name. A call of
             // that name is applied to it once, where the call is written, and
@@ -1792,7 +1792,7 @@ export function validate(ast, options = {}) {
         }
         // A scene call written where no `let` of its name exists is settled
         // there: a `let` of that name declared later is not applied to it.
-        if (!call.letApplied && !symbols.has(call.name) &&
+        if (!call.letApplied && !MAP_HAS.call(symbols, call.name) &&
             isSceneNamedCall(call.name)) {
             return {...call, letApplied: true}
         }
@@ -2026,12 +2026,12 @@ export function validate(ast, options = {}) {
         if (inScene && node.type === 'Ident' && sceneBinders.has(node.name)) {
             return node
         }
-        if (node.type === 'Ident' && symbols.has(node.name)) {
+        if (node.type === 'Ident' && MAP_HAS.call(symbols, node.name)) {
             // Inside a literal, a name that leads back to the `let` being read
             // stays a name: reading it again would never end.
             if (literalDepth > 0 && expandingNames.has(node.name)) return node
-            chargeLiteralRead(symbols.get(node.name))
-            const stored = clone(symbols.get(node.name))
+            chargeLiteralRead(MAP_GET.call(symbols, node.name))
+            const stored = clone(MAP_GET.call(symbols, node.name))
             appendOwnArrayItem(expanding, { name: node.name, stored })
             expandingNames.add(node.name)
             appendOwnArrayItem(resolving.path, node.name)
@@ -2509,7 +2509,7 @@ export function validate(ast, options = {}) {
             c._letName = name
             names.add(name)
         }
-        letNames.set(joinKey(marks._letScope, marks._letKey), names)
+        MAP_SET.call(letNames, joinKey(marks._letScope, marks._letKey), names)
     }
     // Report S014 for a let's name once for each place, however many part
     // instances compile it.
@@ -2549,8 +2549,8 @@ export function validate(ast, options = {}) {
     const letKeys = new Map()
     function letKeyOf(v, kind) {
         const scopeKey = `${joinOwnArray(keyScope, '/')}|${v.name}|${kind}`
-        const k = (letDeclarations.get(scopeKey) || 0) + 1
-        letDeclarations.set(scopeKey, k)
+        const k = (MAP_GET.call(letDeclarations, scopeKey) || 0) + 1
+        MAP_SET.call(letDeclarations, scopeKey, k)
         return k === 1 ? `let:${v.name}` : `let:${v.name}#${k}`
     }
 
@@ -2559,11 +2559,11 @@ export function validate(ast, options = {}) {
             pushDiag('S001', v, "Scene phase 'time' cannot be assigned")
             return
         }
-        letKeys.delete(v)
+        MAP_DELETE.call(letKeys, v)
         recordLetCalls(v.expr)
         const outerScope = copyMap(symbolLets)
         let nextLetBinding = null
-        const resolving = symbols.has(v.name)
+        const resolving = MAP_HAS.call(symbols, v.name)
             ? { path: [], names: new Set() }
             : { path: [v.name], names: buildSet([v.name]) }
         let expr = substitute(clone(v.expr), resolving)
@@ -2576,7 +2576,7 @@ export function validate(ast, options = {}) {
             // The key carries the scope the let is written in, so every use
             // of the let in its body draws alike, wherever it is.
             const marks = { _letKey: letKeyOf(v, 'effect'), _letScope: joinOwnArray(keyScope, '/'), _letBody: partScope() }
-            letKeys.set(v, marks)
+            MAP_SET.call(letKeys, v, marks)
             markLetElements(expr, marks)
         } else if (containsRandom(expr)) {
             const resolved = resolveRandomAt(expr, letKeyOf(v, 'value'))
@@ -2615,11 +2615,11 @@ export function validate(ast, options = {}) {
                 symbols.set(v.name, expr)
             }
         } else {
-            symbols.set(v.name, expr)
+            MAP_SET.call(symbols, v.name, expr)
         }
-        if (resolveArrays) storedSize(symbols.get(v.name))
+        if (resolveArrays) storedSize(MAP_GET.call(symbols, v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
-        else symbolLets.delete(v.name)
+        else MAP_DELETE.call(symbolLets, v.name)
     }
 
     // Top-level lets are declared in statement order (see the plan loop).
