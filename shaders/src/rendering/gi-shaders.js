@@ -708,7 +708,7 @@ export function guideView(lang) {
 function changed(part, from, to) {
   const pieces = part.split(from)
   if (pieces.length !== 2) throw new Error('A part of the lighting shader has changed')
-  return pieces.join(to)
+  return pieces[0] + to + pieces[1]
 }
 
 /**

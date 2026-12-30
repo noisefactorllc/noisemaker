@@ -672,3 +672,21 @@ test('palette enum initialization preserves order and frozen members without inh
     assert.deepEqual(loaded.stdEnums.palette, stdEnums.palette)
     assert.ok(Object.isFrozen(loaded.stdEnums.palette[keys[0]]))
 })
+
+test('effect aliases use the final name without calling inherited array pop', () => {
+    let warning, trailing
+    withEffectAliasRegistry(Object.create(null), () => {
+        const pop = Array.prototype.pop
+        try {
+            Array.prototype.pop = () => { throw new Error('inherited alias pop') }
+            registerEffectAlias('fx.group.previous', 'current')
+            registerEffectAlias('fx.', 'next')
+            warning = checkEffectAlias('fx.group.previous')
+            trailing = checkEffectAlias('fx.')
+        } finally {
+            Array.prototype.pop = pop
+        }
+    })
+    assert.equal(warning, "effect 'previous' is deprecated, use 'current' instead.")
+    assert.equal(trailing, "effect 'fx.' is deprecated, use 'next' instead.")
+})

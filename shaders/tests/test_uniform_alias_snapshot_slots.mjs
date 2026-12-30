@@ -60,3 +60,35 @@ test('copying a cached vector bypasses a shadowed slice method', () => {
     assert.deepEqual(pass.uniforms.b, [0.5, 1])
     assert.notEqual(pass.uniforms.a, pass.uniforms.b)
 })
+
+test('uniform edits visit own aliases without using the array iterator', () => {
+    const pass = { uniformAliases: { a: 'tint', b: 'tint', other: 'skip' }, uniforms: {} }
+    const iterator = Array.prototype[Symbol.iterator]
+    let wrote
+    try {
+        Array.prototype[Symbol.iterator] = () => { throw new Error('inherited uniform iterator') }
+        wrote = writeUniformAliases(pass, 'tint', null, [1, 2])
+    } finally {
+        Array.prototype[Symbol.iterator] = iterator
+    }
+    assert.equal(wrote, true)
+    assert.deepEqual(pass.uniforms, { a: [1, 2], b: [1, 2] })
+    assert.notEqual(pass.uniforms.a, pass.uniforms.b)
+})
+
+test('uniform aliases exclude reserved keys even with a replaced array iterator at import', async () => {
+    const iterator = Array.prototype[Symbol.iterator]
+    let mod
+    try {
+        Array.prototype[Symbol.iterator] = function () {
+            if (this[0] === '__proto__') throw new Error('inherited key iterator')
+            return Reflect.apply(iterator, this, [])
+        }
+        mod = await import('../src/runtime/uniform-aliases.js?guarded-keys')
+    } finally {
+        Array.prototype[Symbol.iterator] = iterator
+    }
+    const pass = { uniformAliases: { ['__proto__']: 'v', prototype: 'v', constructor: 'v', keep: 'v' }, uniforms: {} }
+    mod.writeUniformAliases(pass, 'v', null, 7)
+    assert.deepEqual(pass.uniforms, { keep: 7 })
+})

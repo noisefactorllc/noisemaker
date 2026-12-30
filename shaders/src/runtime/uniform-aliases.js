@@ -12,7 +12,8 @@
  * @module runtime/uniform-aliases
  */
 
-const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const UNSAFE_ALIAS_KEYS = new Set()
+UNSAFE_ALIAS_KEYS.add('__proto__').add('constructor').add('prototype')
 
 function safeArrayLength(arr) {
     const length = arr.length
@@ -73,7 +74,9 @@ function writeAliases(pass, uniforms, paramName, uniformName, value, options, ed
     let resolvedLength = valueLength
     let arraySnapshot = null
     let wrote = false
-    for (const shaderName of Object.keys(aliases)) {
+    const names = Object.keys(aliases)
+    for (let i = 0; i < names.length; i++) {
+        const shaderName = names[i]
         if (UNSAFE_ALIAS_KEYS.has(shaderName) || !Object.hasOwn(aliases, shaderName)) continue
         const globalName = aliases[shaderName]
         if (typeof globalName !== 'string' || globalName.length === 0) continue

@@ -36,7 +36,7 @@ export function withEffectAliasRegistry(nextRegistry, fn) {
  * @param {string} newName    Human-readable replacement name, e.g. 'adjust'
  */
 function effectLeafName(opName) {
-    const leaf = opName.includes('.') ? opName.split('.').pop() : opName
+    const leaf = opName.slice(opName.lastIndexOf('.') + 1)
     return leaf || opName
 }
 

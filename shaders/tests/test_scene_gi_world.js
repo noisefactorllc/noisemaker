@@ -969,3 +969,22 @@ test('the lighting program of a scene without world light holds nothing of it', 
         }
     }
 })
+
+test('world hit lighting keeps identical shader text without inherited array join', async () => {
+    const original = await import('../src/rendering/gi-shaders.js')
+    const join = Array.prototype.join
+    let guarded
+    try {
+        Array.prototype.join = function (separator) {
+            if (this.length === 2 && typeof separator === 'string' && separator.includes('worldPos')) {
+                throw new Error('inherited lighting join')
+            }
+            return Reflect.apply(join, this, arguments)
+        }
+        guarded = await import('../src/rendering/gi-shaders.js?guarded-join')
+    } finally {
+        Array.prototype.join = join
+    }
+    assert.deepEqual(guarded.GI_HITS_LIGHTING_GLSL, original.GI_HITS_LIGHTING_GLSL)
+    assert.deepEqual(guarded.GI_HITS_LIGHTING_WGSL, original.GI_HITS_LIGHTING_WGSL)
+})
