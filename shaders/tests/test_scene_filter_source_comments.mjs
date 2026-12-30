@@ -80,6 +80,31 @@ render(o0)`)
     })
 }
 
+for (const muted of [false, true]) {
+    test(`a shared part keeps the common skip value ${muted} without applying an instance edit`, () => {
+        const initial = program(`search synth
+let muted = ${muted}
+part layer { scene(mesh("box")).diagFilter(/* flag */ _skip: muted /* end */).write(o0) }
+use(layer, _id: "first")
+use(layer, _id: "second")
+render(o0)`)
+        const detached = { ...initial, vars: [] }
+        const saved = unparse(detached)
+        assert.doesNotMatch(saved, /\bmuted\b/)
+        assert.equal(saved.split('/* flag */').length, 2)
+        assert.equal(saved.split('/* end */').length, 2)
+        const reopened = program(saved)
+        const flags = []
+        visitPlanSteps(reopened.plans, null, step => {
+            if (step.op === 'synth.diagFilter') flags.push(step.args._skip === true)
+        })
+        assert.deepEqual(flags, [muted, muted])
+        assert.equal(unparse(reopened), saved)
+        assert.equal(unparse(detached, { 1: { _skip: !muted } }), saved)
+        assert.match(unparse(initial), /_skip: muted/)
+    })
+}
+
 test('removing a filter ID keeps the annotation and the closing comment', () => {
     const initial = program(`search synth
 scene(mesh("box")) maybe(1) { .diagFilter(/* label */ _id: "old" /* end */) }.write(o0)

@@ -2193,7 +2193,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
         return formatLetExpr(value, options, spec)
     }
     const callText = (source, lineIndent = indent, edit) => {
-        const call = edit ? { ...source, args: edit.args, kwargs: edit.kwargs } : source
+        const call = edit?.kwargs ? { ...source, args: edit.args, kwargs: edit.kwargs } : source
         const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
         const args = denseArray(call.args)
         const entries = []
@@ -2479,15 +2479,19 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     MAP_FOR_EACH.call(entriesByCall, (entries, sourceCall) => {
         // A shared part may use the common resolved flag, never an override
         // from just one of its instances.
-        let readerSkip
         const readerEntries = sourceCall.type === 'Read' || sourceCall.type === 'Read3D' ? entries : undefined
-        if (readerEntries && sourceCall._skip?.type === 'Ident') {
+        const flag = readerEntries ? sourceCall._skip : ownProp(sourceCall.kwargs, '_skip')
+        let readerSkip
+        let skipFallback
+        if (flag?.type === 'Ident' && (readerEntries || !entries[0].step.letCall)) {
             const value = ownProp(entries[0].step.args, '_skip') === true
             if (arrayEvery(entries, e => (ownProp(e.step.args, '_skip') === true) === value)) {
-                readerSkip = value
+                if (readerEntries) readerSkip = value
+                else skipFallback = value
             }
         }
         if (readerEntries) MAP_SET.call(editsByCall, sourceCall, { readerSkip, readerEntries })
+        else if (skipFallback !== undefined) MAP_SET.call(editsByCall, sourceCall, { skipFallback })
         if (entries.length !== 1) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
@@ -2584,9 +2588,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
         }
 
-        const skipFallback = !step.letCall && ownProp(sourceCall.kwargs, '_skip')?.type === 'Ident'
-            ? ownProp(step.args, '_skip') : undefined
-        if (changed.size === 0 && typeof skipFallback !== 'boolean') return
+        if (changed.size === 0) return
 
         let nextArgs = denseArray(ownProp(sourceCall, 'args'))
         let nextKwargs = Object.assign(Object.create(null), sourceCall.kwargs)
