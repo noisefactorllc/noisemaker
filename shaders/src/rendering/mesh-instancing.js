@@ -106,8 +106,15 @@ export function faceBillboard(out, model, view) {
 }
 
 function formatIndexPath(indexPath) {
-  if (!Array.isArray(indexPath) || indexPath.length === 0) return ''
-  return `[${indexPath.join(',')}]`
+  const length = Array.isArray(indexPath) ? indexPath.length : 0
+  if (!Number.isSafeInteger(length) || length <= 0) return ''
+  let path = ''
+  for (let i = 0; i < length && i < MAX_INSTANCE_NESTING_DEPTH; i++) {
+    if (i) path += ','
+    const value = Object.hasOwn(indexPath, i) ? indexPath[i] : undefined
+    if (value != null) path += formatValue(value)
+  }
+  return length > MAX_INSTANCE_NESTING_DEPTH ? `[${path},...]` : `[${path}]`
 }
 
 function formatNodeId(nodeId) {
@@ -125,8 +132,12 @@ function formatValue(value) {
   }
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 function ownProp(obj, key) {
-  return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+  return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function readObjectProperty(target, key) {
@@ -209,7 +220,7 @@ export class SceneInstancingError extends Error {
     super(message)
     this.name = 'SceneInstancingError'
     this.code = code
-    const info = details && typeof details === 'object' && !Array.isArray(details) ? details : {}
+    const info = isRecord(details) ? details : {}
     const field = ownProp(info, 'field')
     const nodeId = ownProp(info, 'nodeId')
     const indexPath = ownProp(info, 'indexPath')
@@ -454,7 +465,7 @@ export function validateSceneInstancingBudget(spec) {
 
   for (let i = 0; i < leafCount; i++) {
     const leaf = Object.hasOwn(leaves, i) ? leaves[i] : undefined
-    if (!leaf || typeof leaf !== 'object' || Array.isArray(leaf)) {
+    if (!isRecord(leaf)) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_BUDGET',
         `Instancing budget leaf at index ${i} must be an object`,
@@ -464,8 +475,9 @@ export function validateSceneInstancingBudget(spec) {
 
     const rawMultipliers = ownProp(leaf, 'multipliers')
     const multipliers = Array.isArray(rawMultipliers) ? rawMultipliers : null
+    const multCount = multipliers ? multipliers.length : 0
     const leafNodeId = ownProp(leaf, 'nodeId')
-    const nestingDepth = ownProp(leaf, 'nestingDepth') ?? (multipliers ? multipliers.length : 1)
+    const nestingDepth = ownProp(leaf, 'nestingDepth') ?? (multipliers ? multCount : 1)
     if (!Number.isInteger(nestingDepth) || nestingDepth < 0) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_DEPTH',
@@ -483,7 +495,6 @@ export function validateSceneInstancingBudget(spec) {
 
     let leafCopies = 1
     if (multipliers) {
-      const multCount = multipliers.length
       for (let d = 0; d < multCount; d++) {
         const count = Object.hasOwn(multipliers, d) ? multipliers[d] : undefined
         if (!Number.isInteger(count) || count < 0) {
@@ -581,10 +592,11 @@ function snapshotFiniteVec(value, length, fallback, field, nodeId, indexPath) {
   if (value === undefined || value === null) return fallback
   const isArr = Array.isArray(value)
   if (isArr) {
-    if (value.length !== length) {
+    const actualLength = value.length
+    if (actualLength !== length) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
-        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' expects ${length} components, got ${value.length}`,
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' expects ${length} components, got ${actualLength}`,
         { field, nodeId, indexPath }
       )
     }
@@ -708,7 +720,7 @@ function readScalars(value, nodeId, indexPath) {
 
 export function instanceRecordAt(instances, k, nodeId) {
   const record = Object.hasOwn(instances, k) ? instances[k] : undefined
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+  if (!isRecord(record)) {
     const indexPath = [k]
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
@@ -724,7 +736,7 @@ function readFiniteMat4(out, matrix, label, invalidMessage, nodeId, indexPath) {
     if (matrix.length !== 16) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_TRANSFORM',
-        invalidMessage,
+        `${label} '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} ${invalidMessage}`,
         { field: 'worldMatrix', nodeId, indexPath }
       )
     }
@@ -745,7 +757,7 @@ function readFiniteMat4(out, matrix, label, invalidMessage, nodeId, indexPath) {
   if (!info.match || !info.valid || info.length !== 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
-      invalidMessage,
+      `${label} '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} ${invalidMessage}`,
       { field: 'worldMatrix', nodeId, indexPath }
     )
   }
@@ -770,7 +782,7 @@ function composeWorldMatrixInternal(out, nodeWorldMatrix, record, nodeId, indexP
       out,
       wm,
       'Instance',
-      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
+      'worldMatrix must have 16 elements',
       nodeId,
       indexPath
     )
@@ -785,7 +797,7 @@ function composeWorldMatrixInternal(out, nodeWorldMatrix, record, nodeId, indexP
       new Float32Array(16),
       nodeWorldMatrix,
       'Node',
-      `Node '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} returned an invalid world matrix`,
+      'returned an invalid world matrix',
       nodeId,
       indexPath
     )
@@ -823,7 +835,7 @@ export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPa
  * @returns {{ det3: number, negativeDeterminant: boolean }}
  */
 export function validateInstanceTransform(worldMatrix, normalMatrixOut, context = {}) {
-  const ctx = context && typeof context === 'object' && !Array.isArray(context) ? context : {}
+  const ctx = isRecord(context) ? context : {}
   const nodeId = ownProp(ctx, 'nodeId')
   const indexPath = ownProp(ctx, 'indexPath')
   const validOut = Array.isArray(normalMatrixOut)
@@ -843,7 +855,7 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
     new Float32Array(16),
     worldMatrix,
     'Instance',
-    `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
+    'worldMatrix must have 16 elements',
     nodeId,
     indexPath
   )
@@ -900,7 +912,7 @@ export function planInstancedBatches(entries, options = {}) {
       { field: 'entries' }
     )
   }
-  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+  if (!isRecord(options)) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
       'planInstancedBatches options must be a plain object',
@@ -928,7 +940,7 @@ export function planInstancedBatches(entries, options = {}) {
 
   for (let e = 0; e < entryCount; e++) {
     const entry = Object.hasOwn(entries, e) ? entries[e] : undefined
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    if (!isRecord(entry)) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
         `Instanced batch entry at index ${e} must be an object`,
@@ -940,8 +952,9 @@ export function planInstancedBatches(entries, options = {}) {
     const material = ownProp(entry, 'material')
     const instances = ownProp(entry, 'instances')
     const areaLights = ownProp(entry, 'areaLights')
-    if (!Array.isArray(instances) || instances.length === 0) continue
-    const getWorldMatrix = node && typeof node === 'object' && !Array.isArray(node)
+    const instanceCount = Array.isArray(instances) ? instances.length : 0
+    if (instanceCount === 0) continue
+    const getWorldMatrix = isRecord(node)
       ? readObjectProperty(node, 'getWorldMatrix')
       : undefined
     if (typeof getWorldMatrix !== 'function') {
@@ -952,14 +965,14 @@ export function planInstancedBatches(entries, options = {}) {
       )
     }
     const nodeId = ownProp(node, 'id')
-    if (!handle || typeof handle !== 'object' || Array.isArray(handle)) {
+    if (!isRecord(handle)) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
         `Instanced batch entry at index ${e} requires a mesh handle object`,
         { field: 'handle', nodeId, indexPath: [e] }
       )
     }
-    if (!material || typeof material !== 'object' || Array.isArray(material)) {
+    if (!isRecord(material)) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
         `Instanced batch entry at index ${e} requires a material object`,
@@ -983,7 +996,7 @@ export function planInstancedBatches(entries, options = {}) {
     const nodeAlbedoSurface = ownProp(material, 'albedoSurface')
     const nodePreviousFrame = ownProp(material, 'previousFrame') === true
     const blend = ownProp(material, 'blend')
-    const blendOpacity = blend && typeof blend === 'object' && !Array.isArray(blend)
+    const blendOpacity = isRecord(blend)
       ? ownProp(blend, 'opacity')
       : undefined
     const areaLightsIsArray = Array.isArray(areaLights)
@@ -1008,7 +1021,6 @@ export function planInstancedBatches(entries, options = {}) {
       }
     }
 
-    const instanceCount = instances.length
     const nextTotal = checkedAdd(totalInstances, instanceCount, 'scene instance count')
     if (nextTotal > MAX_INSTANCES_PER_SCENE) {
       throw new SceneInstancingError(
@@ -1181,7 +1193,7 @@ export function planInstancedBatches(entries, options = {}) {
   const reusableInfo = inspectTypedArray(reusableBuffer, FLOAT32_TYPED_ARRAY_TAGS)
   const reused = reusableInfo.match && reusableInfo.valid && reusableInfo.length === layout.floatCount
   const packedData = reused
-    ? (reusableBuffer instanceof Float32Array && !Object.hasOwn(reusableBuffer, 'length') && !Object.hasOwn(reusableBuffer, 'buffer')
+    ? (Object.getPrototypeOf(reusableBuffer) === Float32Array.prototype && !Object.hasOwn(reusableBuffer, 'length') && !Object.hasOwn(reusableBuffer, 'buffer')
       ? reusableBuffer
       : new Float32Array(reusableInfo.buffer, reusableInfo.byteOffset, reusableInfo.length))
     : new Float32Array(layout.floatCount)
@@ -1202,17 +1214,17 @@ export function planInstancedBatches(entries, options = {}) {
         }
       }
     }
-    packedData.set(recordFloats, offset)
+    Float32Array.prototype.set.call(packedData, recordFloats, offset)
   }
 
   const packedGroups = []
   for (const group of groups.values()) {
     packedGroups.push({
-      ...(group.forward && { forward: group.forward }),
+      ...(Object.hasOwn(group, 'forward') && { forward: group.forward }),
       handle: group.handle,
       meshId: group.meshId,
       deformationKey: group.deformationKey,
-      ...(group.deform && { deform: group.deform }),
+      ...(Object.hasOwn(group, 'deform') && { deform: group.deform }),
       materialShader: group.materialShader,
       albedoSurface: group.albedoSurface,
       previousFrame: group.previousFrame,
@@ -1254,37 +1266,53 @@ export function planInstancedBatches(entries, options = {}) {
  */
 export function instancedDraws(groups, baseCullMode, clipEnabled) {
   const draws = []
-  const push = (group, start, count, cullMode) => {
-    const previousFrame = group.previousFrame === true
-    const albedoKey = surfaceBindingKey(group.albedoSurface, previousFrame) ?? ''
-    const meshId = Object.hasOwn(group, 'meshId') ? group.meshId : ownProp(group.handle, 'meshId')
-    const batchKey = `${meshId}${group.deformationKey ?? ''}\0${group.materialShader}\0${albedoKey}\0${cullMode}\0${group.reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
-    for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
-      draws.push({
-        batchKey,
-        ...(group.forward && { forward: group.forward }),
-        handle: group.handle,
-        program: group.materialShader,
-        ...(group.deform && { deform: group.deform }),
-        albedoSurface: group.albedoSurface,
-        ...(previousFrame && { previousFrame: true }),
-        cullMode,
-        instanceOffset: start + done,
-        instanceCount: Math.min(count - done, MAX_INSTANCES_PER_DRAW)
-      })
-    }
-  }
   const groupCount = Array.isArray(groups) ? groups.length : 0
   for (let i = 0; i < groupCount; i++) {
     if (!Object.hasOwn(groups, i)) continue
     const group = groups[i]
-    if (!group || typeof group !== 'object' || Array.isArray(group)) continue
-    const cullMode = baseCullMode === 'none' ? 'none' : (group.recordCullOverride ?? baseCullMode)
+    if (!isRecord(group)) continue
+    const start = ownProp(group, 'start')
+    const positive = ownProp(group, 'positive')
+    const negative = ownProp(group, 'negative')
+    if (!Number.isSafeInteger(start) || start < 0 ||
+        !Number.isSafeInteger(positive) || positive < 0 ||
+        !Number.isSafeInteger(negative) || negative < 0 ||
+        start + positive + negative > MAX_INSTANCES_PER_SCENE) continue
+
+    const handle = ownProp(group, 'handle')
+    const meshId = Object.hasOwn(group, 'meshId') ? group.meshId : ownProp(handle, 'meshId')
+    const deformationKey = ownProp(group, 'deformationKey') ?? ''
+    const program = ownProp(group, 'materialShader')
+    const albedoSurface = ownProp(group, 'albedoSurface')
+    const previousFrame = ownProp(group, 'previousFrame') === true
+    const albedoKey = surfaceBindingKey(albedoSurface, previousFrame) ?? ''
+    const reflectorMode = ownProp(group, 'reflectorMode')
+    const forward = ownProp(group, 'forward')
+    const deform = ownProp(group, 'deform')
+    const cullMode = baseCullMode === 'none' ? 'none' : (ownProp(group, 'recordCullOverride') ?? baseCullMode)
+
+    const push = (offset, count, winding) => {
+      const batchKey = `${meshId}${deformationKey}\0${program}\0${albedoKey}\0${winding}\0${reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
+      for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
+        draws.push({
+          batchKey,
+          ...(forward && { forward }),
+          handle,
+          program,
+          ...(deform && { deform }),
+          albedoSurface,
+          ...(previousFrame && { previousFrame: true }),
+          cullMode: winding,
+          instanceOffset: offset + done,
+          instanceCount: Math.min(count - done, MAX_INSTANCES_PER_DRAW)
+        })
+      }
+    }
     if (cullMode === 'none') {
-      push(group, group.start, group.positive + group.negative, 'none')
+      push(start, positive + negative, 'none')
     } else {
-      push(group, group.start, group.positive, cullMode)
-      push(group, group.start + group.positive, group.negative, flipCullMode(cullMode))
+      push(start, positive, cullMode)
+      push(start + positive, negative, flipCullMode(cullMode))
     }
   }
   return draws
