@@ -2403,7 +2403,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const singleWholeRange = Boolean(ref1) !== Boolean(ref2)
         || (allowInputRef && visibleLets !== null
             && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
-    const allowWholeRange = allowRangeRefs && (literalInput || (scalarInput && singleWholeRange))
+    const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && singleWholeRange))
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
         && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
@@ -4124,17 +4124,18 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                     && prev?.type === 'Call' && !ownProp(prev, '_varRef')
                                 const wholeRange = (cur, prev) => cur?.type === 'Call' && typeof ownProp(cur, '_varRef') === 'string'
                                     && (prev === null || (prev?.type === 'Call' && ownProp(prev, '_varRef') === ownProp(cur, '_varRef')))
+                                const signalInput = args.length === 3 && args[0]?.type === 'Call' && !ownProp(args[0], '_varRef')
+                                    && prevArgs[0]?.type === 'Call' && !ownProp(prevArgs[0], '_varRef')
+                                    && args[0].name === prevArgs[0].name
+                                    && isNumericReturnSignal(args[0], safeArrayLength(args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
+                                    && safeArrayLength(args[0].args) === safeArrayLength(prevArgs[0].args)
                                 const inlineRanges = args.length === 3
                                     && ((ownProp(args[0], 'type') === 'Number'
                                             && (ownProp(args[0], '_varRef')
                                                 ? prevArgs[0] === null || ownProp(prevArgs[0], 'type') === 'Number'
                                                 : ownProp(prevArgs[0], 'type') === 'Number' && !ownProp(prevArgs[0], '_varRef')
                                                     && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value'))))
-                                        || (args[0]?.type === 'Call' && !ownProp(args[0], '_varRef')
-                                            && prevArgs[0]?.type === 'Call' && !ownProp(prevArgs[0], '_varRef')
-                                            && args[0].name === prevArgs[0].name
-                                            && isNumericReturnSignal(args[0], safeArrayLength(args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
-                                            && safeArrayLength(args[0].args) === safeArrayLength(prevArgs[0].args)))
+                                        || signalInput)
                                     && inlineRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2])
                                 const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
                                 const mixedRanges = args.length === 3
@@ -4143,7 +4144,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                             && args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
                                             && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
                                             && Object.is(args[0].value, prevArgs[0].value))
-                                        || (scalarInput
+                                        || ((scalarInput || signalInput)
                                             && ((wholeRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2]))
                                                 || (inlineRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2])))))
                                 if (!inlineRanges && !mixedRanges && (args.length !== 3 || !args[1] || !prevArgs[1] || !args[2] || !prevArgs[2]
