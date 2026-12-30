@@ -371,3 +371,110 @@ test('Pipeline ignores Array constructor options and Array resolveDimension opti
     const resolved = pipeline.resolveDimension(0, 100, {}, Object.assign([], { min: 10 }))
     assert.equal(resolved, 1)
 })
+
+function withInheritedArraySetter(fn) {
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, '0', original)
+        else delete Array.prototype[0]
+        Array.prototype.length = length
+    }
+}
+
+test('WebGL2 mesh uploads keep both new and reused textures under inherited setters', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    const writes = new Set()
+    backend.gl = { bindTexture() {}, texSubImage2D(...args) { writes.add(args.at(-1)) } }
+    backend.textures = new Map()
+    backend._createFloatTexture = (_, width, height, _format, format) => ({ handle: {}, width, height, format })
+    const maps = [new Float32Array(4), new Float32Array(4), new Float32Array(4)]
+    const upload = () => backend.uploadMeshData('box', ...maps, 1, 1, 1)
+    withInheritedArraySetter(upload)
+    const first = backend.textures.get('global_box_positions')
+    withInheritedArraySetter(upload)
+    assert.equal(backend.textures.size, 3)
+    assert.equal(backend.textures.get('global_box_positions'), first)
+    assert.deepEqual(writes, new Set(maps))
+})
+
+test('WebGL2 invalidates only the framebuffers using the replaced attachment', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    const deleted = new Set()
+    backend.gl = { deleteFramebuffer(handle) { deleted.add(handle) } }
+    backend.releaseDepthBuffer = () => {}
+    backend.fbos = new Map([['mrt_a_b', 1], ['mrt_b_c', 2], ['mrt_ab_c', 3]])
+    withInheritedArraySetter(() => backend._invalidateMRTFBOs('b'))
+    assert.deepEqual(deleted, new Set([1, 2]))
+    assert.deepEqual([...backend.fbos.keys()], ['mrt_ab_c'])
+})
+
+test('WebGL2 records a late link job in the pending batch under inherited setters', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    const batch = backend.beginBuild()
+    const ready = Promise.resolve()
+    batch.ready = ready
+    const job = { id: 'scene' }
+    const result = withInheritedArraySetter(() => backend._linkPrograms(batch, job))
+    assert.equal(result, ready)
+    assert.deepEqual(batch.jobs, [job])
+})
+
+test('WebGL2 records uniform buffers in binding order under inherited setters', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    backend.gl = {
+        getProgramParameter: () => 2, getParameter: () => 256,
+        getActiveUniformBlockName: (_, i) => 'b' + i, getActiveUniformBlockParameter: () => 16,
+        bindBuffer() {}, bufferData() {}, uniformBlockBinding() {}, createBuffer: () => ({}),
+    }
+    backend.getPackedUniformLayoutSize = () => 32
+    const blocks = withInheritedArraySetter(() => backend.extractUniformBlocks({}, { uniformLayout: [] }))
+    assert.deepEqual(blocks.map(block => [block.name, block.bindingPoint, block.size]), [['b0', 0, 32], ['b1', 1, 32]])
+})
+
+test('WebGL2 probe tracks every attachment and releases all temporary textures', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    const live = new Set()
+    let buffers
+    backend.gl = {
+        COLOR_ATTACHMENT0: 11, FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0,
+        getParameter: () => 4, getError: () => 0,
+        createFramebuffer: () => ({}), bindFramebuffer() {}, deleteFramebuffer() {},
+        createTexture() {
+            const texture = {}
+            live.add(texture)
+            return texture
+        },
+        deleteTexture(texture) { live.delete(texture) },
+        bindTexture() {}, texImage2D() {}, framebufferTexture2D() {},
+        drawBuffers(list) { buffers = list }, checkFramebufferStatus: () => 1,
+    }
+    backend.resolveFormat = () => ({})
+    const budget = withInheritedArraySetter(() => backend.probeColorBytesPerSample())
+    assert.equal(budget, 64)
+    assert.deepEqual(buffers, [11, 12, 13, 14])
+    assert.equal(live.size, 0)
+})
+
+test('WebGL2 preserves multiple render target IDs and handles in declaration order', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    backend.gl = { useProgram() {} }
+    backend.programs = new Map([['render', { handle: 1 }]])
+    backend.textures = new Map([['left', { handle: 17 }], ['right', { handle: 19 }]])
+    backend.parseGlobalName = () => null
+    const pass = { id: 'test', program: 'render', outputs: { a: 'right', b: 'left' } }
+    const reached = new Error('framebuffer requested')
+    let args
+    backend.createMRTFBO = (...values) => {
+        args = values
+        throw reached
+    }
+    assert.throws(() => withInheritedArraySetter(() => backend.executePass(pass, {})), error => error === reached)
+    assert.deepEqual(args, ['mrt_test_right_left', [19, 17], ['right', 'left']])
+})

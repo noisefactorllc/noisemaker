@@ -624,12 +624,12 @@ export class WebGL2Backend extends Backend {
                         if (texture === null) {
                             throw new Error(`Failed to create probe texture for ${formats[i]}`)
                         }
-                        textures.push(texture)
+                        appendOwnArrayItem(textures, texture)
                         gl.bindTexture(gl.TEXTURE_2D, texture)
                         const glFormat = this.resolveFormat(formats[i])
                         gl.texImage2D(gl.TEXTURE_2D, 0, glFormat.internalFormat, 2, 2, 0, glFormat.format, glFormat.type, null)
                         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, texture, 0)
-                        buffers.push(gl.COLOR_ATTACHMENT0 + i)
+                        appendOwnArrayItem(buffers, gl.COLOR_ATTACHMENT0 + i)
                     }
                     gl.drawBuffers(buffers)
                     complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
@@ -1835,9 +1835,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 const existing = this.textures.get(texId)
                 if (!existing || existing.width !== width || existing.height !== height || existing.format !== formatName) {
                     const entry = this._createFloatTexture(data, width, height, internalFormat, formatName)
-                    staged.push({ texId, existing, entry })
+                    appendOwnArrayItem(staged, { texId, existing, entry })
                 } else {
-                    inPlace.push({ tex: existing, data })
+                    appendOwnArrayItem(inPlace, { tex: existing, data })
                 }
             }
             for (const { tex, data } of inPlace) {
@@ -1975,7 +1975,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const mrtToDelete = []
         for (const fboId of this.fbos.keys()) {
             if (this.mrtAttachesTexture(fboId, textureId)) {
-                mrtToDelete.push(fboId)
+                appendOwnArrayItem(mrtToDelete, fboId)
             }
         }
         for (const mrtId of mrtToDelete) {
@@ -2455,7 +2455,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     // Submit all sources before querying any of them. A bad edit must not
     // wait for the driver's (much slower) link of an unrelated program.
     _linkPrograms(batch, job) {
-        batch.jobs.push(job)
+        appendOwnArrayItem(batch.jobs, job)
         if (batch.ready) return batch.ready
 
         const gl = this.gl
@@ -2851,7 +2851,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     throw error
                 }
 
-                blocks.push({
+                appendOwnArrayItem(blocks, {
                     name,
                     index: i,
                     bindingPoint,
@@ -3015,7 +3015,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 // Track first output as primary reference
                 if (!outputId) outputId = currentOutputId
 
-                resolvedOutputIds.push(currentOutputId)
+                appendOwnArrayItem(resolvedOutputIds, currentOutputId)
                 const tex = this.textures.get(currentOutputId)
 
                 // Face selection below is guarded by !isMRT, so an MRT pass
@@ -3031,7 +3031,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
 
                 if (tex) {
-                    textures.push(tex.handle)
+                    appendOwnArrayItem(textures, tex.handle)
                     if (!viewportTex) viewportTex = tex
                 } else {
                     console.warn(`[executePass MRT] Texture not found for ${currentOutputId} in pass ${effectivePass.id}`)
