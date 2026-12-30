@@ -506,7 +506,7 @@ export class GpuMemoryBudget {
 
         let allocated
         try {
-            allocated = allocate.call(cb)
+            allocated = Reflect.apply(allocate, cb, [])
             if (allocated && typeof allocated.then === 'function') {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous allocate(); use transactionAsync() for async callbacks')
             }
@@ -514,7 +514,7 @@ export class GpuMemoryBudget {
             this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
-                    rollback.call(cb, error)
+                    Reflect.apply(rollback, cb, [error])
                 } catch {
                     // Preserve original allocation failure.
                 }
@@ -524,7 +524,7 @@ export class GpuMemoryBudget {
 
         let commitResult
         try {
-            commitResult = typeof commit === 'function' ? commit.call(cb, allocated) : allocated
+            commitResult = typeof commit === 'function' ? Reflect.apply(commit, cb, [allocated]) : allocated
             if (commitResult && typeof commitResult.then === 'function') {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous commit(); use transactionAsync() for async callbacks')
             }
@@ -532,7 +532,7 @@ export class GpuMemoryBudget {
             this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
-                    rollback.call(cb, error)
+                    Reflect.apply(rollback, cb, [error])
                 } catch {
                     // Preserve original commit failure.
                 }
@@ -558,12 +558,12 @@ export class GpuMemoryBudget {
 
         let allocated
         try {
-            allocated = await allocate.call(cb)
+            allocated = await Reflect.apply(allocate, cb, [])
         } catch (error) {
             this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
-                    await rollback.call(cb, error)
+                    await Reflect.apply(rollback, cb, [error])
                 } catch {
                     // Preserve original allocation failure.
                 }
@@ -574,13 +574,13 @@ export class GpuMemoryBudget {
         let commitResult
         try {
             // Keep synchronous ownership changes and budget publication in the same turn.
-            commitResult = typeof commit === 'function' ? commit.call(cb, allocated) : allocated
+            commitResult = typeof commit === 'function' ? Reflect.apply(commit, cb, [allocated]) : allocated
             if (typeof commitResult?.then === 'function') commitResult = await commitResult
         } catch (error) {
             this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
-                    await rollback.call(cb, error)
+                    await Reflect.apply(rollback, cb, [error])
                 } catch {
                     // Preserve original commit failure.
                 }

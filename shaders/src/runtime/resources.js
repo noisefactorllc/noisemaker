@@ -28,7 +28,6 @@ function ownProp(obj, key) {
  * @returns {string[]} Written texture ids
  */
 function passOutputTextures(pass) {
-    if (!isRecord(pass)) return []
     const written = []
     const outputs = ownProp(pass, 'outputs')
     if (isRecord(outputs)) {
@@ -45,21 +44,27 @@ function passOutputTextures(pass) {
     return written
 }
 
-/**
- * Every texture id some pass writes.
- * @param {Array} passes List of render passes
- * @returns {Set<string>} Written texture ids
- */
-function collectWrittenTextures(passes) {
+// Resolve each pass once so aliases, liveness and slot reuse see the same
+// textures, even when a caller supplies accessors. Preserve pass indices.
+function snapshotPasses(source) {
+    const passes = []
     const written = new Set()
-    if (!Array.isArray(passes)) return written
-    for (let i = 0; i < passes.length; i++) {
-        if (!Object.hasOwn(passes, i)) continue
-        for (const texId of passOutputTextures(passes[i])) {
-            written.add(texId)
+    const count = Array.isArray(source) ? source.length : 0
+    for (let i = 0; i < count; i++) {
+        if (!Object.hasOwn(source, i)) continue
+        const pass = source[i]
+        if (!isRecord(pass)) continue
+        const outputs = passOutputTextures(pass)
+        for (const texId of outputs) written.add(texId)
+        const inputs = ownProp(pass, 'inputs')
+        passes[i] = {
+            __proto__: null,
+            source: pass,
+            outputs,
+            inputs: isRecord(inputs) ? Object.values(inputs) : [],
         }
     }
-    return written
+    return { passes, aliases: buildInputAliases(passes, written) }
 }
 
 /**
@@ -76,11 +81,11 @@ function findUpstreamChainTexture(passes, index, nodeId) {
     for (let i = index - 1; i >= 0; i--) {
         if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
-        if (!isRecord(pass)) continue
-        const outputs = passOutputTextures(pass)
+        const outputs = pass.outputs
         // A chain can end with a final blit or a direct surface write.
         // Inline writes copy the current input and leave its chain open.
-        const id = ownProp(pass, 'id')
+        if (!Object.hasOwn(pass, 'id')) pass.id = ownProp(pass.source, 'id')
+        const id = pass.id
         if (typeof id === 'string' && id.startsWith('final_blit_')) return null
         if (!(typeof id === 'string' && id.endsWith('_write_blit')) &&
             outputs.some(tex => /^global_o[0-7]$/.test(tex) || tex.startsWith('feedback_'))) return null
@@ -107,25 +112,22 @@ function findUpstreamChainTexture(passes, index, nodeId) {
  * aliases. That excludes real node-local textures (which some pass writes) and
  * CPU-uploaded ones such as `node_3_overlayTex` or `imageTex_step_0`.
  * @param {Array} passes List of render passes
+ * @param {Set<string>} written Texture ids written by any pass
  * @returns {Map<number, Map<string, string>>} Aliases scoped to each reading pass
  */
-function buildInputAliases(passes) {
+function buildInputAliases(passes, written) {
     const aliases = new Map()
-    if (!Array.isArray(passes)) return aliases
-    const written = collectWrittenTextures(passes)
 
     for (let i = 0; i < passes.length; i++) {
         if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
-        if (!isRecord(pass)) continue
-        const inputs = ownProp(pass, 'inputs')
-        if (!isRecord(inputs)) continue
-        const nodeId = ownProp(pass, 'nodeId')
+        if (!pass.inputs.length) continue
+        const nodeId = ownProp(pass.source, 'nodeId')
         if (typeof nodeId !== 'string' || !nodeId) continue
-        const ownId = ownProp(pass, 'stateId') ?? nodeId
+        const ownId = ownProp(pass.source, 'stateId') ?? nodeId
         if (typeof ownId !== 'string' || !ownId) continue
 
-        for (const texId of Object.values(inputs)) {
+        for (const texId of pass.inputs) {
             if (typeof texId !== 'string') continue
             if (written.has(texId) || aliases.get(i)?.has(texId)) continue
             if (!PIPELINE_COLOR_INPUTS.some(name => texId === `${ownId}_${name}`)) continue
@@ -147,9 +149,11 @@ function buildInputAliases(passes) {
  * @returns {Map} Map<virtualId, {start: number, end: number}>
  */
 export function analyzeLiveness(passes) {
+    return analyzeSnapshot(snapshotPasses(passes))
+}
+
+function analyzeSnapshot({ passes, aliases }) {
     const lifetime = new Map()
-    if (!Array.isArray(passes)) return lifetime
-    const aliases = buildInputAliases(passes)
 
     const touch = (texId, index) => {
         if (typeof texId !== 'string' || !texId) return
@@ -168,15 +172,11 @@ export function analyzeLiveness(passes) {
     for (let index = 0; index < passes.length; index++) {
         if (!Object.hasOwn(passes, index)) continue
         const pass = passes[index]
-        if (!isRecord(pass)) continue
         // Inputs are read at this index, through the texture they actually name
-        const inputs = ownProp(pass, 'inputs')
-        if (isRecord(inputs)) {
-            const local = aliases.get(index)
-            Object.values(inputs).forEach(tex => touch(local?.get(tex) ?? tex, index))
-        }
+        const local = aliases.get(index)
+        for (const tex of pass.inputs) touch(local?.get(tex) ?? tex, index)
         // Outputs (render targets and compute storage targets) are written at this index
-        for (const tex of passOutputTextures(pass)) {
+        for (const tex of pass.outputs) {
             touch(tex, index)
         }
     }
@@ -187,14 +187,14 @@ export function analyzeLiveness(passes) {
 /**
  * Allocates physical texture slots to virtual textures based on liveness.
  * Implements a simple Linear Scan Register Allocation algorithm.
- * @param {Array} passes
+ * @param {Array} source List of render passes
  * @returns {Map} Map<virtualId, physicalId>
  */
-export function allocateResources(passes) {
+export function allocateResources(source) {
     const allocations = new Map()
-    if (!Array.isArray(passes)) return allocations
-    const lifetime = analyzeLiveness(passes)
-    const aliases = buildInputAliases(passes)
+    const snapshot = snapshotPasses(source)
+    const { passes, aliases } = snapshot
+    const lifetime = analyzeSnapshot(snapshot)
     // freeList: Array of { id: string, availableAfter: number }
     const freeList = []
     let physicalCount = 0
@@ -203,10 +203,9 @@ export function allocateResources(passes) {
     for (let i = 0; i < passes.length; i++) {
         if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
-        if (!isRecord(pass)) continue
 
         // 1. Allocate Outputs (Definitions)
-        for (const texId of passOutputTextures(pass)) {
+        for (const texId of pass.outputs) {
             if (texId.startsWith('global_')) continue // Globals are pre-allocated
             if (allocations.has(texId)) continue
 
@@ -232,15 +231,12 @@ export function allocateResources(passes) {
         // and output); release it at most once so its slot is never handed to
         // two textures that are live together.
         const touched = new Set()
-        const inputs = ownProp(pass, 'inputs')
-        if (isRecord(inputs)) {
-            const local = aliases.get(i)
-            for (const inputId of Object.values(inputs)) {
-                const texId = local?.get(inputId) ?? inputId
-                if (typeof texId === 'string') touched.add(texId)
-            }
+        const local = aliases.get(i)
+        for (const inputId of pass.inputs) {
+            const texId = local?.get(inputId) ?? inputId
+            if (typeof texId === 'string') touched.add(texId)
         }
-        for (const texId of passOutputTextures(pass)) {
+        for (const texId of pass.outputs) {
             touched.add(texId)
         }
         for (const texId of touched) {

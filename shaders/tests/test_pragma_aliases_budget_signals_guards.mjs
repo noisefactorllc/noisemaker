@@ -133,6 +133,36 @@ test('budget reservation, staging and release use only the initial batch', () =>
     }
 })
 
+test('budget transactions invoke the supplied callbacks even when call is shadowed', async () => {
+    for (const method of ['transaction', 'transactionAsync']) {
+        const budget = new GpuMemoryBudget()
+        const failure = new Error('commit failed')
+        let rolledBack
+        const callbacks = {
+            allocate() {
+                assert.equal(this, callbacks)
+                return 'handle'
+            },
+            commit(handle) {
+                assert.equal(this, callbacks)
+                assert.equal(handle, 'handle')
+                throw failure
+            },
+            rollback(error) {
+                assert.equal(this, callbacks)
+                rolledBack = error
+            },
+        }
+        for (const callback of Object.values(callbacks)) {
+            Object.defineProperty(callback, 'call', { value: null })
+        }
+        const records = [{ id: 'tex', category: 'object', bytes: 4 }]
+        await assert.rejects(async () => budget[method](records, callbacks), error => error === failure)
+        assert.equal(rolledBack, failure)
+        assert.equal(budget.liveBytes, 0)
+    }
+})
+
 test('budget release ignores an array iterator and measurement preserves the map receiver', () => {
     const budget = new GpuMemoryBudget()
     budget.reserve({ id: 'a', category: 'object', bytes: 4 })

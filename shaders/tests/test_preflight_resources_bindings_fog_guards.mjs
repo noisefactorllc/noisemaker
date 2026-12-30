@@ -142,6 +142,56 @@ test('preflight.js requires own definition, capabilities, pass, and texture spec
     assert.deepEqual(fromInheritedTexSpec.clamps, [])
 })
 
+test('resource analysis and allocation ignore passes appended by a slot getter', () => {
+    function growing() {
+        const passes = [{}]
+        Object.defineProperty(passes, 0, {
+            get() {
+                passes.push({ outputs: { fragColor: 'late' } })
+                return { outputs: { fragColor: 'original' } }
+            },
+        })
+        return passes
+    }
+    assert.deepEqual([...analyzeLiveness(growing()).keys()], ['original'])
+    assert.deepEqual([...allocateResources(growing()).keys()], ['original'])
+})
+
+test('resource allocation uses the same texture names for liveness and reuse', () => {
+    let reads = 0
+    const passes = [
+        { outputs: { fragColor: 'first' } },
+        { outputs: { fragColor: 'second' } },
+        { inputs: { get color() { return ++reads === 1 ? 'first' : 'second' } }, nodeId: 'node_2' },
+    ]
+    const allocations = allocateResources(passes)
+    assert.notEqual(allocations.get('first'), allocations.get('second'))
+    assert.equal(reads, 1)
+})
+
+test('resource allocation retains the original render and storage output names', () => {
+    let renderReads = 0, storageReads = 0
+    const passes = [{
+        outputs: { get fragColor() { return ++renderReads === 1 ? 'out' : 'other' } },
+        storageTextures: { get volume() { return ++storageReads === 1 ? 'volume' : 'otherVolume' } },
+    }]
+    assert.deepEqual([...allocateResources(passes).keys()], ['out', 'volume'])
+    assert.equal(renderReads, 1)
+    assert.equal(storageReads, 1)
+})
+
+test('resource aliases reuse the upstream pass id across sparse reads', () => {
+    let reads = 0
+    const passes = [{
+        get id() { return ++reads === 1 ? 'paint' : 'final_blit_late' },
+        outputs: { color: 'node_0_out' },
+    }]
+    passes[2] = { nodeId: 'node_2', inputs: { a: 'node_2_inputTex', b: 'node_2_inputColor' } }
+    const lifetime = analyzeLiveness(passes)
+    assert.deepEqual([...lifetime], [['node_0_out', { start: 0, end: 2 }]])
+    assert.equal(reads, 1)
+})
+
 test('resources.js skips sparse pass array holes under Array.prototype pollution', () => {
     withArrayPrototypePollution('0', { outputs: { a: 'leaked_out' } }, () => {
         const sparsePasses = []
