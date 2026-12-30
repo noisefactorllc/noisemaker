@@ -483,6 +483,59 @@ render(o0)`)
     }
 }
 
+for (const [form, arg] of [['named', 'amount: signal'], ['positional', 'signal']]) {
+    const filter = `.diagFilter(/* signal */ ${arg})`
+    const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
+    for (const [kind, body] of [
+        ['part', part],
+        ['maybe', `maybe(1) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(1) { ${filter} }.write(o0)`],
+        ['shared', part + '\nuse(layer, _id: "second")']
+    ]) {
+        test(`${kind} recovers a detached ${form} audio alias in a direct filter`, () => {
+            const compiled = program(`search synth
+let ch = 2
+let signal = audio(band: mid, min: 0.2, channel: ch)
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const expected = value => kind === 'shared' ? [value, value] : [value]
+            const controls = source => values(source).map(({ amount }) => amount.type === 'Audio'
+                ? [amount.band, amount.min, amount.max, amount.channel] : amount)
+            const live = unparse(compiled)
+            assert.deepEqual(controls(live.replace('min: 0.2', 'min: 0.3')), expected([1, 0.3, 1, 2]))
+            const original = [1, 0.2, 1, 2]
+            for (const vars of [[], compiled.vars.filter(v => v.name === 'ch')]) {
+                const saved = unparse({ ...compiled, vars })
+                assert.deepEqual(controls(saved), expected(original))
+                assert.equal(saved.split('/* signal */').length, 2)
+                assert.equal(unparse(program(saved)), saved)
+                assert.deepEqual(controls(saved.replace('ch = 2', 'ch = 4')), expected([1, 0.2, 1, vars.length ? 4 : 2]))
+            }
+            const detached = { ...compiled, vars: [] }
+            const override = unparse(detached, { 3: { amount: 0.75 } })
+            assert.deepEqual(controls(override), expected(kind === 'shared' ? original : 0.75))
+            assert.match(unparse(detached, {}, { visibleLets: ['signal'] }), /\bsignal\s*\)/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('detaching an audio alias keeps visible default bounds editable', () => {
+    const compiled = program(`search synth
+let lo = 0
+let hi = 1
+let a = audio(band: mid, min: lo, max: hi)
+scene(mesh("box")).write(o1)
+part layer { read(o1).diagFilter(amount: a).write(o0) }
+use(layer)
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name !== 'a') })
+    const [{ amount }] = values(saved.replace('lo = 0', 'lo = 0.2').replace('hi = 1', 'hi = 0.7'))
+    assert.deepEqual([amount.type, amount.min, amount.max], ['Audio', 0.2, 0.7])
+    assert.equal(unparse(program(saved)), saved)
+})
+
 test('detaching audio band and channel keeps editable default bounds', () => {
     const compiled = program(`search synth
 let b = audioBand.vol

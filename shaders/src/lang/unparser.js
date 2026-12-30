@@ -1078,7 +1078,7 @@ function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD, options 
     return `midi(${joinOwnStrings(parts, ', ')})`
 }
 
-function formatAudioAst(expr, options) {
+function formatAudioAst(expr, options, keepVisibleDefaults = false) {
     const visibleLets = ownProp(options, 'visibleLets')
     const hasVisibleLets = isNativeSet(visibleLets)
     const varRef = ownProp(expr, '_varRef')
@@ -1110,7 +1110,10 @@ function formatAudioAst(expr, options) {
     const pushAudioField = (name, node, defaultValue) => {
         if (!node) return
         const numeric = numVal(node)
-        if (numeric !== undefined && numeric === defaultValue) return
+        if (numeric !== undefined && numeric === defaultValue) {
+            const ref = ownProp(node, '_varRef')
+            if (!keepVisibleDefaults || typeof ref !== 'string' || !safeSetHas(visibleLets, ref)) return
+        }
         appendOwnArrayItem(parts, `${name}: ${formatField(node)}`)
     }
     pushAudioField('min', ownProp(expr, 'min'), 0)
@@ -2383,6 +2386,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 text = detachedMidi
                     ? formatStructuredMidi(value?.type === 'Midi' ? value : null, fallback.ast, options, snapped)
                     : expr(value, safeMapGet(slots, value))
+            } else if (fallback?.kind === 'audioAst') {
+                text = safeSetHas(ownProp(options, 'visibleLets'), value.name)
+                    ? expr(value, safeMapGet(slots, value))
+                    : formatAudioAst(fallback.ast, options, true)
             } else {
                 const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
                 let rendered = value
@@ -2753,6 +2760,16 @@ function filterArgumentFallbacks(entries, source, options) {
                 }
                 continue
             }
+        }
+        if (step.from != null && bound && arg?.type === 'Ident' && control === 'Audio' && !key.startsWith('_')) {
+            const ast = ownProp(value, '_ast')
+            const original = ownProp(step.sourceArgValues, key)
+            if (ownProp(ast, 'type') === 'Audio' && ownProp(ast, '_varRef') === arg.name
+                && arrayEvery(entries, entry => argValueKey(ownProp(entry.step.args, key)) === original)) {
+                fallbacks ??= new Map()
+                MAP_SET.call(fallbacks, arg, { kind: 'audioAst', ast })
+            }
+            continue
         }
         if (step.from != null && arg?.type === 'Audio' && control === 'Audio') {
             const ast = ownProp(value, '_ast')
