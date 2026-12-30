@@ -456,3 +456,44 @@ for (const [form, args] of [
         })
     }
 }
+
+for (const [form, arg] of [['named', 'amount: osc(speed: f)'], ['positional', 'osc(speed: f)']]) {
+    const filter = `.diagFilter(/* rate */ ${arg})`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} retains ${form} oscillator speed when re-enabled`, () => {
+            const compiled = program(`search synth
+let f = 2
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const speed = source => values(source.replace('maybe(0)', 'maybe(1)'))[0].amount.speed
+            const live = unparse(compiled)
+            assert.equal(speed(live.replace('= 2', '= 3')), 3)
+            const detached = { ...compiled, vars: [] }
+            const saved = unparse(detached)
+            assert.deepEqual(values(saved), [])
+            assert.deepEqual(program(saved).compileDecisions, compiled.compileDecisions)
+            assert.equal(speed(saved), 2)
+            assert.equal(saved.split('/* rate */').length, 2)
+            assert.equal(unparse(program(saved)), saved)
+            assert.match(unparse(detached, {}, { visibleLets: ['f'] }), /speed: f\b/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('a skipped oscillator leaves the next filter edit at its live index', () => {
+    const compiled = program(`search synth
+let f = 2
+scene(mesh("box")).write(o1)
+read(o1) maybe(0) { .diagFilter(osc(speed: f)) }.diagFilter(0.4).write(o0)
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: [] }, { 3: { amount: 0.75 } })
+    assert.deepEqual(values(saved).map(v => v.amount), [0.75])
+    const [skipped, live] = values(saved.replace('maybe(0)', 'maybe(1)'))
+    assert.equal(skipped.amount.speed, 2)
+    assert.equal(live.amount, 0.75)
+})

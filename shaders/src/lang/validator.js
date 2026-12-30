@@ -4623,9 +4623,12 @@ export function validate(ast, options = {}) {
                     }
                 }
                 if (skippingMaybe && step.from != null) {
-                    const boundValue = step.sourceArgValues && someOwnArray(bindings, ({ def }) => {
+                    const boundValue = someOwnArray(bindings, ({ def, node }) => {
                         const key = def.name
-                        if (!Object.hasOwn(step.sourceArgValues, key)) return false
+                        if (node?.type === 'Oscillator' && node.speed?.type === 'Ident') {
+                            return Number.isFinite(ownProp(ownProp(args, key), 'speed'))
+                        }
+                        if (!step.sourceArgValues || !Object.hasOwn(step.sourceArgValues, key)) return false
                         if (SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type)) return true
                         const value = ownProp(args, key)
                         if (typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))) return true
