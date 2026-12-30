@@ -24,6 +24,8 @@ export const DISPLAY_P3 = 'display-p3'
 export const COLOR_OUTPUTS = Object.freeze([SRGB, DISPLAY_P3])
 
 const MAX_PROTO_DEPTH = 64
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 
 function isObjectPrototype(proto) {
     if (proto === Object.prototype) return true
@@ -44,8 +46,8 @@ function hasInstanceProp(obj, key) {
     let depth = 0
     const seen = new Set()
     while (cur && !isObjectPrototype(cur) && depth < MAX_PROTO_DEPTH) {
-        if (seen.has(cur)) return false
-        seen.add(cur)
+        if (SET_HAS.call(seen, cur)) return false
+        SET_ADD.call(seen, cur)
         if (Object.hasOwn(cur, key)) return true
         cur = Object.getPrototypeOf(cur)
         depth += 1
@@ -59,8 +61,8 @@ function readInstanceProp(obj, key) {
     let depth = 0
     const seen = new Set()
     while (cur && !isObjectPrototype(cur) && depth < MAX_PROTO_DEPTH) {
-        if (seen.has(cur)) return undefined
-        seen.add(cur)
+        if (SET_HAS.call(seen, cur)) return undefined
+        SET_ADD.call(seen, cur)
         if (Object.hasOwn(cur, key)) {
             return Reflect.get(cur, key, obj)
         }
@@ -109,8 +111,11 @@ function canvasConfigure(context) {
     }
 }
 
-const COLOR_OUTPUT_OVERRIDDEN_KEYS = new Set().add('colorSpace')
-const COLOR_OUTPUT_P3_OVERRIDDEN_KEYS = new Set().add('colorSpace').add('toneMapping')
+const COLOR_OUTPUT_OVERRIDDEN_KEYS = new Set()
+SET_ADD.call(COLOR_OUTPUT_OVERRIDDEN_KEYS, 'colorSpace')
+const COLOR_OUTPUT_P3_OVERRIDDEN_KEYS = new Set()
+SET_ADD.call(COLOR_OUTPUT_P3_OVERRIDDEN_KEYS, 'colorSpace')
+SET_ADD.call(COLOR_OUTPUT_P3_OVERRIDDEN_KEYS, 'toneMapping')
 
 /**
  * Configure a WebGPU canvas for Display P3 with standard tone mapping, and
@@ -156,7 +161,11 @@ export const P3_CANVAS_FORMAT = 'rgba16float'
 const COPY_SRC = 0x01
 const RENDER_ATTACHMENT = 0x10
 
-const WIDE_OVERRIDDEN_KEYS = new Set().add('format').add('usage').add('colorSpace').add('toneMapping')
+const WIDE_OVERRIDDEN_KEYS = new Set()
+SET_ADD.call(WIDE_OVERRIDDEN_KEYS, 'format')
+SET_ADD.call(WIDE_OVERRIDDEN_KEYS, 'usage')
+SET_ADD.call(WIDE_OVERRIDDEN_KEYS, 'colorSpace')
+SET_ADD.call(WIDE_OVERRIDDEN_KEYS, 'toneMapping')
 
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
@@ -167,7 +176,7 @@ function cloneRecordWithout(record, excluded, includeSymbols = false) {
     const keys = includeSymbols ? Reflect.ownKeys(record) : Object.keys(record)
     for (let i = 0; i < keys.length; i++) {
         const key = keys[i]
-        if (excluded.has(key) || !Object.prototype.propertyIsEnumerable.call(record, key)) continue
+        if (SET_HAS.call(excluded, key) || !Object.prototype.propertyIsEnumerable.call(record, key)) continue
         Object.defineProperty(out, key, {
             __proto__: null,
             value: record[key],

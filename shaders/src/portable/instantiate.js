@@ -26,6 +26,13 @@ const creations = new WeakMap()
 const applyMethod = Reflect.apply
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const MAP_ENTRIES = Map.prototype.entries
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_KEYS = Map.prototype.keys
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 
 function isObjectPrototype(proto) {
     if (proto === Object.prototype) return true
@@ -45,10 +52,11 @@ function readObjectProperty(obj, key) {
     if (Object.hasOwn(obj, key)) return obj[key]
     let proto = Object.getPrototypeOf(obj)
     let depth = 0
-    const seen = new Set().add(obj)
+    const seen = new Set()
+    SET_ADD.call(seen, obj)
     while (proto !== null && !isObjectPrototype(proto) && depth < MAX_PROTO_DEPTH) {
-        if (seen.has(proto)) return undefined
-        seen.add(proto)
+        if (SET_HAS.call(seen, proto)) return undefined
+        SET_ADD.call(seen, proto)
         if (Object.hasOwn(proto, key)) return obj[key]
         proto = Object.getPrototypeOf(proto)
         depth += 1
@@ -188,7 +196,7 @@ function checkLifecycle(lifecycle, provider, index) {
         if (typeof methodName === 'string') appendOwnArrayItem(declared, methodName)
     }
     const declaredSet = new Set()
-    for (let i = 0; i < declared.length; i++) declaredSet.add(declared[i])
+    for (let i = 0; i < declared.length; i++) SET_ADD.call(declaredSet, declared[i])
     const rawMethods = ownProp(lifecycle, 'methods')
     const hasMethods = rawMethods !== undefined
     const methodsObj = hasMethods && isRecord(rawMethods)
@@ -202,19 +210,19 @@ function checkLifecycle(lifecycle, provider, index) {
         const methodKeys = Object.keys(methodsObj)
         for (let i = 0; i < methodKeys.length; i++) {
             const method = methodKeys[i]
-            methodsMap.set(method, ownProp(methodsObj, method))
+            MAP_SET.call(methodsMap, method, ownProp(methodsObj, method))
         }
     }
     for (let i = 0; i < declared.length; i++) {
         const method = declared[i]
-        if (!methodsMap.has(method) || typeof methodsMap.get(method) !== 'function') {
+        if (!MAP_HAS.call(methodsMap, method) || typeof MAP_GET.call(methodsMap, method) !== 'function') {
             appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} does not give the method ${method} that its descriptor names` })
         }
     }
-    const keyIter = Map.prototype.keys.call(methodsMap)
+    const keyIter = MAP_KEYS.call(methodsMap)
     for (let step = keyIter.next(); !step.done; step = keyIter.next()) {
         const method = step.value
-        if (!declaredSet.has(method)) {
+        if (!SET_HAS.call(declaredSet, method)) {
             appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} gives a method ${method} that its descriptor does not name` })
         }
     }
@@ -395,16 +403,16 @@ function composeCapabilities(definition, options) {
         const probe = new Effect({ ...fields, ...config })
         for (let index = 0; index < lifecycles.length; index++) {
             const lifecycle = lifecycles[index]
-            const entryIter = Map.prototype.entries.call(lifecycle.methods)
+            const entryIter = MAP_ENTRIES.call(lifecycle.methods)
             for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
                 const name = step.value[0]
                 const method = step.value[1]
                 if (name.startsWith('_') || name in probe) {
                     appendOwnArrayItem(problems, { code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
-                } else if (added.has(name)) {
-                    appendOwnArrayItem(problems, { code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
+                } else if (MAP_HAS.call(added, name)) {
+                    appendOwnArrayItem(problems, { code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${MAP_GET.call(added, name)}` })
                 } else {
-                    added.set(name, index)
+                    MAP_SET.call(added, name, index)
                     Object.defineProperty(methods, name, {
                         __proto__: null,
                         value: function (...args) { return applyMethod(method, this, args) },
@@ -434,16 +442,16 @@ function composeCapabilities(definition, options) {
             const depList = dependencyGlobals(decl, desc)
             for (let j = 0; j < depList.length; j++) {
                 const item = depList[j]
-                if (!depSet.has(item)) {
-                    depSet.add(item)
+                if (!SET_HAS.call(depSet, item)) {
+                    SET_ADD.call(depSet, item)
                     appendOwnArrayItem(dependencies, item)
                 }
             }
             const resList = dependencyTextures(decl, desc)
             for (let j = 0; j < resList.length; j++) {
                 const item = resList[j]
-                if (!resSet.has(item)) {
-                    resSet.add(item)
+                if (!SET_HAS.call(resSet, item)) {
+                    SET_ADD.call(resSet, item)
                     appendOwnArrayItem(resources, item)
                 }
             }

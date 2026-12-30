@@ -13,6 +13,8 @@ import { SURFACE } from '../stability.js'
 
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
 const typedArrayAt = TypedArrayProto.at
@@ -43,8 +45,8 @@ function readObjectProperty(target, key) {
   let current = target
   let depth = 0
   const seen = new Set()
-  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
-    seen.add(current)
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current)) {
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return target[key]
     try {
       current = Object.getPrototypeOf(current)
@@ -571,8 +573,8 @@ export class SceneTree {
   }
 
   _dfs(node, predicate, visited = new Set()) {
-    if (!node || typeof node !== 'object' || visited.has(node)) return null
-    visited.add(node)
+    if (!node || typeof node !== 'object' || SET_HAS.call(visited, node)) return null
+    SET_ADD.call(visited, node)
     const children = ownProp(node, 'children')
     const childCount = safeArrayLength(children)
     if (predicate(node)) return node
@@ -587,8 +589,8 @@ export class SceneTree {
   }
 
   _traverse(node, callback, visited = new Set()) {
-    if (!node || typeof node !== 'object' || visited.has(node)) return
-    visited.add(node)
+    if (!node || typeof node !== 'object' || SET_HAS.call(visited, node)) return
+    SET_ADD.call(visited, node)
     const children = ownProp(node, 'children')
     const childCount = safeArrayLength(children)
     callback(node)
