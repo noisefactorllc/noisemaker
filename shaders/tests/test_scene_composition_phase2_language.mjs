@@ -142,6 +142,22 @@ render(o0)`
   }
 })
 
+programTest('each scene reference keeps its own comments when the binding is resolved', () => {
+  const source = `search synth
+let speed = 2
+scene(mesh("box", pos: [
+  /* horizontal */ speed,
+  sin(
+    // phase
+    speed
+  ),
+  speed
+])).write(o0)
+render(o0)`
+  const { text } = roundTrip(source)
+  assert.match(text, /\[\s*\/\* horizontal \*\/\s+speed,\s*sin\(\s*\/\/ phase\s+speed\s*\),\s*speed\s*\]/)
+})
+
 const layer = `search synth, filter
 migration 12
 let offset = 9

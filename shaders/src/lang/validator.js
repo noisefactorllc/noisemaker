@@ -2048,6 +2048,7 @@ export function validate(ast, options = {}) {
             }
             if (result && typeof result === 'object') {
                 result._varRef = node.name
+                if (inScene && Object.hasOwn(node, 'commentsBefore')) carrySourceInfo(node, result)
                 if (blockedForOuterLet) markOuterBinders(result, blockedForOuterLet)
                 if (resolveArrays && literalSource(node)) WEAK_MAP_SET.call(literalSources, result, literalSource(node))
             }
