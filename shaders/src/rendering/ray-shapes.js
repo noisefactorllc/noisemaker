@@ -27,6 +27,27 @@ const KINDS = Object.freeze({
 
 /** So many segments of a cylinder or a cone count as flat sides. */
 const FLAT_SIDES = 8
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function numericTypedArrayLength(value) {
+  if (!ArrayBuffer.isView(value) || !TYPED_ARRAY_TAG || !TYPED_ARRAY_LENGTH || !TYPED_ARRAY_AT) return -1
+  let tag
+  try {
+    tag = TYPED_ARRAY_TAG.call(value)
+  } catch {
+    return -1
+  }
+  if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+  try {
+    const length = TYPED_ARRAY_LENGTH.call(value)
+    return length >= 0 ? length : -1
+  } catch {
+    return -1
+  }
+}
 
 /** Whether a mesh type has a closed form. */
 export function hasRayShape(meshType) {
@@ -73,8 +94,19 @@ export function rayShapeOf(meshType, params, out) {
   switch (meshType) {
     case 'box': {
       const size = option(params, 'size')
+      const isArr = Array.isArray(size)
+      const typedLen = !isArr ? numericTypedArrayLength(size) : -1
       for (let i = 0; i < 3; i++) {
-        const side = Array.isArray(size) && Object.hasOwn(size, i) ? size[i] : undefined
+        let side
+        if (isArr) {
+          side = Object.hasOwn(size, i) ? size[i] : undefined
+        } else if (i < typedLen) {
+          try {
+            side = TYPED_ARRAY_AT.call(size, i)
+          } catch {
+            side = undefined
+          }
+        }
         measures[i] = typeof side === 'number' && Number.isFinite(side) ? side : 1
         half[i] = Math.abs(measures[i]) / 2
       }
