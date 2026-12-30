@@ -2229,6 +2229,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
                         && arg.name === entry.name && count === safeArrayLength(entry.args)
                         && ((ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
+                            || (ownProp(node, 'name') === 'map' && j === 0 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
+                                && isReturnMathCall(arg, count, MATH_ARITY))
                             || ((isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
                                 || isReturnColorCall(node, nodeArgs.length))
                                 && isReturnMathCall(arg, count, MATH_ARITY)))) {
@@ -2352,6 +2354,9 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const x = args[0]
     if (allowInputRef && x === null) {
         args[0] = null
+    } else if (allowInputRef && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
+        && isReturnMathCall(x, safeArrayLength(ownProp(x, 'args')), MATH_ARITY)) {
+        args[0] = { type: 'Call', name: x.name, args: inlineReturnArguments(x, null, false) }
     } else {
         const value = ownProp(x, 'value')
         const ref = ownProp(x, '_varRef')
@@ -2359,11 +2364,11 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         args[0] = allowInputRef && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
-    const inlineRanges = allowRangeRefs && x !== null && !ownProp(x, '_varRef')
+    const inlineRanges = allowRangeRefs && x !== null && ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
         && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
-        if (ref && (!allowRangeRefs || ownProp(x, '_varRef'))) return null
+        if (ref && (!allowRangeRefs || ownProp(x, 'type') !== 'Number' || ownProp(x, '_varRef'))) return null
         const range = resolvedReturnVector(args[i])
         if (range?.name !== 'vec2') return null
         for (let j = 0; j < range.args.length; j++) {
@@ -2404,6 +2409,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
     const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
     const nestedMath = sameCall && allowNestedMath
         && (isReturnVectorCall(call, count) || isNumericReturnSignal(call, count, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnColorCall(call, count))
+    const mapInputMath = sameCall && allowNestedMath && call.name === 'map' && count === 3 && !call.kwargs
     const mapped = sameCall && call.name === 'map' && count === 3 && !call.kwargs
         ? resolvedReturnMap(resolved, false, null, true) : null
     // Only detach an identifier whose value agrees across part uses.
@@ -2424,7 +2430,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
             appendOwnArrayItem(components, matches ? range : undefined)
             continue
         }
-        if (nestedMath && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')) {
+        if ((nestedMath || (mapInputMath && i === 0)) && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')) {
             const innerCount = safeArrayLength(arg.args)
             if (isReturnMathCall(arg, innerCount, MATH_ARITY) && (!prior || Array.isArray(priorVal))) {
                 appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, false))
@@ -3976,12 +3982,21 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             current.properties[key] = merged
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
-                            && ownProp(field, 'name') !== 'colorMix' && ownProp(field, 'name') !== 'map'
+                            && ownProp(field, 'name') !== 'colorMix'
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {
                             const args = denseArray(ownProp(field, 'args'))
                             const prevArgs = denseArray(ownProp(previous, 'args'))
                             if (args.length !== prevArgs.length) {
                                 delete current.properties[key]
+                            } else if (ownProp(field, 'name') === 'map') {
+                                if (args.length !== 3 || !args[1] || !prevArgs[1] || !args[2] || !prevArgs[2]
+                                    || argValueKey(args[1]) !== argValueKey(prevArgs[1])
+                                    || argValueKey(args[2]) !== argValueKey(prevArgs[2])) {
+                                    delete current.properties[key]
+                                } else {
+                                    retainSharedArguments(args, prevArgs)
+                                    current.properties[key] = { ...field, args }
+                                }
                             } else {
                                 retainSharedArguments(args, prevArgs)
                                 current.properties[key] = { ...field, args }

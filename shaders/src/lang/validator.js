@@ -4892,7 +4892,10 @@ export function validate(ast, options = {}) {
                                     && someOwnArray(arg.args, inner => inner?.type === 'Ident'))))
                             || (!field.kwargs && fieldCount === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
-                                && hasMapRangeReference(field.args))
+                                && (hasMapRangeReference(field.args)
+                                    || (field.args[0]?.type === 'Call'
+                                        && isReturnMathCall(field.args[0], safeArrayLength(field.args[0].args), MATH_ARITY)
+                                        && someOwnArray(field.args[0].args, inner => inner?.type === 'Ident'))))
                     }
                     if (field?.type === 'Audio' || field?.type === 'Oscillator' || field?.type === 'Midi') {
                         const resField = ownProp(node.value?.properties, propKey)
@@ -4955,8 +4958,11 @@ export function validate(ast, options = {}) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && isReturnMapInput(stmt.value, safeArrayLength(stmt.value?.args), SIGNAL_PARAMETERS.map)
                 && Object.hasOwn(stmt.value.args, 0) && (stmt.value.args[0]?.type === 'Ident'
-                    || (stmt.value.args[0]?.type === 'Number' && !stmt.value.kwargs && safeArrayLength(stmt.value.args) === 3
-                        && hasMapRangeReference(stmt.value.args)))) {
+                    || (!stmt.value.kwargs && safeArrayLength(stmt.value.args) === 3
+                        && ((stmt.value.args[0]?.type === 'Number' && hasMapRangeReference(stmt.value.args))
+                            || (stmt.value.args[0]?.type === 'Call'
+                                && isReturnMathCall(stmt.value.args[0], safeArrayLength(stmt.value.args[0].args), MATH_ARITY)
+                                && someOwnArray(stmt.value.args[0].args, inner => inner?.type === 'Ident')))))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const args = stmt.value.args
