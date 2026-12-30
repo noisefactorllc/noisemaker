@@ -193,7 +193,7 @@ function safeSceneToken(value) {
 
 const UNREAD = Symbol('unread')
 
-function formatOscillatorAst(expr, options) {
+function formatOscillatorAst(expr, options, keepVisibleDefaults = false) {
     const visibleLets = ownProp(options, 'visibleLets')
     const hasVisibleLets = isNativeSet(visibleLets)
     const varRef = ownProp(expr, '_varRef')
@@ -205,23 +205,36 @@ function formatOscillatorAst(expr, options) {
         if (typeof nodeVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, nodeVarRef))) {
             return nodeVarRef
         }
-        if (ownProp(node, 'type') === 'Oscillator') {
-            return formatOscillatorAst(node, options)
+        const nodeType = ownProp(node, 'type')
+        if (nodeType === 'Oscillator') {
+            return formatOscillatorAst(node, options, keepVisibleDefaults)
+        }
+        if (nodeType === 'Midi') {
+            return keepVisibleDefaults ? formatStructuredMidi(null, node, options, new WeakMap()) : formatMidiAst(node, options)
+        }
+        if (nodeType === 'Audio') {
+            return formatAudioAst(node, options, keepVisibleDefaults)
         }
         const plainNode = typeof nodeVarRef === 'string' ? { ...node, _varRef: undefined } : node
         return formatLetExpr(plainNode, options, spec, child => formatField(child))
     }
     const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
     const oscType = ownProp(expr, 'oscType')
+    const oscTypeVarRef = ownProp(oscType, '_varRef')
     const oscTypeValue = ownProp(oscType, 'value')
     const typeStr = ownProp(oscType, 'type') === 'Number'
-        ? indexedName(oscKindNames, oscTypeValue, safeSceneToken(oscTypeValue))
+        ? (typeof oscTypeVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, oscTypeVarRef))
+            ? oscTypeVarRef
+            : indexedName(oscKindNames, oscTypeValue, safeSceneToken(oscTypeValue)))
         : oscType ? formatField(oscType, { enum: 'oscKind' }) : 'sine'
     const parts = [`type: ${typeStr}`]
     const pushIfNonDefault = (name, node, def) => {
         if (!node) return
         const v = numVal(node)
-        if (v !== undefined && v === def) return
+        if (v !== undefined && v === def) {
+            const ref = ownProp(node, '_varRef')
+            if (!keepVisibleDefaults || typeof ref !== 'string' || !safeSetHas(visibleLets, ref)) return
+        }
         appendOwnArrayItem(parts, `${name}: ${formatField(node)}`)
     }
     pushIfNonDefault('min', ownProp(expr, 'min'), 0)
@@ -2617,13 +2630,18 @@ function formatSourceStatement(node, options = {}, indent = '') {
         case 'Return': {
             if (node.value === undefined) return `${comments}${indent}return`
             const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.returnValue
-            const value = fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)
-                ? fallback : node.value
-            if (fallback?.type === 'Call' && value === fallback) {
-                const text = formatSceneAst(value, null, ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))
-                return `${comments}${indent}return ${text}`
+            if (fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)) {
+                const fallbackType = ownProp(fallback, 'type')
+                if (fallbackType === 'Call') {
+                    const text = formatSceneAst(fallback, null, ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))
+                    return `${comments}${indent}return ${text}`
+                }
+                if (fallbackType === 'Audio') return `${comments}${indent}return ${formatAudioAst(fallback, options, true)}`
+                if (fallbackType === 'Oscillator') return `${comments}${indent}return ${formatOscillatorAst(fallback, options, true)}`
+                if (fallbackType === 'Midi') return `${comments}${indent}return ${formatStructuredMidi(null, fallback, options, new WeakMap())}`
+                return `${comments}${indent}return ${formatLetBinding(fallback, options, indent, expr)}`
             }
-            return `${comments}${indent}return ${formatLetBinding(value, options, indent, expr)}`
+            return `${comments}${indent}return ${formatLetBinding(node.value, options, indent, expr)}`
         }
         case 'ChainTail':
             return `${comments}${tail(node.chain, indent)}`
@@ -2973,13 +2991,20 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             recordArm(ownArrayItem(arms, i), ownArrayItem(branches, i))
         }
     }
-    const recordReturn = plan => {
+    const automationReturnKey = (node, type) => {
+        const keyOptions = { visibleLets: new Set() }
+        if (type === 'Audio') return formatAudioAst(node, keyOptions, false)
+        if (type === 'Oscillator') return formatOscillatorAst(node, keyOptions, false)
+        if (type === 'Midi') return formatStructuredMidi(null, node, keyOptions, new WeakMap())
+        return null
+    }
+    const recordReturn = (plan, allowAutomation = true) => {
         const source = ownProp(plan, 'source')
         if (source?.value?.type !== 'Ident') return
         const resolved = ownProp(plan, 'value')
         const type = ownProp(resolved, 'type')
-        const value = ownProp(resolved, 'value')
         const scalar = type === 'Number' || type === 'Boolean' || type === 'String'
+        const automation = allowAutomation && (type === 'Audio' || type === 'Oscillator' || type === 'Midi')
         // A shared part has only one return expression for all its uses.
         const prior = MAP_GET.call(editsByCall, source)
         if (type === 'Call' && !ownProp(resolved, 'kwargs')) {
@@ -2993,8 +3018,19 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 return
             }
         }
-        const common = !prior || (prior.returnValue && prior.returnValue.type === type && Object.is(prior.returnValue.value, value))
-        MAP_SET.call(editsByCall, source, { returnValue: scalar && common ? { type, value } : undefined })
+        if (scalar) {
+            const value = ownProp(resolved, 'value')
+            const common = !prior || (prior.returnValue && prior.returnValue.type === type && Object.is(prior.returnValue.value, value))
+            MAP_SET.call(editsByCall, source, { returnValue: common ? { type, value } : undefined })
+            return
+        }
+        if (automation) {
+            const key = automationReturnKey(resolved, type)
+            const common = !prior || (prior.returnValue && prior.returnValue.type === type && prior.returnKey === key)
+            MAP_SET.call(editsByCall, source, common ? { returnValue: resolved, returnKey: key } : { returnValue: undefined })
+            return
+        }
+        MAP_SET.call(editsByCall, source, { returnValue: undefined })
     }
     for (let i = 0; i < plans.length; i++) {
         const skipped = ownProp(plans[i], 'skippedAliases')
@@ -3004,7 +3040,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             const entry = aliases[j]
             if (!isRecord(entry)) continue
             const entryType = ownProp(entry, 'type')
-            if (entryType === 'Return') recordReturn(entry)
+            if (entryType === 'Return') recordReturn(entry, false)
             else if (entryType === 'Branch') recordCondition(entry)
             else recordStep(entry, null, true)
         }
