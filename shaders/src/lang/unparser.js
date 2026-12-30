@@ -3288,6 +3288,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     const sourceLetName = sourceArg?.type === 'Ident'
                         ? sourceArg.name
                         : (!asLetCall ? ownProp(step.savedArgRefs, key) : undefined)
+                    const scalarVarRef = isRecord(value) ? ownProp(value, '_varRef') : undefined
                     if (value?.kind !== 'temp'
                         && typeof sourceLetName === 'string'
                         && safeSetHas(ownProp(options, 'visibleLets'), sourceLetName)
@@ -3295,6 +3296,10 @@ function unparsePlans(compiled, overrides, options, cursor) {
                         call.kwargs[key] = { _varRef: sourceLetName }
                     } else if (isRecord(value) && value.kind && value.kind !== 'temp') {
                         call.kwargs[key] = value.name
+                    } else if (typeof scalarVarRef === 'string' && Object.hasOwn(value, 'value')
+                        && (!safeSetHas(ownProp(options, 'visibleLets'), scalarVarRef)
+                            || (step.letCall && !asLetCall && !arrayIncludes(step.letCallKeys, key)))) {
+                        call.kwargs[key] = value.value
                     } else {
                         call.kwargs[key] = value
                     }

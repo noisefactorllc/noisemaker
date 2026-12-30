@@ -347,6 +347,20 @@ function storedSavedArgValue(type, node) {
     return undefined
 }
 
+function storedSavedScalarValue(def, node) {
+    if (!node || (node.type !== 'Number' && node.type !== 'Boolean')) return undefined
+    const raw = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
+    if (def.type === 'int') {
+        const coerced = coerceDiscreteInt(raw, { min: def.min, max: def.max })
+        return coerced.ok ? coerced.value : undefined
+    }
+    if (!Number.isFinite(raw)) return undefined
+    let value = raw
+    if (def.min !== undefined && value < def.min) value = def.min
+    if (def.max !== undefined && value > def.max) value = def.max
+    return value
+}
+
 // Share the vocabulary and source positions used by S015 and the multi-scene
 // dependency analysis. A scene's inputs live in its resolved argument tree.
 function visitSceneReads(node, visit, seen = new Set()) {
@@ -4535,14 +4549,25 @@ export function validate(ast, options = {}) {
                         const callSiteKeys = step.letCallKeys || []
                         for (const b of ownArrayItems(bindings)) {
                             const def = b.def
-                            if (!SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type) && b.node?.type !== 'ArrayLiteral') continue
                             const key = def.name
                             if (!Object.hasOwn(args, key) || Object.hasOwn(sourceArgValues, key)) continue
                             if (ownIndexOf(callSiteKeys, key) !== -1) continue
+                            const argVal = args[key]
+                            if (isPlainRecord(argVal) && typeof ownProp(argVal, '_varRef') === 'string' && Object.hasOwn(argVal, 'value')) {
+                                const varRef = argVal._varRef
+                                if (!MAP_HAS.call(symbols, varRef)) continue
+                                const liveScalar = storedSavedScalarValue(def, MAP_GET.call(symbols, varRef))
+                                if (liveScalar !== undefined && Object.is(liveScalar, argVal.value)) {
+                                    defineOwnProp(sourceArgValues, key, argValueKey(argVal))
+                                    defineOwnProp(savedArgRefs, key, varRef)
+                                }
+                                continue
+                            }
+                            if (!SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type) && b.node?.type !== 'ArrayLiteral') continue
                             const varRef = b.node?._varRef
                             if (typeof varRef !== 'string' || !MAP_HAS.call(symbols, varRef)) continue
                             const liveValue = storedSavedArgValue(def.type, MAP_GET.call(symbols, varRef))
-                            const compiledKey = argValueKey(args[key])
+                            const compiledKey = argValueKey(argVal)
                             if (liveValue !== undefined && argValueKey(liveValue) === compiledKey) {
                                 defineOwnProp(sourceArgValues, key, compiledKey)
                                 defineOwnProp(savedArgRefs, key, varRef)
