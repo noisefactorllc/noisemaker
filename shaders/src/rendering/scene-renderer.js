@@ -39,6 +39,10 @@ const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 const MAP_CLEAR = Map.prototype.clear
 const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_KEYS = Map.prototype.keys
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_CLEAR = Set.prototype.clear
@@ -3336,7 +3340,7 @@ export class SceneRenderer {
   }
 
   _hasLightingProgram(count) {
-    const entry = this._lightingPrograms.get(count)
+    const entry = MAP_GET.call(this._lightingPrograms, count)
     if (!entry) return false
     const programs = readTable(this.backend, 'programs')
     return !programs?.get ||
@@ -3344,23 +3348,23 @@ export class SceneRenderer {
   }
 
   _registerLightingProgram(count, id) {
-    const prev = this._lightingPrograms.get(count)
+    const prev = MAP_GET.call(this._lightingPrograms, count)
     if (prev) {
-      this._lightingPrograms.delete(count)
+      MAP_DELETE.call(this._lightingPrograms, count)
       if (prev.id !== id) {
         try { this._releaseProgram(prev.id) } catch { /* best-effort cleanup */ }
       }
     }
     const programs = readTable(this.backend, 'programs')
     const compiled = programs?.get ? Reflect.apply(programs.get, programs.table, [id]) : undefined
-    this._lightingPrograms.set(count, { id, program: compiled })
+    MAP_SET.call(this._lightingPrograms, count, { id, program: compiled })
     this._lightingProgram = id
     this._lastLightCount = count
     let evictBudget = MAP_SIZE.call(this._lightingPrograms)
     while (MAP_SIZE.call(this._lightingPrograms) > MAX_DIRECT_LIGHTING_PROGRAMS && evictBudget-- > 0) {
-      const oldestCount = this._lightingPrograms.keys().next().value
-      const oldest = this._lightingPrograms.get(oldestCount)
-      this._lightingPrograms.delete(oldestCount)
+      const oldestCount = MAP_KEYS.call(this._lightingPrograms).next().value
+      const oldest = MAP_GET.call(this._lightingPrograms, oldestCount)
+      MAP_DELETE.call(this._lightingPrograms, oldestCount)
       if (oldest && oldest.id !== id) {
         try { this._releaseProgram(oldest.id) } catch { /* best-effort cleanup */ }
       }
@@ -3368,14 +3372,14 @@ export class SceneRenderer {
   }
 
   _touchLightingProgram(count) {
-    const entry = this._lightingPrograms.get(count)
+    const entry = MAP_GET.call(this._lightingPrograms, count)
     if (!entry) return
-    this._lightingPrograms.delete(count)
-    this._lightingPrograms.set(count, entry)
+    MAP_DELETE.call(this._lightingPrograms, count)
+    MAP_SET.call(this._lightingPrograms, count, entry)
   }
 
   _useLightingProgram(count) {
-    const entry = this._lightingPrograms.get(count)
+    const entry = MAP_GET.call(this._lightingPrograms, count)
     if (!entry) return
     this._touchLightingProgram(count)
     this._lightingProgram = entry.id

@@ -95,3 +95,41 @@ for (const size of [0, 99]) {
         assert.equal(programs.size, 8)
     })
 }
+
+for (const method of ['delete', 'get', 'set', 'keys']) {
+    test(`direct lighting replaces, selects and evicts programs after Map.prototype.${method} changes`, () => {
+        const compiled = Object.create(null)
+        const released = []
+        const renderer = new SceneRenderer({
+            programs: {
+                get(id) { return compiled[id] },
+                delete(id) { delete compiled[id] }
+            },
+            releaseProgram(program) { released.push(program.id) }
+        })
+        const register = (count, id) => {
+            compiled[id] = { id }
+            renderer._registerLightingProgram(count, id)
+        }
+        for (let count = 1; count <= 8; count++) register(count, `p${count}`)
+        const original = Map.prototype[method]
+        let hit, selected
+        try {
+            Map.prototype[method] = () => { throw new Error(`late Map.${method}`) }
+            register(1, 'replacement')
+            hit = renderer._hasLightingProgram(1)
+            renderer._touchLightingProgram(2)
+            renderer._useLightingProgram(1)
+            selected = renderer._lightingProgram
+            register(9, 'p9')
+        } finally {
+            Map.prototype[method] = original
+        }
+        assert.equal(hit, true)
+        assert.equal(selected, 'replacement')
+        assert.deepEqual([...renderer._lightingPrograms.keys()], [4, 5, 6, 7, 8, 2, 1, 9])
+        assert.deepEqual(released, ['p1', 'p3'])
+        assert.equal(compiled.p1, undefined)
+        assert.equal(compiled.p3, undefined)
+    })
+}
