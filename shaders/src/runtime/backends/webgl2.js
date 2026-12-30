@@ -10,8 +10,6 @@ import {
     FULLSCREEN_TRIANGLE_VERTEX_COUNT
 } from '../default-shaders.js'
 import { injectVertexClipGLSL } from '../../scene/camera-contract.js'
-import { isFloat32View } from '../../scene/math.js'
-import { isVectorLike } from '../../scene/node.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, isCanvasSource, rgba8UploadBytes } from '../display-p3-conversion.js'
@@ -41,6 +39,98 @@ const OFF_FRAME_UPLOAD_DRAIN_BYTES = 64 * 1024 * 1024
 // ANGLE/SwiftShader) while keeping this.programs strictly scoped to the active
 // graph.
 const MAX_CACHED_PROGRAMS = 32
+const MAX_ARRAY_LENGTH = 0xffffffff
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const typedArrayByteLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength').get
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
+const typedArrayAt = TYPED_ARRAY_PROTO.at
+const arrayBufferDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get ?? null
+
+function isPlainObject(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+    return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeArrayLength(arr) {
+    if (!Array.isArray(arr)) return 0
+    const len = arr.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+}
+
+function appendOwnArrayItem(arr, value) {
+    Object.defineProperty(arr, arr.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+}
+
+function arrayHasString(arr, target) {
+    const len = safeArrayLength(arr)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(arr, i) && arr[i] === target) return true
+    }
+    return false
+}
+
+function isDetachedBuffer(buf) {
+    if (!arrayBufferDetached) return false
+    try {
+        return arrayBufferDetached.call(buf) === true
+    } catch {
+        return false
+    }
+}
+
+function numericViewLength(value) {
+    if (!ArrayBuffer.isView(value)) return -1
+    let tag
+    try {
+        tag = typedArrayTag.call(value)
+    } catch {
+        return -1
+    }
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+    try {
+        const buf = typedArrayBuffer.call(value)
+        if (isDetachedBuffer(buf)) return -1
+        const byteLength = typedArrayByteLength.call(value)
+        if (!Number.isSafeInteger(byteLength) || byteLength < 0) return -1
+        const len = typedArrayLength.call(value)
+        return Number.isSafeInteger(len) && len >= 0 ? len : -1
+    } catch {
+        return -1
+    }
+}
+
+function isLiveFloat32View(value) {
+    if (!ArrayBuffer.isView(value)) return false
+    try {
+        if (typedArrayTag.call(value) !== 'Float32Array') return false
+        const buf = typedArrayBuffer.call(value)
+        if (isDetachedBuffer(buf)) return false
+        const byteLength = typedArrayByteLength.call(value)
+        return Number.isSafeInteger(byteLength) && byteLength >= 0
+    } catch {
+        return false
+    }
+}
+
+function safeScalarNumber(value) {
+    if (typeof value === 'number') return value
+    if (typeof value === 'boolean') return value ? 1 : 0
+    try {
+        return Number(value)
+    } catch {
+        return NaN
+    }
+}
 
 /**
  * Full mip chain length for a 2D texture dimension pair.
@@ -827,12 +917,18 @@ ${DISPLAY_P3_GLSL}
     }
 
     createTexture(id, spec) {
-        if (!spec || typeof spec !== 'object') {
+        if (!isPlainObject(spec)) {
             throw new TypeError('createTexture requires a texture spec object')
         }
         const gl = this.gl
-        const glFormat = this.resolveFormat(spec.format)
-        const mipLevels = spec.mipmaps ? mipLevelCount(spec.width, spec.height) : 1
+        const format = ownProp(spec, 'format')
+        const width = ownProp(spec, 'width')
+        const height = ownProp(spec, 'height')
+        const mipmaps = ownProp(spec, 'mipmaps')
+        const usage = ownProp(spec, 'usage')
+        const persistent = Boolean(ownProp(spec, 'persistent'))
+        const glFormat = this.resolveFormat(format)
+        const mipLevels = mipmaps ? mipLevelCount(width, height) : 1
         const texture = gl.createTexture()
         if (texture === null) {
             throw new Error(`Failed to create texture ${safeFormatString(id)}`)
@@ -853,8 +949,8 @@ ${DISPLAY_P3_GLSL}
                             gl.TEXTURE_2D,
                             level,
                             glFormat.internalFormat,
-                            mipLevelSize(spec.width, level),
-                            mipLevelSize(spec.height, level),
+                            mipLevelSize(width, level),
+                            mipLevelSize(height, level),
                             0,
                             glFormat.format,
                             glFormat.type,
@@ -866,8 +962,8 @@ ${DISPLAY_P3_GLSL}
                         gl.TEXTURE_2D,
                         0,
                         glFormat.internalFormat,
-                        spec.width,
-                        spec.height,
+                        width,
+                        height,
                         0,
                         glFormat.format,
                         glFormat.type,
@@ -896,8 +992,8 @@ ${DISPLAY_P3_GLSL}
             }
 
             // Stage FBO before replacing any existing texture/FBO for id
-            if (spec.usage && spec.usage.includes('render')) {
-                fbo = this._buildFBO(id, texture, spec.width, spec.height)
+            if (arrayHasString(usage, 'render')) {
+                fbo = this._buildFBO(id, texture, width, height)
             }
         } catch (error) {
             if (fbo) {
@@ -923,13 +1019,13 @@ ${DISPLAY_P3_GLSL}
 
         this.textures.set(id, {
             handle: texture,
-            width: spec.width,
-            height: spec.height,
-            format: spec.format,
+            width,
+            height,
+            format,
             glFormat,
             mipmaps: mipLevels > 1,
             mipLevels,
-            persistent: !!spec.persistent
+            persistent
         })
 
         if (fbo) {
@@ -1115,8 +1211,10 @@ ${DISPLAY_P3_GLSL}
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
 
             const drawBuffers = []
-            for (let i = 0; i < textures.length; i++) {
-                const attachment = gl.COLOR_ATTACHMENT0 + i
+            const texCount = safeArrayLength(textures)
+            for (let i = 0; i < texCount; i++) {
+                if (!Object.hasOwn(textures, i)) continue
+                const attachment = gl.COLOR_ATTACHMENT0 + drawBuffers.length
                 gl.framebufferTexture2D(
                     gl.FRAMEBUFFER,
                     attachment,
@@ -1124,7 +1222,7 @@ ${DISPLAY_P3_GLSL}
                     textures[i],
                     0
                 )
-                drawBuffers.push(attachment)
+                appendOwnArrayItem(drawBuffers, attachment)
             }
 
             // Enable all color attachments for writing
@@ -1171,11 +1269,16 @@ ${DISPLAY_P3_GLSL}
      * 3D textures are used for volumetric caching and lookup.
      */
     createTexture3D(id, spec) {
-        if (!spec || typeof spec !== 'object') {
+        if (!isPlainObject(spec)) {
             throw new TypeError('createTexture3D requires a texture spec object')
         }
         const gl = this.gl
-        const glFormat = this.resolveFormat(spec.format)
+        const format = ownProp(spec, 'format')
+        const width = ownProp(spec, 'width')
+        const height = ownProp(spec, 'height')
+        const depth = ownProp(spec, 'depth')
+        const filter = ownProp(spec, 'filter')
+        const glFormat = this.resolveFormat(format)
         const texture = gl.createTexture()
         if (texture === null) {
             throw new Error(`Failed to create 3D texture ${safeFormatString(id)}`)
@@ -1189,9 +1292,9 @@ ${DISPLAY_P3_GLSL}
                 gl.TEXTURE_3D,
                 0,
                 glFormat.internalFormat,
-                spec.width,
-                spec.height,
-                spec.depth,
+                width,
+                height,
+                depth,
                 0,
                 glFormat.format,
                 glFormat.type,
@@ -1199,7 +1302,7 @@ ${DISPLAY_P3_GLSL}
             )
 
             // Set texture parameters - use LINEAR for trilinear filtering support
-            const filterMode = spec.filter === 'nearest' ? gl.NEAREST : gl.LINEAR
+            const filterMode = filter === 'nearest' ? gl.NEAREST : gl.LINEAR
             gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filterMode)
             gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filterMode)
             gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -1228,13 +1331,13 @@ ${DISPLAY_P3_GLSL}
 
         this.textures.set(id, {
             handle: texture,
-            width: spec.width,
-            height: spec.height,
-            depth: spec.depth,
-            format: spec.format,
+            width,
+            height,
+            depth,
+            format,
             glFormat,
             is3D: true,
-            filter: spec.filter || 'linear'
+            filter: filter || 'linear'
         })
 
         return texture
@@ -1245,7 +1348,16 @@ ${DISPLAY_P3_GLSL}
      * @param {string} id - Texture identifier
      * @param {{ size: number, format?: string, usage?: string[] }} options - Cube face specification
      */
-    createCubeTexture(id, { size, format = 'rgba8', mipmaps = false, usage = [] }) {
+    createCubeTexture(id, options) {
+        if (!isPlainObject(options)) {
+            throw new TypeError('createCubeTexture requires a texture spec object')
+        }
+        const size = ownProp(options, 'size')
+        const rawFormat = ownProp(options, 'format')
+        const format = rawFormat === undefined ? 'rgba8' : rawFormat
+        const rawMipmaps = ownProp(options, 'mipmaps')
+        const mipmaps = rawMipmaps === undefined ? false : rawMipmaps
+        const usage = ownProp(options, 'usage')
         const gl = this.gl
         const glFormat = this.resolveFormat(format)
         const mipLevels = mipmaps ? mipLevelCount(size, size) : 1
@@ -1288,7 +1400,7 @@ ${DISPLAY_P3_GLSL}
                 }
             }
 
-            if (usage.includes('render')) {
+            if (arrayHasString(usage, 'render')) {
                 fbo = gl.createFramebuffer()
                 if (fbo === null) {
                     throw new Error(`Failed to create framebuffer for cube texture ${safeFormatString(id)}`)
@@ -2103,9 +2215,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
         }
 
-        for (const id of ids) {
+        const runForId = (id) => {
             const tex = this.textures.get(id)
-            if (!tex || !tex.mipmaps || tex.is3D) continue
+            if (!tex || !tex.mipmaps || tex.is3D) return
 
             const { handle, width, height, mipLevels } = tex
             try {
@@ -2133,6 +2245,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     // Preserve any active mipmap error.
                 }
             }
+        }
+
+        if (Array.isArray(ids)) {
+            const len = safeArrayLength(ids)
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(ids, i)) runForId(ids[i])
+            }
+        } else if (ids instanceof Set) {
+            for (const id of Set.prototype.values.call(ids)) runForId(id)
+        } else if (ids && typeof ids[Symbol.iterator] === 'function') {
+            for (const id of ids) runForId(id)
         }
     }
 
@@ -2205,18 +2328,34 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     _programCacheKey(vsSource, source, usingDefaultVertex, uniformLayout) {
         let layoutKey = ''
-        if (uniformLayout) {
-            if (!Array.isArray(uniformLayout) && uniformLayout.type === 'byte' && Array.isArray(uniformLayout.layout)) {
-                const structSize = uniformLayout.layout.structSize || uniformLayout.structSize || 0
-                layoutKey = `2:${structSize}:` + uniformLayout.layout
-                    .filter(entry => entry && typeof entry === 'object')
-                    .map(entry => `${entry.name}:${entry.offset}:${entry.size}:${entry.type ?? ''}:${entry.baseType ?? ''}:${entry.components ?? ''}`)
-                    .join(',')
+        if (uniformLayout && typeof uniformLayout === 'object') {
+            const layoutType = ownProp(uniformLayout, 'type')
+            const byteEntries = layoutType === 'byte' ? ownProp(uniformLayout, 'layout') : undefined
+            if (layoutType === 'byte' && Array.isArray(byteEntries)) {
+                const entryStructSize = Object.hasOwn(byteEntries, 'structSize') ? byteEntries.structSize : undefined
+                const structSize = entryStructSize || ownProp(uniformLayout, 'structSize') || 0
+                const len = safeArrayLength(byteEntries)
+                let body = ''
+                for (let i = 0; i < len; i++) {
+                    if (!Object.hasOwn(byteEntries, i)) continue
+                    const entry = byteEntries[i]
+                    if (!isPlainObject(entry)) continue
+                    if (body.length > 0) body += ','
+                    body += `${ownProp(entry, 'name')}:${ownProp(entry, 'offset')}:${ownProp(entry, 'size')}:${ownProp(entry, 'type') ?? ''}:${ownProp(entry, 'baseType') ?? ''}:${ownProp(entry, 'components') ?? ''}`
+                }
+                layoutKey = `2:${structSize}:${body}`
             } else {
                 const normalized = this.normalizePackedUniformLayout(uniformLayout)
-                layoutKey = '1:' + normalized
-                    .map(entry => `${entry.name}:${entry.slot}:${entry.components}`)
-                    .join(',')
+                const len = safeArrayLength(normalized)
+                let body = ''
+                for (let i = 0; i < len; i++) {
+                    if (!Object.hasOwn(normalized, i)) continue
+                    const entry = normalized[i]
+                    if (!isPlainObject(entry)) continue
+                    if (body.length > 0) body += ','
+                    body += `${ownProp(entry, 'name')}:${ownProp(entry, 'slot')}:${ownProp(entry, 'components')}`
+                }
+                layoutKey = `1:${body}`
             }
         }
         return `${usingDefaultVertex ? '1' : '0'}\0${layoutKey}\0${vsSource}\0${source}`
@@ -2262,7 +2401,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
             if (active === program) return
         }
         this._programCache.set(program, program._cacheKey)
-        while (this._programCache.size > MAX_CACHED_PROGRAMS) {
+        let evictBudget = this._programCache.size
+        while (this._programCache.size > MAX_CACHED_PROGRAMS && evictBudget-- > 0) {
             const oldest = this._programCache.keys().next().value
             this._programCache.delete(oldest)
             this.releaseProgram(oldest)
@@ -2409,7 +2549,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     prepareProgram(program, spec) {
         this._builtPrograms.delete(program)
         program._fromCache = false
-        this._refreshProgramUniformLayouts(program, spec.uniformLayout)
+        this._refreshProgramUniformLayouts(program, ownProp(spec, 'uniformLayout'))
         this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
         this._glCheckThisFrame = true
     }
@@ -2417,10 +2557,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
     async buildProgram(id, spec, batch = this.beginBuild()) {
         this.assertDeviceAlive()
         const gl = this.gl
-        const programSpec = spec && typeof spec === 'object' ? spec : {}
+        const programSpec = isPlainObject(spec) ? spec : {}
 
         // Check for missing shader source
-        const rawSource = programSpec.source || programSpec.glsl || programSpec.fragment
+        const rawSource = ownProp(programSpec, 'source') || ownProp(programSpec, 'glsl') || ownProp(programSpec, 'fragment')
         if (!rawSource) {
             const fault = new ShaderDiagnostic({
                 code: 'ERR_SHADER_MISSING',
@@ -2433,16 +2573,22 @@ ${MEDIA_DISPLAY_P3_GLSL}
             throw fault
         }
 
+        // Snapshot defines, vertex, and uniformLayout once
+        const rawDefines = ownProp(programSpec, 'defines')
+        const defines = isPlainObject(rawDefines) ? rawDefines : {}
+        const vertexSpec = ownProp(programSpec, 'vertex')
+        const uniformLayout = ownProp(programSpec, 'uniformLayout')
+
         // Inject defines
-        const source = this.injectDefines(rawSource, programSpec.defines || {})
+        const source = this.injectDefines(rawSource, defines)
 
         // Compile vertex shader
-        const rawVertex = programSpec.vertex && Object.keys(programSpec.defines || {}).length
-            ? this.injectDefines(programSpec.vertex, programSpec.defines)
-            : programSpec.vertex
+        const rawVertex = vertexSpec && Object.keys(defines).length
+            ? this.injectDefines(vertexSpec, defines)
+            : vertexSpec
         const vsSource = rawVertex ? injectVertexClipGLSL(rawVertex) : DEFAULT_VERTEX_SHADER
-        const usingDefaultVertex = !programSpec.vertex
-        const cacheKey = this._programCacheKey(vsSource, source, usingDefaultVertex, programSpec.uniformLayout)
+        const usingDefaultVertex = !vertexSpec
+        const cacheKey = this._programCacheKey(vsSource, source, usingDefaultVertex, uniformLayout)
         const contextLive = !this.isContextLost && !gl.isContextLost?.()
 
         if (contextLive) {
@@ -2505,7 +2651,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
             // Extract uniforms and attribute locations
             const uniforms = this.extractUniforms(program)
-            uniformBlocks = this.extractUniformBlocks(program, programSpec)
+            uniformBlocks = this.extractUniformBlocks(program, { uniformLayout })
             const attributes = {
                 a_position: gl.getAttribLocation(program, 'a_position'),
                 aPosition: gl.getAttribLocation(program, 'aPosition')
@@ -2595,7 +2741,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         let injected = '#version 300 es\nprecision highp float;\nprecision highp int;\n'
 
-        for (const [key, value] of Object.entries(defines || {})) {
+        const safeDefines = isPlainObject(defines) ? defines : {}
+        for (const [key, value] of Object.entries(safeDefines)) {
             validateDefineEntry(key, value, 'webgl2')
             injected += `#define ${key} ${value}\n`
         }
@@ -2737,8 +2884,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
         const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
-        for (const entry of layoutArray) {
-            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+        const len = safeArrayLength(layoutArray)
+        for (let i = 0; i < len; i++) {
+            if (!Object.hasOwn(layoutArray, i)) continue
+            const entry = layoutArray[i]
+            const slot = ownProp(entry, 'slot')
             if (Number.isFinite(slot) && slot >= 0) {
                 maxSlot = Math.max(maxSlot, slot)
             }
@@ -2748,28 +2898,29 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     normalizePackedUniformLayout(layout) {
         if (Array.isArray(layout)) {
-            let needsCopy = false
+            const len = safeArrayLength(layout)
+            let needsCopy = len !== layout.length
             const filtered = []
-            for (let i = 0; i < layout.length; i++) {
+            for (let i = 0; i < len; i++) {
                 if (!Object.hasOwn(layout, i)) {
                     needsCopy = true
                     continue
                 }
                 const entry = layout[i]
-                if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
-                    filtered.push(entry)
+                if (isPlainObject(entry)) {
+                    appendOwnArrayItem(filtered, entry)
                 } else {
                     needsCopy = true
                 }
             }
             return needsCopy ? filtered : layout
         }
-        if (!layout || typeof layout !== 'object') return []
+        if (!isPlainObject(layout)) return []
 
         const layoutArray = []
         for (const [name, spec] of Object.entries(layout)) {
-            if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
-            layoutArray.push({
+            if (!isPlainObject(spec)) continue
+            appendOwnArrayItem(layoutArray, {
                 name,
                 slot: Object.hasOwn(spec, 'slot') ? spec.slot : undefined,
                 components: Object.hasOwn(spec, 'components') ? spec.components : undefined
@@ -2947,7 +3098,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (isMRT && fbo && mrtAttachmentCount > 0 && !kept) {
             const drawBuffers = []
             for (let i = 0; i < mrtAttachmentCount; i++) {
-                drawBuffers.push(gl.COLOR_ATTACHMENT0 + i)
+                appendOwnArrayItem(drawBuffers, gl.COLOR_ATTACHMENT0 + i)
             }
             gl.drawBuffers(drawBuffers)
         }
@@ -2979,11 +3130,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
         this.bindUniformBlocks(effectivePass, program, state)
 
         // Handle Blending
-        if (effectivePass.blend) {
+        const blend = ownProp(effectivePass, 'blend')
+        if (blend) {
             gl.enable(gl.BLEND)
-            if (Array.isArray(effectivePass.blend)) {
-                const srcFactor = this.resolveBlendFactor(effectivePass.blend[0])
-                const dstFactor = this.resolveBlendFactor(effectivePass.blend[1])
+            if (Array.isArray(blend)) {
+                const srcFactor = this.resolveBlendFactor(Object.hasOwn(blend, 0) ? blend[0] : undefined)
+                const dstFactor = this.resolveBlendFactor(Object.hasOwn(blend, 1) ? blend[1] : undefined)
                 gl.blendFunc(srcFactor, dstFactor)
             } else {
                 // Default to additive
@@ -3069,13 +3221,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
         } else if (effectivePass.drawMode === 'triangles') {
             // Validate instanced draw count before mutating GL state.
             let instanceCount = null
-            if (effectivePass.instanceCount !== undefined) {
-                if (!Number.isSafeInteger(effectivePass.instanceCount) || effectivePass.instanceCount < 1) {
+            const rawInstanceCount = ownProp(effectivePass, 'instanceCount')
+            if (rawInstanceCount !== undefined) {
+                if (!Number.isSafeInteger(rawInstanceCount) || rawInstanceCount < 1) {
                     throw new RangeError(
-                        `WebGL2Backend: pass '${safeFormatString(effectivePass.id)}' instanceCount must be a positive integer, got ${safeFormatString(effectivePass.instanceCount)}`
+                        `WebGL2Backend: pass '${safeFormatString(effectivePass.id)}' instanceCount must be a positive integer, got ${safeFormatString(rawInstanceCount)}`
                     )
                 }
-                instanceCount = effectivePass.instanceCount
+                instanceCount = rawInstanceCount
             }
 
             // Triangle mesh mode: vertices read from mesh textures
@@ -3362,7 +3515,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (!uniform) continue
                 const value = pass.uniforms[name]
                 if (value === undefined || value === null) continue
-                const truncateInt = legacy1x && !(pass.uniformSpecs && Object.hasOwn(pass.uniformSpecs, name) && pass.uniformSpecs[name]?.legacyRound)
+                const rawSpec = pass.uniformSpecs && Object.hasOwn(pass.uniformSpecs, name) ? pass.uniformSpecs[name] : null
+                const truncateInt = legacy1x && !ownProp(rawSpec, 'legacyRound')
                 this._setUniform(gl, uniform, value, typedVectors, truncateInt)
             }
         }
@@ -3401,7 +3555,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 const val = pass.uniforms[key]
                 if (val !== undefined) {
                     merged[key] = val
-                    mergedKeys.push(key)
+                    appendOwnArrayItem(mergedKeys, key)
                 }
             }
         }
@@ -3413,14 +3567,18 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 const val = state.globalUniforms[key]
                 if (val !== undefined) {
                     if (merged[key] === undefined) {
-                        mergedKeys.push(key)
+                        appendOwnArrayItem(mergedKeys, key)
                     }
                     merged[key] = val
                 }
             }
         }
 
-        for (const block of program.uniformBlocks) {
+        const blockLen = safeArrayLength(program.uniformBlocks)
+        for (let i = 0; i < blockLen; i++) {
+            if (!Object.hasOwn(program.uniformBlocks, i)) continue
+            const block = program.uniformBlocks[i]
+            if (!isPlainObject(block)) continue
             const data = this.packUniformsWithLayout(merged, block.layout, block.size)
             gl.bindBuffer(gl.UNIFORM_BUFFER, block.buffer)
             gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data)
@@ -3431,7 +3589,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     _resolveUniformAlias(name, uniforms, { includeChannelCount = false } = {}) {
         if (typeof name !== 'string') return undefined
-        const hasRecord = uniforms !== null && typeof uniforms === 'object' && !Array.isArray(uniforms)
+        const hasRecord = isPlainObject(uniforms)
         if (hasRecord && Object.hasOwn(uniforms, name)) {
             const direct = uniforms[name]
             if (direct !== undefined) return direct
@@ -3439,8 +3597,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if ((name === 'width' || name === 'height') && hasRecord && Object.hasOwn(uniforms, 'resolution')) {
             const resolution = uniforms.resolution
             const idx = name === 'width' ? 0 : 1
-            if (this._isUniformArray(resolution) && Object.hasOwn(resolution, idx)) {
-                return resolution[idx]
+            if (Array.isArray(resolution)) {
+                if (idx < safeArrayLength(resolution) && Object.hasOwn(resolution, idx)) {
+                    return resolution[idx]
+                }
+            } else {
+                const viewLen = numericViewLength(resolution)
+                if (viewLen > idx) return typedArrayAt.call(resolution, idx)
             }
         }
         if (name === 'channels') return 4.0
@@ -3457,10 +3620,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
         let maxSlot = 0
         const resolvedEntries = []
         if (Array.isArray(layout)) {
-            for (let idx = 0; idx < layout.length; idx++) {
+            const len = safeArrayLength(layout)
+            for (let idx = 0; idx < len; idx++) {
                 if (!Object.hasOwn(layout, idx)) continue
                 const entry = layout[idx]
-                if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+                if (!isPlainObject(entry)) continue
                 const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
                 if (!this._isValidPackedSlot(slot)) continue
                 maxSlot = Math.max(maxSlot, slot)
@@ -3468,18 +3632,18 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 const compOff = this._packedComponentOffset(components)
                 if (compOff < 0) continue
                 const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
-                resolvedEntries.push({ slot, compOff, count: components.length, name })
+                appendOwnArrayItem(resolvedEntries, { slot, compOff, count: components.length, name })
             }
-        } else if (layout && typeof layout === 'object') {
+        } else if (isPlainObject(layout)) {
             for (const [name, spec] of Object.entries(layout)) {
-                if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
+                if (!isPlainObject(spec)) continue
                 const slot = Object.hasOwn(spec, 'slot') ? spec.slot : undefined
                 if (!this._isValidPackedSlot(slot)) continue
                 maxSlot = Math.max(maxSlot, slot)
                 const components = Object.hasOwn(spec, 'components') ? spec.components : undefined
                 const compOff = this._packedComponentOffset(components)
                 if (compOff < 0) continue
-                resolvedEntries.push({ slot, compOff, count: components.length, name })
+                appendOwnArrayItem(resolvedEntries, { slot, compOff, count: components.length, name })
             }
         }
 
@@ -3494,7 +3658,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const view = this._packedUniformView
         bytes.fill(0, 0, bufferSize)
 
-        for (const { slot, compOff, count, name } of resolvedEntries) {
+        for (let e = 0; e < resolvedEntries.length; e++) {
+            const { slot, compOff, count, name } = resolvedEntries[e]
             const value = this._resolveUniformAlias(name, uniforms)
             if (value === undefined || value === null) continue
 
@@ -3505,18 +3670,28 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 } else if (typeof value === 'number') {
                     view.setFloat32(offset, value, true)
                 }
-            } else if (this._isUniformArray(value)) {
-                const isJsArray = Array.isArray(value)
-                const writeCount = Math.min(value.length, count)
+            } else if (Array.isArray(value)) {
+                const writeCount = Math.min(safeArrayLength(value), count)
                 for (let i = 0; i < writeCount; i++) {
-                    if (isJsArray && !Object.hasOwn(value, i)) continue
+                    if (!Object.hasOwn(value, i)) continue
                     const raw = value[i]
                     if (typeof raw === 'number' || typeof raw === 'boolean') {
                         view.setFloat32(offset + i * 4, Number(raw), true)
                     }
                 }
-            } else if (typeof value === 'number') {
-                view.setFloat32(offset, value, true)
+            } else {
+                const viewLen = numericViewLength(value)
+                if (viewLen >= 0) {
+                    const writeCount = Math.min(viewLen, count)
+                    for (let i = 0; i < writeCount; i++) {
+                        const raw = typedArrayAt.call(value, i)
+                        if (typeof raw === 'number') {
+                            view.setFloat32(offset + i * 4, raw, true)
+                        }
+                    }
+                } else if (typeof value === 'number') {
+                    view.setFloat32(offset, value, true)
+                }
             }
         }
 
@@ -3560,10 +3735,22 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     _setUniform(gl, uniform, value, typedVectors = false, truncateInt = false) {
         const loc = uniform.location
-        const isVector = typedVectors ? isVectorLike : Array.isArray
+        const isArr = Array.isArray(value)
+        const viewLen = typedVectors && !isArr ? numericViewLength(value) : -1
+        const isVector = isArr || viewLen >= 0
+        const readComponent = (idx, fallback) => {
+            if (isArr) {
+                const raw = Object.hasOwn(value, idx) ? value[idx] : undefined
+                return raw === undefined || raw === null ? fallback : safeScalarNumber(raw)
+            }
+            if (viewLen >= 0) {
+                return idx < viewLen ? typedArrayAt.call(value, idx) : fallback
+            }
+            return value === undefined || value === null ? fallback : safeScalarNumber(value)
+        }
         switch (uniform.type) {
             case gl.FLOAT:
-                if (isFloat32View(value) || Array.isArray(value)) {
+                if (isLiveFloat32View(value) || isArr) {
                     gl.uniform1fv(loc, value)
                 } else {
                     gl.uniform1f(loc, value)
@@ -3593,10 +3780,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 const unsigned = type === gl.UNSIGNED_INT_VEC2 || type === gl.UNSIGNED_INT_VEC3 || type === gl.UNSIGNED_INT_VEC4
                 const size = type === gl.INT_VEC2 || type === gl.UNSIGNED_INT_VEC2 || type === gl.BOOL_VEC2 ? 2
                     : type === gl.INT_VEC3 || type === gl.UNSIGNED_INT_VEC3 || type === gl.BOOL_VEC3 ? 3 : 4
-                const vector = isVector(value)
                 const data = unsigned ? new Uint32Array(size) : new Int32Array(size)
                 for (let i = 0; i < size; i++) {
-                    const component = vector ? (value[i] ?? 0) : value
+                    const component = isVector ? readComponent(i, 0) : safeScalarNumber(value)
                     data[i] = truncateInt ? component : Math.round(component)
                 }
                 gl[`uniform${size}${unsigned ? 'uiv' : 'iv'}`](loc, data)
@@ -3606,35 +3792,26 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value))
                 break
             case gl.FLOAT_VEC2: {
-                const v2 = isVector(value)
-                    ? value
-                    : [value, value]
                 const arr2 = this._vec2Buf
-                arr2[0] = v2[0] ?? 0
-                arr2[1] = v2[1] ?? 0
+                arr2[0] = readComponent(0, 0)
+                arr2[1] = readComponent(1, 0)
                 gl.uniform2fv(loc, arr2)
                 break
             }
             case gl.FLOAT_VEC3: {
-                const v3 = isVector(value)
-                    ? value
-                    : [value, value, value]
                 const arr3 = this._vec3Buf
-                arr3[0] = v3[0] ?? 0
-                arr3[1] = v3[1] ?? 0
-                arr3[2] = v3[2] ?? 0
+                arr3[0] = readComponent(0, 0)
+                arr3[1] = readComponent(1, 0)
+                arr3[2] = readComponent(2, 0)
                 gl.uniform3fv(loc, arr3)
                 break
             }
             case gl.FLOAT_VEC4: {
-                const v4 = isVector(value)
-                    ? value
-                    : [value, value, value, value]
                 const arr4 = this._vec4Buf
-                arr4[0] = v4[0] ?? 0
-                arr4[1] = v4[1] ?? 0
-                arr4[2] = v4[2] ?? 0
-                arr4[3] = v4[3] ?? 1
+                arr4[0] = readComponent(0, 0)
+                arr4[1] = readComponent(1, 0)
+                arr4[2] = readComponent(2, 0)
+                arr4[3] = readComponent(3, 1)
                 gl.uniform4fv(loc, arr4)
                 break
             }
