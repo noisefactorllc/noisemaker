@@ -375,3 +375,30 @@ render(o0)`)
     assert.deepEqual([amount.band, amount.min, amount.max, amount.channel], [3, 0.2, 0.9, 2])
     assert.equal(unparse(program(saved)), saved)
 })
+
+for (const [form, args] of [['named', 'amount: n'], ['positional', 'n']]) {
+    const call = `.diagFilter(${args})`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { scene(mesh("box"))${call}.write(o0) }`],
+        ['tail', `scene(mesh("box")) maybe(0) { ${call} }.diagFilter(0.4).write(o0)`]
+    ]) {
+        test(`a skipped ${kind} keeps its detached ${form} scalar filter argument`, () => {
+            const compiled = program(`search synth
+let n = 0.7
+${body}
+render(o0)`)
+            const live = unparse(compiled)
+            const saved = unparse({ ...compiled, vars: [] }, { 1: { amount: 0.2 } })
+            const reopened = program(saved)
+            const amounts = text => values(text).map(value => value.amount)
+            const active = kind === 'tail' ? [0.2] : []
+            assert.deepEqual(amounts(saved), active)
+            assert.deepEqual(amounts(saved.replace('maybe(0)', 'maybe(1)')), [0.7, ...active])
+            assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+            assert.equal(unparse(reopened), saved)
+            const changed = live.replace('let n = 0.7', 'let n = 0.3').replace('maybe(0)', 'maybe(1)')
+            assert.equal(amounts(changed)[0], 0.3)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}

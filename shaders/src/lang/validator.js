@@ -4621,7 +4621,13 @@ export function validate(ast, options = {}) {
                         Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                 }
-                if (skippingMaybe && step.letCall && step.from != null) appendOwnArrayItem(skippedAliases ??= [], step)
+                if (skippingMaybe && step.from != null) {
+                    const boundScalar = step.sourceArgValues && someOwnArray(Object.keys(step.sourceArgValues), key => {
+                        const value = ownProp(args, key)
+                        return typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))
+                    })
+                    if (step.letCall || boundScalar) appendOwnArrayItem(skippedAliases ??= [], step)
+                }
                 appendOwnArrayItem(chain, step)
                 current = idx
             }
