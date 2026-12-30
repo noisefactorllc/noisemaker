@@ -4,6 +4,10 @@ import { ownOption, vectorLength } from './node.js'
 import { REPLICATE_CURVES } from './replicate.js'
 import { isAnimationDescriptor, isSceneSignal } from './signals.js'
 
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+
 function defineOwnProperty(target, key, value) {
   Object.defineProperty(target, key, {
     __proto__: null,
@@ -80,7 +84,7 @@ export function echoParameters(options) {
 // fields the evaluator uses, once across all copies and shared bindings.
 function stableRecord(record, cache, vectorTarget = false) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return record
-  if (cache.has(record)) return cache.get(record)
+  if (MAP_HAS.call(cache, record)) return MAP_GET.call(cache, record)
   const fields = Object.getOwnPropertyDescriptors(record)
   let changed = false
   for (const key of Object.keys(fields)) {
@@ -105,7 +109,7 @@ function stableRecord(record, cache, vectorTarget = false) {
     for (const key of Reflect.ownKeys(fields)) fields[key] = { __proto__: null, ...fields[key] }
   }
   const result = changed ? Object.create(Object.getPrototypeOf(record), fields) : record
-  cache.set(record, result)
+  MAP_SET.call(cache, record, result)
   return result
 }
 

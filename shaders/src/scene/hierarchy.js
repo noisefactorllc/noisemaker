@@ -1,6 +1,12 @@
 import { isFloat32View, mat4 } from './math.js'
 import { formatNodeId } from './node.js'
 
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const WEAK_SET_ADD = WeakSet.prototype.add
+const WEAK_SET_HAS = WeakSet.prototype.has
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
@@ -46,7 +52,7 @@ export function sceneAncestry(nodes, caller) {
         if (!Array.isArray(children)) continue
         const childCount = children.length
         for (let i = 0; i < childCount; i++) {
-            if (Object.hasOwn(children, i)) parents.set(children[i], index)
+            if (Object.hasOwn(children, i)) MAP_SET.call(parents, children[i], index)
         }
     }
     return function* ancestry(index) {
@@ -55,11 +61,11 @@ export function sceneAncestry(nodes, caller) {
             if (!Number.isInteger(index) || index < 0 || index >= nodeCount) {
                 throw new RangeError(`${caller} parent index ${formatNodeId(index)} out of bounds for ${nodeCount} nodes`)
             }
-            if (seen.has(index)) throw new RangeError(`${caller} detected a parent cycle at node index ${index}`)
-            seen.add(index)
+            if (SET_HAS.call(seen, index)) throw new RangeError(`${caller} detected a parent cycle at node index ${index}`)
+            SET_ADD.call(seen, index)
             yield index
             const explicitParent = explicitParents[index]
-            index = explicitParent !== undefined ? explicitParent : parents.get(index)
+            index = explicitParent !== undefined ? explicitParent : MAP_GET.call(parents, index)
         }
     }
 }
@@ -69,8 +75,8 @@ export function* sceneCameras(scene) {
     const seen = new WeakSet()
     const stack = []
     function enter(group) {
-        if (!isNodeRecord(group) || seen.has(group)) return
-        seen.add(group)
+        if (!isNodeRecord(group) || WEAK_SET_HAS.call(seen, group)) return
+        WEAK_SET_ADD.call(seen, group)
         const args = Object.hasOwn(group, 'args') ? group.args : null
         if (!Array.isArray(args)) return
         const length = args.length
