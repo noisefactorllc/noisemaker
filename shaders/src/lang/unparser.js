@@ -2107,7 +2107,7 @@ function retainSharedArguments(args, previous) {
     }
 }
 
-function resolvedReturnObject(resolved, visibleLets, direct = false, literal = direct) {
+function resolvedReturnObject(resolved, visibleLets, direct = false, literal = direct, localLets = null) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
     if (!isRecord(raw)) return null
@@ -2145,7 +2145,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
         if (direct && type === 'Call' && !ownProp(node, '_varRef')) {
             const name = ownProp(node, 'name')
             if (name === 'map') {
-                const mapped = resolvedReturnMap(node, true, visibleLets, true)
+                const mapped = resolvedReturnMap(node, true, visibleLets, true, localLets)
                 if (!mapped) return null
                 properties[key] = mapped
                 continue
@@ -2191,7 +2191,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
 
 function returnObjectExpression(expression, resolved, visibleLets, options, direct = true, hasSource = true) {
     // Nested properties have already been normalized with their enclosing literal.
-    const normalized = direct ? resolvedReturnObject(resolved, visibleLets, true) : resolved
+    const normalized = direct ? resolvedReturnObject(resolved, visibleLets, true, true, ownProp(options, 'localLets')) : resolved
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
@@ -2381,7 +2381,7 @@ function hasNumericMapArguments(call, allowMissing) {
         || (ownProp(item, 'type') === 'Number' && Number.isFinite(ownProp(item, 'value'))))
 }
 
-function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, allowRangeRefs = false) {
+function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, allowRangeRefs = false, localLets = null) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
@@ -2446,10 +2446,11 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         for (let j = 0; j < range.args.length; j++) {
             const component = range.args[j]
             const componentRef = ownProp(component, '_varRef')
-            if ((ref || !inlineRanges) && componentRef) return null
+            if (componentRef && !(allowRangeRefs && literalInput)) return null
             const value = ownProp(component, 'value')
-            range.args[j] = allowInputRef && typeof componentRef === 'string'
-                ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value }
+            const keepRef = typeof componentRef === 'string'
+                && (visibleLets === null || (safeSetHas(visibleLets, componentRef) && !safeSetHas(localLets, componentRef)))
+            range.args[j] = keepRef ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value }
         }
         args[i] = allowInputRef && typeof ref === 'string' ? { ...range, _varRef: ref } : range
     }
@@ -2735,7 +2736,17 @@ function applyReturnComponents(result, components, visible, options) {
                     args[i] = { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
                     changed = true
                 } else if (range) {
-                    args[i] = { ...entry, commentsBefore: commentsBefore(arg) }
+                    const localLets = ownProp(options, 'localLets')
+                    const rangeArgs = denseArray(entry.args)
+                    const nextArgs = []
+                    for (let j = 0; j < rangeArgs.length; j++) {
+                        const item = rangeArgs[j]
+                        const itemRef = ownProp(item, '_varRef')
+                        const keepRef = typeof itemRef === 'string' && safeSetHas(visible, itemRef) && !safeSetHas(localLets, itemRef)
+                        appendOwnArrayItem(nextArgs, typeof itemRef === 'string' && !keepRef
+                            ? { ...item, _varRef: undefined } : item)
+                    }
+                    args[i] = { ...entry, args: nextArgs, commentsBefore: commentsBefore(arg) }
                     changed = true
                 } else if (entry && entry.kind === 'automation') {
                     if (sceneFormat) {
@@ -3529,9 +3540,12 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 if (scoped === options) {
                     const visibleLets = new Set()
                     SET_FOR_EACH.call(options.visibleLets, name => SET_ADD.call(visibleLets, name))
-                    scoped = { ...options, visibleLets }
+                    const localLets = new Set()
+                    if (isNativeSet(options.localLets)) SET_FOR_EACH.call(options.localLets, name => SET_ADD.call(localLets, name))
+                    scoped = { ...options, visibleLets, localLets }
                 }
                 SET_ADD.call(scoped.visibleLets, statement.name)
+                SET_ADD.call(scoped.localLets, statement.name)
             }
         }
         if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments')) {
@@ -4143,14 +4157,16 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                                     && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value'))))
                                         || signalInput)
                                     && inlineRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2])
+                                const literalSharedInput = args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
+                                    && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
+                                    && Object.is(args[0].value, prevArgs[0].value)
                                 const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
                                 const mixedRanges = args.length === 3
-                                    && ((opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
-                                            && arraySome(opposite.args, component => ownProp(component, '_varRef')
-                                                || (component?.type === 'Call' && arraySome(component.args, arg => ownProp(arg, '_varRef'))))
-                                            && args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
-                                            && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
-                                            && Object.is(args[0].value, prevArgs[0].value))
+                                    && ((literalSharedInput
+                                            && ((opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
+                                                    && arraySome(opposite.args, component => ownProp(component, '_varRef')
+                                                        || (component?.type === 'Call' && arraySome(component.args, arg => ownProp(arg, '_varRef')))))
+                                                || (wholeRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2]))))
                                         || ((scalarInput || signalInput)
                                             && ((wholeRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2]))
                                                 || (inlineRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2])))))
@@ -4667,10 +4683,15 @@ function unparsePlans(compiled, overrides, options, cursor, topLevel = false) {
     // In a program that draws, an element from a let draws under the let's
     // key, so a save writes each use of a let by name: written inline, it
     // would draw as an element of the body.
+    const localLets = new Set()
+    const rawLocalLets = ownProp(rawOptions, 'localLets')
+    if (isNativeSet(rawLocalLets)) {
+        SET_FOR_EACH.call(rawLocalLets, (name) => SET_ADD.call(localLets, name))
+    }
     const keepLetNames = ownProp(rawOptions, 'keepLetNames') ?? programDraws(compiled)
     const rawSearchNamespaces = ownProp(compiled, 'searchNamespaces')
     const searchNamespaces = Array.isArray(rawSearchNamespaces) ? denseArray(rawSearchNamespaces) : []
-    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces }
+    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, localLets, keepLetNames, searchNamespaces }
     const rawPlans = ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? ownArrayEntries(rawPlans) : []
     const planChains = new Map()
@@ -4833,7 +4854,10 @@ function unparsePlans(compiled, overrides, options, cursor, topLevel = false) {
             continue
         }
         if (!MAP_HAS.call(planChains, plan)) {
-            if (plan.type === 'VarAssign') SET_ADD.call(visibleLets, plan.name)
+            if (plan.type === 'VarAssign') {
+                SET_ADD.call(visibleLets, plan.name)
+                SET_ADD.call(localLets, plan.name)
+            }
             const statement = unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, topLevel)
             if (statement !== null) {
                 appendOwnArrayItem(lines, statement)

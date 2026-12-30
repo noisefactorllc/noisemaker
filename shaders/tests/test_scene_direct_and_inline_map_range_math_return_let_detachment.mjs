@@ -457,7 +457,7 @@ describe('whole vec2 bindings opposite scalar range components', () => {
 
         it('preserves unsupported ' + label + ' map shapes with a whole range', () => {
             for (const [bounds, expr] of [
-                ['vec2(u, 1)', 'map(0.5, bounds, vec2(0, v))'],
+                ['vec2(sin(u), 1)', 'map(0.5, bounds, vec2(0, v))'],
                 ['vec2(0, 1 / 0)', 'map(0.5, vec2(v, 1), bounds)'],
                 ['vec2(0, 1)', 'map(0.5, bounds, vec2(0, sin(cos(v))))'],
                 ['vec2(0, 1)', 'map(0.5, bounds, vec2(x: 0, y: v))'],
