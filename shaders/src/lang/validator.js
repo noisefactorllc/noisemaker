@@ -4870,6 +4870,10 @@ export function validate(ast, options = {}) {
             } else if (skippingMaybe && stmt.value?.type === 'Object'
                 && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
+            } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
+                && ownProp(stmt.value.kwargs, 'amount')?.type === 'Ident'
+                && safeArrayLength(stmt.value.args) <= 2) {
+                appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'hsl'
                 && safeArrayLength(stmt.value.args) === 0 && stmt.value.kwargs
                 && someOwnArray(SIGNAL_PARAMETERS.hsl, key => ownProp(stmt.value.kwargs, key)?.type === 'Ident')) {

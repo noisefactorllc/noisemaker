@@ -3537,7 +3537,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         if (call?.type !== 'Call') return recordAliasReturn(plan)
-        if (call.name === 'hsl' && call.kwargs) {
+        if (call.kwargs) {
             const prior = MAP_GET.call(editsByCall, source)?.returnKeywords
             const returnKeywords = numericReturnKeywords(call, ownProp(plan, 'value'), prior)
             if (returnKeywords) MAP_SET.call(editsByCall, source, { returnKeywords })

@@ -356,3 +356,65 @@ render(o0)`)
         assert.match(saved, /s: 0\.2/)
     })
 })
+
+describe('named colorMix amount in structured returns', () => {
+    for (const [scope, wrap] of [
+        ['active', expr => `maybe(1) { return /* value */ ${expr} }`],
+        ['skipped', expr => `maybe(0) { if (true) { return /* value */ ${expr} } }`],
+        ['part', expr => `part p { if (true) { return /* value */ ${expr} } }\nuse(p)`],
+        ['skipped part', expr => `part p { if (true) { return /* value */ ${expr} } }\nmaybe(0) { use(p) }`]
+    ]) {
+        it(`restores amount without changing colors in the ${scope} return`, () => {
+            for (const colors of ['#112233, #778899', '#112233, b: #778899', 'a: #112233, b: #778899']) {
+                const body = wrap(`colorMix(${colors}, amount: /* blend */ v)`)
+                const source = `search synth\nlet v = 0\n${body}\nrender(o0)`
+                const program = compile(source)
+                assert.deepEqual(program.diagnostics, [])
+                const read = text => {
+                    const compiled = compile(text.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(compiled.diagnostics, [])
+                    const call = findReturnPlan(compiled).value
+                    assert.equal(call.name, 'colorMix')
+                    assert.equal(call.kwargs.amount.type, 'Number')
+                    return [call.kwargs.amount.value, (call.args[0] ?? call.kwargs.a).value, (call.args[1] ?? call.kwargs.b).value]
+                }
+                const live = unparse(program)
+                assert.equal(read(live.replace('v = 0', 'v = 0.4'))[0], 0.4)
+                const detached = { ...program, vars: [] }
+                const saved = unparse(detached)
+                assert.deepEqual(read(saved), read(source))
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+                for (const comment of ['/* value */', '/* blend */']) assert.equal(saved.split(comment).length, 2)
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /amount: v\b/)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(program), live)
+            }
+        })
+    }
+
+    it('keeps local bindings and unresolved names editable', () => {
+        for (const declaration of ['let v = 0.5', '']) {
+            const program = compile(`search synth\nlet unused = 1\nmaybe(0) { ${declaration}\nreturn colorMix(#000, #fff, amount: v) }\nrender(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /amount: v\b/)
+        }
+    })
+
+    it('only detaches a shared amount when active and skipped uses agree', () => {
+        const save = value => {
+            const program = compile(`search synth
+let v = 0.1
+part p { if (true) { return colorMix(#000, #fff, amount: v) } }
+maybe(0) { use(p, _id: "skipped") }
+let v = ${value}
+use(p, _id: "live")
+render(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save(0.1), /amount: 0\.1/)
+        assert.match(save(0.2), /amount: v\b/)
+    })
+})
