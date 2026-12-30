@@ -1355,9 +1355,15 @@ describe('detached positional range references in direct map returns', () => {
         assert.deepEqual(ranges(saved.replace('0, 1', '2, 5')), [0.4, [2, 5], [2, 5]])
     })
 
-    it('leaves named controls, extra arguments, automation and nonliteral ranges alone', () => {
+    it('restores a whole range and a scalar component on the opposite side', () => {
+        const compiled = compile('search synth\nlet v = vec2(0, 1)\nlet n = 2\nreturn map(0, v, vec2(n, 1))\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        assert.deepEqual(ranges(unparse({ ...compiled, vars: [] })), [0, [0, 1], [2, 1]])
+    })
+
+    it('leaves named controls, extra arguments, automation and malformed ranges alone', () => {
         for (const expr of ['map(0, from: v, to: v)', 'map(0, v, v, true)', 'map(m, v, v)',
-            'map(0, m, v)', 'map(0, v, vec2(n, 1))', 'map(0, v, vec3(0, 1, 2))', 'map(0, v, vec2(1 / 0, 1))']) {
+            'map(0, m, v)', 'map(0, v, vec2(x: n, y: 1))', 'map(0, v, vec3(0, 1, 2))', 'map(0, v, vec2(1 / 0, 1))']) {
             const compiled = compile('search synth\nlet v = vec2(0, 1)\nlet m = midi(channel: 3)\nlet n = 2\nreturn ' + expr + '\nrender(o0)')
             assert.deepEqual(compiled.diagnostics, [])
             assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])

@@ -396,3 +396,77 @@ describe('range signals paired with a scalar map input', () => {
         })
     }
 })
+
+describe('whole vec2 bindings opposite scalar range components', () => {
+    for (const [label, wrap] of [['direct', expr => expr], ['inline', expr => '{c: ' + expr + '}']]) {
+        const program = (body, bounds = 'vec2(0, 1)') => {
+            const result = compile('search synth\nlet u = 0\nlet bounds = ' + bounds + '\nlet v = 0.4\n' + body + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return result
+        }
+        const read = source => readMapCall(source, label === 'inline' ? 'c' : null).args.slice(1).map(range => {
+            assert.equal(range.type, 'Call')
+            assert.equal(range.name, 'vec2')
+            return range.args.map(arg => {
+                assert.equal(arg.type, 'Number')
+                return arg.value
+            })
+        })
+        for (const [position, expr, expected] of [
+            ['from', 'map(0.5, /* bounds */ bounds, vec2(0, /* value */ v))', (a, b) => [[0, a], [0, b]]],
+            ['to', 'map(0.5, vec2(/* value */ v, 1), /* bounds */ bounds)', (a, b) => [[b, 1], [0, a]]]
+        ]) {
+            for (const [name, body] of [
+                ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+                ['skipped', 'maybe(0) { RETURN }'], ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('preserves ' + label + ' ' + position + ' bindings in ' + name + ' returns', () => {
+                    const compiled = program(body.replace('RETURN', 'return ' + wrap(expr)))
+                    const save = key => unparse({ ...compiled, vars: compiled.vars.filter(v => v.name === key) })
+                    const edit = text => text.replace('bounds = vec2(0, 1)', 'bounds = vec2(0, 3)').replace('v = 0.4', 'v = 0.2')
+                    assert.deepEqual(read(edit(unparse(compiled))), expected(3, 0.2))
+                    assert.deepEqual(read(edit(save('v'))), expected(1, 0.2))
+                    assert.deepEqual(read(edit(save('bounds'))), expected(3, 0.4))
+                    const saved = save()
+                    assert.deepEqual(read(saved), expected(1, 0.4))
+                    for (const marker of ['/* bounds */', '/* value */']) assert.equal(saved.split(marker).length, 2)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                })
+            }
+        }
+
+        it('keeps local and disputed ' + label + ' ranges editable', () => {
+            const stmt = 'return ' + wrap('map(0.5, bounds, vec2(0, v))')
+            const save = body => unparse({ ...program(body), vars: [] })
+            const compiled = program(stmt)
+            assert.deepEqual(read(unparse({ ...stripSources(compiled), vars: [] })), [[0, 1], [0, 0.4]])
+            assert.match(save('if (true) { let v = 0.8\n' + stmt + ' }'), /map\(0\.5, vec2\(0, 1\), vec2\(0, v\)\)/)
+            assert.match(save('if (true) { let bounds = vec2(1, 2)\n' + stmt + ' }'), /map\(0\.5, bounds, vec2\(0, 0\.4\)\)/)
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => save(part + 'let ' + decl + '\nuse(p, _id: "last")')
+            assert.match(shared('bounds = vec2(0, 1)'), /map\(0\.5, vec2\(0, 1\), vec2\(0, 0\.4\)\)/)
+            assert.match(shared('bounds = vec2(0, 3)'), /map\(0\.5, bounds, vec2\(0, 0\.4\)\)/)
+            assert.match(shared('v = 0.2'), /map\(0\.5, vec2\(0, 1\), vec2\(0, v\)\)/)
+            const middle = 'let bounds = vec2(0, 3)\nuse(p, _id: "middle")\n'
+            const last = 'let bounds = vec2(0, 1)\nuse(p, _id: "last")'
+            assert.match(save(part + middle + last), /map\(0\.5, bounds, vec2\(0, 0\.4\)\)/)
+        })
+
+        it('preserves unsupported ' + label + ' map shapes with a whole range', () => {
+            for (const [bounds, expr] of [
+                ['vec2(u, 1)', 'map(0.5, bounds, vec2(0, v))'],
+                ['vec2(0, 1 / 0)', 'map(0.5, vec2(v, 1), bounds)'],
+                ['vec2(0, 1)', 'map(0.5, bounds, vec2(0, sin(cos(v))))'],
+                ['vec2(0, 1)', 'map(0.5, bounds, vec2(x: 0, y: v))'],
+                ['vec2(0, 1)', 'map(0.5, bounds, vec2(v))'],
+                ['vec2(0, 1)', 'map(0.5, bounds, vec2(v, 1), true)']
+            ]) {
+                const compiled = program('return ' + wrap(expr), bounds)
+                assert.ok(unparse({ ...compiled, vars: [] }).includes(expr), expr)
+            }
+        })
+    }
+})

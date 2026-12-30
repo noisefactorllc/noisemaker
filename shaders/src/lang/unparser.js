@@ -2397,12 +2397,14 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     const scalarInput = x === null || ownProp(x, 'type') === 'Number'
+    const allowWholeRange = allowRangeRefs && ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
         && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
-        if (ref && (!allowRangeRefs || ownProp(x, 'type') !== 'Number' || ownProp(x, '_varRef'))) return null
-        if (inlineRanges && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
+        if (ref && !allowWholeRange) return null
+        if (allowInputRef && allowWholeRange && visibleLets !== null && args[i] === null) continue
+        if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
             const rawRange = denseArray(ownProp(args[i], 'args'))
             const rangeArgs = []
@@ -2417,7 +2419,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                 if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
                     appendOwnArrayItem(rangeArgs, allowInputRef && typeof componentRef === 'string'
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
-                } else if ((scalarInput || signalInput) && !componentRef && ownProp(component, 'type') === 'Call'
+                } else if (inlineRanges && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
                 } else {
@@ -4124,9 +4126,15 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                     && prevArgs[1]?.type === 'Call' && !ownProp(prevArgs[1], '_varRef')
                                     && args[2]?.type === 'Call' && !ownProp(args[2], '_varRef')
                                     && prevArgs[2]?.type === 'Call' && !ownProp(prevArgs[2], '_varRef')
-                                if (args.length !== 3 || !args[1] || !prevArgs[1] || !args[2] || !prevArgs[2]
-                                    || (!inlineRanges && (argValueKey(args[1]) !== argValueKey(prevArgs[1])
-                                        || argValueKey(args[2]) !== argValueKey(prevArgs[2])))) {
+                                const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
+                                const mixedRanges = args.length === 3 && opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
+                                    && arraySome(opposite.args, component => ownProp(component, '_varRef'))
+                                    && args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
+                                    && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
+                                    && Object.is(args[0].value, prevArgs[0].value)
+                                if (!inlineRanges && !mixedRanges && (args.length !== 3 || !args[1] || !prevArgs[1] || !args[2] || !prevArgs[2]
+                                    || argValueKey(args[1]) !== argValueKey(prevArgs[1])
+                                    || argValueKey(args[2]) !== argValueKey(prevArgs[2]))) {
                                     delete current.properties[key]
                                 } else {
                                     retainSharedArguments(args, prevArgs)
