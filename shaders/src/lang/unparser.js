@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2089,16 +2089,16 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             continue
         }
         if (literal && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
-            const vector = resolvedReturnVector(node)
-            if (!vector) return null
-            for (let j = 0; j < vector.args.length; j++) {
-                const component = vector.args[j]
+            const call = resolvedReturnNumericCall(node, direct)
+            if (!call) return null
+            for (let j = 0; j < call.args.length; j++) {
+                const component = call.args[j]
                 const ref = ownProp(component, '_varRef')
                 const value = ownProp(component, 'value')
-                vector.args[j] = typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+                call.args[j] = typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
                     ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
             }
-            properties[key] = visibleLets === null ? { ...vector, _varRef: ownProp(node, '_varRef') } : vector
+            properties[key] = visibleLets === null ? { ...call, _varRef: ownProp(node, '_varRef') } : call
             continue
         }
         if (literal && isAutomationNodeType(type)) {
@@ -2185,13 +2185,18 @@ function resolvedReturnArray(resolved, visibleLets) {
     return { type: 'ArrayLiteral', elements }
 }
 
-function resolvedReturnVector(resolved) {
+function resolvedReturnNumericCall(resolved, allowMath = false) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
     const args = denseArray(ownProp(resolved, 'args'))
-    if (args.length < 2 || args.length > 4 || name !== `vec${args.length}`) return null
+    const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
+    if (!vector && !(allowMath && isReturnMathCall({ name }, args.length, MATH_ARITY))) return null
     if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
     return { type: 'Call', name, args }
+}
+
+function resolvedReturnVector(resolved) {
+    return resolvedReturnNumericCall(resolved, false)
 }
 
 function isReturnVectorCall(call, count) {
