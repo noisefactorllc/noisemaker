@@ -44,6 +44,7 @@ function integer(value, min = 1, max = Number.MAX_SAFE_INTEGER) {
 
 function defineOwnProperty(target, key, value) {
   Object.defineProperty(target, key, {
+    __proto__: null,
     value,
     writable: true,
     enumerable: true,

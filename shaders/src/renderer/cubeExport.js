@@ -133,6 +133,7 @@ export function crossLayout(faces) {
       )
     }
     Object.defineProperty(faceData, f, {
+      __proto__: null,
       value: faceBytes, enumerable: true, writable: true, configurable: true
     })
   }

@@ -81,6 +81,7 @@ function transformComponent(vector, index, label) {
 
 function writeChild(children, index, child) {
   Object.defineProperty(children, index, {
+    __proto__: null,
     value: child, writable: true, enumerable: true, configurable: true
   })
 }

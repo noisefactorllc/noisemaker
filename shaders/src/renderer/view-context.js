@@ -83,7 +83,7 @@ function matrixSet() {
 }
 
 function defineOwnSlot(out, index, value) {
-    Object.defineProperty(out, index, { value, enumerable: true, writable: true, configurable: true })
+    Object.defineProperty(out, index, { __proto__: null, value, enumerable: true, writable: true, configurable: true })
 }
 
 function copyInto(out, values, length) {

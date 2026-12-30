@@ -34,6 +34,7 @@ function ownProp(obj, key) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,

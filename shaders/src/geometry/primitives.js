@@ -26,6 +26,7 @@ function safeArrayLength(value) {
 
 function defineOwnIndex(array, index, value) {
   Object.defineProperty(array, index, {
+    __proto__: null,
     value,
     writable: true,
     enumerable: true,
