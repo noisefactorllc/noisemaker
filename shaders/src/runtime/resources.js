@@ -61,7 +61,7 @@ function passOutputTextures(pass) {
     if (isRecord(outputs)) {
         const keys = Object.keys(outputs)
         for (let i = 0; i < keys.length; i++) {
-            const texId = outputs[keys[i]]
+            const texId = ownProp(outputs, keys[i])
             if (typeof texId === 'string' && texId) appendOwnArrayItem(written, texId)
         }
     }
@@ -69,7 +69,7 @@ function passOutputTextures(pass) {
     if (isRecord(storageTextures)) {
         const keys = Object.keys(storageTextures)
         for (let i = 0; i < keys.length; i++) {
-            const texId = storageTextures[keys[i]]
+            const texId = ownProp(storageTextures, keys[i])
             if (typeof texId === 'string' && texId) appendOwnArrayItem(written, texId)
         }
     }
@@ -93,7 +93,7 @@ function snapshotPasses(source) {
             const inputValues = []
             if (isRecord(inputs)) {
                 const keys = Object.keys(inputs)
-                for (let k = 0; k < keys.length; k++) appendOwnArrayItem(inputValues, inputs[keys[k]])
+                for (let k = 0; k < keys.length; k++) appendOwnArrayItem(inputValues, ownProp(inputs, keys[k]))
             }
             defineOwnIndex(passes, i, {
                 __proto__: null,

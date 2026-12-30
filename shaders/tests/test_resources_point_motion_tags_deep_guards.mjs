@@ -167,3 +167,19 @@ test('tags.js: rejects cross-realm ArrayBuffer views, unbounded Proxy arrays, an
         assert.equal(unregisterNamespace('testnspoll'), true)
     })
 })
+
+test('texture snapshot skips a key deleted by an earlier getter', () => {
+    const record = () => {
+        const ports = Object.create({ late: 'not_ours' })
+        Object.defineProperty(ports, 'first', {
+            enumerable: true,
+            get() { delete ports.late; return 'visible' },
+        })
+        ports.late = 'removed'
+        return ports
+    }
+    const live = analyzeLiveness([{ inputs: record(), outputs: record(), storageTextures: record() }])
+    assert.equal(live.has('visible'), true)
+    assert.equal(live.has('not_ours'), false)
+    assert.equal(live.has('removed'), false)
+})

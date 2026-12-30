@@ -385,3 +385,48 @@ test('compiler formatError skips sparse holes in ERR_COMPILATION_FAILED diagnost
     assert.ok(!logged[0].includes('leaked-proto-diag'), `unexpected prototype diagnostic leak: ${logged[0]}`)
     assert.ok(!logged[1].includes('leaked-proto-expand'), `unexpected prototype error leak: ${logged[1]}`)
 })
+
+test('portable lifecycle lookup bypasses inherited iteration for its visited set', () => {
+    const registry = createCapabilityRegistry()
+    const descriptor = { id: 'test/scene-iteration', version: 1, methods: [] }
+    const lifecycle = Object.create({ onUpdate() { return { amount: 1 } } })
+    registry.register({ id: descriptor.id, version: 1, descriptor, create: () => lifecycle })
+    const definition = {
+        name: 'sceneIteration', func: 'sceneIteration', namespace: 'user',
+        passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+        capabilities: [{ id: descriptor.id, version: 1 }],
+    }
+    const original = Array.prototype[Symbol.iterator]
+    let effect
+    try {
+        Array.prototype[Symbol.iterator] = function () {
+            if (this.length === 1 && this[0] === lifecycle) throw new Error('inherited lifecycle iterator')
+            return original.call(this)
+        }
+        effect = instantiatePortableEffect({ definition, shaders: { main: { glsl: 'void main() {}' } } },
+            { capabilities: registry })
+    } finally {
+        Array.prototype[Symbol.iterator] = original
+    }
+    assert.deepEqual(effect.onUpdate({}), { amount: 1 })
+})
+
+test('point layout setup ignores inherited grammar and byte-order iterators', async () => {
+    const grammar = await import('../src/portable/grammar.js')
+    const original = Array.prototype[Symbol.iterator]
+    let layout
+    try {
+        Array.prototype[Symbol.iterator] = function () {
+            if (this === grammar.POINT_ATTRIBUTE_FORMATS || this === grammar.POINT_ATTRIBUTE_KINDS ||
+                this === grammar.POINT_ATTRIBUTE_ROLES || (this.length === 1 && this[0] === 1)) {
+                throw new Error('inherited layout iterator')
+            }
+            return original.call(this)
+        }
+        layout = await import('../src/portable/point-attribute-layout.js?guarded-iteration')
+    } finally {
+        Array.prototype[Symbol.iterator] = original
+    }
+    assert.equal(layout.expectedPointAttributePayloadBytes(2, 3, 'rgba32f'), 96)
+    assert.equal(layout.expectedPointAttributePayloadBytes(2, 3, 'rgba8'), 24)
+})

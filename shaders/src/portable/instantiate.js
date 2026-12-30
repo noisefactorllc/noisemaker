@@ -45,7 +45,7 @@ function readObjectProperty(obj, key) {
     if (Object.hasOwn(obj, key)) return obj[key]
     let proto = Object.getPrototypeOf(obj)
     let depth = 0
-    const seen = new Set([obj])
+    const seen = new Set().add(obj)
     while (proto !== null && !isObjectPrototype(proto) && depth < MAX_PROTO_DEPTH) {
         if (seen.has(proto)) return undefined
         seen.add(proto)

@@ -25,13 +25,12 @@ import {
 } from './grammar.js'
 
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
-const VALID_FORMATS = new Set(POINT_ATTRIBUTE_FORMATS)
-const VALID_KINDS = new Set(POINT_ATTRIBUTE_KINDS)
-const VALID_ROLES = new Set(POINT_ATTRIBUTE_ROLES)
 const MAX_OBJECT_ID = 0xFFFFFFFF
 const MAX_SAFE_ARRAY_LENGTH = 0xFFFFFFFF
 const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
-const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+const endianProbe = new Uint32Array(1)
+endianProbe[0] = 1
+const IS_LITTLE_ENDIAN = new Uint8Array(endianProbe.buffer)[0] === 1
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
 const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
@@ -340,7 +339,7 @@ export function expectedPointAttributePayloadBytes(width, height, format) {
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new RangeError(`Point attribute dimensions must be positive safe integers, got ${formatValue(width)}x${formatValue(height)}`)
     }
-    if (!VALID_FORMATS.has(format)) {
+    if (!containsString(POINT_ATTRIBUTE_FORMATS, format)) {
         throw new TypeError(`Point attribute format must be 'rgba32f' or 'rgba8', got ${formatValue(format)}`)
     }
     const bpp = format === 'rgba32f' ? 16 : 4
@@ -401,7 +400,7 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
     const kindProp = readOwnValue(rawLayout, 'kind', `${basePath}.kind`, diagnostics)
     let kind = null
     if (!kindProp.accessor) {
-        if (typeof kindProp.value !== 'string' || !VALID_KINDS.has(kindProp.value)) {
+        if (typeof kindProp.value !== 'string' || !containsString(POINT_ATTRIBUTE_KINDS, kindProp.value)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${basePath}.kind`, `${basePath}.kind must be one of ${joinOwnStrings(POINT_ATTRIBUTE_KINDS, ', ')}`))
         } else {
             kind = kindProp.value
@@ -555,7 +554,7 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                 const formatProp = readOwnValue(rawEntry, 'format', `${entryPath}.format`, diagnostics)
                 let format = null
                 if (!formatProp.accessor) {
-                    if (typeof formatProp.value !== 'string' || !VALID_FORMATS.has(formatProp.value)) {
+                    if (typeof formatProp.value !== 'string' || !containsString(POINT_ATTRIBUTE_FORMATS, formatProp.value)) {
                         appendOwnArrayItem(diagnostics, diagnostic('invalid-attribute-format', `${entryPath}.format`,
                             `${entryPath}.format must be one of ${joinOwnStrings(POINT_ATTRIBUTE_FORMATS, ', ')}, got ${formatValue(formatProp.value)}`))
                     } else if (builtinSpec && formatProp.value !== builtinSpec.format) {
@@ -570,7 +569,7 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
                 const roleProp = readOwnValue(rawEntry, 'role', `${entryPath}.role`, diagnostics)
                 let role = expectedRole
                 if (roleProp.present && !roleProp.accessor && roleProp.value !== undefined) {
-                    if (typeof roleProp.value !== 'string' || !VALID_ROLES.has(roleProp.value)) {
+                    if (typeof roleProp.value !== 'string' || !containsString(POINT_ATTRIBUTE_ROLES, roleProp.value)) {
                         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${entryPath}.role`,
                             `${entryPath}.role must be one of ${joinOwnStrings(POINT_ATTRIBUTE_ROLES, ', ')}`))
                     } else if (!isDuplicateName && name !== null && roleProp.value !== expectedRole) {
@@ -863,7 +862,7 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
  * @returns {Uint8Array}
  */
 export function encodePointAttributePayload(data, format) {
-    if (!VALID_FORMATS.has(format)) {
+    if (!containsString(POINT_ATTRIBUTE_FORMATS, format)) {
         throw new TypeError(`encodePointAttributePayload: format must be 'rgba32f' or 'rgba8', got ${formatValue(format)}`)
     }
     if (format === 'rgba8') {

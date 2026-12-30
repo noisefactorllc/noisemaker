@@ -236,3 +236,18 @@ test('Backend byte-layout sizing and uniform writes skip sparse entries/vectors 
     })
     assert.equal(view2.getFloat32(0, true), 0)
 })
+
+test('effect hooks and category order do not use inherited array iteration', () => {
+    const original = Array.prototype[Symbol.iterator]
+    let effect, grouped
+    try {
+        Array.prototype[Symbol.iterator] = () => { throw new Error('inherited effect iterator') }
+        effect = new Effect({ onUpdate: () => ({ value: 4 }) })
+        grouped = groupGlobalsByCategory({ amount: { ui: { category: 'mix' } }, color: {} })
+    } finally {
+        Array.prototype[Symbol.iterator] = original
+    }
+    assert.deepEqual(effect.onUpdate({}), { value: 4 })
+    assert.deepEqual(Object.keys(grouped), ['general', 'mix'])
+    assert.equal(grouped.general[0][0], 'color')
+})

@@ -168,7 +168,9 @@ export class Effect {
         }
 
         // When copying an Effect, keep its callback and skip the base dispatcher.
-        for (const hook of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
+        const hooks = ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']
+        for (let i = 0; i < hooks.length; i++) {
+            const hook = hooks[i]
             const key = '_config' + hook[0].toUpperCase() + hook.slice(1)
             const method = readNonObjectProtoProp(cfg, hook)
             const callback = method === Effect.prototype[hook] ? ownProp(cfg, key) : method
@@ -256,11 +258,13 @@ export function groupGlobalsByCategory(globals, options = {}) {
     const rawIncludeHidden = ownProp(opts, 'includeHidden')
     const includeHidden = rawIncludeHidden === undefined ? false : rawIncludeHidden
     const categories = Object.create(null)
-    let categoryOrder = []
+    const categoryOrder = []
 
     if (!isPlainRecord(globals)) return {}
 
-    for (const [key, spec] of Object.entries(globals)) {
+    const entries = Object.entries(globals)
+    for (let i = 0; i < entries.length; i++) {
+        const { 0: key, 1: spec } = entries[i]
         // Skip hidden controls unless requested
         const ui = ownProp(spec, 'ui')
         if (!includeHidden && (ownProp(ui, 'control') === false || ownProp(ui, 'hidden') === true)) continue
@@ -278,14 +282,9 @@ export function groupGlobalsByCategory(globals, options = {}) {
         appendOwnArrayItem(categories[category], [key, spec])
     }
 
-    // Add 'general' at the beginning if it exists
-    if (Object.hasOwn(categories, DEFAULT_CATEGORY)) {
-        categoryOrder = [DEFAULT_CATEGORY, ...categoryOrder]
-    }
-
     // Return ordered object using own-property definition so '__proto__' is a data property
     const ordered = {}
-    for (const cat of categoryOrder) {
+    const addCategory = cat => {
         Object.defineProperty(ordered, cat, {
             value: categories[cat],
             writable: true,
@@ -294,6 +293,8 @@ export function groupGlobalsByCategory(globals, options = {}) {
         })
     }
 
+    if (Object.hasOwn(categories, DEFAULT_CATEGORY)) addCategory(DEFAULT_CATEGORY)
+    for (let i = 0; i < categoryOrder.length; i++) addCategory(categoryOrder[i])
     return ordered
 }
 
