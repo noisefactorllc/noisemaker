@@ -15,10 +15,54 @@ const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba|mesh)[0-7]$/
 const OUTPUT_SURFACE_REF_PATTERN = /^o[0-7]$/
 const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh', 'pipeline'])
 const READ_SURFACE_KINDS = new Set(['output', 'source', 'xyz', 'vel', 'rgba', 'mesh'])
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const STAGE_KEYS = ['glsl', 'vertex', 'fragment', 'wgsl', 'source']
+const AXIS_KEYS = ['width', 'height', 'depth']
+const DEFAULT_STORAGE_USAGE = ['render', 'sample', 'copySrc', 'copyDst']
+const MAP_FOR_EACH = Map.prototype.forEach
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+}
+
+function sortOwnStrings(items, compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)) {
+    const out = []
+    const len = safeArrayLength(items)
+    for (let i = 0; i < len; i++) {
+        if (!Object.hasOwn(items, i)) continue
+        const item = items[i]
+        let pos = out.length
+        appendOwnArrayItem(out, item)
+        while (pos > 0 && compare(out[pos - 1], item) > 0) {
+            out[pos] = out[pos - 1]
+            pos -= 1
+        }
+        out[pos] = item
+    }
+    return out
+}
 
 function hasOwn(obj, key) {
     return (typeof key === 'string' || typeof key === 'number') &&
-        obj != null && typeof obj === 'object' && Object.hasOwn(obj, key)
+        isRecord(obj) && Object.hasOwn(obj, key)
 }
 
 function safeText(value) {
@@ -43,10 +87,10 @@ function ownProp(obj, key) {
 // identity intact for scene draws and ignore inherited array entries.
 function snapshotEntries(list) {
     const entries = []
-    if (!Array.isArray(list)) return entries
-    const length = list.length
+    const length = safeArrayLength(list)
+    if (length <= 0) return entries
     for (let i = 0; i < length; i++) {
-        if (Object.hasOwn(list, i)) entries.push(list[i])
+        if (Object.hasOwn(list, i)) appendOwnArrayItem(entries, list[i])
     }
     return entries
 }
@@ -74,7 +118,7 @@ const CONTROL_FLOW_KEYWORDS = Object.assign(Object.create(null), {
 
 function isTextureArg(arg, globals, name) {
     if (typeof arg === 'string') return ownProp(globals, name)?.type === 'surface'
-    return arg !== null && typeof arg === 'object' && TEXTURE_ARG_KINDS.has(ownProp(arg, 'kind'))
+    return isRecord(arg) && SET_HAS.call(TEXTURE_ARG_KINDS, ownProp(arg, 'kind'))
 }
 
 function writeTarget(name, kind) {
@@ -90,7 +134,7 @@ function writeTarget(name, kind) {
 function vec3UniformRange(def) {
     const components = (bound) => {
         if (Number.isFinite(bound)) return [bound, bound, bound]
-        if (Array.isArray(bound) && bound.length === 3 &&
+        if (safeArrayLength(bound) === 3 &&
             Object.hasOwn(bound, 0) && Object.hasOwn(bound, 1) && Object.hasOwn(bound, 2)) {
             const v0 = bound[0]
             const v1 = bound[1]
@@ -162,25 +206,60 @@ function resolveGlobalSurfaceRef(name) {
  */
 function collectGlobalTextureUsers(chain) {
     const users = new Map()
-    const effects = new Set(chain.filter(step => step && typeof step === 'object' && !step.builtin && step.args?._skip !== true)
-        .map(step => getEffect(step.op)).filter(Boolean))
-    for (const effect of effects) {
-        const refs = [
-            ...Object.keys(effect.textures || {}),
-            ...Object.keys(effect.textures3d || {}),
-            ...Object.values(effect.globals || {}).map(spec => spec.default),
-            effect.outputTex, effect.outputTex3d, effect.outputGeo,
-            effect.outputXyz, effect.outputVel, effect.outputRgba
-        ]
-        for (const pass of effect.passes || []) {
-            refs.push(...Object.values(pass.inputs || {}), ...Object.values(pass.outputs || {}))
-        }
-        for (const ref of refs) {
-            if (typeof ref !== 'string' || !ref.startsWith('global_')) continue
-            if (!users.has(ref)) users.set(ref, new Set())
-            users.get(ref).add(effect)
-        }
+    const effects = new Set()
+    const chainLen = safeArrayLength(chain)
+    for (let i = 0; i < chainLen; i++) {
+        if (!Object.hasOwn(chain, i)) continue
+        const step = chain[i]
+        if (!isRecord(step) || step.builtin || isSkipped(step)) continue
+        const effect = getEffect(step.op)
+        if (effect) SET_ADD.call(effects, effect)
     }
+    const recordRef = (effect, ref) => {
+        if (typeof ref !== 'string' || !ref.startsWith('global_')) return
+        let set = users.get(ref)
+        if (!set) {
+            set = new Set()
+            users.set(ref, set)
+        }
+        SET_ADD.call(set, effect)
+    }
+    SET_FOR_EACH.call(effects, (effect) => {
+        if (isRecord(effect.textures)) {
+            const keys = Object.keys(effect.textures)
+            for (let i = 0; i < keys.length; i++) recordRef(effect, keys[i])
+        }
+        if (isRecord(effect.textures3d)) {
+            const keys = Object.keys(effect.textures3d)
+            for (let i = 0; i < keys.length; i++) recordRef(effect, keys[i])
+        }
+        if (isRecord(effect.globals)) {
+            const keys = Object.keys(effect.globals)
+            for (let i = 0; i < keys.length; i++) {
+                const spec = effect.globals[keys[i]]
+                if (spec) recordRef(effect, spec.default)
+            }
+        }
+        recordRef(effect, effect.outputTex)
+        recordRef(effect, effect.outputTex3d)
+        recordRef(effect, effect.outputGeo)
+        recordRef(effect, effect.outputXyz)
+        recordRef(effect, effect.outputVel)
+        recordRef(effect, effect.outputRgba)
+        const passes = snapshotEntries(effect.passes)
+        for (let i = 0; i < passes.length; i++) {
+            const pass = passes[i]
+            if (!isRecord(pass)) continue
+            if (isRecord(pass.inputs)) {
+                const keys = Object.keys(pass.inputs)
+                for (let k = 0; k < keys.length; k++) recordRef(effect, pass.inputs[keys[k]])
+            }
+            if (isRecord(pass.outputs)) {
+                const keys = Object.keys(pass.outputs)
+                for (let k = 0; k < keys.length; k++) recordRef(effect, pass.outputs[keys[k]])
+            }
+        }
+    })
     return users
 }
 
@@ -200,7 +279,7 @@ const LEGACY_MESH_GLOBAL_RE = /^global_mesh\d+_(positions|normals)$/
  * `global_*` textures private.
  */
 function cooperatingGroupsForEffect(effectDef) {
-    if (!effectDef) return null
+    if (!isRecord(effectDef)) return null
     if (Array.isArray(effectDef.cooperatingGroups)) return effectDef.cooperatingGroups
     if (
         effectDef.tiling !== undefined ||
@@ -213,45 +292,65 @@ function cooperatingGroupsForEffect(effectDef) {
 
     const readGlobals = new Set()
     const writeGlobals = new Set()
-    for (const texName of Object.keys(effectDef.textures || {})) {
-        if (texName.startsWith('global_')) writeGlobals.add(texName)
-    }
-    for (const outName of [effectDef.outputXyz, effectDef.outputVel, effectDef.outputRgba]) {
-        if (typeof outName === 'string' && outName.startsWith('global_')) writeGlobals.add(outName)
-    }
-    for (const pass of effectDef.passes || []) {
-        for (const ref of Object.values(pass.inputs || {})) {
-            if (typeof ref === 'string' && ref.startsWith('global_')) readGlobals.add(ref)
-        }
-        for (const ref of Object.values(pass.outputs || {})) {
-            if (typeof ref === 'string' && ref.startsWith('global_')) writeGlobals.add(ref)
+    if (isRecord(effectDef.textures)) {
+        const keys = Object.keys(effectDef.textures)
+        for (let i = 0; i < keys.length; i++) {
+            if (keys[i].startsWith('global_')) SET_ADD.call(writeGlobals, keys[i])
         }
     }
-    const allGlobals = new Set([...readGlobals, ...writeGlobals])
+    const outNames = [effectDef.outputXyz, effectDef.outputVel, effectDef.outputRgba]
+    for (let i = 0; i < outNames.length; i++) {
+        const outName = outNames[i]
+        if (typeof outName === 'string' && outName.startsWith('global_')) SET_ADD.call(writeGlobals, outName)
+    }
+    const effectPasses = snapshotEntries(effectDef.passes)
+    for (let i = 0; i < effectPasses.length; i++) {
+        const pass = effectPasses[i]
+        if (!isRecord(pass)) continue
+        if (isRecord(pass.inputs)) {
+            const keys = Object.keys(pass.inputs)
+            for (let k = 0; k < keys.length; k++) {
+                const ref = pass.inputs[keys[k]]
+                if (typeof ref === 'string' && ref.startsWith('global_')) SET_ADD.call(readGlobals, ref)
+            }
+        }
+        if (isRecord(pass.outputs)) {
+            const keys = Object.keys(pass.outputs)
+            for (let k = 0; k < keys.length; k++) {
+                const ref = pass.outputs[keys[k]]
+                if (typeof ref === 'string' && ref.startsWith('global_')) SET_ADD.call(writeGlobals, ref)
+            }
+        }
+    }
+    const allGlobals = new Set()
+    SET_FOR_EACH.call(readGlobals, (name) => SET_ADD.call(allGlobals, name))
+    SET_FOR_EACH.call(writeGlobals, (name) => SET_ADD.call(allGlobals, name))
     const groups = []
 
     const particleResources = {}
     let particleHasWrite = false
-    for (const name of LEGACY_PARTICLE_SHARED_GLOBALS) {
-        if (!allGlobals.has(name)) continue
-        const r = readGlobals.has(name)
-        const w = writeGlobals.has(name)
+    let particleResourceCount = 0
+    SET_FOR_EACH.call(LEGACY_PARTICLE_SHARED_GLOBALS, (name) => {
+        if (!SET_HAS.call(allGlobals, name)) return
+        const r = SET_HAS.call(readGlobals, name)
+        const w = SET_HAS.call(writeGlobals, name)
         if (w) particleHasWrite = true
         particleResources[name] = r && w ? 'read-write' : (w ? 'write' : 'read')
-    }
-    if (Object.keys(particleResources).length > 0) {
+        particleResourceCount += 1
+    })
+    if (particleResourceCount > 0) {
         const isOwner = Boolean(effectDef.textures && effectDef.textures.global_xyz)
-        groups.push({
+        appendOwnArrayItem(groups, {
             group: 'particles',
             role: isOwner ? 'owner' : (particleHasWrite ? 'reader-writer' : 'reader'),
             resources: particleResources
         })
     }
 
-    if (allGlobals.has('global_accum')) {
-        const r = readGlobals.has('global_accum')
-        const w = writeGlobals.has('global_accum')
-        groups.push({
+    if (SET_HAS.call(allGlobals, 'global_accum')) {
+        const r = SET_HAS.call(readGlobals, 'global_accum')
+        const w = SET_HAS.call(writeGlobals, 'global_accum')
+        appendOwnArrayItem(groups, {
             group: 'loop',
             role: w ? (r ? 'reader-writer' : 'writer') : 'reader',
             resources: { global_accum: r && w ? 'read-write' : (w ? 'write' : 'read') }
@@ -259,12 +358,14 @@ function cooperatingGroupsForEffect(effectDef) {
     }
 
     const meshResources = {}
-    for (const name of allGlobals) {
-        if (!LEGACY_MESH_GLOBAL_RE.test(name)) continue
+    let meshResourceCount = 0
+    SET_FOR_EACH.call(allGlobals, (name) => {
+        if (!LEGACY_MESH_GLOBAL_RE.test(name)) return
         meshResources[name] = effectDef.externalMesh ? 'host-filled' : 'read'
-    }
-    if (Object.keys(meshResources).length > 0) {
-        groups.push({
+        meshResourceCount += 1
+    })
+    if (meshResourceCount > 0) {
+        appendOwnArrayItem(groups, {
             group: 'mesh',
             role: effectDef.externalMesh ? 'host-filled' : 'reader',
             resources: meshResources
@@ -280,9 +381,12 @@ function cooperatingGroupsForEffect(effectDef) {
  */
 function findCooperatingGroupResource(effectDef, texName) {
     const groups = cooperatingGroupsForEffect(effectDef)
-    if (!Array.isArray(groups)) return null
-    for (const entry of groups) {
-        if (entry?.resources && Object.prototype.hasOwnProperty.call(entry.resources, texName)) {
+    const groupLen = safeArrayLength(groups)
+    if (groupLen <= 0) return null
+    for (let i = 0; i < groupLen; i++) {
+        if (!Object.hasOwn(groups, i)) continue
+        const entry = groups[i]
+        if (isRecord(entry) && hasOwn(entry.resources, texName)) {
             return {
                 group: entry.group,
                 role: entry.role,
@@ -304,18 +408,28 @@ const LEGACY_PARTICLE_TEX_RE = /^global_(xyz|vel|rgba|points_trail|life_data|[a-
  */
 function collectChainCooperatingGroups(chain, chainScopeId) {
     const groups = new Map()
-    for (const step of chain) {
-        if (!step || typeof step !== 'object' || step.builtin || isSkipped(step) || step.scene) continue
+    const chainLen = safeArrayLength(chain)
+    for (let s = 0; s < chainLen; s++) {
+        if (!Object.hasOwn(chain, s)) continue
+        const step = chain[s]
+        if (!isRecord(step) || step.builtin || isSkipped(step) || step.scene) continue
         const effectDef = getEffect(step.op)
         const effectGroups = cooperatingGroupsForEffect(effectDef)
-        if (!effectGroups) continue
-        const identity = typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
+        const groupLen = safeArrayLength(effectGroups)
+        if (groupLen <= 0) continue
+        const stepArgs = ownProp(step, 'args')
+        const identity = typeof ownProp(stepArgs, '_id') === 'string' && !step.idDuplicate ? elementIdentity(step) : null
         const stateKey = identity !== null ? elementStateKey(identity, step.op) : null
-        for (const entry of effectGroups) {
-            if (!entry || entry.group === 'particles') continue
+        for (let g = 0; g < groupLen; g++) {
+            if (!Object.hasOwn(effectGroups, g)) continue
+            const entry = effectGroups[g]
+            if (!isRecord(entry) || entry.group === 'particles') continue
             const existing = groups.get(entry.group)
-            const isOwner = GROUP_OWNER_ROLES.has(entry.role)
+            const isOwner = SET_HAS.call(GROUP_OWNER_ROLES, entry.role)
+            const resourceKeys = isRecord(entry.resources) ? Object.keys(entry.resources) : []
             if (!existing) {
+                const resSet = new Set()
+                for (let k = 0; k < resourceKeys.length; k++) SET_ADD.call(resSet, resourceKeys[k])
                 groups.set(entry.group, {
                     group: entry.group,
                     scopeId: isOwner && stateKey ? stateKey : chainScopeId,
@@ -323,10 +437,10 @@ function collectChainCooperatingGroups(chain, chainScopeId) {
                     ownerOp: isOwner ? step.op : null,
                     ownerIdentity: isOwner ? identity : null,
                     ownerKey: isOwner ? stateKey : null,
-                    resources: new Set(Object.keys(entry.resources || {}))
+                    resources: resSet
                 })
             } else {
-                for (const res of Object.keys(entry.resources || {})) existing.resources.add(res)
+                for (let k = 0; k < resourceKeys.length; k++) SET_ADD.call(existing.resources, resourceKeys[k])
                 if (isOwner && existing.ownerStep === null) {
                     if (stateKey) existing.scopeId = stateKey
                     existing.ownerStep = step.temp
@@ -410,7 +524,8 @@ export function elementStateKey(id, op) {
 // Both declarations survive whitespace removal in the bundled shaders.
 function specializeColor(stages) {
     const result = { ...stages }
-    for (const stage of ['glsl', 'vertex', 'fragment', 'wgsl', 'source']) {
+    for (let i = 0; i < STAGE_KEYS.length; i++) {
+        const stage = STAGE_KEYS[i]
         const text = result[stage]
         if (typeof text !== 'string' || !text.includes('nmExtendedColor')) continue
         result[stage] = text.replace(/\b(const\s+(?:bool\s+nmExtendedColor|nmExtendedColor\s*:\s*bool)\s*=\s*)false(?=\s*;)/g, '$1true')
@@ -432,8 +547,8 @@ export const ELEMENT_IDENTITY = "[A-Za-z][A-Za-z0-9_]*'*(?:/[A-Za-z][A-Za-z0-9_]
  * @returns {string}
  */
 export function elementIdentity(step) {
-    const args = !Array.isArray(step) && !ArrayBuffer.isView(step) ? ownProp(step, 'args') : undefined
-    const id = !Array.isArray(args) && !ArrayBuffer.isView(args) ? ownProp(args, '_id') : undefined
+    const args = ownProp(step, 'args')
+    const id = ownProp(args, '_id')
     if (typeof id !== 'string') {
         throw new TypeError('elementIdentity requires a step object with a string args._id')
     }
@@ -448,8 +563,9 @@ export function expand(compilationResult, options = {}) {
 // Internal scene scheduling uses indices into the resolved, active plans.
 // The public expander always follows the authored order.
 export function expandScenePlans(compilationResult, order, options = {}) {
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    const shaderOverrides = ownProp(opts, 'shaderOverrides') || {}
+    const opts = isRecord(options) ? options : {}
+    const rawShaderOverrides = ownProp(opts, 'shaderOverrides')
+    const shaderOverrides = isRecord(rawShaderOverrides) ? rawShaderOverrides : {}
     const passes = []
     const errors = []
     const programs = {}
@@ -487,8 +603,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         lastWrittenSurface = surface
     }
 
-    if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult) || ArrayBuffer.isView(compilationResult)) {
-        errors.push({ message: 'Invalid compilation result: expected an object' })
+    if (!isRecord(compilationResult)) {
+        appendOwnArrayItem(errors, { message: 'Invalid compilation result: expected an object' })
         return {
             passes,
             errors,
@@ -510,42 +626,44 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         if (typeof path !== 'string') return null
         const parts = path.split('.')
         let node = stdEnums
-        for (const part of parts) {
-            if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
+        for (let i = 0; i < parts.length; i++) {
+            const part = parts[i]
+            if (isRecord(node) && Object.hasOwn(node, part) && node[part]) {
                 node = node[part]
             } else {
                 return null
             }
         }
-        return node && typeof node === 'object' && Object.hasOwn(node, 'value') && node.value !== undefined
+        return isRecord(node) && Object.hasOwn(node, 'value') && node.value !== undefined
             ? node.value
             : null
     }
 
     // 1. Expand each plan into passes
-    const plans = resolveActivePlans(ownProp(compilationResult, 'plans'))
-    const planCount = plans.length
+    const rawPlans = snapshotEntries(ownProp(compilationResult, 'plans'))
+    const plans = resolveActivePlans(rawPlans)
+    const planCount = Math.max(0, safeArrayLength(plans))
     const executionOrder = order === null ? null : []
     const sceneDraws = order === null ? null : []
     if (order !== null) {
-        if (!Array.isArray(order) || order.length !== planCount) {
+        if (safeArrayLength(order) !== planCount) {
             throw new RangeError('Scene plan order must cover all active plans')
         }
         const seen = new Set()
         for (let i = 0; i < planCount; i++) {
-            const index = ownProp(order, i)
-            if (!Number.isInteger(index) || index < 0 || index >= planCount || seen.has(index)) {
+            const index = Object.hasOwn(order, i) ? order[i] : undefined
+            if (!Number.isInteger(index) || index < 0 || index >= planCount || SET_HAS.call(seen, index)) {
                 throw new RangeError('Invalid or repeated index in scene plan order')
             }
-            seen.add(index)
-            executionOrder.push(index)
+            SET_ADD.call(seen, index)
+            appendOwnArrayItem(executionOrder, index)
         }
     }
     for (let position = 0; position < planCount; position++) {
         const planIndex = executionOrder === null ? position : executionOrder[position]
-        const plan = plans[planIndex]
-        if (!plan || typeof plan !== 'object') {
-            errors.push({ message: 'Invalid plan entry: expected an object' })
+        const plan = Object.hasOwn(plans, planIndex) ? plans[planIndex] : undefined
+        if (!isRecord(plan)) {
+            appendOwnArrayItem(errors, { message: 'Invalid plan entry: expected an object' })
             continue
         }
         // Branch, Break, Continue and Return plans have no chain. The parser
@@ -556,7 +674,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             const keyword = (typeof type === 'string' && Object.hasOwn(CONTROL_FLOW_KEYWORDS, type))
                 ? CONTROL_FLOW_KEYWORDS[type]
                 : safeText(type)
-            errors.push({ message: `The runtime does not yet execute control flow ('${keyword}')` })
+            appendOwnArrayItem(errors, { message: `The runtime does not yet execute control flow ('${keyword}')` })
             continue
         }
         const chain = snapshotEntries(sourceChain)
@@ -614,13 +732,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         const globalTextureUsers = legacy1x ? collectGlobalTextureUsers(chain) : null
         const seenEffects = legacy1x ? new Set() : null
         const seenPrivateGlobals = new Map() // private global_* name -> first nodeId that claimed chainScopeId
-        for (const groupInfo of chainCooperatingGroups.values()) {
-            if (groupInfo.scopeId === chainScopeId) {
-                for (const res of groupInfo.resources || []) {
+        MAP_FOR_EACH.call(chainCooperatingGroups, (groupInfo) => {
+            if (groupInfo.scopeId === chainScopeId && groupInfo.resources) {
+                SET_FOR_EACH.call(groupInfo.resources, (res) => {
                     seenPrivateGlobals.set(res, `group:${groupInfo.group}`)
-                }
+                })
             }
-        }
+        })
         const sizeParamOwners = new Map() // chain-scoped sizing param -> first node that sizes from it
         const stepStates = new Map() // step.temp -> per-step snapshot of channels, scopes, and pipelineUniforms
         const snapshotStepState = () => ({
@@ -683,7 +801,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         const chainLength = chain.length
         for (let stepIndex = 0; stepIndex < chainLength; stepIndex++) {
             const step = chain[stepIndex]
-            if (!step || typeof step !== 'object') continue
+            if (!isRecord(step)) continue
             restoreStepState(step.from)
             // Handle builtin read operations - these just set the current input
             if (step.builtin && step.op === '_read') {
@@ -795,7 +913,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                                 nodeId: nodeId,
                                 stepIndex: step.temp
                             }
-                            passes.push(blitPass)
+                            appendOwnArrayItem(passes, blitPass)
 
                             ensureBlitProgram(programs)
                         }
@@ -840,7 +958,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             nodeId: nodeId,
                             stepIndex: step.temp
                         }
-                        passes.push(blitPass)
+                        appendOwnArrayItem(passes, blitPass)
 
                         ensureBlitProgram(programs)
                     }
@@ -864,7 +982,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             nodeId: nodeId,
                             stepIndex: step.temp
                         }
-                        passes.push(geoBlitPass)
+                        appendOwnArrayItem(passes, geoBlitPass)
 
                         ensureBlitProgram(programs)
                     }
@@ -916,7 +1034,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 if (step.op === '_scene.scene') {
                     // Draw immediately before this chain consumes the shared
                     // target. The next scene can reuse it after these passes.
-                    sceneDraws?.push({ step, planIndex, passIndex: passes.length })
+                    if (sceneDraws) appendOwnArrayItem(sceneDraws, { step, planIndex, passIndex: passes.length })
                     currentInput = SCENE_COLOR_TEXTURE
                     textureSpecs[SCENE_COLOR_TEXTURE] = {
                         width: 'screen',
@@ -933,7 +1051,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             const effectDef = getEffect(effectName)
 
             if (!effectDef) {
-                errors.push({ message: `Effect '${safeText(effectName)}' not found`, step })
+                appendOwnArrayItem(errors, { message: `Effect '${safeText(effectName)}' not found`, step })
                 restoreStepState(null)
                 continue
             }
@@ -948,7 +1066,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // its chain and step position. Inside a part, the identity holds the
             // key names of the enclosing `use` sites, so each use of the part
             // has its own state. An S010 duplicate keeps its position key.
-            const identity = !legacy1x && typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
+            const identity = !legacy1x && typeof ownProp(ownProp(step, 'args'), '_id') === 'string' && !step.idDuplicate ? elementIdentity(step) : null
             const stateKey = identity !== null ? elementStateKey(identity, step.op) : null
             const stateId = stateKey ?? nodeId
             let elementState = null
@@ -984,7 +1102,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         key: virtualTexId
                     }
                     defineOwnProp(stepRecord.shared, texName, entry)
-                    cooperatingBindings.push(entry)
+                    appendOwnArrayItem(cooperatingBindings, entry)
                 }
             }
 
@@ -1005,8 +1123,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 currentInputXyz = null
                 currentInputVel = null
                 currentInputRgba = null
-                for (const key of Object.keys(pipelineUniforms)) {
-                    if (key.startsWith('stateSize_')) delete pipelineUniforms[key]
+                const uniformKeys = Object.keys(pipelineUniforms)
+                for (let k = 0; k < uniformKeys.length; k++) {
+                    if (uniformKeys[k].startsWith('stateSize_')) delete pipelineUniforms[uniformKeys[k]]
                 }
             }
 
@@ -1033,16 +1152,28 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // Under shaders 1* legacy editions, definitions predate explicit cooperatingGroups;
             // keep 1.x shared-global and particle-pipeline texture scoping intact.
             const legacyInstanceScopeId = legacy1x
-                ? (seenEffects.has(effectDef) ? `${chainScopeId}_${nodeId}` : chainScopeId)
+                ? (SET_HAS.call(seenEffects, effectDef) ? `${chainScopeId}_${nodeId}` : chainScopeId)
                 : null
-            if (legacy1x) seenEffects.add(effectDef)
-            const legacyOwnedTextures = legacy1x
-                ? new Set([
-                    ...Object.keys(effectDef.textures || {}),
-                    ...Object.keys(effectDef.textures3d || {}),
-                    ...(effectDef.passes || []).flatMap(pass => Object.values(pass.outputs || {}))
-                ])
-                : null
+            if (legacy1x) SET_ADD.call(seenEffects, effectDef)
+            let legacyOwnedTextures = null
+            if (legacy1x) {
+                legacyOwnedTextures = new Set()
+                if (isRecord(effectDef.textures)) {
+                    const keys = Object.keys(effectDef.textures)
+                    for (let k = 0; k < keys.length; k++) SET_ADD.call(legacyOwnedTextures, keys[k])
+                }
+                if (isRecord(effectDef.textures3d)) {
+                    const keys = Object.keys(effectDef.textures3d)
+                    for (let k = 0; k < keys.length; k++) SET_ADD.call(legacyOwnedTextures, keys[k])
+                }
+                const defPasses = snapshotEntries(effectDef.passes)
+                for (let p = 0; p < defPasses.length; p++) {
+                    const pass = defPasses[p]
+                    if (!isRecord(pass) || !isRecord(pass.outputs)) continue
+                    const keys = Object.keys(pass.outputs)
+                    for (let k = 0; k < keys.length; k++) SET_ADD.call(legacyOwnedTextures, pass.outputs[keys[k]])
+                }
+            }
 
             const isDeclaredSharedGlobal = (texName) => findCooperatingGroupResource(effectDef, texName) !== null
             const isPrivateGlobal = (texName) => legacy1x
@@ -1120,19 +1251,26 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 const upstream2d = textureMap.get(`${prevNodeId}_out`) ?? currentInput
                 const upstream3d = textureMap.get(`${prevNodeId}_out3d`) ?? currentInput3d
                 const upstreamGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? currentInputGeo
-                const authoredSet = new Set(step.authoredInputs || [])
+                const authoredEntries = snapshotEntries(ownProp(step, 'authoredInputs'))
+                const authoredSet = new Set()
+                for (let k = 0; k < authoredEntries.length; k++) SET_ADD.call(authoredSet, authoredEntries[k])
                 let bound2d = false
-                for (const [globalName, def] of Object.entries(effectDef.globals || {})) {
-                    if (!def || authoredSet.has(globalName)) continue
-                    if (def.type === 'surface' && !bound2d && upstream2d) {
-                        inlineBoundInputs.set(globalName, upstream2d)
-                        bound2d = true
-                    } else if (def.type === 'volume' && !inlineBoundVolume && upstream3d) {
-                        inlineBoundInputs.set(globalName, upstream3d)
-                        inlineBoundVolume = true
-                    } else if (def.type === 'geometry' && !inlineBoundGeo && upstreamGeo) {
-                        inlineBoundInputs.set(globalName, upstreamGeo)
-                        inlineBoundGeo = true
+                if (isRecord(effectDef.globals)) {
+                    const globalKeys = Object.keys(effectDef.globals)
+                    for (let k = 0; k < globalKeys.length; k++) {
+                        const globalName = globalKeys[k]
+                        const def = effectDef.globals[globalName]
+                        if (!def || SET_HAS.call(authoredSet, globalName)) continue
+                        if (def.type === 'surface' && !bound2d && upstream2d) {
+                            inlineBoundInputs.set(globalName, upstream2d)
+                            bound2d = true
+                        } else if (def.type === 'volume' && !inlineBoundVolume && upstream3d) {
+                            inlineBoundInputs.set(globalName, upstream3d)
+                            inlineBoundVolume = true
+                        } else if (def.type === 'geometry' && !inlineBoundGeo && upstreamGeo) {
+                            inlineBoundInputs.set(globalName, upstreamGeo)
+                            inlineBoundGeo = true
+                        }
                     }
                 }
             }
@@ -1151,8 +1289,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             const ownsVolumeSize = Boolean(declaresVolumeSize && !inheritsUpstreamVolumeSize)
             let stepVolumeSizeParam = currentVolumeSizeParam
             if (ownsVolumeSize) {
-                for (const key of Object.keys(pipelineUniforms)) {
-                    if (key.startsWith('volumeSize_')) delete pipelineUniforms[key]
+                const uniformKeys = Object.keys(pipelineUniforms)
+                for (let k = 0; k < uniformKeys.length; k++) {
+                    if (uniformKeys[k].startsWith('volumeSize_')) delete pipelineUniforms[uniformKeys[k]]
                 }
                 if (stateKey) {
                     stepVolumeSizeParam = `volumeSize_${stateKey}`
@@ -1234,15 +1373,16 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // compiled program. See synth/noise for the canonical example: changing
             // noiseType triggers a one-shot recompile of the new variant.
             const compileTimeDefines = Object.create(null)
-            if (effectDef.globals) {
-                const sortedGlobalNames = Object.keys(effectDef.globals).sort()
-                for (const globalName of sortedGlobalNames) {
+            if (isRecord(effectDef.globals)) {
+                const sortedGlobalNames = sortOwnStrings(Object.keys(effectDef.globals))
+                for (let k = 0; k < sortedGlobalNames.length; k++) {
+                    const globalName = sortedGlobalNames[k]
                     const def = effectDef.globals[globalName]
                     if (!def || !def.define) continue
                     let value = def.default
-                    if (step.args && Object.prototype.hasOwnProperty.call(step.args, globalName)) {
+                    if (hasOwn(step.args, globalName)) {
                         const argVal = step.args[globalName]
-                        value = (argVal !== null && typeof argVal === 'object' && Object.hasOwn(argVal, 'value')) ? argVal.value : argVal
+                        value = (isRecord(argVal) && Object.hasOwn(argVal, 'value')) ? argVal.value : argVal
                     }
                     if (def.type === 'member' && typeof value === 'string') {
                         const resolved = resolveEnum(value)
@@ -1255,21 +1395,26 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
             // Build a deterministic suffix for the program cache key. Sorted entries so
             // the suffix is stable regardless of insertion order.
-            const programDefineSuffix = Object.entries(compileTimeDefines)
-                .map(([k, v]) => `__${k}_${safeText(v)}`)
-                .join('')
+            let programDefineSuffix = ''
+            const compileDefineKeys = Object.keys(compileTimeDefines)
+            for (let k = 0; k < compileDefineKeys.length; k++) {
+                const key = compileDefineKeys[k]
+                programDefineSuffix += `__${key}_${safeText(compileTimeDefines[key])}`
+            }
 
             // Collect programs - check for per-step shader overrides first
             // Overrides are keyed by step.temp (the unique step index) and
             // may contain only a subset of a multi-pass effect's programs.
             const stepOverrides = ownProp(shaderOverrides, step.temp)
-            const shadersSource = (stepOverrides && typeof stepOverrides === 'object' &&
-                effectDef.shaders && typeof effectDef.shaders === 'object')
+            const shadersSource = (isRecord(stepOverrides) && isRecord(effectDef.shaders))
                 ? { ...effectDef.shaders, ...stepOverrides }
-                : (stepOverrides || effectDef.shaders)
+                : (isRecord(stepOverrides) ? stepOverrides : effectDef.shaders)
 
-            if (shadersSource) {
-                for (const [progName, shaders] of Object.entries(shadersSource)) {
+            if (isRecord(shadersSource)) {
+                const progNames = Object.keys(shadersSource)
+                for (let k = 0; k < progNames.length; k++) {
+                    const progName = progNames[k]
+                    const shaders = shadersSource[progName]
                     // Use nodeId prefix for ALL programs to prevent collisions between effects
                     // (e.g., both physarum and flow have an "agent" program with different outputs)
                     // Append compile-time-define suffix so each variant has its own cache entry.
@@ -1379,8 +1524,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 return resolvedSpec
             }
 
-            if (effectDef.textures) {
-                for (const [texName, spec] of Object.entries(effectDef.textures)) {
+            if (isRecord(effectDef.textures)) {
+                const texKeys = Object.keys(effectDef.textures)
+                for (let k = 0; k < texKeys.length; k++) {
+                    const texName = texKeys[k]
+                    const spec = effectDef.textures[texName]
                     let virtualTexId
                     const groupDecl = !legacy1x && texName.startsWith('global_')
                         ? findCooperatingGroupResource(effectDef, texName)
@@ -1411,8 +1559,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
 
             // Collect 3D texture specs from effect definition
-            if (effectDef.textures3d) {
-                for (const [texName, spec] of Object.entries(effectDef.textures3d)) {
+            if (isRecord(effectDef.textures3d)) {
+                const tex3dKeys = Object.keys(effectDef.textures3d)
+                for (let k = 0; k < tex3dKeys.length; k++) {
+                    const texName = tex3dKeys[k]
+                    const spec = effectDef.textures3d[texName]
                     let virtualTexId
                     const shouldScopeAsChain = texName.startsWith('global_')
                     if (shouldScopeAsChain) {
@@ -1463,12 +1614,14 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // omitted parameter that should inherit from the owning particle emitter (render/pointsEmit).
             const isExplicitSurfaceArg = (paramName) => {
                 if (inlineBoundInputs.has(paramName)) return true
-                if (!step.args || !Object.prototype.hasOwnProperty.call(step.args, paramName)) return false
+                if (!hasOwn(step.args, paramName)) return false
                 const rawKw = step.rawKwargs
-                if (rawKw && Object.prototype.hasOwnProperty.call(rawKw, paramName)) return true
-                if (rawKw && effectDef.paramAliases) {
-                    for (const [alias, canonical] of Object.entries(effectDef.paramAliases)) {
-                        if (canonical === paramName && Object.prototype.hasOwnProperty.call(rawKw, alias)) return true
+                if (hasOwn(rawKw, paramName)) return true
+                if (isRecord(rawKw) && isRecord(effectDef.paramAliases)) {
+                    const aliasKeys = Object.keys(effectDef.paramAliases)
+                    for (let k = 0; k < aliasKeys.length; k++) {
+                        const alias = aliasKeys[k]
+                        if (effectDef.paramAliases[alias] === paramName && Object.hasOwn(rawKw, alias)) return true
                     }
                 }
                 const globalDef = ownProp(effectDef.globals, paramName)
@@ -1500,8 +1653,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // Process globals BEFORE passes loop to ensure downstream effects can use
             // uniforms like volumeSize that are set by upstream 3D generators.
             // Only set defaults if the uniform isn't already set from upstream.
-            if (effectDef.globals) {
-                for (const [globalName, def] of Object.entries(effectDef.globals)) {
+            if (isRecord(effectDef.globals)) {
+                const globalKeys = Object.keys(effectDef.globals)
+                for (let k = 0; k < globalKeys.length; k++) {
+                    const globalName = globalKeys[k]
+                    const def = effectDef.globals[globalName]
                     if (def.uniform && def.default !== undefined) {
                         // A 3D starter that owns its own volumeSize, or a particle emitter
                         // starting its own particle pipeline, starts from its own default
@@ -1529,14 +1685,14 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             if (!isParticleForwardedFlag(globalName, def.colorModeUniform)) {
                                 pipelineUniforms[def.colorModeUniform] = 1
                             }
-                            colorModeControlledUniforms.add(def.colorModeUniform)
+                            SET_ADD.call(colorModeControlledUniforms, def.colorModeUniform)
                         } else if (shouldInheritParticleSurface(globalName)) {
                             if (globalName === 'heightTex' && def.colorModeUniform === 'fieldActive') {
                                 stepColorModeUniforms.fieldActive = currentParticleFieldActive
                             } else if (globalName === 'diffuseTex' && def.colorModeUniform === 'diffuseActive') {
                                 stepColorModeUniforms.diffuseActive = currentParticleDiffuseActive
                             }
-                        } else if (!step.args || !Object.prototype.hasOwnProperty.call(step.args, globalName)) {
+                        } else if (!hasOwn(step.args, globalName)) {
                             // Use default: 'none' means colorMode=0, anything else means colorMode=1
                             const isNone = def.default === 'none'
                             const activeVal = isNone ? 0 : 1
@@ -1552,12 +1708,15 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // FIRST PASS: Process surface args to populate colorModeControlledUniforms
             // This must happen before other args are processed to prevent colorMode from
             // being set to its default before we know if a surface is provided
-            if (step.args) {
-                for (const [argName, arg] of Object.entries(step.args)) {
+            if (isRecord(step.args)) {
+                const argNames = Object.keys(step.args)
+                for (let k = 0; k < argNames.length; k++) {
+                    const argName = argNames[k]
+                    const arg = step.args[argName]
                     if (shouldInheritParticleSurface(argName)) {
                         const globalDef = ownProp(effectDef.globals, argName)
                         if (globalDef?.colorModeUniform) {
-                            colorModeControlledUniforms.add(globalDef.colorModeUniform)
+                            SET_ADD.call(colorModeControlledUniforms, globalDef.colorModeUniform)
                         }
                         continue
                     }
@@ -1583,16 +1742,19 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             if (!isParticleForwardedFlag(argName, globalDef.colorModeUniform)) {
                                 pipelineUniforms[globalDef.colorModeUniform] = activeVal
                             }
-                            colorModeControlledUniforms.add(globalDef.colorModeUniform)
+                            SET_ADD.call(colorModeControlledUniforms, globalDef.colorModeUniform)
                         }
                     }
                 }
             }
 
             // SECOND PASS: Process non-surface args
-            if (step.args) {
-                for (const [argName, arg] of Object.entries(step.args)) {
-                    const isObjectArg = arg !== null && typeof arg === 'object'
+            if (isRecord(step.args)) {
+                const argNames = Object.keys(step.args)
+                for (let k = 0; k < argNames.length; k++) {
+                    const argName = argNames[k]
+                    const arg = step.args[argName]
+                    const isObjectArg = isRecord(arg)
 
                     // The element id names the element and _seed/_drawOp control draws; none is a uniform
                     if (argName === '_id' || argName === '_seed' || argName === '_drawOp') continue
@@ -1610,7 +1772,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     }
 
                     // Skip if this uniform is controlled by a surface's colorModeUniform
-                    if (colorModeControlledUniforms.has(uniformName)) {
+                    if (SET_HAS.call(colorModeControlledUniforms, uniformName)) {
                         continue
                     }
 
@@ -1628,7 +1790,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                     // Extract value
                     let resolvedValue
-                    if (isObjectArg && arg.value !== undefined) {
+                    if (isObjectArg && Object.hasOwn(arg, 'value') && arg.value !== undefined) {
                         resolvedValue = arg.value
                     } else {
                         resolvedValue = arg
@@ -1642,11 +1804,17 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             const passCount = effectPasses.length
             const passConditions = []
             const conditionalUniforms = new Set()
-            for (const passDef of effectPasses) {
+            for (let p = 0; p < passCount; p++) {
+                const passDef = effectPasses[p]
                 const conditions = ownProp(passDef, 'conditions')
-                passConditions.push(conditions)
-                for (const condition of [...snapshotEntries(ownProp(conditions, 'runIf')), ...snapshotEntries(ownProp(conditions, 'skipIf'))]) {
-                    conditionalUniforms.add(condition.uniform)
+                appendOwnArrayItem(passConditions, conditions)
+                const runIf = snapshotEntries(ownProp(conditions, 'runIf'))
+                for (let c = 0; c < runIf.length; c++) {
+                    if (isRecord(runIf[c])) SET_ADD.call(conditionalUniforms, runIf[c].uniform)
+                }
+                const skipIf = snapshotEntries(ownProp(conditions, 'skipIf'))
+                for (let c = 0; c < skipIf.length; c++) {
+                    if (isRecord(skipIf[c])) SET_ADD.call(conditionalUniforms, skipIf[c].uniform)
                 }
             }
             for (let i = 0; i < passCount; i++) {
@@ -1662,13 +1830,16 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Append the same compile-time-define suffix so passes reference the
                 // variant-specific program entry.
                 let programName = `${nodeId}_${ownProp(passDef, 'program')}${programDefineSuffix}`
-                if (defines) {
+                if (isRecord(defines)) {
                     // Conditional passes can select precompiled variants without
                     // freezing an animated selector into a global define.
                     const baseProgram = ownProp(programs, programName)
-                    const passDefineSuffix = Object.entries(defines)
-                        .sort(([a], [b]) => a.localeCompare(b))
-                        .map(([key, value]) => `__${key}_${value}`).join('')
+                    const defineKeys = sortOwnStrings(Object.keys(defines), (a, b) => a.localeCompare(b))
+                    let passDefineSuffix = ''
+                    for (let k = 0; k < defineKeys.length; k++) {
+                        const key = defineKeys[k]
+                        passDefineSuffix += `__${key}_${defines[key]}`
+                    }
                     programName += passDefineSuffix
                     if (baseProgram && !hasOwn(programs, programName)) {
                         programs[programName] = {
@@ -1741,8 +1912,10 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                 // Initialize uniforms with defaults only if not already set from upstream
                 // This preserves pipeline inheritance (e.g., volumeSize from noise3d to cellularAutomata3d)
-                if (effectDef.globals) {
-                    for (const def of Object.values(effectDef.globals)) {
+                if (isRecord(effectDef.globals)) {
+                    const globalKeys = Object.keys(effectDef.globals)
+                    for (let k = 0; k < globalKeys.length; k++) {
+                        const def = effectDef.globals[globalKeys[k]]
                         if (def.uniform && def.default !== undefined) {
                             // Skip if already set from upstream (preserve pipeline inheritance)
                             if (hasOwn(pass.uniforms, def.uniform) && pass.uniforms[def.uniform] !== undefined) {
@@ -1762,9 +1935,12 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                 // Build uniformSpecs for percentage-based automation scaling
                 // Maps uniform names to their consumer parameter's declared range
-                if (effectDef.globals) {
+                if (isRecord(effectDef.globals)) {
                     pass.uniformSpecs = {}
-                    for (const [argName, def] of Object.entries(effectDef.globals)) {
+                    const globalKeys = Object.keys(effectDef.globals)
+                    for (let k = 0; k < globalKeys.length; k++) {
+                        const argName = globalKeys[k]
+                        const def = effectDef.globals[argName]
                         const defType = ownProp(def, 'type')
                         const defChoices = ownProp(def, 'choices')
                         const uniformName = ownProp(def, 'uniform') || argName
@@ -1777,7 +1953,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                                 max: max ?? 100
                             }
                         } else if (defType === 'int' && defChoices) {
-                            const isConditional = conditionalUniforms.has(uniformName)
+                            const isConditional = SET_HAS.call(conditionalUniforms, uniformName)
                             if (!legacy1x || isConditional) {
                                 // Integer selectors must resolve to whole numbers in
                                 // every shader pass and in CPU-side pass selection.
@@ -1805,9 +1981,12 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 }
 
                 // Map Uniforms
-                if (step.args) {
-                    for (const [argName, arg] of Object.entries(step.args)) {
-                        const isObjectArg = arg !== null && typeof arg === 'object'
+                if (isRecord(step.args)) {
+                    const argNames = Object.keys(step.args)
+                    for (let k = 0; k < argNames.length; k++) {
+                        const argName = argNames[k]
+                        const arg = step.args[argName]
+                        const isObjectArg = isRecord(arg)
 
                         // The element id names the element and _seed/_drawOp control draws; none is a uniform
                         if (argName === '_id' || argName === '_seed' || argName === '_drawOp') continue
@@ -1826,9 +2005,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                         // Skip colorMode uniforms that are controlled by a surface's colorModeUniform
                         // These are set earlier based on whether the surface resolves to 'none'
-                        if (effectDef.globals) {
+                        if (isRecord(effectDef.globals)) {
                             let isControlled = false
-                            for (const globalDef of Object.values(effectDef.globals)) {
+                            const globalKeys = Object.keys(effectDef.globals)
+                            for (let g = 0; g < globalKeys.length; g++) {
+                                const globalDef = effectDef.globals[globalKeys[g]]
                                 if (globalDef.colorModeUniform === uniformName) {
                                     isControlled = true
                                     break
@@ -1853,7 +2034,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                         // Extract value
                         let resolvedValue
-                        if (isObjectArg && arg.value !== undefined) {
+                        if (isObjectArg && Object.hasOwn(arg, 'value') && arg.value !== undefined) {
                             resolvedValue = arg.value
                         } else {
                             resolvedValue = arg
@@ -1867,8 +2048,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Map pass-level uniforms from effect definition
                 // Pattern: uniforms: { uniformName: "globalParamName" }
                 // This ensures specific passes get the uniforms they need from globals
-                if (uniforms) {
-                    for (const [uniformName, globalRef] of Object.entries(uniforms)) {
+                if (isRecord(uniforms)) {
+                    const uniformNames = Object.keys(uniforms)
+                    for (let k = 0; k < uniformNames.length; k++) {
+                        const uniformName = uniformNames[k]
+                        const globalRef = uniforms[uniformName]
                         // Constants specialize draws that share a program,
                         // without exposing internal pass selection as DSL args.
                         if (typeof globalRef === 'number') {
@@ -1876,8 +2060,10 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             continue
                         }
                         let globalDef = ownProp(effectDef.globals, globalRef)
-                        if (!globalDef && effectDef.globals) {
-                            for (const def of Object.values(effectDef.globals)) {
+                        if (!globalDef && isRecord(effectDef.globals)) {
+                            const globalKeys = Object.keys(effectDef.globals)
+                            for (let g = 0; g < globalKeys.length; g++) {
+                                const def = effectDef.globals[globalKeys[g]]
                                 if (def && def.uniform === globalRef) {
                                     globalDef = def
                                     break
@@ -1929,17 +2115,23 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // skip ProgramState (e.g. polymorphic, embeds) would see the
                 // default cosine palette until the next setUniform/applyStep
                 // call rebuilt the expansion.
-                if (effectDef.globals) {
-                    for (const [argName, globalDef] of Object.entries(effectDef.globals)) {
+                if (isRecord(effectDef.globals)) {
+                    const globalKeys = Object.keys(effectDef.globals)
+                    for (let k = 0; k < globalKeys.length; k++) {
+                        const argName = globalKeys[k]
+                        const globalDef = effectDef.globals[argName]
                         if (globalDef.type !== 'palette') continue
                         const uniformName = globalDef.uniform || argName
                         const index = ownProp(pass.uniforms, uniformName)
                         if (typeof index !== 'number') continue
                         const expanded = expandPalette(index)
-                        if (!expanded) continue
-                        for (const [uName, uValue] of Object.entries(expanded)) {
+                        if (!isRecord(expanded)) continue
+                        const expandedKeys = Object.keys(expanded)
+                        for (let e = 0; e < expandedKeys.length; e++) {
+                            const uName = expandedKeys[e]
+                            const uValue = expanded[uName]
                             if (hasOwn(pass.uniforms, uName)) {
-                                pass.uniforms[uName] = Array.isArray(uValue) ? uValue.slice() : uValue
+                                pass.uniforms[uName] = Array.isArray(uValue) ? snapshotEntries(uValue) : uValue
                                 pipelineUniforms[uName] = pass.uniforms[uName]
                             }
                         }
@@ -1947,8 +2139,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 }
 
                 // Map Inputs
-                if (inputs) {
-                    for (const [uniformName, texRef] of Object.entries(inputs)) {
+                if (isRecord(inputs)) {
+                    const inputNames = Object.keys(inputs)
+                    for (let k = 0; k < inputNames.length; k++) {
+                        const uniformName = inputNames[k]
+                        const texRef = inputs[uniformName]
                         // Handle standard and legacy pipeline inputs (2D)
                         const isPipelineInput =
                             texRef === 'inputTex' ||
@@ -2007,9 +2202,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             pass.inputs[uniformName] = texId
                             // Record the binding so hosts can enumerate media
                             // texture ids via renderer.getMediaSteps().
-                            if (!mediaStepIds.has(texId)) {
-                                mediaStepIds.add(texId)
-                                mediaSteps.push({
+                            if (!SET_HAS.call(mediaStepIds, texId)) {
+                                SET_ADD.call(mediaStepIds, texId)
+                                appendOwnArrayItem(mediaSteps, {
                                     textureId: texId,
                                     uniform: uniformName,
                                     stepIndex: step.temp,
@@ -2024,7 +2219,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             pass.inputs[uniformName] = texRef === 'heightTex'
                                 ? currentParticleHeightTex
                                 : currentParticleDiffuseTex
-                        } else if (step.args && Object.prototype.hasOwnProperty.call(step.args, texRef)) {
+                        } else if (hasOwn(step.args, texRef)) {
                             // Reference to an argument (e.g. blend(tex: ...))
                             const arg = step.args[texRef]
 
@@ -2080,8 +2275,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Map storage texture targets into the same virtual namespace as
                 // sampled inputs and render outputs. Portable definitions name
                 // effect-local textures, while backends consume scoped IDs.
-                if (storageTextures) {
-                    for (const [binding, texRef] of Object.entries(storageTextures)) {
+                if (isRecord(storageTextures)) {
+                    const storageBindings = Object.keys(storageTextures)
+                    for (let k = 0; k < storageBindings.length; k++) {
+                        const binding = storageBindings[k]
+                        const texRef = storageTextures[binding]
                         if (typeof texRef !== 'string' || !texRef) continue
                         if (texRef === 'outputTex') {
                             const isLastStep = stepIndex === chainLength - 1
@@ -2109,10 +2307,22 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             pass.storageTextures[binding] = `${stateId}_${texRef}`
                             const storageSpec = textureSpecs[pass.storageTextures[binding]]
                             if (storageSpec) {
-                                storageSpec.usage = [...new Set([
-                                    ...(storageSpec.usage || ['render', 'sample', 'copySrc', 'copyDst']),
-                                    'storage'
-                                ])]
+                                const baseUsage = Array.isArray(storageSpec.usage)
+                                    ? snapshotEntries(storageSpec.usage)
+                                    : DEFAULT_STORAGE_USAGE
+                                const usageSeen = new Set()
+                                const nextUsage = []
+                                for (let u = 0; u < baseUsage.length; u++) {
+                                    const entry = baseUsage[u]
+                                    if (!SET_HAS.call(usageSeen, entry)) {
+                                        SET_ADD.call(usageSeen, entry)
+                                        appendOwnArrayItem(nextUsage, entry)
+                                    }
+                                }
+                                if (!SET_HAS.call(usageSeen, 'storage')) {
+                                    appendOwnArrayItem(nextUsage, 'storage')
+                                }
+                                storageSpec.usage = nextUsage
                             }
                         }
                     }
@@ -2123,8 +2333,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 }
 
                 // Map Outputs
-                if (outputs) {
-                    for (const [attachment, texRef] of Object.entries(outputs)) {
+                if (isRecord(outputs)) {
+                    const attachmentNames = Object.keys(outputs)
+                    for (let k = 0; k < attachmentNames.length; k++) {
+                        const attachment = attachmentNames[k]
+                        const texRef = outputs[attachment]
                         if (typeof texRef !== 'string' || !texRef) continue
                         let virtualTex
                         if (texRef === 'outputTex') {
@@ -2191,13 +2404,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // their param references are also scoped (e.g., 'stateSize' -> 'stateSize_node_1',
                 // 'zoom' -> 'zoom_chain_0'). We need to copy the uniform value to the scoped
                 // name so resolveDimension() can find it.
-                for (const [originalParam, scopedParam] of scopedParamMap) {
+                MAP_FOR_EACH.call(scopedParamMap, (scopedParam, originalParam) => {
                     if (originalParam === 'particleReset') pass.uniforms.particleReset = pipelineUniforms[scopedParam]
                     if (hasOwn(pass.uniforms, originalParam) && pass.uniforms[originalParam] !== undefined) {
                         pass.uniforms[scopedParam] = pass.uniforms[originalParam]
                         pipelineUniforms[scopedParam] = pass.uniforms[originalParam]
                     }
-                }
+                })
 
                 // A force modifier following an integrator applies only the
                 // change in displacement. Birth itself never advances a slot.
@@ -2221,13 +2434,17 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Store scoped param mappings on pass so runtime updates
                 // (e.g., applyStepParameterValues) can propagate to scoped names
                 if (scopedParamMap.size > 0) {
-                    pass.scopedParams = Object.fromEntries(scopedParamMap)
+                    const scopedObj = {}
+                    MAP_FOR_EACH.call(scopedParamMap, (val, key) => defineOwnProp(scopedObj, key, val))
+                    pass.scopedParams = scopedObj
                 }
                 if (inlineBoundInputs.size > 0) {
-                    pass.inlineInputs = Object.fromEntries(inlineBoundInputs)
+                    const inlineObj = {}
+                    MAP_FOR_EACH.call(inlineBoundInputs, (val, key) => defineOwnProp(inlineObj, key, val))
+                    pass.inlineInputs = inlineObj
                 }
 
-                passes.push(pass)
+                appendOwnArrayItem(passes, pass)
             }
 
             // When an inline starter replaces the chain image without consuming or
@@ -2417,7 +2634,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     outputs: { color: targetSurface },
                     uniforms: {}
                 }
-                passes.push(blitPass)
+                appendOwnArrayItem(passes, blitPass)
 
                 ensureBlitProgram(programs)
             }
@@ -2429,42 +2646,46 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     // Follow volume handoffs after expansion so ordering and re-export do not
     // change atlas dimensions. Cycles without a producer retain their defaults.
     const resolveVolume = (param, visited = new Set()) => {
-        if (visited.has(param)) return null
-        visited.add(param)
+        if (SET_HAS.call(visited, param)) return null
+        SET_ADD.call(visited, param)
         const read = readVolumes.get(param)
         const writer = read?.writer || writtenVolumes.get(read?.surface)
         if (!writer || writer.param === param) return null
         return resolveVolume(writer.param, visited) || writer
     }
     const resolvedVolumes = new Map()
-    for (const param of readVolumes.keys()) {
+    MAP_FOR_EACH.call(readVolumes, (_read, param) => {
         const source = resolveVolume(param)
         if (source) resolvedVolumes.set(param, source)
-    }
+    })
     const resolveExport = (id, visited = new Set()) => {
-        if (visited.has(id)) return textureSpecs[id]
-        visited.add(id)
+        if (SET_HAS.call(visited, id)) return textureSpecs[id]
+        SET_ADD.call(visited, id)
         const source = exportedTextures.get(id)
         if (!source || source === id) return textureSpecs[id]
         const spec = resolveExport(source, visited)
         if (spec) textureSpecs[id] = { ...spec }
         return textureSpecs[id]
     }
-    for (const id of exportedTextures.keys()) resolveExport(id)
-    for (const spec of Object.values(textureSpecs)) {
-        for (const axis of ['width', 'height', 'depth']) {
+    MAP_FOR_EACH.call(exportedTextures, (_src, id) => resolveExport(id))
+    const specKeys = Object.keys(textureSpecs)
+    for (let s = 0; s < specKeys.length; s++) {
+        const spec = textureSpecs[specKeys[s]]
+        for (let a = 0; a < AXIS_KEYS.length; a++) {
+            const axis = AXIS_KEYS[a]
             const source = resolvedVolumes.get(spec[axis]?.param)
             if (source) spec[axis] = { ...spec[axis], param: source.param }
         }
     }
-    for (const pass of passes) {
-        for (const [param, source] of resolvedVolumes) {
-            if (!hasOwn(pass.uniforms, param)) continue
+    for (let p = 0; p < passes.length; p++) {
+        const pass = passes[p]
+        MAP_FOR_EACH.call(resolvedVolumes, (source, param) => {
+            if (!hasOwn(pass.uniforms, param)) return
             delete pass.uniforms[param]
             pass.uniforms[source.param] = source.value
             pass.uniforms.volumeSize = source.value
             if (pass.scopedParams?.volumeSize === param) pass.scopedParams.volumeSize = source.param
-        }
+        })
     }
 
     // Determine the render surface:
@@ -2478,7 +2699,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     } else if (lastWrittenSurface) {
         renderSurface = lastWrittenSurface
     } else {
-        errors.push({ message: 'No render surface specified and no write() found - add render(oN) or write(oN)' })
+        appendOwnArrayItem(errors, { message: 'No render surface specified and no write() found - add render(oN) or write(oN)' })
         renderSurface = null
     }
 
