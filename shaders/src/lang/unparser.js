@@ -60,7 +60,7 @@ function joinOwnStrings(items, separator) {
     let out = ''
     for (let i = 0; i < items.length; i++) {
         if (i > 0) out += separator
-        out += items[i]
+        out += ownArrayItem(items, i) ?? ''
     }
     return out
 }
@@ -2505,6 +2505,8 @@ function unparsePlans(compiled, overrides, options, cursor) {
     } else if (Array.isArray(rawVisibleLets)) {
         const vList = denseArray(rawVisibleLets)
         for (let i = 0; i < vList.length; i++) SET_ADD.call(visibleLets, vList[i])
+    } else if (rawVisibleLets != null) {
+        throw new TypeError('visibleLets must be an array or a Set')
     }
     // In a program that draws, an element from a let draws under the let's
     // key, so a save writes each use of a let by name: written inline, it

@@ -57,6 +57,21 @@ test('short colors fill missing channels with zero', () => {
     assert.equal(withoutSlot('2', () => unparseCall(call)), 'shade(#800000)')
 })
 
+test('missing let arguments keep their position without reading inherited names', () => {
+    const missing = Object.assign(Object.create({ name: 'hidden' }), { type: 'Ident' })
+    const call = { name: 'noise', args: [{ type: 'Number', value: 0 }, missing, { type: 'Boolean', value: false }] }
+    assert.equal(withoutSlot('1', () => unparseCall(call, { letArguments: true })), 'noise(0, , false)')
+})
+
+test('visible lets accept arrays and sets and reject invalid own options', () => {
+    const program = { searchNamespaces: ['synth'], plans: [] }
+    for (const visibleLets of [undefined, null, ['name'], new Set(['name'])]) {
+        assert.equal(unparse(program, {}, { visibleLets }), 'search synth\n')
+    }
+    assert.equal(unparse(program, {}, Object.create({ visibleLets: 123 })), 'search synth\n')
+    assert.throws(() => unparse(program, {}, { visibleLets: 123 }), TypeError)
+})
+
 test('an absent elif source uses the compiled condition', () => {
     const source = { condition: { type: 'Number', value: 1 }, elif: [] }
     const plans = [{ type: 'Branch', source, elif: [{ cond: 2 }] }]
