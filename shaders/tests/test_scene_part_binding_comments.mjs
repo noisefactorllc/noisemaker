@@ -28,6 +28,30 @@ render(o0)`)
     })
 }
 
+test('a saved scene part keeps render annotations in order around the selected output', () => {
+    const source = `search synth
+part layer { scene(mesh("box")).write(o2) }
+use(layer)
+// before
+render /* select */ (// output
+o2 /* end */)
+// after`
+    const program = compile(source)
+    assert.deepEqual(program.diagnostics, [])
+    const saved = unparse(program)
+    assert.ok(saved.endsWith('// before\n/* select */\n// output\n/* end */\nrender(o2)\n// after'), saved)
+    const reopened = compile(saved)
+    assert.deepEqual(reopened.diagnostics, [])
+    assert.equal(reopened.render, 'o2')
+    assert.deepEqual(compileScene(reopened), compileScene(program))
+    assert.equal(unparse(reopened), saved)
+    assert.throws(() => compile(source.replace('o2 /* end */', 'who')), error => {
+        assert.equal(error.diagnostic.code, 'P005')
+        assert.deepEqual(error.diagnostic.location, { line: 6, column: 1 })
+        return true
+    })
+})
+
 for (const write of [
     'write(o0, _id: "main")',
     `write(

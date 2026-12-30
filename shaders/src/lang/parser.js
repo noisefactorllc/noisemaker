@@ -781,16 +781,16 @@ export function parse(tokens, options = {}) {
             stmt.chain[0].name === 'camera' && !stmt.write && !stmt.write3d
     }
 
-    function parseRenderDirective() {
+    function parseRenderDirective(comments) {
         advance()
-        collectComments()
+        collectComments(comments)
         expect('LPAREN', "Expect '('")
-        collectComments()
+        collectComments(comments)
         if (peek().type !== 'OUTPUT_REF') {
             throw parserError('P005', 'Expected output reference in render()', peek())
         }
         const out = { type: 'OutputRef', name: advance().lexeme }
-        collectComments()
+        collectComments(comments)
         expect('RPAREN', "Expect ')'")
         return out
     }
@@ -835,12 +835,12 @@ export function parse(tokens, options = {}) {
             }
         }
 
-        const consumeRender = () => {
+        const consumeRender = comments => {
             if (render) {
                 const t = peek()
                 throw parserError('P005', `Duplicate render() directive at line ${t.line} col ${t.col}`, t)
             }
-            render = parseRenderDirective()
+            render = parseRenderDirective(comments)
             while (peek().type === 'SEMICOLON') advance()
         }
 
@@ -1117,7 +1117,7 @@ export function parse(tokens, options = {}) {
                 continue
             }
             if (peek().type === 'RENDER') {
-                consumeRender()
+                consumeRender(leadingComments)
                 // Attach leading comments to render if present
                 if (leadingComments.length > 0 && render) {
                     render.leadingComments = leadingComments
