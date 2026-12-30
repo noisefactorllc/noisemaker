@@ -1,33 +1,53 @@
 import { isFloat32View, mat4 } from './math.js'
-import { formatNodeId, isVectorLike } from './node.js'
+import { formatNodeId } from './node.js'
+
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function liveNumericTypedArrayLength(value) {
+    const tag = TYPED_ARRAY_TAG.call(value)
+    if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        return TYPED_ARRAY_LENGTH.call(value)
+    } catch {
+        return -1
+    }
+}
 
 // Index children first: a mesh can precede its ancestors and omit its parent.
 export function sceneAncestry(nodes, caller) {
     if (!Array.isArray(nodes)) {
         throw new TypeError(`${caller} ir.nodes must be an array`)
     }
+    const nodeCount = nodes.length
+    const snapshot = new Array(nodeCount)
     const parents = new Map()
-    for (let index = 0; index < nodes.length; index++) {
+    for (let index = 0; index < nodeCount; index++) {
         const node = Object.hasOwn(nodes, index) ? nodes[index] : null
         if (!node || typeof node !== 'object' || Array.isArray(node)) {
             throw new TypeError(`${caller} ir.nodes[${index}] must be an object`)
         }
+        snapshot[index] = node
         const children = Object.hasOwn(node, 'children') ? node.children : null
         if (!Array.isArray(children)) continue
-        for (let i = 0; i < children.length; i++) {
+        const childCount = children.length
+        for (let i = 0; i < childCount; i++) {
             if (Object.hasOwn(children, i)) parents.set(children[i], index)
         }
     }
     return function* ancestry(index) {
         const seen = new Set()
         while (index != null) {
-            if (!Number.isInteger(index) || index < 0 || index >= nodes.length) {
-                throw new RangeError(`${caller} parent index ${formatNodeId(index)} out of bounds for ${nodes.length} nodes`)
+            if (!Number.isInteger(index) || index < 0 || index >= nodeCount) {
+                throw new RangeError(`${caller} parent index ${formatNodeId(index)} out of bounds for ${nodeCount} nodes`)
             }
             if (seen.has(index)) throw new RangeError(`${caller} detected a parent cycle at node index ${index}`)
             seen.add(index)
             yield index
-            const node = nodes[index]
+            const node = snapshot[index]
             const explicitParent = Object.hasOwn(node, 'parent') ? node.parent : undefined
             index = explicitParent !== undefined ? explicitParent : parents.get(index)
         }
@@ -42,13 +62,13 @@ export function* sceneCameras(scene) {
         if (!group || typeof group !== 'object' || Array.isArray(group) || seen.has(group)) return
         seen.add(group)
         const args = Object.hasOwn(group, 'args') ? group.args : null
-        if (Array.isArray(args)) stack.push({ args, index: 0 })
+        if (Array.isArray(args)) stack.push({ args, index: 0, length: args.length })
     }
     enter(scene)
     while (stack.length) {
         const frame = stack[stack.length - 1]
         const args = frame.args
-        if (frame.index >= args.length) {
+        if (frame.index >= frame.length) {
             stack.pop()
             continue
         }
@@ -57,7 +77,7 @@ export function* sceneCameras(scene) {
         const child = args[i]
         if (!child || typeof child !== 'object' || Array.isArray(child)) continue
         const childType = Object.hasOwn(child, 'type') ? child.type : null
-        const childChain = Object.hasOwn(child, 'chain') ? child.chain : null
+        const childChain = childType === 'Chain' && Object.hasOwn(child, 'chain') ? child.chain : null
         const head = childType === 'Chain' && Array.isArray(childChain)
             ? (Object.hasOwn(childChain, 0) ? childChain[0] : null)
             : child
@@ -70,36 +90,63 @@ export function* sceneCameras(scene) {
     }
 }
 
-function assertTransformArgs(out, m, v, fnName) {
-    if (!Array.isArray(out) && !(isVectorLike(out) && out.length >= 3)) {
+function readFiniteSequence(source, count, typeErrorMessage, rangeErrorMessage) {
+    if (Array.isArray(source)) {
+        if (source.length < count) throw new TypeError(typeErrorMessage)
+        const snapshot = new Float64Array(count)
+        for (let i = 0; i < count; i++) {
+            if (!Object.hasOwn(source, i)) throw new RangeError(rangeErrorMessage)
+            const value = source[i]
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
+                throw new RangeError(rangeErrorMessage)
+            }
+            snapshot[i] = value
+        }
+        return snapshot
+    }
+    if (liveNumericTypedArrayLength(source) < count) {
+        throw new TypeError(typeErrorMessage)
+    }
+    const snapshot = new Float64Array(count)
+    for (let i = 0; i < count; i++) {
+        const value = TYPED_ARRAY_AT.call(source, i)
+        if (!Number.isFinite(value)) {
+            throw new RangeError(rangeErrorMessage)
+        }
+        snapshot[i] = value
+    }
+    return snapshot
+}
+
+function readTransformArgs(out, m, v, fnName) {
+    const outIsArray = Array.isArray(out)
+    if (!outIsArray && liveNumericTypedArrayLength(out) < 3) {
         throw new TypeError(`${fnName} requires an output vector`)
     }
-    if (!isVectorLike(m) || m.length < 16) {
-        throw new TypeError(`${fnName} requires a 16-element matrix`)
+    const mSnap = readFiniteSequence(
+        m,
+        16,
+        `${fnName} requires a 16-element matrix`,
+        `${fnName} requires a finite 16-element matrix`
+    )
+    const vSnap = readFiniteSequence(
+        v,
+        3,
+        `${fnName} requires a 3-element vector`,
+        `${fnName} requires a finite 3-element vector`
+    )
+    if (!outIsArray && liveNumericTypedArrayLength(out) < 3) {
+        throw new TypeError(`${fnName} requires an output vector`)
     }
-    if (!isVectorLike(v) || v.length < 3) {
-        throw new TypeError(`${fnName} requires a 3-element vector`)
-    }
-    const isArrayM = Array.isArray(m)
-    for (let i = 0; i < 16; i++) {
-        if ((isArrayM && !Object.hasOwn(m, i)) || typeof m[i] !== 'number' || !Number.isFinite(m[i])) {
-            throw new RangeError(`${fnName} requires a finite 16-element matrix`)
-        }
-    }
-    const isArrayV = Array.isArray(v)
-    for (let i = 0; i < 3; i++) {
-        if ((isArrayV && !Object.hasOwn(v, i)) || typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
-            throw new RangeError(`${fnName} requires a finite 3-element vector`)
-        }
-    }
+    return { mSnap, vSnap }
 }
 
 export function worldPoint(out, m, v) {
-    assertTransformArgs(out, m, v, 'worldPoint')
-    const x = v[0], y = v[1], z = v[2]
-    const ox = m[0] * x + m[4] * y + m[8] * z + m[12]
-    const oy = m[1] * x + m[5] * y + m[9] * z + m[13]
-    const oz = m[2] * x + m[6] * y + m[10] * z + m[14]
+    const { mSnap, vSnap } = readTransformArgs(out, m, v, 'worldPoint')
+    const x = vSnap[0], y = vSnap[1], z = vSnap[2]
+    const ox = mSnap[0] * x + mSnap[4] * y + mSnap[8] * z + mSnap[12]
+    const oy = mSnap[1] * x + mSnap[5] * y + mSnap[9] * z + mSnap[13]
+    const oz = mSnap[2] * x + mSnap[6] * y + mSnap[10] * z + mSnap[14]
     const f32 = isFloat32View(out)
     if (!Number.isFinite(f32 ? Math.fround(ox) : ox) ||
         !Number.isFinite(f32 ? Math.fround(oy) : oy) ||
@@ -116,13 +163,13 @@ const inverse64 = new Float64Array(16)
 
 /** Directions use the inverse transpose, including for negative scales. */
 export function worldDirection(out, m, v) {
-    assertTransformArgs(out, m, v, 'worldDirection')
+    const { mSnap, vSnap } = readTransformArgs(out, m, v, 'worldDirection')
     // Keep the inverse in double precision until the direction is normalized.
-    const inverse = mat4.invert(inverse64, m)
+    const inverse = mat4.invert(inverse64, mSnap)
     if (!inverse) throw new RangeError('Singular camera or light parent transform')
-    const vMax = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]))
+    const vMax = Math.max(Math.abs(vSnap[0]), Math.abs(vSnap[1]), Math.abs(vSnap[2]))
     if (vMax === 0) throw new RangeError('Invalid transformed direction')
-    const x = v[0] / vMax, y = v[1] / vMax, z = v[2] / vMax
+    const x = vSnap[0] / vMax, y = vSnap[1] / vMax, z = vSnap[2] / vMax
     let dx = inverse[0] * x + inverse[1] * y + inverse[2] * z
     let dy = inverse[4] * x + inverse[5] * y + inverse[6] * z
     let dz = inverse[8] * x + inverse[9] * y + inverse[10] * z

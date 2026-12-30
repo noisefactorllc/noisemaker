@@ -1,8 +1,29 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE, validateInstanceTransform } from '../rendering/mesh-instancing.js'
 import { worldPoint } from './hierarchy.js'
-import { composeTransform, degToRad, isFloat32View, radToDeg } from './math.js'
-import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
+import { composeTransform, degToRad, radToDeg } from './math.js'
+import { ownOption } from './node.js'
+
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function liveTypedArrayLength(value, allowedTags) {
+  const tag = TYPED_ARRAY_TAG.call(value)
+  if (tag === undefined) return -1
+  if (allowedTags) {
+    if (!allowedTags.includes(tag)) return -1
+  } else if (tag === 'BigInt64Array' || tag === 'BigUint64Array') {
+    return -1
+  }
+  try {
+    TYPED_ARRAY_AT.call(value, 0)
+    return TYPED_ARRAY_LENGTH.call(value)
+  } catch {
+    return -1
+  }
+}
 
 function checked(value, min = -Infinity, max = Infinity) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)) || value < min || value > max) {
@@ -12,16 +33,19 @@ function checked(value, min = -Infinity, max = Infinity) {
 }
 
 function vector(value, min) {
-  if (!hasOwnVec3Elements(value) || value.length !== 3) throw new TypeError('Expected an XYZ vector')
-  return [0, 1, 2].map(i => checked(value[i], min))
+  if (Array.isArray(value)) {
+    if (value.length !== 3) throw new TypeError('Expected an XYZ vector')
+    return [0, 1, 2].map(i => {
+      if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ vector')
+      return checked(value[i], min)
+    })
+  }
+  if (liveTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ vector')
+  return [0, 1, 2].map(i => checked(TYPED_ARRAY_AT.call(value, i), min))
 }
 
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
-).get
-
 function buffer(value, length, name, types = ['Float32Array']) {
-  if (!types.includes(typedArrayTag.call(value)) || value.length !== length) {
+  if (liveTypedArrayLength(value, types) !== length) {
     throw new TypeError('Invalid particle stream ' + name)
   }
   return value
@@ -33,10 +57,11 @@ function streams(source, previous = false) {
   const packed = xyz0 !== undefined
   const stride = packed ? 4 : 3
   const position = packed ? xyz0 : get('position')
-  if (!isFloat32View(position) || position.length % stride) {
+  const positionLength = liveTypedArrayLength(position, ['Float32Array'])
+  if (positionLength < 0 || positionLength % stride) {
     throw new TypeError('Expected packed or separate particle positions')
   }
-  const count = position.length / stride
+  const count = positionLength / stride
   if (count > MAX_INSTANCES_PER_SCENE) throw new RangeError('Particle instance limit exceeded')
   if (packed ? ['position', 'velocity', 'life', 'age'].some(key => get(key) !== undefined)
     : get('vel0') !== undefined) throw new TypeError('Mixed particle stream formats')
@@ -49,6 +74,18 @@ function streams(source, previous = false) {
   if (birth !== undefined) buffer(birth, count, 'birthOrdinal', ['Uint32Array'])
   if (mask !== undefined) buffer(mask, count, 'mask', ['Uint8Array', 'Float32Array'])
   return { count, stride, position, velocity, age, life, birth, mask }
+}
+
+function assertStreamLive(stream) {
+  const { count, stride, position, velocity, age, life, birth, mask } = stream
+  if (liveTypedArrayLength(position, ['Float32Array']) !== count * stride) {
+    throw new TypeError('Expected packed or separate particle positions')
+  }
+  if (velocity !== undefined) buffer(velocity, count * stride, 'velocity')
+  if (age !== undefined) buffer(age, count, 'age')
+  if (life !== undefined) buffer(life, count, 'life')
+  if (birth !== undefined) buffer(birth, count, 'birthOrdinal', ['Uint32Array'])
+  if (mask !== undefined) buffer(mask, count, 'mask', ['Uint8Array', 'Float32Array'])
 }
 
 function slotAt(stream, slot, physical) {
@@ -78,15 +115,35 @@ function coordinateSpace(options) {
   const pivot = vector(ownOption(options, 'pivot', image ? [0.5, 0.5, 0] : [0, 0, 0]))
   const extent = vector(ownOption(options, 'extent', [1, 1, 1]), 0)
   const matrix = ownOption(options, 'emitterMatrix')
+  let affine = null
   if (matrix !== undefined) {
-    const sparseAffine = Array.isArray(matrix) &&
-      (!Object.hasOwn(matrix, 3) || !Object.hasOwn(matrix, 7) || !Object.hasOwn(matrix, 11) || !Object.hasOwn(matrix, 15))
-    if (!isVectorLike(matrix) || matrix.length !== 16 || sparseAffine || matrix[3] !== 0 ||
-        matrix[7] !== 0 || matrix[11] !== 0 || matrix[15] !== 1) throw new TypeError('Expected affine emitter matrix')
-    worldPoint([], matrix, [0, 0, 0])
+    if (Array.isArray(matrix)) {
+      if (matrix.length !== 16 || !Object.hasOwn(matrix, 3) || !Object.hasOwn(matrix, 7) ||
+          !Object.hasOwn(matrix, 11) || !Object.hasOwn(matrix, 15)) {
+        throw new TypeError('Expected affine emitter matrix')
+      }
+      affine = new Array(16)
+      for (let i = 0; i < 16; i++) {
+        if (!Object.hasOwn(matrix, i)) {
+          if (i === 3 || i === 7 || i === 11 || i === 15) {
+            throw new TypeError('Expected affine emitter matrix')
+          }
+          throw new RangeError('worldPoint requires a finite 16-element matrix')
+        }
+        affine[i] = matrix[i]
+      }
+    } else {
+      if (liveTypedArrayLength(matrix) !== 16) throw new TypeError('Expected affine emitter matrix')
+      affine = new Array(16)
+      for (let i = 0; i < 16; i++) affine[i] = TYPED_ARRAY_AT.call(matrix, i)
+    }
+    if (affine[3] !== 0 || affine[7] !== 0 || affine[11] !== 0 || affine[15] !== 1) {
+      throw new TypeError('Expected affine emitter matrix')
+    }
+    worldPoint([], affine, [0, 0, 0])
   }
-  const transform = owner === 'emitter' && matrix
-  const linear = transform && Array.from(transform)
+  const transform = owner === 'emitter' ? affine : null
+  const linear = transform ? transform.slice() : null
   if (linear) linear.fill(0, 12, 15)
   const span = image ? [1, 1, 1] : extent
   const lower = image ? [0, 0, 0] : pivot.map((p, k) => p - extent[k] / 2)
@@ -180,6 +237,8 @@ export function scatterStream(options = {}) {
   const base = vector(ownOption(options, 'scale', [1, 1, 1]))
   const variation = checked(ownOption(options, 'scaleVariation', 0), 0, 1)
   const spin = checked(ownOption(options, 'rotationVariation', 0), 0)
+  assertStreamLive(stream)
+  if (previous) assertStreamLive(previous)
   const instances = []
   const aliveMask = new Uint8Array(stream.count)
   const skipped = { dead: 0, invalid: 0, outside: 0, masked: 0 }

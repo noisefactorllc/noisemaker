@@ -1,4 +1,20 @@
-import { isVectorLike, ownOption } from './node.js'
+import { ownOption } from './node.js'
+
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function liveNumericTypedArrayLength(value) {
+  const tag = TYPED_ARRAY_TAG.call(value)
+  if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+  try {
+    TYPED_ARRAY_AT.call(value, 0)
+    return TYPED_ARRAY_LENGTH.call(value)
+  } catch {
+    return -1
+  }
+}
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a, b) => [
@@ -17,11 +33,15 @@ function scalar(value) {
 }
 
 function point(value) {
-  if (!isVectorLike(value) || value.length !== 3) throw new TypeError('Expected an XYZ point')
-  return [0, 1, 2].map(i => {
-    if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ point')
-    return Math.fround(scalar(value[i]))
-  })
+  if (Array.isArray(value)) {
+    if (value.length !== 3) throw new TypeError('Expected an XYZ point')
+    return [0, 1, 2].map(i => {
+      if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ point')
+      return Math.fround(scalar(value[i]))
+    })
+  }
+  if (liveNumericTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ point')
+  return [0, 1, 2].map(i => Math.fround(scalar(TYPED_ARRAY_AT.call(value, i))))
 }
 
 function unit(v) {
@@ -142,30 +162,69 @@ export function buildGeometryPathFrames(points, options = {}) {
   })
 }
 
+function validatePath(path) {
+  if (!path || typeof path !== 'object' || Array.isArray(path)) {
+    throw new TypeError('Expected a prepared path')
+  }
+  const knots = ownOption(path, 'knots')
+  if (!Array.isArray(knots) || knots.length === 0) {
+    throw new TypeError('Expected a prepared path')
+  }
+  const closed = ownOption(path, 'closed', false)
+  if (typeof closed !== 'boolean') {
+    throw new TypeError('Expected a boolean closed option')
+  }
+  const twist = ownOption(path, 'twist', 0)
+  if (typeof twist !== 'number' || !Number.isFinite(twist)) {
+    throw new RangeError('Expected finite path twist')
+  }
+  const correction = ownOption(path, 'correction', 0)
+  if (typeof correction !== 'number' || !Number.isFinite(correction)) {
+    throw new RangeError('Expected finite path correction')
+  }
+  return { knots, count: knots.length, closed, twist, correction }
+}
+
+function readKnot(knots, index) {
+  if (!Object.hasOwn(knots, index)) throw new TypeError('Missing path knot')
+  const knot = knots[index]
+  if (!knot || typeof knot !== 'object' || Array.isArray(knot)) {
+    throw new TypeError('Expected a path knot object')
+  }
+  return knot
+}
+
 /** Preserve the exact knot frame when neighboring distances share a ratio. */
 export function samplePathKnot(path, index) {
-  const { distance, tangent, normal } = path.knots[index]
-  const length = path.knots.at(-1).distance
+  const validated = validatePath(path)
+  const { knots, count } = validated
+  if (!Number.isInteger(index) || index < 0 || index >= count || !Object.hasOwn(knots, index)) {
+    throw new RangeError('Path knot index out of bounds')
+  }
+  const { distance, tangent, normal } = readKnot(knots, index)
+  const length = readKnot(knots, count - 1).distance
   const u = length ? distance / length : 0
-  return { ...frameAxes(path, tangent, normal, u), arcLength: Math.fround(distance), u: Math.fround(u) }
+  return { ...frameAxes(validated, tangent, normal, u), arcLength: Math.fround(distance), u: Math.fround(u) }
 }
 
 /** Sample by normalized arc length. A closed endpoint retains u=1 for UVs. */
 export function samplePathAt(path, u) {
-  const { knots, closed } = path
+  const validated = validatePath(path)
+  const { knots, count, closed } = validated
   scalar(u)
   if (closed && (u < 0 || u > 1)) u -= Math.floor(u)
   else u = Math.max(0, Math.min(1, u))
   // Search in the caller's normalized space. Multiplying a knot ratio by
   // the length can round to the incoming side of a reversal.
-  const length = knots.at(-1).distance
-  let low = 0, high = knots.length - 1
+  const length = readKnot(knots, count - 1).distance
+  let low = 0, high = count - 1
   while (low < high) {
     const mid = Math.ceil((low + high) / 2)
-    if (knots[mid].distance / length > u) high = mid - 1
+    if (readKnot(knots, mid).distance / length > u) high = mid - 1
     else low = mid
   }
-  const a = knots[low], b = low + 1 < knots.length ? knots[low + 1] : null
+  const a = readKnot(knots, low)
+  const b = low + 1 < count ? readKnot(knots, low + 1) : null
   const distance = length && u === a.distance / length ? a.distance : length * u
   let { position, tangent, normal } = a
   if (b && distance > a.distance) {
@@ -180,7 +239,7 @@ export function samplePathAt(path, u) {
   }
   return {
     position: new Float32Array(position),
-    ...frameAxes(path, tangent, normal, u),
+    ...frameAxes(validated, tangent, normal, u),
     arcLength: Math.fround(distance),
     u: Math.fround(u)
   }

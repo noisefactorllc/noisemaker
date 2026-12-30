@@ -2,8 +2,29 @@ import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE, validateInstanceTransform } from '../rendering/mesh-instancing.js'
 import { mapFieldToInstances } from './instance-sample.js'
 import { composeTransform } from './math.js'
-import { hasOwnVec3Elements, ownOption } from './node.js'
+import { ownOption } from './node.js'
 import { scatterBox } from './scatter.js'
+
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function liveTypedArrayLength(value, allowedTags) {
+  const tag = TYPED_ARRAY_TAG.call(value)
+  if (tag === undefined) return -1
+  if (allowedTags) {
+    if (!allowedTags.includes(tag)) return -1
+  } else if (tag === 'BigInt64Array' || tag === 'BigUint64Array') {
+    return -1
+  }
+  try {
+    TYPED_ARRAY_AT.call(value, 0)
+    return TYPED_ARRAY_LENGTH.call(value)
+  } catch {
+    return -1
+  }
+}
 
 export const MAX_WEIGHT_CELLS = 1024 * 1024
 
@@ -20,13 +41,16 @@ function integer(value, min = 1, max = Number.MAX_SAFE_INTEGER) {
 }
 
 function vector(value, min) {
-  if (!hasOwnVec3Elements(value) || value.length !== 3) throw new TypeError('Expected an XYZ vector')
-  return [0, 1, 2].map(i => scalar(value[i], min))
+  if (Array.isArray(value)) {
+    if (value.length !== 3) throw new TypeError('Expected an XYZ vector')
+    return [0, 1, 2].map(i => {
+      if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ vector')
+      return scalar(value[i], min)
+    })
+  }
+  if (liveTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ vector')
+  return [0, 1, 2].map(i => scalar(TYPED_ARRAY_AT.call(value, i), min))
 }
-
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
-).get
 
 function grid(source, volume, limit) {
   const width = integer(ownOption(source, 'width'))
@@ -37,9 +61,11 @@ function grid(source, volume, limit) {
   if (cells > limit) throw new RangeError('Scatter cell budget exceeded')
   const channels = ownOption(source, 'channels', 1)
   const data = ownOption(source, 'data')
-  const tag = typedArrayTag.call(data)
-  if ((channels !== 1 && channels !== 4) || (tag !== 'Float32Array' && tag !== 'Uint8Array') ||
-      data.length !== cells * channels) throw new TypeError('Invalid scatter field buffer')
+  const tag = TYPED_ARRAY_TAG.call(data)
+  if ((channels !== 1 && channels !== 4) ||
+      liveTypedArrayLength(data, ['Float32Array', 'Uint8Array']) !== cells * channels) {
+    throw new TypeError('Invalid scatter field buffer')
+  }
   return { width, height, depth, channels, data, cells, divisor: tag === 'Uint8Array' ? 255 : 1 }
 }
 
@@ -188,9 +214,9 @@ export function createWeightedScatter(limits = {}) {
     const source = declared === undefined ? get('inheritedSource') : declared
     if (source === undefined) return empty(options, 'missing-source', 'No scatter source was provided')
     if (disconnected(source)) return empty(options, 'no-source', 'Scatter source is disconnected')
-    const field = grid(source, mode === 'volume', cap)
     const revision = get('revision')
     if (revision !== undefined) integer(revision, 0)
+    const field = grid(source, mode === 'volume', cap)
     const params = [source, field.data, field.width, field.height, field.depth, field.channels,
       revision, channel, curve, threshold, power]
     const reuse = revision !== undefined && cache && params.every((value, i) => value === cache.params[i])
@@ -201,7 +227,7 @@ export function createWeightedScatter(limits = {}) {
     const rows = scatterBox({
       count: table.size ? count : 0, seed, occurrence, extent: [1, 1, 1], center: [0.5, 0.5, 0.5],
       appearanceSeed: get('appearanceSeed', seed), rotationSeed: get('rotationSeed', seed),
-      scale: get('scale', [1, 1, 1]), rotation: get('rotation', [0, 0, 0]),
+      scale: vector(get('scale', [1, 1, 1])), rotation: vector(get('rotation', [0, 0, 0])),
       scaleVariation: get('scaleVariation', 0), rotationVariation: get('rotationVariation', 0)
     })
     place(rows, field, table, drawU32(seed, joinKey('scatter', occurrence, 'weight')), placement)
