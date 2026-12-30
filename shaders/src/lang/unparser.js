@@ -2368,9 +2368,15 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const add = (value, prefix, before) => {
             const fallback = safeMapGet(edit?.argumentFallbacks, value)
             const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
+            let rendered = value
+            if (value?.type === 'Oscillator' && value.speed?.type === 'Ident'
+                && !safeSetHas(ownProp(options, 'visibleLets'), value.speed.name)) {
+                const speed = safeMapGet(edit?.argumentFallbacks, value.speed)
+                if (typeof speed === 'number') rendered = { ...value, speed: { type: 'Number', value: speed } }
+            }
             appendOwnArrayItem(entries, {
                 node: before ? { commentsBefore: [...before, ...commentsBefore(value, snapped)] } : value,
-                text: prefix + (detached ? fallback : expr(value, safeMapGet(slots, value)))
+                text: prefix + (detached ? fallback : expr(rendered, safeMapGet(slots, value)))
             })
         }
         for (let i = 0; i < args.length; i++) add(args[i], '')
@@ -2592,12 +2598,12 @@ const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructu
 // when a positional argument is promoted to a keyword.
 function filterArgumentFallbacks(entries, source, options) {
     const step = entries[0].step
-    if (step.builtin || step.letCall || !isRecord(step.sourceArgValues)) return
-    const keys = Object.keys(step.sourceArgValues)
+    if (step.builtin || step.letCall || !isRecord(step.args)) return
+    const keys = Object.keys(step.args)
     const opArgs = denseArray(ownProp(ops, step.op)?.args)
     const getEffectDef = ownProp(options, 'getEffectDef') || null
     let effectDef = null
-    if (getEffectDef) {
+    if (getEffectDef && isRecord(step.sourceArgValues)) {
         const namespace = step.namespace?.namespace || step.namespace?.resolved || null
         effectDef = getEffectDef(step.op, namespace)
     }
@@ -2605,9 +2611,19 @@ function filterArgumentFallbacks(entries, source, options) {
     let fallbacks
     for (let i = 0; i < keys.length; i++) {
         const key = keys[i]
-        const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
-        if (arg?.type !== 'Ident') continue
         const value = ownProp(step.args, key)
+        const bound = ownProp(step.sourceArgValues, key) !== undefined
+        if (!bound && ownProp(value, 'type') !== 'Oscillator') continue
+        const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
+        if (step.from != null && arg?.type === 'Oscillator' && arg.speed?.type === 'Ident') {
+            const speed = ownProp(value, 'speed')
+            if (Number.isFinite(speed) && arrayEvery(entries, entry => ownProp(ownProp(entry.step.args, key), 'speed') === speed)) {
+                fallbacks ??= new Map()
+                MAP_SET.call(fallbacks, arg.speed, speed)
+            }
+            continue
+        }
+        if (!bound || arg?.type !== 'Ident') continue
         let text
         if (isRecord(value) && value.kind && value.kind !== 'temp' && typeof value.name === 'string') {
             if (!arrayEvery(entries, entry => {

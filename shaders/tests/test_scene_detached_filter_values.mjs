@@ -273,3 +273,50 @@ render(o0)`)
     assert.deepEqual(vectors(saved), [{ ...captured, v4 }])
     assert.equal(unparse(program(saved)), saved)
 })
+
+for (const [form, arg] of [['named', 'amount: osc(speed: f)'], ['positional', 'osc(speed: f)']]) {
+    const filter = `.diagFilter(/* speed */ ${arg})`
+    const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
+    for (const [kind, body] of [
+        ['part', part],
+        ['maybe', `read(o1) maybe(1) { ${filter} }.write(o0)`],
+        ['shared', part + '\nuse(layer, _id: "second")']
+    ]) {
+        test(`${kind} retains detached ${form} oscillator speed in a direct filter`, () => {
+            const compiled = program(`search synth
+let f = 2
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const expected = speed => kind === 'shared' ? [speed, speed] : [speed]
+            const speeds = source => values(source).map(({ amount }) => amount.speed ?? amount)
+            const live = unparse(compiled)
+            assert.deepEqual(speeds(live.replace('= 2', '= 3')), expected(3))
+            const detached = { ...compiled, vars: [] }
+            const saved = unparse(detached)
+            assert.deepEqual(speeds(saved), expected(2))
+            const edited = unparse(detached, { 3: { amount: 0.75 } })
+            assert.deepEqual(speeds(edited), expected(kind === 'shared' ? 2 : 0.75))
+            assert.equal(saved.split('/* speed */').length, 2)
+            assert.equal(unparse(program(saved)), saved)
+            assert.match(unparse(detached, {}, { visibleLets: ['f'] }), /speed: f\b/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('structured filters retain visible oscillator speed and recover a detached default', () => {
+    const compiled = program(`search synth
+let f = 1
+let hi = 0.8
+scene(mesh("box")).write(o1)
+part layer { read(o1).diagFilter(osc(speed: f, max: hi)).write(o0) }
+use(layer)
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name !== 'f') })
+    const [reopened] = values(saved.replace('= 0.8', '= 0.6'))
+    assert.equal(reopened.amount.speed, 1)
+    assert.equal(reopened.amount.max, 0.6)
+    assert.equal(unparse(program(saved)), saved)
+    assert.match(unparse(compiled), /speed: f\b/)
+})
