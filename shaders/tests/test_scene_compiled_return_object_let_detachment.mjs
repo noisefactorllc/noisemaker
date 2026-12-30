@@ -100,3 +100,77 @@ describe('detached scalar properties in direct compiled object returns', () => {
         assert.match(unparse(unknown), /return \{a: unknown\}/)
     })
 })
+
+describe('direct vector properties in compiled returns', () => {
+    function readPosition(source) {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        const first = compiled.plans[0]
+        const plan = first.type === 'Branch' ? first.then.at(-1) : first
+        const position = plan.value.properties.pos
+        assert.equal(position.type, 'Call')
+        return [position.name, position.args.map(arg => arg.value)]
+    }
+
+    for (const [scope, wrap] of [
+        ['top-level', statement => statement],
+        ['branch', statement => `if (true) { ${statement} }`]
+    ]) {
+        it(`restores a detached ${scope} vector field with its comments`, () => {
+            const body = wrap('return /* result */ {/* position */ pos: v, on: true /* end */}')
+            for (const values of [[1, 2], [0, -1, 2], [0.125, 0.25, 0.5, 1]]) {
+                const name = `vec${values.length}`
+                const literal = `${name}(${values.join(', ')})`
+                const compiled = compile(`search synth\nlet v = ${literal}\n${body}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const live = unparse(compiled)
+                assert.match(live, /pos: v\b/)
+                assert.deepEqual(readPosition(live.replace(literal, 'vec2(7, 8)')), ['vec2', [7, 8]])
+                const detached = { ...compiled, vars: [] }
+                const saved = unparse(detached)
+                assert.deepEqual(readPosition(saved), [name, values])
+                assert.match(saved, /on: true/)
+                for (const comment of ['/* result */', '/* position */', '/* end */']) assert.equal(saved.split(comment).length, 2)
+                assert.equal(unparse(compile(saved)), saved)
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /pos: v\b/)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('keeps surviving scalar components and local vectors editable', () => {
+        const compiled = compile('search synth\nlet x = 0.25\nlet v = vec2(x, 0.5)\nreturn {pos: v}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'x') })
+        assert.deepEqual(readPosition(partial.replace('x = 0.25', 'x = 0.75')), ['vec2', [0.75, 0.5]])
+        assert.deepEqual(readPosition(unparse({ ...compiled, vars: [] })), ['vec2', [0.25, 0.5]])
+        const local = compile('search synth\nlet v = vec2(0, 0)\nif (true) { let v = vec2(1, 2)\nreturn {pos: v} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /pos: v\b/)
+        assert.deepEqual(readPosition(saved.replace('vec2(1, 2)', 'vec2(3, 4)')), ['vec2', [3, 4]])
+    })
+
+    it('preserves mixed scalar fields and detached vector fields without parser metadata', () => {
+        const original = compile('search synth\nlet v = vec3(1, 2, 3)\nlet flag = false\nreturn {pos: v, enabled: flag}\nrender(o0)')
+        assert.deepEqual(original.diagnostics, [])
+        const copy = structuredClone(original)
+        const saved = unparse({ ...copy, vars: [] })
+        assert.deepEqual(readPosition(saved), ['vec3', [1, 2, 3]])
+        assert.match(saved, /enabled: false/)
+        assert.equal(unparse(compile(saved)), saved)
+    })
+
+    it('restores a vector without changing a sibling scalar or color', () => {
+        const compiled = compile('search synth\nlet v = vec2(0.5, 0.8)\nlet tint = #ff008080\nlet a = 2\nreturn {pos: v, tint: tint, count: a}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.deepEqual(readPosition(saved), ['vec2', [0.5, 0.8]])
+        const reopened = compile(saved)
+        const fields = reopened.plans[0].value.properties
+        assert.equal(fields.tint.type, 'Color')
+        assert.deepEqual(fields.tint.value, compiled.plans[0].value.properties.tint.value)
+        assert.equal(fields.count.value, 2)
+        assert.equal(unparse(reopened), saved)
+    })
+})
