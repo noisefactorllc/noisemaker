@@ -36,6 +36,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -101,6 +102,7 @@ function isSkipped(step) {
 
 function defineOwnProp(obj, key, value) {
     Object.defineProperty(obj, key, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,

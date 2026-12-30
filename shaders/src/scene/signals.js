@@ -164,7 +164,7 @@ function expression(op, args, loc) {
     if (hasBinderSignal(signal) && containsSignal(signal, 'stateful')) {
         throw diagnostic(TypeError, 'A stateful signal cannot share an iterate binder across copies', loc)
     }
-    Object.defineProperty(signal, 'loc', { value: Object.freeze(safeLoc(loc)) })
+    Object.defineProperty(signal, 'loc', { __proto__: null, value: Object.freeze(safeLoc(loc)) })
     return Object.freeze(signal)
 }
 

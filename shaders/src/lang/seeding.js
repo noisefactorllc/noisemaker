@@ -25,6 +25,7 @@ function formatValue(value) {
 
 function defineOwnDataProp(obj, key, value) {
     Object.defineProperty(obj, key, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,

@@ -66,6 +66,7 @@ function compilationField(entry, key) {
 
 function writeRecord(records, index, record) {
     Object.defineProperty(records, index, {
+        __proto__: null,
         value: record, writable: true, configurable: true, enumerable: true
     })
 }

@@ -3,7 +3,10 @@ import test from 'node:test'
 
 import { planInstancedBatches } from '../src/rendering/mesh-instancing.js'
 import { presentShader } from '../src/rendering/post-shaders.js'
-import { owningPart } from '../src/lang/seeding.js'
+import { compiledRecompileKey, owningPart } from '../src/lang/seeding.js'
+import { expand } from '../src/runtime/expander.js'
+import { binderSignal } from '../src/scene/signals.js'
+import { stdEnums } from '../src/lang/std_enums.js'
 import { writeBoundVectorComponents, writeUniformAliases } from '../src/runtime/uniform-aliases.js'
 import { createGaussianGL, createGaussianGPU } from '../src/rendering/gaussian-passes.js'
 
@@ -204,4 +207,57 @@ test('createGaussianGL and createGaussianGPU reject Array backend.gl, backend.de
         () => createGaussianGPU({ device: {}, queue: [] }),
         (err) => err instanceof TypeError && /backend\.queue/.test(err.message)
     )
+})
+
+const descriptorChecks = {
+    seed() {
+        return compiledRecompileKey({ compileDecisions: [{ seed: 12 }] })
+    },
+    expansion() {
+        const tex = { kind: 'output', name: 'o1' }
+        const step = { builtin: true, op: '_read', temp: 0, from: null, args: { tex } }
+        return expand({ plans: [{ chain: [step], write: 'o0' }] }).passes[0].inputs.src
+    },
+    uniforms() {
+        const pass = { uniformAliases: { layoutMode: 'layout' }, uniforms: {} }
+        writeUniformAliases(pass, 'layout', null, [2, 3])
+        return pass.uniforms
+    },
+    binding() {
+        const signal = binderSignal('copy', 'index', { line: 2, col: 4 })
+        return Object.getOwnPropertyDescriptor(signal, 'loc')
+    },
+}
+
+for (const [name, run] of Object.entries(descriptorChecks)) {
+    test(name + ' preserves own data properties when descriptor fields are inherited', () => {
+        const expected = run()
+        const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+        let result
+        try {
+            Object.defineProperty(Object.prototype, 'get', {
+                __proto__: null, configurable: true, value() { throw new Error('inherited descriptor getter') }
+            })
+            result = run()
+        } finally {
+            if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+            else delete Object.prototype.get
+        }
+        assert.deepEqual(result, expected)
+    })
+}
+
+test('standard palettes retain their indices with inherited descriptor fields', async () => {
+    const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+    let loaded
+    try {
+        Object.defineProperty(Object.prototype, 'get', {
+            __proto__: null, configurable: true, value() { throw new Error('inherited descriptor getter') }
+        })
+        loaded = await import('../src/lang/std_enums.js?descriptor-fields')
+    } finally {
+        if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+        else delete Object.prototype.get
+    }
+    assert.deepEqual(loaded.stdEnums.palette, stdEnums.palette)
 })

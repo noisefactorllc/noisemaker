@@ -169,6 +169,7 @@ function cloneRecordWithout(record, excluded, includeSymbols = false) {
         const key = keys[i]
         if (excluded.has(key) || !Object.prototype.propertyIsEnumerable.call(record, key)) continue
         Object.defineProperty(out, key, {
+            __proto__: null,
             value: record[key],
             writable: true,
             enumerable: true,

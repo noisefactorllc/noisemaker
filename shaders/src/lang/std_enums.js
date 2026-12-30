@@ -5,6 +5,7 @@ const paletteEnum = {}
 const paletteNames = Object.keys(palettes)
 for (let index = 0; index < paletteNames.length; index++) {
     Object.defineProperty(paletteEnum, paletteNames[index], {
+        __proto__: null,
         value: { type: 'Number', value: index },
         enumerable: true, configurable: true, writable: true
     })

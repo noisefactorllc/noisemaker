@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { DiagnosticCollector } from '../src/runtime/backends/diagnostics.js'
+import { invert3 } from '../src/runtime/display-p3-conversion.js'
+import { composePointMotion } from '../src/runtime/point-motion.js'
+import { SinkManager } from '../src/runtime/sink.js'
+
 import { configureWebGPUCanvas, configureWebGPUColorOutput } from '../src/runtime/color-output.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import {
@@ -213,3 +218,61 @@ test('effect-validator snapshots uniformLayout entries, enabledBy branches/ops, 
     assert.equal(blend0Reads, 1)
     assert.equal(blend1Reads, 1)
 })
+
+const descriptorChecks = {
+    motion() {
+        const passes = ['a', 'b'].map(nodeId => ({
+            id: nodeId, nodeId, effectKey: 'points.flow', inputs: {}, outputs: { outXYZ: 'xyz', outVel: 'vel' },
+            scopedParams: { particleDepth: 'depth' }, uniforms: { particleDepth: 1, depth: 1 }
+        }))
+        composePointMotion(passes, {}, {}, [])
+        return passes[2].program
+    },
+    colorOutput() {
+        const configs = []
+        const ctx = {
+            configure(cfg) { configs.push(cfg) },
+            getConfiguration() { return { colorSpace: 'srgb' } },
+        }
+        configureWebGPUColorOutput(ctx, { device: 'gpu-device', format: 'bgra8unorm' })
+        return configs
+    },
+    displayP3() {
+        return invert3([[1, 0, 0], [0, 2, 0], [0, 0, 3]])
+    },
+    gaussianPly() {
+        const { rawVertices } = generateProceduralGaussians({ seed: 7, count: 2 })
+        return encodeGaussianPly(rawVertices, { propertyOrder: GAUSSIAN_PLY_PROPERTIES })
+    },
+    sink() {
+        const manager = new SinkManager()
+        const sink = { configure() {}, submit() { return true }, close() {} }
+        manager.add(sink)
+        return manager.stats.get(sink)
+    },
+    diagnostics() {
+        const collector = new DiagnosticCollector(2)
+        collector.add('first')
+        collector.add('second')
+        collector.add('third')
+        return collector.records
+    },
+}
+
+for (const [name, run] of Object.entries(descriptorChecks)) {
+    test(name + ' preserves own data properties when descriptor fields are inherited', () => {
+        const expected = run()
+        const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+        let result
+        try {
+            Object.defineProperty(Object.prototype, 'get', {
+                __proto__: null, configurable: true, value() { throw new Error('inherited descriptor getter') }
+            })
+            result = run()
+        } finally {
+            if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+            else delete Object.prototype.get
+        }
+        assert.deepEqual(result, expected)
+    })
+}

@@ -23,6 +23,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -32,6 +33,7 @@ function appendOwnArrayItem(array, value) {
 
 function defineOwnIndex(array, index, value) {
     Object.defineProperty(array, index, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,

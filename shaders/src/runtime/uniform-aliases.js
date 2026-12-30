@@ -25,6 +25,7 @@ function writeOwnValue(target, key, value) {
         target[key] = value
     } else {
         Object.defineProperty(target, key, {
+            __proto__: null,
             value, writable: true, enumerable: true, configurable: true
         })
     }

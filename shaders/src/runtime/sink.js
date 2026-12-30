@@ -6,6 +6,7 @@ function normalizeDescriptor(descriptor) {
 
 function writeRegistration(registrations, index, registration) {
     Object.defineProperty(registrations, index, {
+        __proto__: null,
         value: registration, writable: true, configurable: true, enumerable: true
     })
 }
