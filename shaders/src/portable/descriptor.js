@@ -238,7 +238,7 @@ function canonical(value, active = new Map(), identities = new Map()) {
         active.set(value, active.size)
         try {
             const parts = []
-            for (let i = 0; i < value.length; i++) {
+            for (let i = 0, count = value.length; i < count; i++) {
                 parts.push(Object.hasOwn(value, i) ? canonical(value[i], active, identities) : '<hole>')
             }
             return `[${parts.join(',')}]`
@@ -250,7 +250,11 @@ function canonical(value, active = new Map(), identities = new Map()) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key], active, identities)}`).join(',')}}`
+            const parts = []
+            for (const key of Object.keys(value).sort()) {
+                if (Object.hasOwn(value, key)) parts.push(`${JSON.stringify(key)}:${canonical(value[key], active, identities)}`)
+            }
+            return `{${parts.join(',')}}`
         } finally {
             active.delete(value)
         }
@@ -327,7 +331,7 @@ function checkOptionSchema(schema, path, diagnostics) {
         if (!Array.isArray(enumValues) || enumValues.length === 0) {
             diagnostics.push(diagnostic('invalid-value', `${path}.enum`, `${path}.enum must be a non-empty list of values`))
         } else if (typed) {
-            for (let index = 0; index < enumValues.length; index++) {
+            for (let index = 0, count = enumValues.length; index < count; index++) {
                 const option = Object.hasOwn(enumValues, index) ? enumValues[index] : undefined
                 if (!typeMatches(option, type)) {
                     diagnostics.push(diagnostic('invalid-value', `${path}.enum.${index}`, `${path}.enum.${index} is not a ${type}`))
@@ -415,7 +419,7 @@ function checkNameList(list, path, diagnostics, check) {
         return
     }
     const seen = new Set()
-    for (let index = 0; index < list.length; index++) {
+    for (let index = 0, count = list.length; index < count; index++) {
         const name = Object.hasOwn(list, index) ? list[index] : undefined
         if (seen.has(name)) {
             diagnostics.push(diagnostic('duplicate-name', `${path}.${index}`, `${path}.${index}: ${JSON.stringify(name)} is listed twice`))
@@ -544,7 +548,7 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
         return { descriptors, diagnostics: [diagnostic('invalid-value', typeof pathOf === 'string' ? pathOf : '', 'capability descriptors are a list')] }
     }
     const sources = []
-    for (let index = 0; index < list.length; index++) {
+    for (let index = 0, count = list.length; index < count; index++) {
         const path = at(index)
         let property
         try {
@@ -606,7 +610,7 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
         }
         active.add(value)
         try {
-            for (let index = 0; index < value.length; index++) {
+            for (let index = 0, count = value.length; index < count; index++) {
                 const item = Object.hasOwn(value, index) ? value[index] : undefined
                 checkOptionValue(item, items, `${path}.${index}`, diagnostics, active)
             }
@@ -694,10 +698,11 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
         ? definition.capabilities
         : null
     const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
+    const declarationCount = declarations.length
     const ownGlobals = isRecord(definition) && Object.hasOwn(definition, 'globals')
         ? definition.globals
         : undefined
-    for (let index = 0; index < declarations.length; index++) {
+    for (let index = 0; index < declarationCount; index++) {
         const path = `capabilities.${index}`
         if (!Object.hasOwn(declarations, index)) {
             diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))

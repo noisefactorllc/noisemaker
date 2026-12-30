@@ -3,13 +3,15 @@ import test from 'node:test'
 
 import {
     capabilityUseOf,
+    dependencyGlobals,
+    dependencyTextures,
     markProgramCamera,
     resolvePortableCapabilities,
     setCapabilityUse,
     usesProgramCamera,
 } from '../src/portable/capabilities.js'
-import { normalizePortableDefinition } from '../src/portable/definition.js'
-import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
+import { normalizePortableDefinition, toPortablePackage } from '../src/portable/definition.js'
+import { checkCapabilityDeclarations, normalizeCapabilityDescriptor, normalizeCapabilityDescriptors, sameDescriptor } from '../src/portable/descriptor.js'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import {
     computeStageIncludeDigest,
@@ -27,6 +29,110 @@ function detachBuffer(bytes) {
     structuredClone(ab, { transfer: [ab] })
     return { ab, view }
 }
+
+test('portable pass export reads the list and names once and keeps its initial extent', () => {
+    let lists = 0, names = 0
+    const passes = [{
+        get name() {
+            names++
+            if (passes.length === 1) passes.push({ name: 'late' })
+            return 'main'
+        },
+        program: 'paint',
+    }]
+    const result = toPortablePackage({ get passes() { lists++; return passes } })
+    assert.deepEqual(result.passes, { main: { program: 'paint' } })
+    assert.equal(lists, 1)
+    assert.equal(names, 1)
+})
+
+test('descriptor comparison ignores array growth during comparison', () => {
+    const values = [1]
+    Object.defineProperty(values, 0, { get() { values.push(2); return 1 } })
+    assert.equal(sameDescriptor(values, [1]), true)
+})
+
+test('descriptor normalization visits only entries present before path callbacks', () => {
+    const list = [{ id: 'test/demo', version: 1 }]
+    const result = normalizeCapabilityDescriptors(list, index => {
+        if (index === 0) list.push(null)
+        return 'entries.' + index
+    })
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.descriptors.length, 1)
+})
+
+test('capability resolution keeps the original registry methods and declarations', () => {
+    const declarations = [{ id: 'test/demo', version: 1 }]
+    let gets = 0, versions = 0
+    const registry = {
+        get get() {
+            gets++
+            return function () {
+                assert.equal(this, registry)
+                if (declarations.length === 1) declarations.push(null)
+                return null
+            }
+        },
+        get versions() {
+            versions++
+            return function () { assert.equal(this, registry); return [2] }
+        },
+    }
+    const result = resolvePortableCapabilities({ capabilities: declarations }, registry)
+    assert.deepEqual(result.diagnostics.map(d => d.code), ['incompatible-provider'])
+    assert.equal(gets, 1)
+    assert.equal(versions, 1)
+})
+
+test('capability use snapshots arrays and invokes the original iterable method once', () => {
+    const effect = {}
+    let reads = 0, resources = 0
+    const dependencies = {
+        get [Symbol.iterator]() {
+            reads++
+            return function* () { assert.equal(this, dependencies); yield 'seed' }
+        },
+    }
+    const textures = ['color']
+    Object.defineProperty(textures, 0, { get() { textures.push('late'); return 'color' } })
+    setCapabilityUse(effect, { dependencies, get resources() { resources++; return textures } })
+    assert.deepEqual(capabilityUseOf(effect), { dependencies: ['seed'], resources: ['color'] })
+    assert.equal(resources, 1)
+    assert.equal(reads, 1)
+})
+
+test('dependency lookup captures role arrays before binding reads', () => {
+    for (const [lookup, kind, binding] of [
+        [dependencyGlobals, 'parameters', 'parameters'],
+        [dependencyTextures, 'resources', 'textures'],
+    ]) {
+        let reads = 0
+        const roles = ['one']
+        const descriptor = { dependencies: { get [kind]() { reads++; return roles } } }
+        const declaration = { bindings: { [binding]: {
+            get one() { roles.push('two'); return 'value' },
+            two: 'late',
+        } } }
+        assert.deepEqual(lookup(declaration, descriptor), ['value'])
+        assert.equal(reads, 1)
+    }
+})
+
+test('capability validation sees the declarations that resolved', () => {
+    const provider = { descriptor: { id: 'test/demo', version: 1 } }
+    let lists = 0, ids = 0
+    const declaration = { get id() { ids++; return 'test/demo' }, version: 1 }
+    const declarations = [declaration]
+    const definition = { get capabilities() { lists++; return declarations } }
+    const result = resolvePortableCapabilities(definition, {
+        get() { declarations.push(null); return provider },
+    })
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.resolved.length, 1)
+    assert.equal(lists, 1)
+    assert.equal(ids, 1)
+})
 
 test('capabilities.js rejects Array effects in setCapabilityUse/capabilityUseOf/markProgramCamera and tolerates non-array registry.versions', () => {
     const arr = []

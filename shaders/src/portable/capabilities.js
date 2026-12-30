@@ -137,7 +137,9 @@ export function getPortableCapability(id, version) {
  */
 export function resolvePortableCapabilities(definition, registry = defaultCapabilityRegistry) {
     const activeRegistry = registry == null ? defaultCapabilityRegistry : registry
-    if (!activeRegistry || typeof activeRegistry !== 'object' || Array.isArray(activeRegistry) || typeof activeRegistry.get !== 'function') {
+    const get = activeRegistry && typeof activeRegistry === 'object' && !Array.isArray(activeRegistry)
+        ? activeRegistry.get : undefined
+    if (typeof get !== 'function') {
         throw new TypeError('resolvePortableCapabilities requires a capability registry')
     }
     const rawCapabilities = definition && typeof definition === 'object' && !Array.isArray(definition) && Object.hasOwn(definition, 'capabilities')
@@ -146,7 +148,7 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
     const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
     const resolved = []
     const diagnostics = []
-    for (let index = 0; index < declarations.length; index++) {
+    for (let index = 0, count = declarations.length; index < count; index++) {
         const declaration = Object.hasOwn(declarations, index) ? declarations[index] : undefined
         if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration)) {
             diagnostics.push(diagnostic('invalid-capability', `capabilities.${index}`, 'capability declaration must be an object'))
@@ -154,12 +156,20 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
         }
         const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
         const declVersion = Object.hasOwn(declaration, 'version') ? declaration.version : undefined
-        const provider = activeRegistry.get(declId, declVersion)
+        const provider = Reflect.apply(get, activeRegistry, [declId, declVersion])
         if (provider) {
-            resolved.push({ declaration, provider })
+            const snapshot = { id: declId, version: declVersion }
+            for (const key of ['options', 'bindings']) {
+                if (!Object.hasOwn(declaration, key)) continue
+                Object.defineProperty(snapshot, key, {
+                    value: declaration[key], writable: true, enumerable: true, configurable: true,
+                })
+            }
+            resolved.push({ declaration: snapshot, provider })
             continue
         }
-        const rawVersions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declId) : []
+        const versionsOf = activeRegistry.versions
+        const rawVersions = typeof versionsOf === 'function' ? Reflect.apply(versionsOf, activeRegistry, [declId]) : []
         const versions = []
         if (Array.isArray(rawVersions)) {
             const length = rawVersions.length
@@ -174,7 +184,11 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
                 `no provider is registered for capability ${formatValue(declId)} version ${formatValue(declVersion)}`))
     }
     if (diagnostics.length === 0) {
-        diagnostics.push(...checkCapabilityDeclarations(definition, resolved.map(entry => entry.provider.descriptor)).diagnostics)
+        const checked = {
+            capabilities: resolved.map(entry => entry.declaration),
+            globals: ownRecordProp(definition, 'globals'),
+        }
+        diagnostics.push(...checkCapabilityDeclarations(checked, resolved.map(entry => entry.provider.descriptor)).diagnostics)
     }
     return { resolved: diagnostics.length === 0 ? resolved : [], diagnostics }
 }
@@ -199,22 +213,25 @@ export function setCapabilityUse(effect, use) {
         throw new TypeError('setCapabilityUse requires a usage object')
     }
     const dependencies = Object.hasOwn(use, 'dependencies') ? use.dependencies : undefined
-    const resources = Object.hasOwn(use, 'resources') && use.resources !== undefined ? use.resources : []
-    if (!dependencies || typeof dependencies === 'string' || typeof dependencies[Symbol.iterator] !== 'function') {
-        throw new TypeError('setCapabilityUse requires iterable dependencies')
-    }
-    if (!resources || typeof resources === 'string' || typeof resources[Symbol.iterator] !== 'function') {
-        throw new TypeError('setCapabilityUse requires iterable resources')
-    }
-    const copyIterable = (items) => {
-        if (!Array.isArray(items)) return [...items]
-        const out = []
-        for (let i = 0; i < items.length; i++) {
-            if (Object.hasOwn(items, i)) out.push(items[i])
+    const resources = Object.hasOwn(use, 'resources') ? use.resources : undefined
+    const copyIterable = (items, name) => {
+        if (Array.isArray(items)) {
+            const out = []
+            for (let i = 0, count = items.length; i < count; i++) {
+                if (Object.hasOwn(items, i)) out.push(items[i])
+            }
+            return Object.freeze(out)
         }
-        return out
+        const iterator = items?.[Symbol.iterator]
+        if (typeof items === 'string' || typeof iterator !== 'function') {
+            throw new TypeError(`setCapabilityUse requires iterable ${name}`)
+        }
+        return Object.freeze(Array.from({ [Symbol.iterator]: () => Reflect.apply(iterator, items, []) }))
     }
-    capabilityUse.set(effect, Object.freeze({ dependencies: Object.freeze(copyIterable(dependencies)), resources: Object.freeze(copyIterable(resources)) }))
+    capabilityUse.set(effect, Object.freeze({
+        dependencies: copyIterable(dependencies, 'dependencies'),
+        resources: copyIterable(resources === undefined ? [] : resources, 'resources'),
+    }))
 }
 
 /**
@@ -299,11 +316,12 @@ function ownRecordProp(obj, key) {
  */
 export function dependencyGlobals(declaration, descriptor) {
     const deps = ownRecordProp(descriptor, 'dependencies')
-    const roles = deps && Object.hasOwn(deps, 'parameters') && Array.isArray(deps.parameters) ? deps.parameters : []
+    const roles = deps && Object.hasOwn(deps, 'parameters') ? deps.parameters : null
+    const count = Array.isArray(roles) ? roles.length : 0
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'parameters') ?? {}
     const out = []
-    for (let i = 0; i < roles.length; i++) {
+    for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(roles, i)) continue
         const role = roles[i]
         if (typeof role === 'string' && Object.hasOwn(bound, role)) out.push(bound[role])
@@ -319,11 +337,12 @@ export function dependencyGlobals(declaration, descriptor) {
  */
 export function dependencyTextures(declaration, descriptor) {
     const deps = ownRecordProp(descriptor, 'dependencies')
-    const roles = deps && Object.hasOwn(deps, 'resources') && Array.isArray(deps.resources) ? deps.resources : []
+    const roles = deps && Object.hasOwn(deps, 'resources') ? deps.resources : null
+    const count = Array.isArray(roles) ? roles.length : 0
     const bindings = ownRecordProp(declaration, 'bindings')
     const bound = ownRecordProp(bindings, 'textures') ?? {}
     const out = []
-    for (let i = 0; i < roles.length; i++) {
+    for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(roles, i)) continue
         const role = roles[i]
         if (typeof role === 'string' && Object.hasOwn(bound, role)) out.push(bound[role])

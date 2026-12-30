@@ -53,7 +53,11 @@ function ownProp(obj, key) {
 
 // A copy of a record without the given keys, in the record's key order.
 function omit(record, keys) {
-    return Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)))
+    const entries = []
+    for (const key of Object.keys(record)) {
+        if (!keys.includes(key) && Object.hasOwn(record, key)) entries.push([key, record[key]])
+    }
+    return Object.fromEntries(entries)
 }
 
 function diagnostic(code, path, message) {
@@ -147,7 +151,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
     try {
         if (Array.isArray(value)) {
             const copy = []
-            for (let i = 0; i < value.length; i++) {
+            for (let i = 0, count = value.length; i < count; i++) {
                 const childPath = join(path, i)
                 const prop = Object.getOwnPropertyDescriptor(value, i)
                 if (!prop) {
@@ -310,7 +314,7 @@ function checkCooperatingGroups(groups, diagnostics) {
         return
     }
     const seenGroups = new Set()
-    for (let index = 0; index < groups.length; index++) {
+    for (let index = 0, count = groups.length; index < count; index++) {
         const entry = Object.hasOwn(groups, index) ? groups[index] : undefined
         const path = `cooperatingGroups.${index}`
         if (!isRecord(entry)) {
@@ -362,7 +366,7 @@ function checkCapabilities(capabilities, declared, diagnostics) {
         ...(isRecord(declaredTextures3d) ? Object.keys(declaredTextures3d) : []),
     ])
     const globalNames = new Set(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : [])
-    for (let index = 0; index < capabilities.length; index++) {
+    for (let index = 0, count = capabilities.length; index < count; index++) {
         const entry = Object.hasOwn(capabilities, index) ? capabilities[index] : undefined
         const path = `capabilities.${index}`
         if (!isRecord(entry)) {
@@ -741,12 +745,13 @@ export function toPortablePackage(declaration) {
     for (const key of Object.keys(declaration)) {
         if (!PACKAGE_KEYS.includes(key) || MARKER_KEYS.includes(key)) continue
         if (key === 'passes') {
-            if (!Array.isArray(declaration.passes)) {
+            const passes = ownProp(declaration, 'passes')
+            if (!Array.isArray(passes)) {
                 throw new TypeError('toPortablePackage requires declaration.passes to be an array')
             }
             pkg.passes = {}
-            for (let index = 0; index < declaration.passes.length; index++) {
-                const entry = Object.hasOwn(declaration.passes, index) ? declaration.passes[index] : undefined
+            for (let index = 0, count = passes.length; index < count; index++) {
+                const entry = Object.hasOwn(passes, index) ? passes[index] : undefined
                 if (!isRecord(entry)) {
                     throw new TypeError(`toPortablePackage pass at index ${index} must be an object`)
                 }
@@ -768,7 +773,7 @@ export function toPortablePackage(declaration) {
                     configurable: true,
                 })
             }
-        } else {
+        } else if (Object.hasOwn(declaration, key)) {
             pkg[key] = declaration[key]
         }
     }
