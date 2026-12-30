@@ -1,6 +1,7 @@
 // shaders/tests/test_primitives_instantiate_fog_own_property_guards.mjs
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
     createBox,
@@ -13,6 +14,7 @@ import {
     createPlane,
     createSphere,
     createTorus,
+    isTwoSidedMesh,
 } from '../src/geometry/primitives.js'
 import {
     CATALOG_CONTEXT,
@@ -24,6 +26,30 @@ import {
     computeFogDistance,
     computeFogWeight,
 } from '../src/scene/fog.js'
+
+test('primitive options and loaded descriptors exclude buffer views across realms', () => {
+    for (const view of [new Uint8Array(), runInNewContext('new DataView(new ArrayBuffer(8))')]) {
+        Object.assign(view, { size: [8, 6, 4], width: 20, vertexCount: 3, wireframe: 0.01 })
+        assert.deepEqual(createBox(view).positions, createBox().positions)
+        assert.throws(() => createMeshGeometry('loaded', view), /descriptor object/)
+        assert.equal(isTwoSidedMesh({ meshType: 'box', meshParams: view }), false)
+        assert.equal(createMeshGeometry('box', view).vertexCount, 36)
+        assert.deepEqual(createMeshGeometry('billboard', view).geo.positions, createMeshGeometry('billboard', {}).geo.positions)
+    }
+})
+
+test('a dimension getter cannot extend the original box size', () => {
+    const size = [1]
+    Object.defineProperty(size, 0, { get() { size.push(8, 6); return 2 } })
+    assert.deepEqual(createBox({ size }).positions, createBox({ size: [2, 1, 1] }).positions)
+})
+
+test('two-sided classification ignores inherited scene flags and keeps authored ones', () => {
+    assert.equal(isTwoSidedMesh(Object.create({ meshType: 'line' })), false)
+    assert.equal(isTwoSidedMesh(Object.create({ meshParams: { wireframe: 0.05 } })), false)
+    assert.equal(isTwoSidedMesh({ meshType: 'line' }), true)
+    assert.equal(isTwoSidedMesh({ meshType: 'box', meshParams: { wireframe: 0.05 } }), true)
+})
 
 test('primitives builders ignore inherited and array options, require own loaded vertexCount, and reject sparse box sizes', () => {
     const defaultSphere = createSphere({})

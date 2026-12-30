@@ -8,10 +8,14 @@ const strips = new Map([
   ['line', buildLineStripGeometry], ['ribbon', buildRibbonGeometry]
 ])
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 export function isTwoSidedMesh(node) {
-  if (strips.has(node.meshType)) return true
-  const params = node.meshParams
-  return Boolean(params && Object.hasOwn(params, 'wireframe'))
+  if (strips.has(ownOption(node, 'meshType'))) return true
+  const params = ownOption(node, 'meshParams')
+  return isRecord(params) && Object.hasOwn(params, 'wireframe')
 }
 
 // The strip builders return triangle lists. Use the same texture packing
@@ -53,7 +57,7 @@ export const MAX_PRIMITIVE_COUNTS = Object.freeze({
 // de-indexed vertex count, including the seam-split icosphere.
 export function createMeshGeometry(meshType, meshParams) {
   const build = strips.get(meshType)
-  if (build) return triangleList(build(meshParams))
+  if (build) return triangleList(build(isRecord(meshParams) ? meshParams : undefined))
   let geo
   let loadedCount
   switch (meshType) {
@@ -67,7 +71,7 @@ export function createMeshGeometry(meshType, meshParams) {
     case 'icosphere': geo = createIcosphere(meshParams, true); break
     case 'grid': geo = createGrid(meshParams); break
     case 'loaded':
-      if (!meshParams || typeof meshParams !== 'object' || Array.isArray(meshParams)) {
+      if (!isRecord(meshParams)) {
         throw new TypeError('Loaded mesh requires a resolved geometry descriptor object')
       }
       loadedCount = Object.hasOwn(meshParams, 'vertexCount') ? meshParams.vertexCount : undefined
@@ -78,7 +82,7 @@ export function createMeshGeometry(meshType, meshParams) {
       break
     default: return null
   }
-  if (meshParams && Object.hasOwn(meshParams, 'wireframe')) {
+  if (isRecord(meshParams) && Object.hasOwn(meshParams, 'wireframe')) {
     const attributes = buildWireframeEdgesGeometry({ positions: trianglePositions(geo, loadedCount), width: meshParams.wireframe })
     if (!attributes.vertexCount) throw new RangeError('wireframe() requires at least one non-degenerate edge')
     return triangleList(attributes)
@@ -115,7 +119,7 @@ function clampedCount(n, min, fallback, max = Number.POSITIVE_INFINITY) {
 }
 
 function ownOption(options, key, fallback = undefined) {
-  if (!options || typeof options !== 'object' || Array.isArray(options) || !Object.hasOwn(options, key)) {
+  if (!isRecord(options) || !Object.hasOwn(options, key)) {
     return fallback
   }
   const value = options[key]
@@ -204,9 +208,11 @@ export function createSphere(options = {}) {
  */
 export function createBox(options = {}) {
   const size = ownOption(options, 'size', [1, 1, 1])
-  const sx = finiteDimension(Array.isArray(size) && Object.hasOwn(size, 0) ? size[0] : undefined, 1)
-  const sy = finiteDimension(Array.isArray(size) && Object.hasOwn(size, 1) ? size[1] : undefined, 1)
-  const sz = finiteDimension(Array.isArray(size) && Object.hasOwn(size, 2) ? size[2] : undefined, 1)
+  const count = Array.isArray(size) ? size.length : 0
+  const dimension = i => finiteDimension(i < count && Object.hasOwn(size, i) ? size[i] : undefined, 1)
+  const sx = dimension(0)
+  const sy = dimension(1)
+  const sz = dimension(2)
   const [w, h, d] = [sx / 2, sy / 2, sz / 2]
 
   // Each face: 4 unique vertices (for correct normals), 2 triangles
