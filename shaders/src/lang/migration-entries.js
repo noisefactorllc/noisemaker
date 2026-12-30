@@ -252,7 +252,7 @@ export const MIGRATION_ENTRIES = Object.freeze([
 export const MIGRATION_REVISION = revisionOf(MIGRATION_ENTRIES)
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -262,6 +262,15 @@ function ownProp(obj, key) {
 function safeArrayLength(arr) {
     const length = arr.length
     return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(arr, value) {
+    Object.defineProperty(arr, arr.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
 }
 
 function snapshotEntries(entries, { needParam = false, needSplit = false, needSplitParam = false } = {}) {
@@ -278,20 +287,20 @@ function snapshotEntries(entries, { needParam = false, needSplit = false, needSp
             snap.kind = kind
             snap.from = ownProp(entry, 'from')
             snap.to = ownProp(entry, 'to')
-            out.push(snap)
+            appendOwnArrayItem(out, snap)
         } else if (needParam && kind === 'renameParam') {
             const snap = Object.create(null)
             snap.kind = kind
             snap.op = ownProp(entry, 'op')
             snap.from = ownProp(entry, 'from')
             snap.to = ownProp(entry, 'to')
-            out.push(snap)
+            appendOwnArrayItem(out, snap)
         } else if (needParam && kind === 'rule') {
             const snap = Object.create(null)
             snap.kind = kind
             snap.revision = ownProp(entry, 'revision')
             snap.name = ownProp(entry, 'name')
-            out.push(snap)
+            appendOwnArrayItem(out, snap)
         } else if (needSplit && (kind === 'splitParam' || kind === 'splitEffect')) {
             const snap = Object.create(null)
             snap.kind = kind
@@ -301,7 +310,7 @@ function snapshotEntries(entries, { needParam = false, needSplit = false, needSp
                 snap.toParam = ownProp(entry, 'toParam')
                 snap.fromParam = ownProp(entry, 'fromParam')
             }
-            out.push(snap)
+            appendOwnArrayItem(out, snap)
         }
     }
     return out
@@ -396,7 +405,7 @@ function opChainFromList(op, list) {
         const entry = onlyFromList(list, e => renamesEffect(e) && e.to === name)
         const from = entry ? entry.from : undefined
         if (!entry || typeof from !== 'string' || !from || chain.includes(from)) return chain
-        chain.push(from)
+        appendOwnArrayItem(chain, from)
     }
 }
 
@@ -414,7 +423,7 @@ function isMergeOrRenameOriginFromList(originOp, op, list) {
             if (to === op) return true
             if (!visited.has(to)) {
                 visited.add(to)
-                queue.push(to)
+                appendOwnArrayItem(queue, to)
             }
         }
     }

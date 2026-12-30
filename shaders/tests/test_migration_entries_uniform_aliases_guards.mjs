@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
     drawKeyEffectName,
@@ -14,6 +15,43 @@ import {
     writeBoundVectorComponents,
     writeUniformAliases,
 } from '../src/runtime/uniform-aliases.js'
+
+test('migration revisions ignore foreign typed arrays before reading their fields', () => {
+    const view = runInNewContext('new Uint8Array(1)')
+    Object.defineProperty(view, 'revision', { get() { assert.fail('read view revision') } })
+    assert.equal(revisionOf([view, { revision: 4 }]), 4)
+})
+
+test('migration graph ignores foreign views as rename and split entries', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(4))')
+    Object.defineProperty(view, 'kind', { get() { assert.fail('read view kind') } })
+    const entries = [view, { kind: 'renameEffect', from: 'a', to: 'b' }]
+    assert.equal(drawKeyEffectName('b', entries), 'a')
+    assert.equal(isValidSplitOrigin('a', 'b', entries), false)
+    assert.equal(drawKeySplitParamName('a', 'b', 'p', entries), 'p')
+})
+
+test('migration snapshots, rename chains and graph queues own their array slots', () => {
+    const entries = [
+        { kind: 'renameEffect', from: 'a', to: 'b' },
+        { kind: 'mergeEffect', from: 'b', to: 'c' },
+        { kind: 'splitParam', fromOp: 'c', toOp: 'd', fromParam: 'p', toParam: 'q' },
+    ]
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '1')
+    let first, reachable, param
+    try {
+        Object.defineProperty(Array.prototype, '1', { configurable: true, get() { throw new Error('read inherited slot') } })
+        first = drawKeyEffectName('c', entries)
+        reachable = isMergeOrRenameOrigin('a', 'c', entries)
+        param = drawKeySplitParamName('a', 'd', 'q', entries)
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '1', previous)
+        else delete Array.prototype[1]
+    }
+    assert.equal(first, 'a')
+    assert.equal(reachable, true)
+    assert.equal(param, 'p')
+})
 
 function countedRecord(obj) {
     const counts = Object.create(null)
