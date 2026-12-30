@@ -3049,7 +3049,21 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
     } else if (plan.type === 'Continue') {
         text = 'continue'
     } else if (plan.type === 'Return') {
-        const value = source ? source.value : plan.value
+        let value = source ? source.value : plan.value
+        const resolved = ownProp(plan, 'value')
+        const resolvedType = ownProp(resolved, 'type')
+        const isResolvedScalar = resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String'
+        if (isResolvedScalar) {
+            const visibleLets = ownProp(options, 'visibleLets')
+            if (source && value?.type === 'Ident' && isNativeSet(visibleLets) && !safeSetHas(visibleLets, value.name)) {
+                value = { type: resolvedType, value: ownProp(resolved, 'value') }
+            } else if (!source && isRecord(value)) {
+                const ref = ownProp(value, '_varRef')
+                if (typeof ref === 'string' && isNativeSet(visibleLets) && !safeSetHas(visibleLets, ref)) {
+                    value = { type: resolvedType, value: ownProp(resolved, 'value') }
+                }
+            }
+        }
         text = value ? `return ${formatLetBinding(value, options)}` : 'return'
     } else if (plan.type === 'VarAssign') {
         // A `let` inside a block body
