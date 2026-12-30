@@ -689,6 +689,7 @@ render(o0)`)
             const results = []
             for (const [a, b, depth, prior = ''] of [
                 ['flow()', 'hydraulic()', 0],
+                ['flow()', 'lenia(muG: 1, sigmaG: 0.01, repulsion: 0, depositAmount: 0.1)', 0],
                 ['flock()', 'life(matrixSeed: 42)', 0.8],
                 ['physarum()', 'lenia()', 0.8],
                 ['life(matrixSeed: 42)', 'lenia()', 0],
@@ -712,6 +713,13 @@ render(o0)`)
                 }
                 await r.render(0)
                 const mixed = await read(2, 'outVel')
+                if (b.startsWith('lenia(muG:')) {
+                    const solo = await read(0, 'outVel')
+                    const quiet = await read(1, 'outVel')
+                    if (quiet.some((v, j) => j % 4 !== 3 && v !== 0)) results.push([a, b, 'expected flat field'])
+                    if (mixed.some((v, j) => v !== solo[j])) results.push([a, b, 'flat density suppressed flow'])
+                    continue
+                }
                 for (const i of [0, 1]) {
                     const solo = await read(i, 'outVel')
                     if (!mixed.some((value, j) => Math.abs(value - solo[j]) > 1e-5)) {

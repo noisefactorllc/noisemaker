@@ -70,6 +70,8 @@ export function bindPointMotion(pass, controls) {
 // compression of the response-corrected impulse keeps a faster field from
 // drowning out steering while preserving intentional strength differences.
 // Intermediate folds carry their total weight in place of the birth seed.
+// A flat density field has no displacement. Taper its influence near zero,
+// just as a coasting inertial solver has no new impulse to contribute.
 // Regularize the near-rest response at Flow's minimum normalized stride.
 const minimumSpeed = STEPS_PER_SECOND * 0.0001
 const program = {
@@ -95,6 +97,10 @@ void main() {
     vec4 b = texelFetch(velocityB, at, 0);
     float wa = accumulated != 0 ? a.w : influence(a.xyz - vel.xyz, weightA);
     float wb = accumulatedB != 0 ? b.w : influence(b.xyz - vel.xyz, weightB);
+    if (densityStep != 0 && wa > 0.0 && wb > 0.0) {
+        wa *= smoothstep(0.0, ${minimumSpeed}, length(a.xyz - vel.xyz));
+        wb *= smoothstep(0.0, ${minimumSpeed}, length(b.xyz));
+    }
     float total = wa + wb;
     vec3 v = vel.xyz;
     if (wa > 0.0 && wb > 0.0) v = (a.xyz * wa + b.xyz * wb) / total;
@@ -168,8 +174,12 @@ fn main(@builtin(position) pixel: vec4f) -> Outputs {
     let vel = textureLoad(velTex, at, 0);
     let a = textureLoad(velocityA, at, 0);
     let b = textureLoad(velocityB, at, 0);
-    let wa = select(influence(a.xyz - vel.xyz, u.weightA), a.w, u.accumulated != 0);
-    let wb = select(influence(b.xyz - vel.xyz, u.weightB), b.w, u.accumulatedB != 0);
+    var wa = select(influence(a.xyz - vel.xyz, u.weightA), a.w, u.accumulated != 0);
+    var wb = select(influence(b.xyz - vel.xyz, u.weightB), b.w, u.accumulatedB != 0);
+    if (u.densityStep != 0 && wa > 0.0 && wb > 0.0) {
+        wa *= smoothstep(0.0, ${minimumSpeed}, length(a.xyz - vel.xyz));
+        wb *= smoothstep(0.0, ${minimumSpeed}, length(b.xyz));
+    }
     let total = wa + wb;
     var v = vel.xyz;
     if (wa > 0.0 && wb > 0.0) { v = (a.xyz * wa + b.xyz * wb) / total; }
