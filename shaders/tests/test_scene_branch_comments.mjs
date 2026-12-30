@@ -2,6 +2,40 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, unparse } from '../src/lang/index.js'
 
+test('a scene retains comments on folded branch returns and a zero return across saves', () => {
+    const program = compile(`search synth
+scene(mesh("box")).write(o0)
+if (false) {
+    // branch
+    return /* start */ 1 /* left */ + /* right */ 2
+    // end
+}
+return // fallback
+0
+// display
+render(o0)`)
+    assert.deepEqual(program.diagnostics, [])
+    const saved = unparse(program)
+    const statements = saved.split('\n').map(line => line.trim()).filter(Boolean)
+    assert.deepEqual(statements.slice(statements.indexOf('// branch')), [
+        '// branch', '/* start */', '/* left */', '/* right */', 'return 3', '// end',
+        '}', '// fallback', 'return 0', '// display', 'render(o0)'
+    ])
+    const reopened = compile(saved)
+    assert.deepEqual(reopened.diagnostics, [])
+    assert.equal(reopened.plans[1].then[0].value.value, 3)
+    assert.equal(reopened.plans[2].value.value, 0)
+    assert.equal(unparse(reopened), saved)
+})
+
+test('a bare return leaves the next directive comment in place', () => {
+    const program = compile('search synth\nscene(mesh("box")).write(o0)\nreturn // display\nrender(o0)')
+    assert.deepEqual(program.diagnostics, [])
+    assert.equal(program.plans[1].value, undefined)
+    assert.deepEqual(program.renderComments, ['// display'])
+    assert.match(unparse(program), /return\s+\/\/ display\nrender\(o0\)$/)
+})
+
 for (const branch of ['if', 'elif']) {
     test(`a scene ${branch} condition retains its signal comment across saves`, () => {
         const first = branch === 'if' ? 'sin(/* kept */ time)' : 'sin(time)'

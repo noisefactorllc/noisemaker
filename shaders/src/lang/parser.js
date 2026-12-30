@@ -1275,9 +1275,10 @@ export function parse(tokens, options = {}) {
             case 'RETURN': {
                 advance()
                 const savedPos = current
-                collectComments()
+                const before = collectComments()
                 if (SET_HAS.call(exprStartTokens, expressionTokenType())) {
-                    const value = parseAdditive()
+                    for (const comment of ownArrayItems(before)) appendOwnArrayItem(leadingComments, comment)
+                    const value = parseAdditive(leadingComments)
                     return {type: 'Return', value}
                 }
                 current = savedPos
