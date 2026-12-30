@@ -23,6 +23,14 @@ const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹
 
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 
+const TYPED_ARRAY_SORT = Object.getPrototypeOf(Uint32Array.prototype).sort
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const SET_ADD = Set.prototype.add
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_HAS = Set.prototype.has
+
 function safeArrayLength(value) {
     if (!Array.isArray(value)) return -1
     const length = value.length
@@ -66,10 +74,17 @@ export function sortOwnArray(values, compare) {
     for (const value of ownArrayItems(values)) appendOwnArrayItem(items, value)
     const order = new Uint32Array(items.length)
     for (let i = 0; i < order.length; i++) order[i] = i
-    order.sort((a, b) => compare(items[a], items[b]))
+    TYPED_ARRAY_SORT.call(order, (a, b) => compare(items[a], items[b]))
     const result = []
     for (let i = 0; i < order.length; i++) appendOwnArrayItem(result, items[order[i]])
     return result
+}
+
+function concatOwnWithItem(items, extra) {
+    const out = []
+    for (const item of ownArrayItems(items)) appendOwnArrayItem(out, item)
+    appendOwnArrayItem(out, extra)
+    return out
 }
 
 function appendOwnArrayItems(target, items) {
@@ -106,9 +121,14 @@ function normalizePath(value) {
 
 function foldCase(name) {
     let folded = ''
-    for (const char of name) {
+    for (let i = 0; i < name.length;) {
+        const cp = name.codePointAt(i)
+        const step = cp > 0xffff ? 2 : 1
+        const char = name.slice(i, i + step)
         const upper = char.toUpperCase()
-        folded += [...upper].length === 1 ? upper : char
+        const upperCp = upper.codePointAt(0)
+        folded += upperCp !== undefined && upper.length === (upperCp > 0xffff ? 2 : 1) ? upper : char
+        i += step
     }
     return folded
 }
@@ -158,7 +178,7 @@ function includeFiles(options) {
     if (!files) return new Map()
     try {
         // Check the Map internal slot even when the package came from another realm.
-        Map.prototype.has.call(files, undefined)
+        MAP_HAS.call(files, undefined)
         return files
     } catch {
         return new Map()
@@ -457,11 +477,11 @@ export function resolveStageIncludes(options = {}) {
                 appendOwnArrayItem(diagnostics, diagnostic(
                     'include-cycle',
                     currentPath,
-                    `${currentPath}:${line.lineNumber}: include cycle detected (${joinOwnStrings([...ownArrayItems(stack), target], ' -> ')})`,
+                    `${currentPath}:${line.lineNumber}: include cycle detected (${joinOwnStrings(concatOwnWithItem(stack, target), ' -> ')})`,
                 ))
                 continue
             }
-            if (includedInStage.has(target)) {
+            if (SET_HAS.call(includedInStage, target)) {
                 appendOwnArrayItem(diagnostics, diagnostic(
                     'duplicate-include',
                     currentPath,
@@ -478,7 +498,7 @@ export function resolveStageIncludes(options = {}) {
                 ))
                 continue
             }
-            const rawBytes = Map.prototype.get.call(files, target)
+            const rawBytes = MAP_GET.call(files, target)
             if (rawBytes === undefined) {
                 appendOwnArrayItem(diagnostics, diagnostic(
                     'missing-include',
@@ -496,8 +516,8 @@ export function resolveStageIncludes(options = {}) {
                 ))
                 continue
             }
-            includedInStage.add(target)
-            const expandedDep = expand(target, depText, [...ownArrayItems(stack), target], true)
+            SET_ADD.call(includedInStage, target)
+            const expandedDep = expand(target, depText, concatOwnWithItem(stack, target), true)
             output += expandedDep
             if (expandedDep.endsWith('\r')) {
                 // Complete the CRLF here so a following blank line keeps its LF.
@@ -510,7 +530,9 @@ export function resolveStageIncludes(options = {}) {
     }
 
     const expanded = expand(stagePath, source, [stagePath], false)
-    const reachable = sortOwnArray([...includedInStage], compareUtf8Bytes)
+    const includedList = []
+    SET_FOR_EACH.call(includedInStage, item => appendOwnArrayItem(includedList, item))
+    const reachable = sortOwnArray(includedList, compareUtf8Bytes)
     return { expanded, reachable, diagnostics }
 }
 
@@ -529,32 +551,33 @@ export function resolvePackageIncludes(options = {}) {
     const diagnostics = []
     const declaredList = validateDeclaredIncludes(declaredIncludes, diagnostics)
     const files = includeFiles(options)
-    const declaredSet = new Set(ownArrayItems(declaredList))
+    const declaredSet = new Set()
+    for (const dep of ownArrayItems(declaredList)) SET_ADD.call(declaredSet, dep)
     const reachedAny = new Set()
     const expandedByStagePath = new Map()
     const reachableByStagePath = new Map()
 
     // 1. Validate every declared include exists and is valid UTF-8.
     for (const dep of ownArrayItems(declaredList)) {
-        if (!Map.prototype.has.call(files, dep)) {
+        if (!MAP_HAS.call(files, dep)) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
             continue
         }
-        if (decodeUtf8(Map.prototype.get.call(files, dep)) === null) {
+        if (decodeUtf8(MAP_GET.call(files, dep)) === null) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', dep, `${dep} must be valid UTF-8`))
         }
     }
 
     // 2. Enforce `shared/` reservation: no undeclared file under shared/.
-    for (const filePath of Map.prototype.keys.call(files)) {
-        if (typeof filePath === 'string' && filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
+    MAP_FOR_EACH.call(files, (_, filePath) => {
+        if (typeof filePath === 'string' && filePath.startsWith(SHARED_DIRECTORY) && !SET_HAS.call(declaredSet, filePath)) {
             appendOwnArrayItem(diagnostics, diagnostic(
                 'undeclared-shared-file',
                 filePath,
                 `${filePath}: shared/ is reserved for declared includes; list it in definition.json includes or remove it`,
             ))
         }
-    }
+    })
 
     // 3. Expand every authored stage across all languages.
     const entryCount = safeArrayLength(entries)
@@ -580,12 +603,12 @@ export function resolvePackageIncludes(options = {}) {
             expandedByStagePath.set(stagePath, res.expanded)
             reachableByStagePath.set(stagePath, res.reachable)
         }
-        for (const dep of ownArrayItems(res.reachable)) reachedAny.add(dep)
+        for (const dep of ownArrayItems(res.reachable)) SET_ADD.call(reachedAny, dep)
     }
 
     // 4. Every declared include must be reachable from at least one authored stage.
     for (const dep of ownArrayItems(declaredList)) {
-        if (!reachedAny.has(dep) && Map.prototype.has.call(files, dep)) {
+        if (!SET_HAS.call(reachedAny, dep) && MAP_HAS.call(files, dep)) {
             appendOwnArrayItem(diagnostics, diagnostic(
                 'unused-include',
                 dep,
@@ -726,12 +749,14 @@ export function computeStageIncludeDigest(options = {}) {
     const depCount = safeArrayLength(deps)
     if (depCount < 0) throw new TypeError('reachableIncludes must be an array of shader paths')
     for (let i = 0; i < depCount; i++) {
-        if (Object.hasOwn(deps, i)) uniqueDeps.add(deps[i])
+        if (Object.hasOwn(deps, i)) SET_ADD.call(uniqueDeps, deps[i])
     }
-    const sortedDeps = sortOwnArray([...uniqueDeps], compareUtf8Bytes)
+    const uniqueDepList = []
+    SET_FOR_EACH.call(uniqueDeps, dep => appendOwnArrayItem(uniqueDepList, dep))
+    const sortedDeps = sortOwnArray(uniqueDepList, compareUtf8Bytes)
     for (const depPath of ownArrayItems(sortedDeps)) {
         const depPathBytes = encodeUtf8(depPath)
-        const depRaw = encodeUtf8(Map.prototype.get.call(files, depPath) ?? new Uint8Array(0))
+        const depRaw = encodeUtf8(MAP_GET.call(files, depPath) ?? new Uint8Array(0))
         appendOwnArrayItems(chunks, [u64be(depPathBytes.byteLength), depPathBytes])
         appendOwnArrayItems(chunks, [u64be(depRaw.byteLength), depRaw])
     }

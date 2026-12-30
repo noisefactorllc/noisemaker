@@ -73,6 +73,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
@@ -245,7 +246,7 @@ function readObject(value, path, diagnostics, state, depth) {
         }
         const child = readData(property.value, childPath, diagnostics, state, depth + 1)
         if (child !== undefined) {
-            Object.defineProperty(copy, key, { value: child, enumerable: true, configurable: true, writable: true })
+            Object.defineProperty(copy, key, { __proto__: null, value: child, enumerable: true, configurable: true, writable: true })
         }
     }
     state.open.delete(value)
@@ -611,7 +612,13 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
             appendOwnArrayItem(diagnostics, { ...entry, path: entry.path ? join(path, entry.path) : path })
         }
         if (!result.descriptor) continue
-        const other = descriptors.findIndex(entry => entry.id === result.descriptor.id && entry.version === result.descriptor.version)
+        let other = -1
+        for (let j = 0; j < descriptors.length; j++) {
+            if (descriptors[j].id === result.descriptor.id && descriptors[j].version === result.descriptor.version) {
+                other = j
+                break
+            }
+        }
         if (other >= 0) {
             if (!sameDescriptor(descriptors[other], result.descriptor)) {
                 appendOwnArrayItem(diagnostics, diagnostic('conflicting-descriptor', path,

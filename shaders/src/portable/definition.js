@@ -37,16 +37,6 @@ import { validateTilingDeclaration } from './tiling-spec.js'
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
 
-/** The top-level fields of a version 2 package, in the order the schema lists them. */
-export const PACKAGE_KEYS = Object.freeze([...ownArrayItems(MARKER_KEYS), ...ownArrayItems(DECLARATIVE_TOP_LEVEL_KEYS), 'starter'])
-
-// Source text of a function, which a declarative package must not carry.
-const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>|^\s*(async\s+)?[A-Za-z_$][\w$]*\s*=>/
-
-function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
-}
-
 function safeArrayLength(array) {
     if (!Array.isArray(array)) return -1
     const length = array.length
@@ -55,11 +45,34 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
         configurable: true
     })
+}
+
+function concatOwnArrays(...sources) {
+    const out = []
+    for (let i = 0; i < sources.length; i++) {
+        const src = sources[i]
+        const len = safeArrayLength(src)
+        for (let j = 0; j < len; j++) {
+            if (Object.hasOwn(src, j)) appendOwnArrayItem(out, src[j])
+        }
+    }
+    return out
+}
+
+/** The top-level fields of a version 2 package, in the order the schema lists them. */
+export const PACKAGE_KEYS = Object.freeze(concatOwnArrays(MARKER_KEYS, DECLARATIVE_TOP_LEVEL_KEYS, ['starter']))
+
+// Source text of a function, which a declarative package must not carry.
+const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>|^\s*(async\s+)?[A-Za-z_$][\w$]*\s*=>/
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -68,11 +81,19 @@ function ownProp(obj, key) {
 
 // A copy of a record without the given keys, in the record's key order.
 function omit(record, keys) {
-    const entries = []
+    const out = {}
     for (const key of ownArrayItems(Object.keys(record))) {
-        if (!arrayIncludes(keys, key) && Object.hasOwn(record, key)) appendOwnArrayItem(entries, [key, record[key]])
+        if (!arrayIncludes(keys, key) && Object.hasOwn(record, key)) {
+            Object.defineProperty(out, key, {
+                __proto__: null,
+                value: record[key],
+                enumerable: true,
+                writable: true,
+                configurable: true,
+            })
+        }
     }
-    return Object.fromEntries(ownArrayItems(entries))
+    return out
 }
 
 function diagnostic(code, path, message) {
@@ -220,7 +241,8 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
 
 // The number of single-character edits between two names.
 function editDistance(a, b) {
-    const row = Array.from({ length: b.length + 1 }, (_, index) => index)
+    const row = new Int32Array(b.length + 1)
+    for (let j = 0; j <= b.length; j++) row[j] = j
     for (let i = 1; i <= a.length; i++) {
         let previous = row[0]
         row[0] = i
@@ -753,7 +775,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
     // starter and capabilities are package fields that registration reads; an
     // effect definition has neither.
     const declaredTextures3d = ownProp(declared, 'textures3d')
-    for (const message of ownArrayItems(validateEffectDefinition(omit(definition, ['starter', ...ownArrayItems(PACKAGE_ONLY_KEYS)])))) {
+    for (const message of ownArrayItems(validateEffectDefinition(omit(definition, concatOwnArrays(['starter'], PACKAGE_ONLY_KEYS))))) {
         const pass = /^Pass (\d+)((?:\.[A-Za-z]+)*)(?:: | )(.*)$/s.exec(message)
         const passIndex = pass ? Number(pass[1]) : -1
         const name = passIndex >= 0 && Object.hasOwn(passes, passIndex) ? passes[passIndex]?.name : undefined
@@ -820,6 +842,7 @@ export function toPortablePackage(declaration) {
                     throw new RangeError(`toPortablePackage duplicate pass name ${JSON.stringify(name)}`)
                 }
                 Object.defineProperty(pkg.passes, name, {
+                    __proto__: null,
                     value: pass,
                     writable: true,
                     enumerable: true,

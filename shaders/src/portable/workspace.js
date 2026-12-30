@@ -40,6 +40,12 @@ const isRecord = value => Boolean(value && typeof value === 'object' && !Array.i
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
 const ARRAY_SORT = Array.prototype.sort
+const MAP_DELETE = Map.prototype.delete
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const TYPED_ARRAY_SLICE = Object.getPrototypeOf(Uint8Array.prototype).slice
 
 function safeArrayLength(array) {
     if (!Array.isArray(array)) return -1
@@ -49,6 +55,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
@@ -277,6 +284,7 @@ function stripLeadingBom(text) {
 
 function defineOwn(target, key, value) {
     Object.defineProperty(target, key, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
@@ -870,13 +878,13 @@ export function workspaceFromEffect(loaded, options = {}) {
         'workspaceFromEffect requires a nonempty dsl when definition has no defaultProgram')
     const files = {}
     const sortedPaths = []
-    for (const path of Map.prototype.keys.call(filesMap)) {
+    MAP_FOR_EACH.call(filesMap, (_, path) => {
         appendOwnArrayItem(sortedPaths, path)
-    }
+    })
     ARRAY_SORT.call(sortedPaths, compareUtf8Bytes)
     for (let i = 0; i < sortedPaths.length; i++) {
         const path = sortedPaths[i]
-        const bytes = filesMap.get(path)
+        const bytes = MAP_GET.call(filesMap, path)
         if (isUtf8CandidatePath(path)) {
             let text = null
             try { text = decodeUtf8PreserveBom(bytes) } catch { text = null }
@@ -913,11 +921,12 @@ export function serializeWorkspace(workspace) {
 }
 
 // Stored ZIP32 archive writer/reader.
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+const CRC_TABLE = new Uint32Array(256)
+for (let n = 0; n < 256; n++) {
     let c = n
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    return c >>> 0
-})
+    CRC_TABLE[n] = c >>> 0
+}
 
 function crc32(bytes) {
     let c = 0xffffffff
@@ -1080,26 +1089,29 @@ export function unpackWorkspace(packed, options = {}) {
         fail(start + size <= directoryStart, `packed workspace entry ${entry} is damaged`)
         const localName = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(local + 30, local + 30 + localNameLength))
         fail(localName === entry, `packed workspace entry ${entry} has mismatched local filename`)
-        fail(!entries.has(entry), `packed workspace repeats ${entry}`)
-        entries.set(entry, { name: entry, localOffset: local, start, compressedSize: size, crc })
+        fail(!MAP_HAS.call(entries, entry), `packed workspace repeats ${entry}`)
+        MAP_SET.call(entries, entry, { name: entry, localOffset: local, start, compressedSize: size, crc })
     }
     fail(at === directoryEnd, 'packed workspace has a damaged directory')
-    fail(entries.has(MANIFEST), `packed workspace has no ${MANIFEST}`)
+    fail(MAP_HAS.call(entries, MANIFEST), `packed workspace has no ${MANIFEST}`)
     // Check the complete directory before copying any stored payload.
-    const overlap = overlappingZipEntry(entries.values())
+    const entryList = []
+    MAP_FOR_EACH.call(entries, recordEntry => appendOwnArrayItem(entryList, recordEntry))
+    const overlap = overlappingZipEntry(entryList)
     if (overlap) throw new TypeError(overlap.message)
-    for (const { 0: entry, 1: { start, compressedSize: size, crc } } of entries) {
-        const data = bytes.slice(start, start + size)
+    for (let i = 0; i < entryList.length; i++) {
+        const { name: entry, start, compressedSize: size, crc } = entryList[i]
+        const data = TYPED_ARRAY_SLICE.call(bytes, start, start + size)
         fail(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`)
-        entries.set(entry, data)
+        MAP_SET.call(entries, entry, data)
     }
     let workspace
     try {
-        workspace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entries.get(MANIFEST)))
+        workspace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(MAP_GET.call(entries, MANIFEST)))
     } catch {
         throw new TypeError(`${MANIFEST} must contain valid JSON`)
     }
-    entries.delete(MANIFEST)
+    MAP_DELETE.call(entries, MANIFEST)
     record(workspace, 'workspace')
     const version = ownProp(workspace, 'version')
     fail(ownProp(workspace, 'format') === FORMAT && (version === 1 || version === 2),
@@ -1118,9 +1130,9 @@ export function unpackWorkspace(packed, options = {}) {
             const file = fileMapValue[path]
             shape(file, version === 1 ? V1_MANIFEST_FILE_FIELDS : V2_MANIFEST_FILE_FIELDS, `${label}/${path}`)
             const entry = `${prefix}${path}`
-            fail(entries.has(entry), `packed workspace is missing ${entry}`)
-            const data = entries.get(entry)
-            entries.delete(entry)
+            fail(MAP_HAS.call(entries, entry), `packed workspace is missing ${entry}`)
+            const data = MAP_GET.call(entries, entry)
+            MAP_DELETE.call(entries, entry)
             if (version === 2) {
                 fail(Number.isSafeInteger(file.length) && file.length >= 0, `${label}/${path} length must be a nonnegative safe integer`)
                 fail(typeof file.sha256 === 'string' && SHA256_HEX.test(file.sha256), `${label}/${path} sha256 must be 64 lowercase hex characters`)
@@ -1145,7 +1157,7 @@ export function unpackWorkspace(packed, options = {}) {
     fill(workspace.assets, 'assets/', 'assets')
     if (entries.size !== 0) {
         const unlisted = []
-        for (const key of Map.prototype.keys.call(entries)) appendOwnArrayItem(unlisted, key)
+        MAP_FOR_EACH.call(entries, (_, key) => appendOwnArrayItem(unlisted, key))
         fail(false, `packed workspace has unlisted entries: ${joinOwnStrings(unlisted, ', ')}`)
     }
     const validated = validate(workspace)

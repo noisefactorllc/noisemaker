@@ -55,6 +55,11 @@ const STAGE_FILES = Object.freeze({
 const JUNK = /(^|\/)\.DS_Store$|(^|\/)__MACOSX(\/|$)/
 
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_FOR_EACH = Set.prototype.forEach
 
 function safeArrayLength(value) {
     if (!Array.isArray(value)) return -1
@@ -67,6 +72,18 @@ function appendOwnArrayItem(target, value) {
         __proto__: null,
         value, writable: true, enumerable: true, configurable: true
     })
+}
+
+function concatOwnArrays(...sources) {
+    const out = []
+    for (let i = 0; i < sources.length; i++) {
+        const src = sources[i]
+        const len = safeArrayLength(src)
+        for (let j = 0; j < len; j++) {
+            if (Object.hasOwn(src, j)) appendOwnArrayItem(out, src[j])
+        }
+    }
+    return out
 }
 
 function diagnostic(code, path, message) {
@@ -118,9 +135,14 @@ export function normalizePackagePath(path) {
 // so ß and ss stay distinct, while the long s folds to S.
 export function foldCase(name) {
     let folded = ''
-    for (const char of name) {
+    for (let i = 0; i < name.length;) {
+        const cp = name.codePointAt(i)
+        const step = cp > 0xffff ? 2 : 1
+        const char = name.slice(i, i + step)
         const upper = char.toUpperCase()
-        folded += [...upper].length === 1 ? upper : char
+        const upperCp = upper.codePointAt(0)
+        folded += upperCp !== undefined && upper.length === (upperCp > 0xffff ? 2 : 1) ? upper : char
+        i += step
     }
     return folded
 }
@@ -134,7 +156,6 @@ const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROT
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
 const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
-const MAP_ENTRIES = Map.prototype.entries
 
 function isArrayBuffer(value) {
     if (value === null || typeof value !== 'object') return false
@@ -187,7 +208,11 @@ function hasSpoofedViewGetters(value) {
 function readMapEntries(value) {
     if (value === null || typeof value !== 'object') return null
     try {
-        return [...MAP_ENTRIES.call(value)]
+        const out = []
+        MAP_FOR_EACH.call(value, (entryValue, entryKey) => {
+            appendOwnArrayItem(out, [entryKey, entryValue])
+        })
+        return out
     } catch {
         return null
     }
@@ -377,7 +402,8 @@ export function loadPortablePackage(files, options = {}) {
     const assets = new Map()
     const carried = []
     const descriptorDiagnostics = []
-    for (const { 0: path, 1: bytes } of read.files) {
+    const fileEntries = readMapEntries(read.files) || []
+    for (const { 0: path, 1: bytes } of ownArrayItems(fileEntries)) {
         if (path === DEFINITION || path === HELP) continue
         if (versioned && path.startsWith(DESCRIPTOR_DIRECTORY)) {
             const descriptor = readDescriptorFile(path, bytes, descriptorDiagnostics)
@@ -391,7 +417,7 @@ export function loadPortablePackage(files, options = {}) {
         }
         const stage = stageOf(path)
         if (!stage) {
-            assets.set(path, bytes)
+            MAP_SET.call(assets, path, bytes)
             continue
         }
         const { 0: language, 1: program, 2: key } = stage
@@ -418,7 +444,7 @@ export function loadPortablePackage(files, options = {}) {
 
     const normalized = normalizePortableDefinition(declared)
     if (normalized.diagnostics.length > 0) {
-        return failed([...ownArrayItems(normalized.diagnostics), ...ownArrayItems(descriptorDiagnostics)], normalized.profile)
+        return failed(concatOwnArrays(normalized.diagnostics, descriptorDiagnostics), normalized.profile)
     }
     if (descriptorDiagnostics.length > 0) return failed(descriptorDiagnostics, normalized.profile)
     const rawPasses = ownProp(normalized.definition, 'passes')
@@ -520,9 +546,10 @@ export function loadPortablePackage(files, options = {}) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-field', `passes.${index}.program`, `passes.${index}.program must name a shader program`))
             continue
         }
-        programSet.add(passProgram)
+        SET_ADD.call(programSet, passProgram)
     }
-    const programs = [...programSet]
+    const programs = []
+    SET_FOR_EACH.call(programSet, program => appendOwnArrayItem(programs, program))
     for (const program of ownArrayItems(programs)) {
         if (!stagesOf(shaders, program)) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-shader', `shaders/${program}`,
@@ -655,7 +682,13 @@ export function isZipLink(madeBy, external) {
 export function overlappingZipEntry(records) {
     // No two entries share bytes: shared data would let a small archive give
     // many large files. Sorted by offset, each entry must end before the next begins.
-    const entries = Array.isArray(records) ? records : [...records]
+    let entries
+    if (Array.isArray(records)) {
+        entries = records
+    } else {
+        entries = []
+        for (const entry of records) appendOwnArrayItem(entries, entry)
+    }
     const offsets = []
     const count = safeArrayLength(entries)
     if (count < 0) throw new TypeError('Expected an array of archive entries')
@@ -856,7 +889,16 @@ export async function fileMapFromZip(bytes, options = {}) {
         // that a streaming reader of the archive sees the files this one does.
         const localNameLength = u16(localOffset + 26)
         const localName = data.subarray(localOffset + 30, localOffset + 30 + localNameLength)
-        if (u16(localOffset + 8) !== method || localName.length !== centralName.length || localName.some((byte, at) => byte !== centralName[at])) {
+        let nameMismatch = localName.length !== centralName.length
+        if (!nameMismatch) {
+            for (let at = 0; at < localName.length; at++) {
+                if (localName[at] !== centralName[at]) {
+                    nameMismatch = true
+                    break
+                }
+            }
+        }
+        if (u16(localOffset + 8) !== method || nameMismatch) {
             return refuse('damaged-archive', name, `the local header of ${name} names another file or method than its central record`)
         }
         const start = localOffset + 30 + localNameLength + u16(localOffset + 28)
@@ -878,8 +920,8 @@ export async function fileMapFromZip(bytes, options = {}) {
         if (!content || crc32(content) !== crc) return refuse('damaged-archive', name, `${name} does not match its recorded size and CRC-32`)
         extractedBytes += content.byteLength
         if (extractedBytes > maxBytes) return tooLarge(name)
-        if (files.has(name)) return refuse('duplicate-path', name, `the archive holds ${name} twice`)
-        files.set(name, content)
+        if (MAP_HAS.call(files, name)) return refuse('duplicate-path', name, `the archive holds ${name} twice`)
+        MAP_SET.call(files, name, content)
     }
     // These bytes were just read from the archive, so nothing else holds them.
     return readFileMap(files, { copy: false })
