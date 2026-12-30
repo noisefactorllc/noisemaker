@@ -25,7 +25,7 @@ const SOFTWARE_RASTERIZERS = [
 const MASKED_RENDERERS = /^(webkit webgl|mozilla)$/i
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {

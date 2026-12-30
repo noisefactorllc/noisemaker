@@ -33,6 +33,10 @@ export const VIEW_GLOBALS = Object.freeze({
 const BACKENDS = ['webgl2', 'webgpu']
 const PROJECTIONS = ['perspective', 'orthographic']
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 /**
  * Turn a pipeline tile region into a tile rectangle, or null.
  *
@@ -53,7 +57,7 @@ const PROJECTIONS = ['perspective', 'orthographic']
  *             fullWidth: number, fullHeight: number}}
  */
 export function resolveTile(region, width, height) {
-    if (!region || typeof region !== 'object' || Array.isArray(region)) return null
+    if (!isRecord(region)) return null
     const offset = Object.hasOwn(region, 'offset') ? region.offset : null
     const fullResolution = Object.hasOwn(region, 'fullResolution') ? region.fullResolution : null
     if (!Array.isArray(offset) || offset.length !== 2 || !Object.hasOwn(offset, 0) || !Object.hasOwn(offset, 1)) return null
@@ -86,7 +90,8 @@ function copyInto(out, values, length) {
 function snapshotFiniteVector(value, length, float32 = false) {
     if (value == null || typeof value !== 'object') return null
     const array = Array.isArray(value)
-    if ((array ? value.length : numericViewLength(value)) < length) return null
+    const size = array ? value.length : numericViewLength(value)
+    if (!Number.isSafeInteger(size) || size < length || (array && size > 0xffffffff)) return null
     const out = new Array(length)
     for (let i = 0; i < length; i++) {
         if (array && !Object.hasOwn(value, i)) return null
@@ -150,7 +155,7 @@ export class ViewContext {
      *   when omitted
      */
     constructor(camera = new ProgramCamera()) {
-        if (camera != null && (typeof camera !== 'object' || Array.isArray(camera))) {
+        if (camera != null && !isRecord(camera)) {
             throw new TypeError('ViewContext camera must be a ProgramCamera')
         }
         /** @type {ProgramCamera} */
@@ -216,7 +221,7 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     copyFrom(view) {
-        if (!view || typeof view !== 'object' || Array.isArray(view)) {
+        if (!isRecord(view)) {
             throw new TypeError('ViewContext.copyFrom requires a ViewContext')
         }
         const viewSets = view._sets
@@ -224,20 +229,20 @@ export class ViewContext {
         const target = snapshotFiniteVector(view.target, 3)
         const up = snapshotFiniteVector(view.up, 3)
         const viewMatrix = snapshotFiniteVector(view.viewMatrix, 16, true)
-        if (!viewSets || typeof viewSets !== 'object' || Array.isArray(viewSets) ||
+        if (!isRecord(viewSets) ||
             !position || !target || !up || !viewMatrix) {
             throw new TypeError('ViewContext.copyFrom requires a ViewContext')
         }
         const snappedSets = {}
         for (const backend of BACKENDS) {
             const backendSets = Object.hasOwn(viewSets, backend) ? viewSets[backend] : null
-            if (!backendSets || typeof backendSets !== 'object' || Array.isArray(backendSets)) {
+            if (!isRecord(backendSets)) {
                 throw new TypeError('ViewContext.copyFrom requires a ViewContext')
             }
             snappedSets[backend] = {}
             for (const projection of PROJECTIONS) {
                 const from = Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
-                if (!from || typeof from !== 'object' || Array.isArray(from)) {
+                if (!isRecord(from)) {
                     throw new TypeError('ViewContext.copyFrom requires a ViewContext')
                 }
                 const projectionMat = snapshotFiniteVector(from.projection, 16, true)
@@ -303,7 +308,7 @@ export class ViewContext {
         const tile = resolveTile(tileRegion, width, height)
         const frameAspect = validSize ? width / height : 1
         const aspect = tile ? tile.fullWidth / tile.fullHeight : frameAspect
-        const rawRenderScale = tileRegion && typeof tileRegion === 'object' && !Array.isArray(tileRegion) &&
+        const rawRenderScale = isRecord(tileRegion) &&
             Object.hasOwn(tileRegion, 'renderScale')
             ? tileRegion.renderScale
             : undefined
@@ -394,7 +399,7 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     viewToClip(out, point, options = {}) {
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = isRecord(options) ? options : {}
         const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
         const backend = rawBackend === undefined ? 'webgl2' : rawBackend
         const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
@@ -426,7 +431,7 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     pixelToWorld(out, x, y, depth, options = {}) {
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = isRecord(options) ? options : {}
         const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
         const backend = rawBackend === undefined ? 'webgl2' : rawBackend
         const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
@@ -475,7 +480,7 @@ export class ViewContext {
      * @returns {object} globals
      */
     writeGlobals(globals, backend) {
-        if (!globals || typeof globals !== 'object' || Array.isArray(globals)) {
+        if (!isRecord(globals)) {
             throw new TypeError('ViewContext.writeGlobals requires a globals object')
         }
         const set = this.matrices(backend, 'perspective')

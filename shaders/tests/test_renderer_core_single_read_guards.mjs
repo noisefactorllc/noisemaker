@@ -12,8 +12,70 @@ import {
     needsInputTex3d,
 } from '../src/renderer/canvas.js'
 import { directionToFaceUV } from '../src/renderer/cubeCamera.js'
-import { createGaussianEditor } from '../src/renderer/gaussian-editor.js'
+import { classifySoftwareRendering, resolveSoftwareRendering } from '../src/renderer/software-rendering.js'
+import { createGaussianEditor, gaussianEdit } from '../src/renderer/gaussian-editor.js'
 import { ViewContext, resolveTile } from '../src/renderer/view-context.js'
+
+test('copyFrom rejects invalid array lengths without replacing the last frame', () => {
+    const source = new ViewContext().latch(16, 16)
+    const target = new ViewContext().latch(8, 8)
+    source.position = new Proxy([0, 0, 5], { get(items, key) {
+        return key === 'length' ? Infinity : items[key]
+    } })
+    assert.throws(() => target.copyFrom(source), TypeError)
+    assert.equal(target.width, 8)
+})
+
+test('view options and tile records ignore foreign buffer views', () => {
+    const view = vm.runInNewContext('new DataView(new ArrayBuffer(1))')
+    for (const key of ['offset', 'renderScale', 'backend', 'projection']) {
+        Object.defineProperty(view, key, { get() { assert.fail('read view ' + key) } })
+    }
+    assert.equal(resolveTile(view, 32, 32), null)
+    const context = new ViewContext().latch(32, 32, view)
+    assert.equal(context.renderScale, 1)
+    const point = new Float32Array([0, 0, -1])
+    assert.deepEqual(context.viewToClip([], point, view), context.viewToClip([], point))
+    assert.deepEqual(context.pixelToWorld([], 8, 8, 0.5, view), context.pixelToWorld([], 8, 8, 0.5))
+    assert.throws(() => new ViewContext(view), TypeError)
+    assert.throws(() => context.writeGlobals(view, 'webgl2'), TypeError)
+})
+
+test('software detection ignores probe and report fields on buffer views', () => {
+    const report = vm.runInNewContext('new Uint8Array(1)')
+    Object.assign(report, { software: true, webgl2: true, renderer: 'SwiftShader' })
+    assert.deepEqual(resolveSoftwareRendering('auto', () => report), { mode: 'auto', active: false, report: null })
+    assert.deepEqual(classifySoftwareRendering(report), classifySoftwareRendering())
+})
+
+test('Gaussian edits reject view identities and view nodes before moving any point', async () => {
+    const view = vm.runInNewContext('new DataView(new ArrayBuffer(1))')
+    let nodes = [view]
+    const identity = { objectId: 1, birthId: 1 }
+    const node = { id: 'g1', position: [0, 0, 0] }
+    const resource = {
+        id: 'res1', kind: 'gaussians', attributes: { scale: {}, rotation: {} },
+        budget: { reserve() {}, release() {} },
+        moveCenterByIdentity() { assert.fail('invalid node moved a point') },
+    }
+    const renderer = {
+        currentDsl: 'search synth\nscene(group(id: "g1", pos: [0, 0, 0])).write(o0)\nrender(o0)',
+        sceneTree: { root: {}, getById: () => node },
+        pipeline: { backend: {}, graph: {} },
+        getPointResource: () => resource,
+        compile(source, options) {
+            return options[gaussianEdit]({ source, sceneIR: { nodes } })
+        },
+    }
+    Object.assign(view, identity)
+    assert.throws(() => createGaussianEditor(renderer, resource, view, 'g1'), /identity object/)
+    const editor = createGaussianEditor(renderer, resource, identity, 'g1')
+    Object.assign(view, { type: 'group', id: 'g1', transform: { position: [1, 2, 3] } })
+    await assert.rejects(editor.moveCenter([1, 2, 3]), /compiled target group transform/)
+    nodes = new Proxy([], { get() { return -1 } })
+    await assert.rejects(editor.moveCenter([1, 2, 3]), /valid scene node list/)
+    assert.deepEqual(node.position, [0, 0, 0])
+})
 
 test('cube directions reject a slot deleted by an earlier getter without reading the prototype', () => {
     const dir = [1, 0, 0]

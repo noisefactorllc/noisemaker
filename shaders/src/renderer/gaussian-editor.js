@@ -10,7 +10,7 @@ import { unchargedBytes } from './point-view.js'
 export const gaussianEdit = Symbol('Gaussian center edit')
 
 function isPlainObject(value) {
-    return value != null && typeof value === 'object' && !Array.isArray(value)
+    return value != null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -152,6 +152,9 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
         let targetGroup = null
         if (Array.isArray(irNodes)) {
             const irNodeCount = irNodes.length
+            if (!Number.isSafeInteger(irNodeCount) || irNodeCount < 0 || irNodeCount > 0xffffffff) {
+                throw new TypeError('Gaussian center edit requires a valid scene node list')
+            }
             for (let i = 0; i < irNodeCount; i++) {
                 if (!Object.hasOwn(irNodes, i)) continue
                 const n = irNodes[i]
