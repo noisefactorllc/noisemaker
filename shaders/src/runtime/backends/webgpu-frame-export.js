@@ -188,12 +188,14 @@ function formatValue(value) {
 
 export class WebGPUFrameExportAdapter {
     constructor(backend, gpuConstants = globalThis) {
-        if (!backend?.device || !backend?.queue || !(backend.textures instanceof Map)) {
+        const device = backend?.device
+        const queue = device && backend.queue
+        if (!queue || !(backend.textures instanceof Map)) {
             throw new TypeError('WebGPU frame export requires a backend with device, queue, and textures')
         }
         this.backend = backend
-        this.device = backend.device
-        this.queue = backend.queue
+        this.device = device
+        this.queue = queue
         this.gpuConstants = gpuConstants
         this._shared = null
         this._bindGroups = new WeakMap()

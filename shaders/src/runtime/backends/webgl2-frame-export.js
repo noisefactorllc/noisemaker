@@ -168,11 +168,12 @@ function formatValue(value) {
 
 export class WebGL2FrameExportAdapter {
     constructor(backend) {
-        if (!backend?.gl || !(backend.textures instanceof Map)) {
+        const gl = backend?.gl
+        if (!gl || !(backend.textures instanceof Map)) {
             throw new TypeError('WebGL2 frame export requires a backend with gl and textures')
         }
         this.backend = backend
-        this.gl = backend.gl
+        this.gl = gl
         this._program = null
         this._displayP3Program = null
         this._floatProgram = null

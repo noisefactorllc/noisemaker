@@ -86,6 +86,36 @@ test('Effect constructor ignores inherited data fields while accepting class-ins
     assert.equal(inheritedHidden.general[0][0], 'visible')
 })
 
+test('frame export adapters keep the backend handles they validated', () => {
+    const gl = {}
+    const device = {}
+    const queue = {}
+    let glReads = 0
+    let deviceReads = 0
+    let queueReads = 0
+    const backend = {
+        get gl() { return ++glReads === 1 ? gl : null },
+        get device() { return ++deviceReads === 1 ? device : null },
+        get queue() { return ++queueReads === 1 ? queue : null },
+        textures: new Map(),
+    }
+    const webgl = new WebGL2FrameExportAdapter(backend)
+    const webgpu = new WebGPUFrameExportAdapter(backend)
+    assert.equal(webgl.gl, gl)
+    assert.equal(webgpu.device, device)
+    assert.equal(webgpu.queue, queue)
+    assert.deepEqual([glReads, deviceReads, queueReads], [1, 1, 1])
+})
+
+test('frame export rejects missing handles before probing later backend properties', () => {
+    const backend = {
+        get queue() { return assert.fail('queue read without a device') },
+        get textures() { return assert.fail('textures read without handles') },
+    }
+    assert.throws(() => new WebGL2FrameExportAdapter(backend), /requires a backend with gl/)
+    assert.throws(() => new WebGPUFrameExportAdapter(backend), /requires a backend with device/)
+})
+
 test('WebGL2FrameExportAdapter rejects Array descriptors and descriptors with inherited fields', () => {
     const adapter = new WebGL2FrameExportAdapter({
         gl: {},
