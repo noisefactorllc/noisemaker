@@ -497,3 +497,82 @@ render(o0)`)
     assert.equal(skipped.amount.speed, 2)
     assert.equal(live.amount, 0.75)
 })
+
+for (const [form, arg] of [['named', 'amount: midi(channel: f)'], ['positional', 'midi(channel: f)']]) {
+    const filter = `.diagFilter(/* channel */ ${arg})`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} retains ${form} MIDI channel when re-enabled`, () => {
+            const compiled = program(`search synth
+let f = 2
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const channel = source => values(source.replace('maybe(0)', 'maybe(1)'))[0].amount.channel
+            const live = unparse(compiled)
+            assert.equal(channel(live.replace('= 2', '= 3')), 3)
+            const detached = { ...compiled, vars: [] }
+            const saved = unparse(detached)
+            assert.deepEqual(values(saved), [])
+            assert.deepEqual(program(saved).compileDecisions, compiled.compileDecisions)
+            assert.equal(channel(saved), 2)
+            assert.equal(saved.split('/* channel */').length, 2)
+            assert.equal(unparse(program(saved)), saved)
+            assert.match(unparse(detached, {}, { visibleLets: ['f'] }), /channel: f\b/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('a skipped MIDI control leaves the next filter edit at its live index', () => {
+    const compiled = program(`search synth
+let f = 2
+scene(mesh("box")).write(o1)
+read(o1) maybe(0) { .diagFilter(midi(channel: f)) }.diagFilter(0.4).write(o0)
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: [] }, { 3: { amount: 0.75 } })
+    assert.deepEqual(values(saved).map(v => v.amount), [0.75])
+    const [skipped, live] = values(saved.replace('maybe(0)', 'maybe(1)'))
+    assert.equal(skipped.amount.channel, 2)
+    assert.equal(live.amount, 0.75)
+})
+
+test('a skipped MIDI control keeps live default bounds when its channel is detached', () => {
+    const compiled = program(`search synth
+let ch = 2
+let lo = 0
+let hi = 1
+let s = 1
+scene(mesh("box")).write(o1)
+maybe(0) {
+    read(o1).diagFilter(midi(channel: ch, min: lo, max: hi, sensitivity: s)).write(o0)
+}
+render(o0)`)
+    const params = source => {
+        const [{ amount }] = values(source.replace('maybe(0)', 'maybe(1)'))
+        return [amount.channel, amount.min, amount.max, amount.sensitivity]
+    }
+    const vars = compiled.vars.filter(v => v.name !== 'ch')
+    const saved = unparse({ ...compiled, vars })
+    const edited = saved.replace('lo = 0', 'lo = 0.2').replace('hi = 1', 'hi = 0.8').replace('s = 1', 's = 3')
+    assert.deepEqual(params(edited), [2, 0.2, 0.8, 3])
+    assert.equal(unparse(program(saved)), saved)
+    const detached = unparse({ ...compiled, vars: [] })
+    assert.deepEqual(params(detached), [2, 0, 1, 1])
+    assert.equal(unparse(program(detached)), detached)
+})
+
+test('a skipped filter recovers its detached MIDI alias', () => {
+    const compiled = program(`search synth
+let ch = 3
+let input = midi(channel: ch)
+scene(mesh("box")).write(o1)
+maybe(0) { read(o1).diagFilter(amount: input).write(o0) }
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: [] })
+    assert.deepEqual(values(saved), [])
+    assert.equal(values(saved.replace('maybe(0)', 'maybe(1)'))[0].amount.channel, 3)
+    assert.equal(unparse(program(saved)), saved)
+})

@@ -4628,6 +4628,13 @@ export function validate(ast, options = {}) {
                         if (node?.type === 'Oscillator' && node.speed?.type === 'Ident') {
                             return Number.isFinite(ownProp(ownProp(args, key), 'speed'))
                         }
+                        if (node?.type === 'Midi' || node?.type === 'Ident') {
+                            const ast = ownProp(ownProp(args, key), '_ast')
+                            if (ownProp(ast, 'type') === 'Midi') {
+                                return node.type === 'Ident' || someOwnArray(Object.keys(ast),
+                                    field => typeof ownProp(ownProp(ast, field), '_varRef') === 'string')
+                            }
+                        }
                         if (!step.sourceArgValues || !Object.hasOwn(step.sourceArgValues, key)) return false
                         if (SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type)) return true
                         const value = ownProp(args, key)
