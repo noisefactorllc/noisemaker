@@ -40,23 +40,28 @@ test('every scene → filter → scene permutation has the same current-frame or
 function withChangedMethod(Type, key, run) {
     const original = Object.getOwnPropertyDescriptor(Type.prototype, key)
     try {
-        Object.defineProperty(Type.prototype, key, {
-            ...original, value() { throw new Error(`unexpected ${Type.name}.${key}`) }
-        })
+        const fail = () => { throw new Error(`unexpected ${Type.name}.${String(key)}`) }
+        Object.defineProperty(Type.prototype, key, original.get
+            ? { ...original, get: fail }
+            : { ...original, value: fail })
         return run()
     } finally {
         Object.defineProperty(Type.prototype, key, original)
     }
 }
 
-for (const [Type, key] of [[Set, 'has'], [Set, 'add'], [Map, 'has'], [Map, 'get'], [Map, 'set']]) {
-    test(`multi-scene order survives changes to ${Type.name}.${key}`, () => {
+for (const [Type, key] of [
+    [Set, 'has'], [Set, 'add'], [Set, 'delete'], [Set, 'size'], [Set, 'values'], [Set, Symbol.iterator],
+    [Map, 'has'], [Map, 'get'], [Map, 'set'], [Map, 'delete'], [Map, 'size'],
+    [Map, 'entries'], [Map, 'keys'], [Map, 'values']
+]) {
+    test(`multi-scene order survives changes to ${Type.name}.${String(key)}`, () => {
         const { plans } = program(consumer, filter, producer)
         const result = withChangedMethod(Type, key, () => analyzeSceneDependencies(plans))
         assert.deepEqual(result, { order: [2, 1, 0], diagnostics: [] })
     })
 
-    test(`cycle location and marked history survive changes to ${Type.name}.${key}`, () => {
+    test(`cycle location and marked history survive changes to ${Type.name}.${String(key)}`, () => {
         const loop = 'scene(mesh("box").material(surface(o0))).write(o1)'
         const { plans } = program(consumer, filter, loop)
         const result = withChangedMethod(Type, key, () => analyzeSceneDependencies(plans))

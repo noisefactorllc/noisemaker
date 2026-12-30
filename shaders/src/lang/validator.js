@@ -20,9 +20,17 @@ const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_SET = Map.prototype.set
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
+const MAP_DELETE = Map.prototype.delete
+const MAP_ENTRIES = Map.prototype.entries
+const MAP_KEYS = Map.prototype.keys
+const MAP_VALUES = Map.prototype.values
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_FOR_EACH = Set.prototype.forEach
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
+const SET_DELETE = Set.prototype.delete
+const SET_VALUES = Set.prototype.values
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 
 function copyMap(source) {
     const result = new Map()
@@ -333,7 +341,7 @@ function visitSceneReads(node, visit, seen = new Set()) {
             }
         }
     } finally {
-        seen.delete(node)
+        SET_DELETE.call(seen, node)
     }
 }
 
@@ -343,7 +351,7 @@ function sceneCycle(incoming, start) {
     const path = new Map()
     let index = start
     while (!MAP_HAS.call(path, index)) {
-        const { 0: before, 1: read } = incoming[index].entries().next().value
+        const { 0: before, 1: read } = MAP_ENTRIES.call(incoming[index]).next().value
         MAP_SET.call(path, index, { before, read })
         index = before
     }
@@ -578,7 +586,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         }
         defineOwnProp(planSnapshots, i, { plan, stepSnaps })
     }
-    if (connected.size < 2) return { order: indices, diagnostics: [] }
+    if (SET_SIZE.call(connected) < 2) return { order: indices, diagnostics: [] }
 
     const incoming = mapOwnArray(indices, () => new Map())
     const outgoing = mapOwnArray(indices, () => new Set())
@@ -642,7 +650,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         write(ownProp(write3d, 'geo'))
     }
 
-    for (const { writers, reads } of surfaces.values()) {
+    for (const { writers, reads } of MAP_VALUES.call(surfaces)) {
         if (!writers.length) continue
         for (const read of ownArrayItems(reads)) {
             // A forward reference selects the first producer. Otherwise keep
@@ -655,27 +663,27 @@ export function analyzeSceneDependencies(plans, isFeedback) {
 
     // Leave independent simulation components in program order, including
     // their read-before-write loops. Only walk edges connected to scenes.
-    for (const index of connected) {
-        for (const before of incoming[index].keys()) SET_ADD.call(connected, before)
-        for (const after of outgoing[index]) SET_ADD.call(connected, after)
+    for (const index of SET_VALUES.call(connected)) {
+        for (const before of MAP_KEYS.call(incoming[index])) SET_ADD.call(connected, before)
+        for (const after of SET_VALUES.call(outgoing[index])) SET_ADD.call(connected, after)
     }
     const pending = new Set()
     for (let i = 0; i < planCount; i++) SET_ADD.call(pending, i)
     const order = []
-    while (pending.size) {
+    while (SET_SIZE.call(pending)) {
         let next
-        for (const index of pending) {
-            if (!SET_HAS.call(connected, index) || !incoming[index].size) {
+        for (const index of SET_VALUES.call(pending)) {
+            if (!SET_HAS.call(connected, index) || !MAP_SIZE.call(incoming[index])) {
                 next = index
                 break
             }
         }
         if (next === undefined) {
-            return { order: [], diagnostics: [sceneCycle(incoming, pending.values().next().value)] }
+            return { order: [], diagnostics: [sceneCycle(incoming, SET_VALUES.call(pending).next().value)] }
         }
-        pending.delete(next)
+        SET_DELETE.call(pending, next)
         appendOwnArrayItem(order, next)
-        for (const after of outgoing[next]) incoming[after].delete(next)
+        for (const after of SET_VALUES.call(outgoing[next])) MAP_DELETE.call(incoming[after], next)
     }
     return { order, diagnostics: [] }
 }
@@ -972,7 +980,7 @@ export function validate(ast, options = {}) {
             if (!byId.has(key)) byId.set(key, [])
             appendOwnArrayItem(byId.get(key), record)
         }
-        for (const records of byId.values()) {
+        for (const records of MAP_VALUES.call(byId)) {
             const id = records[0].id
             sortOwnArray(records, (a, b) => a.step.temp - b.step.temp)
             for (const record of ownArrayItems(copyArrayRange(records, 1))) {

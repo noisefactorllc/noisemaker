@@ -42,6 +42,20 @@ test('resolved aliases and nested samples retain their authored id locations', (
   assert.deepEqual(codes(scene('smooth(pulse(1, _id: "a"), 0.1, _id: "a")')), ['S010'])
 })
 
+test('nested signal ids retain duplicate diagnostics when Map.values changes', () => {
+  const body = scene('smooth(pulse(1, _id: "a"), 0.1, _id: "a")')
+  const { values } = Map.prototype
+  let result
+  try {
+    Map.prototype.values = () => [][Symbol.iterator]()
+    result = run(body)
+  } finally {
+    Map.prototype.values = values
+  }
+  assert.deepEqual(result.diagnostics.map(d => d.code), ['S010'])
+  assert.deepEqual(result.diagnostics[0].location, { line: 2, column: body.indexOf('"a"') + 1 })
+})
+
 test('duplicate ids settle in plan order across signals, chain elements and part uses', () => {
   const body = scene('integrate(1, _id: "sum")')
   const earlier = run('read(o2, _id: "sum").write(o1)\n' + body)
