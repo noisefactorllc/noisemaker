@@ -159,6 +159,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
@@ -182,6 +183,7 @@ function removeOwnItem(items, index) {
     for (let i = index + 1; i < length; i++) {
         if (Object.hasOwn(items, i)) {
             Object.defineProperty(items, i - 1, {
+                __proto__: null,
                 value: items[i], writable: true, enumerable: true, configurable: true
             })
         } else delete items[i - 1]
@@ -194,6 +196,7 @@ function mapOwn(items, select) {
     const result = new Array(length)
     for (let i = 0; i < length; i++) {
         if (Object.hasOwn(items, i)) Object.defineProperty(result, i, {
+            __proto__: null,
             value: select(items[i], i), enumerable: true, configurable: true, writable: true
         })
     }
@@ -3588,6 +3591,7 @@ export class CanvasRenderer {
         for (const { 0: effectId, 1: entry } of ownItems(Object.entries(parsed))) {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
             Object.defineProperty(nextManifest, effectId, {
+                __proto__: null,
                 value: entry,
                 writable: true,
                 enumerable: true,
@@ -3908,6 +3912,7 @@ export class CanvasRenderer {
                 ? instance.shaders[prog]
                 : {}
             Object.defineProperty(instance.shaders, prog, {
+                __proto__: null,
                 value: { ...existing, ...bucket },
                 writable: true,
                 enumerable: true,
