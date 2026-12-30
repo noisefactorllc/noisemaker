@@ -24,6 +24,9 @@ const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
 const SET_HAS = Set.prototype.has
 const SET_ADD = Set.prototype.add
+const WEAK_SET_HAS = WeakSet.prototype.has
+const WEAK_SET_ADD = WeakSet.prototype.add
+const WEAK_SET_DELETE = WeakSet.prototype.delete
 
 function stringSet(names) {
   const set = new Set()
@@ -272,10 +275,10 @@ function putPlain(list, value, seen = new WeakSet()) {
     return true
   }
   if (Array.isArray(value)) {
-    if (seen.has(value)) return false
+    if (WEAK_SET_HAS.call(seen, value)) return false
     const length = safeArrayLength(value)
     if (length < 0) return false
-    seen.add(value)
+    WEAK_SET_ADD.call(seen, value)
     appendOwnArrayItem(list, length)
     try {
       for (let i = 0; i < length; i++) {
@@ -283,7 +286,7 @@ function putPlain(list, value, seen = new WeakSet()) {
       }
       return true
     } finally {
-      seen.delete(value)
+      WEAK_SET_DELETE.call(seen, value)
     }
   }
   const length = readTypedArrayLength(value)

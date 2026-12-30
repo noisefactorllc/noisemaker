@@ -324,3 +324,56 @@ test('gi-renderer.js guards backend.textures.get and single-read getters in _cre
   assert.equal(Object.getPrototypeOf(preparedScene), Object.prototype)
   assert.equal(preparedScene.polluted, undefined)
 })
+
+for (const key of ['has', 'add', 'delete']) {
+  test(`still-surfaces.js keeps shared uniform arrays stable, invalidates on change, and refuses cycles after replacing WeakSet.${key}`, () => {
+    const makePipeline = (uniformValue) => ({
+      width: 64,
+      height: 64,
+      frameIndex: 1,
+      globalUniforms: { resolution: [64, 64], fullResolution: [64, 64], tileOffset: [0, 0], renderScale: 1 },
+      graph: {
+        programs: { prog0: { glsl: 'uniform float u_val;' } },
+        passes: [{
+          id: 'p0',
+          program: 'prog0',
+          inputs: {},
+          outputs: { color: 'global_o1' },
+          uniforms: { u_val: uniformValue }
+        }]
+      },
+      sceneStartIndex: () => 1
+    })
+
+    const original = Object.getOwnPropertyDescriptor(WeakSet.prototype, key)
+    const withWeakSetKey = (replacement, run) => {
+      try {
+        Object.defineProperty(WeakSet.prototype, key, { ...original, value: replacement })
+        return run()
+      } finally {
+        Object.defineProperty(WeakSet.prototype, key, original)
+      }
+    }
+
+    const fail = () => { throw new Error(`WeakSet.${key}`) }
+    const silent = key === 'add' ? function () { return this } : () => false
+
+    for (const replacement of [fail, silent]) {
+      const shared = [1, 2]
+      const stillShared = new StillSurfaces(makePipeline([shared, shared]))
+      const firstVersion = withWeakSetKey(replacement, () => stillShared.version('o1'))
+      assert.ok(firstVersion > 0)
+      assert.equal(withWeakSetKey(replacement, () => stillShared.version('o1')), firstVersion)
+
+      shared[1] = 3
+      const updatedVersion = withWeakSetKey(replacement, () => stillShared.version('o1'))
+      assert.ok(updatedVersion > firstVersion)
+      assert.equal(withWeakSetKey(replacement, () => stillShared.version('o1')), updatedVersion)
+
+      const cycle = [1]
+      cycle.push(cycle)
+      const stillCycle = new StillSurfaces(makePipeline(cycle))
+      assert.equal(withWeakSetKey(replacement, () => stillCycle.version('o1')), 0)
+    }
+  })
+}
