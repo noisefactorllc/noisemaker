@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 
 import { lex } from '../src/lang/lexer.js'
@@ -36,6 +37,74 @@ function withArrayPrototypePollution(entries, fn) {
         }
     }
 }
+
+test('parser rejects token counts outside the array range before touching any token', () => {
+    const tokens = new Proxy([], {
+        get(target, key, receiver) {
+            return key === 'length' ? 0x100000000 : Reflect.get(target, key, receiver)
+        },
+        getOwnPropertyDescriptor() { assert.fail('visited an invalid token list') },
+    })
+    assert.throws(() => parse(tokens), error =>
+        error instanceof SyntaxError && error.diagnostic.code === 'P001' && error.message === 'Expected token array')
+})
+
+test('parser ignores inherited keyword records for namespace overrides', () => {
+    const tokens = lex('search synth\nfrom(render, meshLoader()).write(o0)\nrender(o0)')
+    const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'kwargs')
+    let result
+    try {
+        Object.defineProperty(Object.prototype, 'kwargs', {
+            configurable: true,
+            get() { throw new Error('read inherited keywords') },
+        })
+        result = parse(tokens)
+    } finally {
+        if (previous) Object.defineProperty(Object.prototype, 'kwargs', previous)
+        else delete Object.prototype.kwargs
+    }
+    const call = result.plans[0].chain[0]
+    assert.equal(call.namespace.name, 'render')
+    assert.equal(call.name, 'meshLoader')
+    assert.equal(Object.hasOwn(call, 'kwargs'), false)
+})
+
+test('scene parser owns token, comment, argument, vector and chain slots', () => {
+    const source = 'search synth\nscene(// camera\n camera(pos: [0, 1, 3]), mesh("box")).write(o0)\nrender(o0)'
+    const tokens = lex(source).slice(0, -1)
+    const expected = parse(tokens)
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    let result
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited array slot') },
+        })
+        result = parse(tokens)
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+    assert.deepEqual(result, expected)
+    assert.deepEqual(result.plans[0].chain[0].args[0].commentsBefore, ['// camera'])
+})
+
+test('foreign views cannot supply tokens or diagnostic positions', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(8))')
+    for (const key of ['type', 'line', 'column', 'start', 'end']) {
+        Object.defineProperty(view, key, { get() { assert.fail('read view ' + key) } })
+    }
+    assert.throws(() => parse([view]), /Invalid token at index 0/)
+    const tokens = lex('search synth\nscene(')
+    const last = tokens.at(-1)
+    tokens[tokens.length - 1] = { ...last, position: view }
+    assert.throws(() => parse(tokens), error => {
+        assert.equal(error.diagnostic.code, 'P001')
+        assert.deepEqual(error.diagnostic.location, { line: last.line, column: last.col })
+        assert.equal(error.diagnostic.span, null)
+        return true
+    })
+})
 
 test('parser rejects sparse token holes under Array.prototype pollution and rejects Array tokens', () => {
     const eof = { type: 'EOF', lexeme: '', line: 1, col: 1 }

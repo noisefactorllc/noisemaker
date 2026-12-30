@@ -95,7 +95,7 @@ function defineOwnProp(obj, key, value) {
 
 function ownProp(obj, key) {
     return (typeof key === 'string' || typeof key === 'number') &&
-        obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
+        isRecord(obj) && Object.hasOwn(obj, key)
         ? obj[key]
         : undefined
 }
@@ -104,6 +104,21 @@ const SYNTHETIC_EOF = Object.freeze({ type: 'EOF', lexeme: '', line: 1, col: 1 }
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function appendOwnArrayItem(list, item) {
+    defineOwnProp(list, list.length, item)
+}
+
+function callKeywords(call) {
+    const kwargs = ownProp(call, 'kwargs')
+    return isRecord(kwargs) ? kwargs : undefined
 }
 
 export function parse(tokens, options = {}) {
@@ -126,9 +141,7 @@ export function parse(tokens, options = {}) {
     }
 
     function validPosition(position) {
-        return Boolean(position)
-            && typeof position === 'object'
-            && !Array.isArray(position)
+        return isRecord(position)
             && Object.hasOwn(position, 'line') && Number.isInteger(position.line) && position.line > 0
             && Object.hasOwn(position, 'column') && Number.isInteger(position.column) && position.column > 0
             && Object.hasOwn(position, 'start') && Number.isInteger(position.start) && position.start >= 0
@@ -163,12 +176,9 @@ export function parse(tokens, options = {}) {
         return error
     }
 
-    if (!Array.isArray(tokens)) {
-        throw parserError('P001', 'Expected token array', null)
-    }
     // Parse the same fields we validate, even for caller-supplied token getters.
-    const tokenCount = tokens.length
-    if (!Number.isSafeInteger(tokenCount) || tokenCount < 0) {
+    const tokenCount = safeArrayLength(tokens)
+    if (tokenCount < 0) {
         throw parserError('P001', 'Expected token array', null)
     }
     const validated = []
@@ -203,14 +213,14 @@ export function parse(tokens, options = {}) {
             start: ownProp(pos, 'start'),
             end: ownProp(pos, 'end')
         } : undefined
-        validated.push({ type: tokType, lexeme: tokLexeme, line: tokLine, col: tokCol, position })
+        appendOwnArrayItem(validated, { type: tokType, lexeme: tokLexeme, line: tokLine, col: tokCol, position })
     }
     tokens = validated
     if (tokens.length === 0) {
-        tokens.push(SYNTHETIC_EOF)
+        appendOwnArrayItem(tokens, SYNTHETIC_EOF)
     } else if (tokens[tokens.length - 1].type !== 'EOF') {
         const last = tokens[tokens.length - 1]
-        tokens.push({ type: 'EOF', lexeme: '', line: last.line ?? 1, col: last.col ?? 1 })
+        appendOwnArrayItem(tokens, { type: 'EOF', lexeme: '', line: last.line ?? 1, col: last.col ?? 1 })
     }
     const eofToken = tokens[tokens.length - 1]
     const peek = () => tokens[current] ?? eofToken
@@ -254,7 +264,7 @@ export function parse(tokens, options = {}) {
      */
     function collectComments(comments = []) {
         while (peek()?.type === 'COMMENT') {
-            comments.push(advance().lexeme)
+            appendOwnArrayItem(comments, advance().lexeme)
         }
         return comments
     }
@@ -365,7 +375,7 @@ export function parse(tokens, options = {}) {
 
     function transformOscInvocation(call, nameToken) {
         const args = Array.isArray(call.args) ? call.args : []
-        const kwargs = call.kwargs || {}
+        const kwargs = callKeywords(call) ?? {}
 
         // Parameter order: type, min, max, speed, offset, seed
         const paramOrder = ['type', 'min', 'max', 'speed', 'offset', 'seed']
@@ -441,7 +451,7 @@ export function parse(tokens, options = {}) {
      */
     function transformMidiInvocation(call, nameToken) {
         const args = Array.isArray(call.args) ? call.args : []
-        const kwargs = call.kwargs || {}
+        const kwargs = callKeywords(call) ?? {}
 
         // Parameter order: channel, mode, min, max, sensitivity
         const paramOrder = ['channel', 'mode', 'min', 'max', 'sensitivity']
@@ -546,7 +556,7 @@ export function parse(tokens, options = {}) {
      */
     function transformAudioInvocation(call, nameToken) {
         const args = Array.isArray(call.args) ? call.args : []
-        const kwargs = call.kwargs || {}
+        const kwargs = callKeywords(call) ?? {}
 
         // Parameter order: band, min, max
         const paramOrder = ['band', 'min', 'max']
@@ -630,14 +640,16 @@ export function parse(tokens, options = {}) {
             }
             throw parserError('P007', message, nameToken)
         }
-        if (call.kwargs && Object.keys(call.kwargs).length) {
+        const kwargs = callKeywords(call)
+        if (kwargs && Object.keys(kwargs).length) {
             fail("'from' does not support named arguments")
         }
-        const args = Array.isArray(call.args) ? call.args : []
-        if (args.length !== 2) {
+        const args = ownProp(call, 'args')
+        if (safeArrayLength(args) !== 2 || !Object.hasOwn(args, 0) || !Object.hasOwn(args, 1)) {
             fail("'from' requires exactly two arguments (namespace, call)")
         }
-        const [namespaceArg, targetArg] = args
+        const namespaceArg = args[0]
+        const targetArg = args[1]
         if (!namespaceArg || (namespaceArg.type !== 'Ident' && namespaceArg.type !== 'Member')) {
             fail("'from' namespace argument must be an identifier")
         }
@@ -648,22 +660,25 @@ export function parse(tokens, options = {}) {
         let targetCall = null
         if (targetArg && targetArg.type === 'Call') {
             targetCall = targetArg
-        } else if (targetArg && targetArg.type === 'Chain' && Array.isArray(targetArg.chain) && targetArg.chain.length === 1) {
-            const head = targetArg.chain[0]
-            if (head && head.type === 'Call') {
+        } else if (targetArg && targetArg.type === 'Chain') {
+            const chain = ownProp(targetArg, 'chain')
+            const head = safeArrayLength(chain) === 1 && Object.hasOwn(chain, 0) ? chain[0] : null
+            if (ownProp(head, 'type') === 'Call') {
                 targetCall = head
             }
         }
         if (!targetCall) {
             fail("'from' second argument must be a call expression")
         }
-        const replacement = {
-            ...targetCall,
-            args: Array.isArray(targetCall.args) ? targetCall.args.map((arg) => arg) : []
+        const replacement = { ...targetCall }
+        const targetArgs = replacement.args
+        const length = safeArrayLength(targetArgs)
+        replacement.args = []
+        for (let i = 0; i < length; i++) {
+            if (Object.hasOwn(targetArgs, i)) defineOwnProp(replacement.args, i, targetArgs[i])
         }
-        if (targetCall.kwargs) {
-            replacement.kwargs = { ...targetCall.kwargs }
-        }
+        const targetKeywords = callKeywords(replacement)
+        if (targetKeywords) replacement.kwargs = { ...targetKeywords }
         // from() creates a namespace override that puts the specified namespace first
         const overrideNamespace = {
             name: namespaceName,
@@ -747,7 +762,7 @@ export function parse(tokens, options = {}) {
         // program's header comments are usually before its `search`.
         const directiveComments = {}
         const keepDirectiveComments = (directive, comments) => {
-            if (comments.length) directiveComments[directive] = [...(directiveComments[directive] ?? []), ...comments]
+            if (comments.length) defineOwnProp(directiveComments, directive, [...(ownProp(directiveComments, directive) ?? []), ...comments])
         }
 
         const appendStatement = (stmt) => {
@@ -756,7 +771,7 @@ export function parse(tokens, options = {}) {
                 // Statement order: the number of plans written before this
                 // let. Non-enumerable, so the AST shape is unchanged.
                 Object.defineProperty(stmt, 'planIndex', { value: plans.length, enumerable: false })
-                vars.push(stmt)
+                appendOwnArrayItem(vars, stmt)
             } else if (isProgramCameraStatement(stmt)) {
                 // A camera(…) call with no write() declares the program
                 // camera and draws nothing. It is kept beside the plans, as a
@@ -766,9 +781,9 @@ export function parse(tokens, options = {}) {
                 Object.defineProperty(stmt, 'planIndex', { value: plans.length, enumerable: false })
                 Object.defineProperty(stmt, 'varsBefore', { value: vars.length, enumerable: false })
                 Object.defineProperty(stmt, 'partsBefore', { value: parts.length, enumerable: false })
-                cameraStatements.push(stmt)
+                appendOwnArrayItem(cameraStatements, stmt)
             } else {
-                plans.push(stmt)
+                appendOwnArrayItem(plans, stmt)
             }
         }
 
@@ -978,7 +993,7 @@ export function parse(tokens, options = {}) {
             }
             advance()
             validateNamespace(firstToken)
-            namespaces.push(firstToken.lexeme)
+            appendOwnArrayItem(namespaces, firstToken.lexeme)
             // Parse additional comma-separated namespaces
             while (afterComments(current)?.type === 'COMMA') {
                 collectComments(comments)
@@ -990,7 +1005,7 @@ export function parse(tokens, options = {}) {
                 }
                 advance()
                 validateNamespace(nsToken)
-                namespaces.push(nsToken.lexeme)
+                appendOwnArrayItem(namespaces, nsToken.lexeme)
             }
             programSearchOrder = namespaces
             // Update the programNamespace to reflect the explicit search order
@@ -1010,7 +1025,7 @@ export function parse(tokens, options = {}) {
             if (peek().type === 'EOF') {
                 // Trailing comments at end of program
                 if (leadingComments.length > 0) {
-                    trailingComments.push(...leadingComments)
+                    for (const comment of leadingComments) appendOwnArrayItem(trailingComments, comment)
                 }
                 break
             }
@@ -1049,7 +1064,7 @@ export function parse(tokens, options = {}) {
                 if (leadingComments.length > 0) decl.leadingComments = leadingComments
                 // Statement order, as for a let.
                 Object.defineProperty(decl, 'planIndex', { value: plans.length, enumerable: false })
-                parts.push(decl)
+                appendOwnArrayItem(parts, decl)
                 while (peek().type === 'SEMICOLON') advance()
                 continue
             }
@@ -1060,10 +1075,7 @@ export function parse(tokens, options = {}) {
                     render.leadingComments = leadingComments
                 }
                 // Collect any trailing comments after render
-                const trailing = collectComments()
-                if (trailing.length > 0) {
-                    trailingComments.push(...trailing)
-                }
+                collectComments(trailingComments)
                 break
             }
             const stmt = parseStatement()
@@ -1131,7 +1143,7 @@ export function parse(tokens, options = {}) {
             if (leadingComments.length > 0) {
                 stmt.leadingComments = leadingComments
             }
-            body.push(stmt)
+            appendOwnArrayItem(body, stmt)
             while (peek().type === 'SEMICOLON') advance()
         }
         expect('RBRACE', "Expect '}'")
@@ -1193,7 +1205,7 @@ export function parse(tokens, options = {}) {
                 }
                 const {condition, then} = parseArm()
                 const elif = []
-                while (afterComments(current)?.type === 'ELIF') elif.push(parseArm())
+                while (afterComments(current)?.type === 'ELIF') appendOwnArrayItem(elif, parseArm())
                 let elseBranch = null
                 if (afterComments(current)?.type === 'ELSE') {
                     const comments = collectComments()
@@ -1274,7 +1286,8 @@ export function parse(tokens, options = {}) {
             throw parserError('P007', `use() takes one part, and its other arguments by name, at line ${call.loc.line} col ${call.loc.col}`, diagnosticLocation(call.loc))
         }
         const node = {type: 'Use', target: call.args[0], loc: call.loc}
-        if (call.kwargs) node.kwargs = call.kwargs
+        const kwargs = callKeywords(call)
+        if (kwargs) defineOwnProp(node, 'kwargs', kwargs)
         return keepCallComments(call, node)
     }
 
@@ -1307,7 +1320,7 @@ export function parse(tokens, options = {}) {
             if (isMaybeStart(current) && maybeBodyIsTail(current)) {
                 const tail = parseMaybeTail(context)
                 if (leadingComments.length > 0) tail.leadingComments = leadingComments
-                calls.push(tail)
+                appendOwnArrayItem(calls, tail)
                 continue
             }
             if (peek().type !== 'DOT') {
@@ -1318,7 +1331,7 @@ export function parse(tokens, options = {}) {
             const allComments = [...leadingComments, ...collectComments()]
             const element = parseChainElement(context)
             if (allComments.length > 0) element.leadingComments = [...allComments, ...(element.leadingComments || [])]
-            calls.push(element)
+            appendOwnArrayItem(calls, element)
         }
         return calls
     }
@@ -1356,7 +1369,7 @@ export function parse(tokens, options = {}) {
                 stmt = parseStatement(true)
             }
             if (leadingComments.length > 0) stmt.leadingComments = leadingComments
-            body.push(stmt)
+            appendOwnArrayItem(body, stmt)
             while (peek().type === 'SEMICOLON') advance()
         }
         expect('RBRACE', "Expect '}'")
@@ -1377,7 +1390,7 @@ export function parse(tokens, options = {}) {
             if (context === 'statement' && isMaybeStart(current) && maybeBodyIsTail(current)) {
                 const tail = parseMaybeTail(context)
                 if (leadingComments.length > 0) tail.leadingComments = leadingComments
-                calls.push(tail)
+                appendOwnArrayItem(calls, tail)
                 continue
             }
             if (peek().type !== 'DOT') {
@@ -1405,7 +1418,7 @@ export function parse(tokens, options = {}) {
                 if (allComments.length > 0) {
                     writeNode.leadingComments = allComments
                 }
-                calls.push(writeNode)
+                appendOwnArrayItem(calls, writeNode)
                 // Continue parsing - write is now chainable
                 continue
             }
@@ -1415,14 +1428,14 @@ export function parse(tokens, options = {}) {
                 if (allComments.length > 0) {
                     subchainNode.leadingComments = [...allComments, ...(subchainNode.leadingComments || [])]
                 }
-                calls.push(subchainNode)
+                appendOwnArrayItem(calls, subchainNode)
                 // Continue parsing - subchain is chainable
                 continue
             }
             if (isMaybeStart(current)) {
                 const tail = parseMaybeTail(context)
                 if (allComments.length > 0) tail.leadingComments = allComments
-                calls.push(tail)
+                appendOwnArrayItem(calls, tail)
                 continue
             }
             const parsed = parseCall()
@@ -1430,7 +1443,7 @@ export function parse(tokens, options = {}) {
             if (allComments.length > 0) {
                 call.leadingComments = allComments
             }
-            calls.push(call)
+            appendOwnArrayItem(calls, call)
         }
         return calls
     }
@@ -1588,7 +1601,7 @@ export function parse(tokens, options = {}) {
             const tokCol = ownProp(token, 'col')
             const hasLocation = Number.isInteger(tokLine) && tokLine > 0
                 && Number.isInteger(tokCol) && tokCol > 0
-            argDiagnostics.push({
+            appendOwnArrayItem(argDiagnostics, {
                 code,
                 message,
                 severity: diagnostics[code].severity,
@@ -1674,7 +1687,7 @@ export function parse(tokens, options = {}) {
             if (allComments.length > 0) {
                 call.leadingComments = allComments
             }
-            body.push(call)
+            appendOwnArrayItem(body, call)
         }
 
         expect('RBRACE', "Expect '}' to end subchain body")
@@ -1768,7 +1781,7 @@ export function parse(tokens, options = {}) {
         try {
             if (peek().type !== 'RPAREN') {
                 while (true) {
-                    pending.push(...collectComments())
+                    collectComments(pending)
                     if (sceneExprDepth > 0 && peek().type === 'LET') {
                         const t = peek()
                         throw parserError('P001', `Cannot assign or declare a binder with 'let' inside scene() at line ${t.line} col ${t.col}`, t)
@@ -1802,13 +1815,13 @@ export function parse(tokens, options = {}) {
                         const fromNamespace = (nameToken.lexeme === 'from' && args.length === 0 && !keyword)
                             ? parseFromNamespaceKeyword()
                             : null
-                        args.push(fromNamespace || parseArg())
+                        appendOwnArrayItem(args, fromNamespace || parseArg())
                         keepComments(args[args.length - 1], 'commentsBefore', pending)
                     }
                     pending = collectComments()
                     if (peek().type !== 'COMMA') break
                     advance()
-                    pending.push(...collectComments())
+                    collectComments(pending)
                     if (peek().type === 'RPAREN') break
                 }
             }
@@ -1828,7 +1841,7 @@ export function parse(tokens, options = {}) {
         if (duplicateBinderKey) {
             Object.defineProperty(call, '_duplicateBinderKey', { value: duplicateBinderKey, enumerable: false, configurable: true, writable: true })
         }
-        if (keyword) call.kwargs = kwargs
+        if (keyword) defineOwnProp(call, 'kwargs', kwargs)
         if (nameToken.lexeme === 'from') {
             return transformFromInvocation(call, nameToken)
         }
@@ -2061,14 +2074,14 @@ export function parse(tokens, options = {}) {
                 // Comments stay with the element that follows them (keepComments).
                 let pending = collectComments()
                 if (peek().type !== 'RBRACKET') {
-                    elements.push(parseArg())
+                    appendOwnArrayItem(elements, parseArg())
                     keepComments(elements[elements.length - 1], 'commentsBefore', pending)
                     pending = collectComments()
                     while (peek().type === 'COMMA') {
                         advance()
-                        pending.push(...collectComments())
+                        collectComments(pending)
                         if (peek().type === 'RBRACKET') break
-                        elements.push(parseArg())
+                        appendOwnArrayItem(elements, parseArg())
                         keepComments(elements[elements.length - 1], 'commentsBefore', pending)
                         pending = collectComments()
                     }
@@ -2112,7 +2125,8 @@ export function parse(tokens, options = {}) {
                 if (RANDOM_FUNCTIONS.has(token.lexeme) && afterComments(current + 1)?.type === 'LPAREN') {
                     const call = parseCall()
                     const node = {type: 'Random', fn: call.name, args: call.args, loc: call.loc}
-                    if (call.kwargs) node.kwargs = call.kwargs
+                    const kwargs = callKeywords(call)
+                    if (kwargs) defineOwnProp(node, 'kwargs', kwargs)
                     keepComments(node, 'commentsAtEnd', call.commentsAtEnd ?? [])
                     return node
                 }
@@ -2138,7 +2152,7 @@ export function parse(tokens, options = {}) {
                     }
                     advance() // consume '.'
                     advance() // consume segment token stored in next
-                    path.push(next.lexeme)
+                    appendOwnArrayItem(path, next.lexeme)
                 }
                 const ident = path.length > 1 ? {type: 'Member', path} : {type: 'Ident', name: path[0]}
                 if (sceneExprDepth && ident.name === 'time') ident.loc = locOf(token)
@@ -2193,20 +2207,20 @@ export function parse(tokens, options = {}) {
                 let pending = collectComments()
                 if (peek().type !== 'RBRACE') {
                     const key = expect('IDENT', 'Expected property name').lexeme
-                    pending.push(...collectComments())
+                    collectComments(pending)
                     expect('COLON', "Expect ':'")
-                    pending.push(...collectComments())
+                    collectComments(pending)
                     const firstVal = defineOwnProp(properties, key, parseArg())
                     keepComments(firstVal, 'commentsBefore', pending)
                     pending = collectComments()
                     while (peek().type === 'COMMA') {
                         advance()
-                        pending.push(...collectComments())
+                        collectComments(pending)
                         if (peek().type === 'RBRACE') break
                         const nextKey = expect('IDENT', 'Expected property name').lexeme
-                        pending.push(...collectComments())
+                        collectComments(pending)
                         expect('COLON', "Expect ':'")
-                        pending.push(...collectComments())
+                        collectComments(pending)
                         const nextVal = defineOwnProp(properties, nextKey, parseArg())
                         keepComments(nextVal, 'commentsBefore', pending)
                         pending = collectComments()
