@@ -13,8 +13,8 @@ export const SCENE_COLOR_TEXTURE = 'scene_color'
 
 const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba|mesh)[0-7]$/
 const OUTPUT_SURFACE_REF_PATTERN = /^o[0-7]$/
-const TEXTURE_ARG_KINDS = new Set(['temp', 'output', 'source', 'feedback', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh', 'pipeline'])
-const READ_SURFACE_KINDS = new Set(['output', 'source', 'xyz', 'vel', 'rgba', 'mesh'])
+const TEXTURE_ARG_KINDS = new Set().add('temp').add('output').add('source').add('feedback').add('vol').add('geo').add('xyz').add('vel').add('rgba').add('mesh').add('pipeline')
+const READ_SURFACE_KINDS = new Set().add('output').add('source').add('xyz').add('vel').add('rgba').add('mesh')
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
 const STAGE_KEYS = ['glsl', 'vertex', 'fragment', 'wgsl', 'source']
 const AXIS_KEYS = ['width', 'height', 'depth']
@@ -263,7 +263,7 @@ function collectGlobalTextureUsers(chain) {
     return users
 }
 
-const LEGACY_PARTICLE_SHARED_GLOBALS = new Set(['global_xyz', 'global_vel', 'global_rgba'])
+const LEGACY_PARTICLE_SHARED_GLOBALS = new Set().add('global_xyz').add('global_vel').add('global_rgba')
 const LEGACY_MESH_GLOBAL_RE = /^global_mesh\d+_(positions|normals)$/
 
 /**
@@ -397,7 +397,7 @@ function findCooperatingGroupResource(effectDef, texName) {
     return null
 }
 
-const GROUP_OWNER_ROLES = new Set(['owner', 'writer', 'host-filled'])
+const GROUP_OWNER_ROLES = new Set().add('owner').add('writer').add('host-filled')
 const LEGACY_PARTICLE_TEX_RE = /^global_(xyz|vel|rgba|points_trail|life_data|[a-z]+_base_color)$/
 
 /**

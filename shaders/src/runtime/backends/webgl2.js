@@ -599,7 +599,7 @@ export class WebGL2Backend extends Backend {
         this.presentProgram = createdPresentProgram
         this.defaultTexture = createdDefaultTexture
         if (this._programCache.size > 0) {
-            for (const program of ownItems(Array.from(this._programCache.keys()))) {
+            for (const program of ownItems(Array.from(ownItems(this._programCache.keys())))) {
                 this.releaseProgram(program)
             }
             this._programCache.clear()
@@ -4075,7 +4075,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
         if (!skipTextures) {
             // Delete textures and associated framebuffers
-            for (const id of ownItems(Array.from(this.textures.keys()))) {
+            for (const id of ownItems(Array.from(ownItems(this.textures.keys())))) {
                 this.destroyTexture(id)
             }
 
@@ -4088,7 +4088,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
         this.programs.clear()
         for (const program of this._builtPrograms) this.releaseProgram(program)
-        for (const program of ownItems(Array.from(this._programCache.keys()))) {
+        for (const program of ownItems(Array.from(ownItems(this._programCache.keys())))) {
             this.releaseProgram(program)
         }
         this._programCache.clear()

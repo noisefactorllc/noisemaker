@@ -541,7 +541,7 @@ function parseFloatSafely(value) {
 }
 
 function parseVectorComponents(value, length) {
-    return Array.from({ length }, (_, i) => Object.hasOwn(value, i) ? parseFloatSafely(value[i]) : 0)
+    return Array.from({ __proto__: null, length }, (_, i) => Object.hasOwn(value, i) ? parseFloatSafely(value[i]) : 0)
 }
 
 /**
@@ -1908,7 +1908,8 @@ export class CanvasRenderer {
     /** @private Serialize a WebGPU simulation render behind any in-flight frame. */
     _enqueueSimRender(fn) {
         const prev = this._simRenderQueue
-        const prevLoopGpu = this._loopGpuInFlight?.length > 0 ? Array.from(ownItems(this._loopGpuInFlight)) : null
+        const inFlight = this._loopGpuInFlight
+        const prevLoopGpu = inFlight?.length > 0 ? Array.from(ownItems(inFlight)) : null
         const backend = this._pipeline?.backend
         const next = (async () => {
             if (prev) {
@@ -5133,7 +5134,7 @@ export class CanvasRenderer {
                     }
                 }
             }
-            await Promise.all(ownItems(Array.from({ length: Math.min(32, queue.length) }, loadWorker)))
+            await Promise.all(ownItems(Array.from({ __proto__: null, length: Math.min(32, queue.length) }, loadWorker)))
 
             // Match request order, including duplicates, regardless of completion order.
             const failed = mapOwn(filterOwn(needsLoading, id => errors.has(id)),
