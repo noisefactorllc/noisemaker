@@ -81,6 +81,13 @@ function safeArrayLength(value) {
   return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
 }
 
+function appendOwnArrayItem(list, item) {
+  Object.defineProperty(list, list.length, {
+    __proto__: null,
+    value: item, writable: true, enumerable: true, configurable: true
+  })
+}
+
 function snapshotMeshNodes(nodes) {
   const length = safeArrayLength(nodes)
   const meshes = []
@@ -88,7 +95,7 @@ function snapshotMeshNodes(nodes) {
     if (!Object.hasOwn(nodes, i)) continue
     const node = nodes[i]
     if (isPlainRecord(node)) {
-      Object.defineProperty(meshes, meshes.length, { value: node, writable: true, enumerable: true, configurable: true })
+      appendOwnArrayItem(meshes, node)
     }
   }
   return meshes
@@ -306,7 +313,10 @@ export class WorldLight {
 
   _columnOf(surface) {
     const known = this._surfaces.indexOf(surface)
-    return known >= 0 ? known : this._surfaces.push(surface) - 1
+    if (known >= 0) return known
+    const column = this._surfaces.length
+    appendOwnArrayItem(this._surfaces, surface)
+    return column
   }
 
   /** A refused build must not invalidate the guide that the current scene uses. */
@@ -317,7 +327,7 @@ export class WorldLight {
     }
     if (!layout) this._layouts.set(batch, { cube, meanProgram, shadowed })
     if (!layout && (this._cube !== cube || this._meanProgram !== meanProgram || this._shadowed !== shadowed)) {
-      batch.accept.push(() => {
+      appendOwnArrayItem(batch.accept, () => {
         this._cube = cube
         this._meanProgram = meanProgram
         if (this._shadowed !== shadowed) {
@@ -333,7 +343,7 @@ export class WorldLight {
     const names = this._names
     const lighting = this._lighting.plan(batch, lightCount, shadowed,
       () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed), [{ formats: ['rgba16f'] }])
-    if (lighting) batch.accept.push(() => { this._holds = false })
+    if (lighting) appendOwnArrayItem(batch.accept, () => { this._holds = false })
     const programs = [
       [names.trace, Number(shadowed), () => worldTraceShader(lang, shadowed), gBufferFormats(shadowed)],
       [names[picture], 0, () => worldJoinShader(lang, view, picture), join],
@@ -343,8 +353,8 @@ export class WorldLight {
     for (const [id, version, source, formats = ['rgba32f']] of programs) {
       if (batch.specs.has(id) || this._programs.has(id, version)) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
-      if (id === names.trace) batch.accept.push(() => { this._holds = false })
-      if (id === names[picture]) batch.accept.push(() => { this._joined = false })
+      if (id === names.trace) appendOwnArrayItem(batch.accept, () => { this._holds = false })
+      if (id === names[picture]) appendOwnArrayItem(batch.accept, () => { this._joined = false })
     }
   }
 

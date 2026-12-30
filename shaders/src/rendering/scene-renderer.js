@@ -128,6 +128,7 @@ function numericViewLength(value) {
 
 function setOwnProperty(target, key, value) {
   Object.defineProperty(target, key, {
+    __proto__: null,
     value,
     writable: true,
     enumerable: true,
@@ -1129,7 +1130,7 @@ export class SceneRenderer {
         })
         for (const [id, spec] of specs) {
           await this.backend.compileProgram(id, spec)
-          compiledPrograms.push(id)
+          appendOwnArrayItem(compiledPrograms, id)
           this._basePrograms.add(id)
         }
       }
@@ -2145,11 +2146,11 @@ export class SceneRenderer {
           spec.targets = needed
         } else {
           extendEntry = [id, program, needed]
-          batch.extend.push(extendEntry)
+          appendOwnArrayItem(batch.extend, extendEntry)
         }
         entry = { shadowed, spec, program, ready, modes: planned, extendEntry }
         plans.set(id, entry)
-        batch.accept.push(() => {
+        appendOwnArrayItem(batch.accept, () => {
           const target = this.backend.programs.get(id)
           if (target && (spec || target === program)) {
             this._winding.set(target, new Set([...(this._winding.get(target) || ready || []), ...entry.modes]))
@@ -2368,7 +2369,7 @@ export class SceneRenderer {
   }
 
   _installGi(batch, gi) {
-    if (gi !== this._gi) batch.accept.push(() => {
+    if (gi !== this._gi) appendOwnArrayItem(batch.accept, () => {
       this._releaseGi()
       this._gi = gi
       this._giLighting = this._createGiLighting()
@@ -2393,7 +2394,7 @@ export class SceneRenderer {
       const split = partitionMeshes(rawNodes, isPlainObject(rawMaterials) ? rawMaterials : {})
       const opaqueNodes = split ? split.opaque : rawNodes
       const copies = hasAnyInstances(opaqueNodes)
-      plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed, needs })
+      appendOwnArrayItem(plans, { tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed, needs })
     }
     if (distinctLightCounts.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the direct lighting shader cache limit')
@@ -2419,7 +2420,7 @@ export class SceneRenderer {
         mergeBatchSpec(batch.specs, id, spec)
         if (!addedBase.has(id)) {
           addedBase.add(id)
-          batch.accept.push(() => this._basePrograms.add(id))
+          appendOwnArrayItem(batch.accept, () => this._basePrograms.add(id))
         }
       }
       if (plan.shadowed) {
@@ -2430,7 +2431,7 @@ export class SceneRenderer {
         mergeBatchSpec(batch.specs, this._instancedMeshProgram, this._instancedMeshSpec())
         if (!plannedInstances) {
           plannedInstances = true
-          batch.accept.push(() => { this._instancedMeshProgramCompiled = true })
+          appendOwnArrayItem(batch.accept, () => { this._instancedMeshProgramCompiled = true })
         }
       }
       if (this.backend.prepareGeometryTargets) {
@@ -2469,18 +2470,18 @@ export class SceneRenderer {
 
     if (plannedLighting.size > 0) {
       if (cachedLightCounts.size > 0) {
-        batch.accept.push(() => {
+        appendOwnArrayItem(batch.accept, () => {
           for (const count of cachedLightCounts) this._touchLightingProgram(count)
         })
       }
       for (const [count, { id }] of plannedLighting) {
-        batch.accept.push(() => { this._registerLightingProgram(count, id) })
+        appendOwnArrayItem(batch.accept, () => { this._registerLightingProgram(count, id) })
       }
     }
 
     this._applyWinding(batch, meshWinding, copyWinding, null)
     if (shadows) {
-      if (shadows !== this._shadows) batch.accept.push(() => { this._shadows = shadows })
+      if (shadows !== this._shadows) appendOwnArrayItem(batch.accept, () => { this._shadows = shadows })
       this._applyWinding(batch, shadowMeshWinding, shadowCopyWinding, shadows)
     }
     if (layout) {
@@ -2513,13 +2514,13 @@ export class SceneRenderer {
       tree, bindings, extended, nodes, split, volumeNodes, shadowed
     )
     const batch = { specs, accept: [], extend: [] }
-    for (const id of specs.keys()) batch.accept.push(() => this._basePrograms.add(id))
+    for (const id of specs.keys()) appendOwnArrayItem(batch.accept, () => this._basePrograms.add(id))
     if (!shadowed && direct) this._planLighting(batch, count)
     if (!shadowed && copies) this._planInstances(batch)
     if (shadowed) {
       const shadows = this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
       shadows.plan(this.gbufferConfig, { lightCount: direct ? count : 0, meshes, copies, volumes, nodes }, batch)
-      if (shadows !== this._shadows) batch.accept.push(() => { this._shadows = shadows })
+      if (shadows !== this._shadows) appendOwnArrayItem(batch.accept, () => { this._shadows = shadows })
       this._planWinding(batch, nodes, bindings, reflections, shadows)
     } else {
       this._planWinding(batch, nodes, bindings, reflections, null)
@@ -2542,7 +2543,7 @@ export class SceneRenderer {
     let staged
     if (extend.length) {
       const installs = await Promise.all(extend.map(args => this.backend.prepareGeometryTargets(...args)))
-      accept.push(...installs)
+      for (const install of installs) appendOwnArrayItem(accept, install)
     }
     if (specs.size) {
       if (this.pipeline?.preparePrograms) {
@@ -2561,7 +2562,7 @@ export class SceneRenderer {
         try {
           for (const [id, spec] of specs) {
             await this.backend.compileProgram(id, spec)
-            built.push(id)
+            appendOwnArrayItem(built, id)
             if (epoch !== this._lifecycleEpoch) break
           }
         } catch (error) {
@@ -3310,7 +3311,7 @@ export class SceneRenderer {
     const id = `scene_lighting@${++generations}`
     const fragment = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
     batch.specs.set(id, { fragment, perBindingUniforms: true })
-    batch.accept.push(() => { this._registerLightingProgram(count, id) })
+    appendOwnArrayItem(batch.accept, () => { this._registerLightingProgram(count, id) })
   }
 
   _instancedMeshSpec() {
@@ -3331,7 +3332,7 @@ export class SceneRenderer {
   _planInstances(batch) {
     if (this._instancedMeshProgramCompiled) return
     batch.specs.set(this._instancedMeshProgram, this._instancedMeshSpec())
-    batch.accept.push(() => { this._instancedMeshProgramCompiled = true })
+    appendOwnArrayItem(batch.accept, () => { this._instancedMeshProgramCompiled = true })
   }
 
   /**

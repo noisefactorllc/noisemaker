@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { ShadowRenderer, castsShadow } from '../src/rendering/shadow-renderer.js'
 import { WorldLight } from '../src/rendering/world-light.js'
 import { mat4 } from '../src/scene/math.js'
@@ -293,4 +294,89 @@ test('shadow-renderer.js guards castsShadow own properties, plan() sparse/growin
   assert.deepEqual(releasedIds, ['p1', 'p2'])
   assert.equal(progPropReads, 1)
   assert.equal(progGetReads, 1)
+})
+
+function withInheritedArraySetter(fn) {
+  const length = Array.prototype.length
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+  try {
+    Object.defineProperty(Array.prototype, '0', {
+      configurable: true,
+      set() { throw new Error('inherited slot') },
+    })
+    return fn()
+  } finally {
+    if (original) Object.defineProperty(Array.prototype, '0', original)
+    else delete Array.prototype[0]
+    Array.prototype.length = length
+  }
+}
+
+test('world light assigns stable own surface columns under inherited array setters', () => {
+  const world = makeMinimalWorldLight()
+  const a = {}
+  const b = {}
+  const columns = withInheritedArraySetter(() => [world._columnOf(a), world._columnOf(b), world._columnOf(a)])
+  assert.deepEqual(columns, [0, 1, 0])
+  assert.equal(world._surfaces[0], a)
+  assert.equal(world._surfaces[1], b)
+})
+
+test('world light defers layout and history changes until the batch is accepted', () => {
+  const world = makeMinimalWorldLight()
+  const batch = { specs: new Map(), accept: [] }
+  world._holds = world._joined = true
+  const config = { getDeferredLightingShader: () => 'lighting' }
+  withInheritedArraySetter(() => world.plan(config, 1, true, false, 'mean', batch))
+  assert.equal(world._cube, false)
+  assert.equal(world._holds, true)
+  assert.equal(world._joined, true)
+  for (const install of batch.accept) install()
+  assert.equal(world._cube, true)
+  assert.equal(world._holds, false)
+  assert.equal(world._joined, false)
+})
+
+test('shadow lighting accepts own callbacks on arrays and generic array receivers', () => {
+  for (const accept of [[], Object.assign(Object.create(Array.prototype), { length: 0 })]) {
+    const renderer = new ShadowRenderer({}, 'glsl')
+    const batch = { specs: new Map(), accept }
+    const config = { getDeferredLightingShader: () => 'lighting' }
+    withInheritedArraySetter(() => renderer.plan(config, { lightCount: 1, nodes: [] }, batch))
+    assert.equal(accept.length, 1)
+    assert.equal(Object.hasOwn(accept, 0), true)
+    accept[0]()
+    assert.ok(batch.specs.has(renderer._lightingPrograms.get(1).id))
+  }
+})
+
+test('scene-renderer: sequence entries and pending lighting installs use own array slots', () => {
+  const renderer = new SceneRenderer({})
+  renderer.gbufferConfig = { getDeferredLightingShader: () => 'lighting' }
+  renderer._basePrograms = new Set()
+  const tree = { getMeshNodes: () => [], getVolumeNodes: () => [], lights: [], settings: { ssao: 0, reflections: 0 } }
+  const batch = withInheritedArraySetter(() => renderer._planSequence([{ tree, bindings: null }], false, false))
+  assert.equal(renderer._lightingPrograms.size, 0)
+  renderer._accept(batch.accept)
+  assert.ok(batch.specs.has(renderer._lightingPrograms.get(1).id))
+})
+
+test('scene-renderer: staging direct lighting defers installation until acceptance', () => {
+  const renderer = new SceneRenderer({})
+  renderer.gbufferConfig = { getDeferredLightingShader: () => 'lighting' }
+  const batch = { specs: new Map(), accept: [] }
+  withInheritedArraySetter(() => renderer._planLighting(batch, 2))
+  assert.equal(renderer._lightingPrograms.size, 0)
+  renderer._accept(batch.accept)
+  assert.ok(batch.specs.has(renderer._lightingPrograms.get(2).id))
+})
+
+test('shadow lighting still queues its callback on a custom install sink', () => {
+  const renderer = new ShadowRenderer({}, 'glsl')
+  const accept = { push(fn) { this.install = fn } }
+  const batch = { specs: new Map(), accept }
+  renderer.plan({ getDeferredLightingShader: () => 'lighting' }, { lightCount: 1, nodes: [] }, batch)
+  assert.equal(renderer._lightingPrograms.size, 0)
+  accept.install()
+  assert.ok(batch.specs.has(renderer._lightingPrograms.get(1).id))
 })

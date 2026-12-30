@@ -92,17 +92,22 @@ function setOwnProperty(target, key, value) {
 }
 
 function appendAccept(list, fn) {
-  if (Array.isArray(list)) {
-    const length = list.length
+  const array = Array.isArray(list)
+  if (!array && (list === null || typeof list !== 'object')) return
+  const push = array ? undefined : list.push
+  if (array || push === Array.prototype.push) {
+    const length = list.length ?? 0
     if (!Number.isSafeInteger(length) || length < 0 || length >= MAX_ARRAY_LENGTH) return
     Object.defineProperty(list, length, {
+      __proto__: null,
       value: fn,
       writable: true,
       enumerable: true,
       configurable: true
     })
-  } else if (list !== null && typeof list === 'object' && typeof list.push === 'function') {
-    list.push(fn)
+    if (!array) setOwnProperty(list, 'length', length + 1)
+  } else if (typeof push === 'function') {
+    Reflect.apply(push, list, [fn])
   }
 }
 
