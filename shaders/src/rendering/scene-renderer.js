@@ -38,7 +38,15 @@ import {
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+const SET_DELETE = Set.prototype.delete
+const SET_FOR_EACH = Set.prototype.forEach
 const SET_HAS = Set.prototype.has
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+const WEAK_SET_ADD = WeakSet.prototype.add
+const WEAK_SET_HAS = WeakSet.prototype.has
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
@@ -743,13 +751,13 @@ function specsEqual(a, b, seen = null) {
   const aArr = Array.isArray(a)
   if (aArr !== Array.isArray(b)) return false
   if (!seen) seen = new WeakMap()
-  let seenForA = seen.get(a)
-  if (seenForA?.has(b)) return true
+  let seenForA = WEAK_MAP_GET.call(seen, a)
+  if (seenForA && SET_HAS.call(seenForA, b)) return true
   if (!seenForA) {
     seenForA = new Set()
-    seen.set(a, seenForA)
+    WEAK_MAP_SET.call(seen, a, seenForA)
   }
-  seenForA.add(b)
+  SET_ADD.call(seenForA, b)
   if (aArr) {
     const lenA = a.length
     const lenB = b.length
@@ -1166,7 +1174,7 @@ export class SceneRenderer {
         for (const { 0: id, 1: spec } of specs) {
           await this.backend.compileProgram(id, spec)
           appendOwnArrayItem(compiledPrograms, id)
-          this._basePrograms.add(id)
+          SET_ADD.call(this._basePrograms, id)
         }
       }
 
@@ -1349,7 +1357,7 @@ export class SceneRenderer {
     const shadowed = hasAnyShadowCaster(lights)
     const giNode = sceneTree.gi ?? null
     const giActive = giNode !== null && giNode.intensity > 0
-    if (this._giSequenceTrees && !this._giSequenceTrees.has(sceneTree)) this._giSequenceTrees = null
+    if (this._giSequenceTrees && !WEAK_SET_HAS.call(this._giSequenceTrees, sceneTree)) this._giSequenceTrees = null
     if (this._gi && !this._giSequenceTrees &&
         (this._gi.mode !== giNode?.mode || (!giActive && !this._gi.fits(shadowed)))) this._releaseGi()
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
@@ -1411,7 +1419,7 @@ export class SceneRenderer {
       })
       gi.allocate()
     }
-    if (this._shadowSequenceTrees && !this._shadowSequenceTrees.has(sceneTree)) this._setShadowSequence(null)
+    if (this._shadowSequenceTrees && !WEAK_SET_HAS.call(this._shadowSequenceTrees, sceneTree)) this._setShadowSequence(null)
     if (!shadowed) this._releaseShadows(this._shadowSequenceTrees !== null)
     this._holdShares(shadowed)
     const shadows = shadowed ? this._shadows : null
@@ -1589,12 +1597,12 @@ export class SceneRenderer {
       const keepFilteredEnv = !environment &&
         treeToken !== this._filteredEnvOwnerToken &&
         (inSequence
-          ? this._filteredEnvSequenceTokens.has(treeToken)
+          ? SET_HAS.call(this._filteredEnvSequenceTokens, treeToken)
           : treeToken !== this._filteredEnvLastNoEnvToken)
       if (keepFilteredEnv) {
         if (!inSequence) this._filteredEnvLastNoEnvToken = treeToken
       } else {
-        if (inSequence && !this._filteredEnvSequenceTokens.has(treeToken)) {
+        if (inSequence && !SET_HAS.call(this._filteredEnvSequenceTokens, treeToken)) {
           this._filteredEnvSequenceTokens = null
         }
         this._releaseFilteredEnvironment()
@@ -2231,7 +2239,7 @@ export class SceneRenderer {
   _baseSpecs(config, { meshes, volumes, environment, ssao, reflections }) {
     const lang = this._shaderLang
     const specs = new Map()
-    const need = id => !this._basePrograms.has(id)
+    const need = id => !SET_HAS.call(this._basePrograms, id)
     if (meshes && need('scene_mesh_gbuf')) {
       const vertex = config.getMeshVertexShader(lang)
       const fragment = config.getMeshFragmentShader(lang)
@@ -2309,9 +2317,13 @@ export class SceneRenderer {
     }
     const epoch = this._lifecycleEpoch
     const batch = this._planSequence(validated, extended, cube)
-    const sequenceTokens = someItem(validated, entry => Boolean(entry.tree.environment))
-      ? new Set(ownItems(mapItems(validated, entry => this._probeTokenFor(entry.tree))))
-      : null
+    let sequenceTokens = null
+    if (someItem(validated, entry => Boolean(entry.tree.environment))) {
+      sequenceTokens = new Set()
+      for (const entry of ownItems(validated)) {
+        SET_ADD.call(sequenceTokens, this._probeTokenFor(entry.tree))
+      }
+    }
     batch.onInstall = () => {
       this._giSequenceTrees = batch.giTrees
       this._setShadowSequence(batch.shadowTrees, batch.mixedShadows)
@@ -2349,7 +2361,7 @@ export class SceneRenderer {
         if (!deform) continue
         const instanced = HAS_INSTANCES(node)
         const id = deformProgram(instanced ? INSTANCED_MESH_PROGRAM : 'scene_mesh_gbuf', deform)
-        if (this._basePrograms.has(id) || specs.has(id)) continue
+        if (SET_HAS.call(this._basePrograms, id) || specs.has(id)) continue
         const lang = this._shaderLang
         specs.set(id, {
           ...deformVertexStage(lang, deform, instanced),
@@ -2377,7 +2389,7 @@ export class SceneRenderer {
         const blendMode = ownProp(blend, 'mode')
         const deform = ownProp(node, 'deform')
         const id = deformProgram(forwardId(instanced, hasSurface, hasFog, blendMode), deform)
-        if (this._basePrograms.has(id) || specs.has(id)) continue
+        if (SET_HAS.call(this._basePrograms, id) || specs.has(id)) continue
         const shader = buildForwardMeshShaders({ instanced, hasSurface, hasFog, blendMode })
         specs.set(id, {
           ...shader[this._shaderLang],
@@ -2432,14 +2444,14 @@ export class SceneRenderer {
       const needs = this._lightingNeeds(tree, bindings)
       layout = includeGiLayout(layout, tree.gi, shadowed, needs.useGi)
       const lightCount = Math.max(safeArrayLength(lights), 1)
-      if (needs.direct && !shadowed) distinctLightCounts.add(lightCount)
+      if (needs.direct && !shadowed) SET_ADD.call(distinctLightCounts, lightCount)
       const rawMaterials = readObjectProperty(tree, 'materials')
       const split = partitionMeshes(rawNodes, isPlainObject(rawMaterials) ? rawMaterials : {})
       const opaqueNodes = split ? split.opaque : rawNodes
       const copies = hasAnyInstances(opaqueNodes)
       appendOwnArrayItem(plans, { tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed, needs })
     }
-    if (distinctLightCounts.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
+    if (SET_SIZE.call(distinctLightCounts) > MAX_DIRECT_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the direct lighting shader cache limit')
     }
 
@@ -2461,9 +2473,9 @@ export class SceneRenderer {
       )
       for (const { 0: id, 1: spec } of specs) {
         mergeBatchSpec(batch.specs, id, spec)
-        if (!addedBase.has(id)) {
-          addedBase.add(id)
-          appendOwnArrayItem(batch.accept, () => this._basePrograms.add(id))
+        if (!SET_HAS.call(addedBase, id)) {
+          SET_ADD.call(addedBase, id)
+          appendOwnArrayItem(batch.accept, () => SET_ADD.call(this._basePrograms, id))
         }
       }
       if (plan.shadowed) {
@@ -2493,7 +2505,7 @@ export class SceneRenderer {
       if (!plan.needs.direct) continue
       const count = plan.lightCount
       if (this._hasLightingProgram(count)) {
-        cachedLightCounts.add(count)
+        SET_ADD.call(cachedLightCounts, count)
         continue
       }
       const spec = {
@@ -2512,9 +2524,9 @@ export class SceneRenderer {
     }
 
     if (plannedLighting.size > 0) {
-      if (cachedLightCounts.size > 0) {
+      if (SET_SIZE.call(cachedLightCounts) > 0) {
         appendOwnArrayItem(batch.accept, () => {
-          for (const count of cachedLightCounts) this._touchLightingProgram(count)
+          SET_FOR_EACH.call(cachedLightCounts, count => this._touchLightingProgram(count))
         })
       }
       for (const { 0: count, 1: { id } } of plannedLighting) {
@@ -2535,7 +2547,11 @@ export class SceneRenderer {
       }
       this._installGi(batch, gi)
     }
-    const trees = shadows || layout ? new WeakSet(ownItems(mapItems(entries, entry => entry.tree))) : null
+    let trees = null
+    if (shadows || layout) {
+      trees = new WeakSet()
+      for (const entry of ownItems(entries)) WEAK_SET_ADD.call(trees, entry.tree)
+    }
     batch.shadowTrees = shadows ? trees : null
     batch.mixedShadows = Boolean(shadows) && someItem(plans, plan => !plan.shadowed)
     batch.giTrees = layout ? trees : null
@@ -2557,7 +2573,7 @@ export class SceneRenderer {
       tree, bindings, extended, nodes, split, volumeNodes, shadowed
     )
     const batch = { specs, accept: [], extend: [] }
-    for (const id of specs.keys()) appendOwnArrayItem(batch.accept, () => this._basePrograms.add(id))
+    for (const id of specs.keys()) appendOwnArrayItem(batch.accept, () => SET_ADD.call(this._basePrograms, id))
     if (!shadowed && direct) this._planLighting(batch, count)
     if (!shadowed && copies) this._planInstances(batch)
     if (shadowed) {
@@ -2700,8 +2716,8 @@ export class SceneRenderer {
 
   _clearAlternateDepths() {
     if (!this._alternateDepths) return
-    for (const id of this._alternateDepths) this.backend.destroyTexture(id)
-    this._alternateDepths.clear()
+    SET_FOR_EACH.call(this._alternateDepths, id => this.backend.destroyTexture(id))
+    SET_CLEAR.call(this._alternateDepths)
   }
 
   _setShadowSequence(trees, mixed = false) {
@@ -2734,9 +2750,9 @@ export class SceneRenderer {
       if (saved && previous !== null) {
         const old = `${depth.id}_${depthFormat(previous)}`
         const next = `${depth.id}_${depthFormat(shadowed)}`
-        if (this.backend.moveTexture(depth.id, old)) saved.add(old)
-        if (saved.has(next) && this.backend.moveTexture(next, depth.id)) {
-          saved.delete(next)
+        if (this.backend.moveTexture(depth.id, old)) SET_ADD.call(saved, old)
+        if (SET_HAS.call(saved, next) && this.backend.moveTexture(next, depth.id)) {
+          SET_DELETE.call(saved, next)
           return
         }
       } else {
@@ -2762,10 +2778,10 @@ export class SceneRenderer {
   }
 
   _probeTokenFor(sceneTree) {
-    let token = this._probeSourceTokens.get(sceneTree)
+    let token = WEAK_MAP_GET.call(this._probeSourceTokens, sceneTree)
     if (!token) {
       token = Symbol('probeSource')
-      this._probeSourceTokens.set(sceneTree, token)
+      WEAK_MAP_SET.call(this._probeSourceTokens, sceneTree, token)
     }
     return token
   }
@@ -3483,9 +3499,11 @@ export class SceneRenderer {
     destroySafe(REFLECTION_PROBE_FALLBACK)
     destroySafe(FILTERED_ENV_TEXTURE)
     const programs = [...ownItems(SCENE_PROGRAM_IDS)]
-    this._basePrograms?.forEach(id => {
-      if (id.startsWith('scene_forward_') || id.includes('_deform_')) appendOwnArrayItem(programs, id)
-    })
+    if (this._basePrograms) {
+      SET_FOR_EACH.call(this._basePrograms, id => {
+        if (id.startsWith('scene_forward_') || id.includes('_deform_')) appendOwnArrayItem(programs, id)
+      })
+    }
     for (const id of ownItems(programs)) {
       try {
         this._releaseProgram(id)
