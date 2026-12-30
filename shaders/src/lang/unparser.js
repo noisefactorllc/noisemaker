@@ -2220,7 +2220,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
     const element = (el, lineIndent) => {
         const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), el)
         if (ownProp(edit, 'surfaceNode')) el = edit.surfaceNode
-        if (el.type === 'Use' || el.type === 'Read' || el.type === 'Read3D') {
+        if (el.type === 'Use') {
             const snapped = new WeakMap()
             if (hasSceneComments(el, new Set(), snapped)) {
                 return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'), new Set(), snapped)
@@ -2248,34 +2248,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 }
                 return `${name}(${target}${is3d ? `, ${geo}` : ''}${id ? `, ${id}` : ''})`
             }
-            case 'Read': {
-                const surface = el.surface?.name ?? expr(el.surface)
-                const id = idPart(el)
-                const isSkipped = el._skip === true
-                if (id || isSkipped) {
-                    const parts = []
-                    if (id) appendOwnArrayItem(parts, id)
-                    appendOwnArrayItem(parts, `surface: ${surface}`)
-                    if (isSkipped) appendOwnArrayItem(parts, '_skip: true')
-                    return `read(${joinOwnStrings(parts, ', ')})`
-                }
-                return `read(${surface})`
-            }
-            case 'Read3D': {
-                const tex3d = el.tex3d?.name ?? expr(el.tex3d)
-                const geo = el.geo ? (el.geo?.name ?? expr(el.geo)) : null
-                const id = idPart(el)
-                const isSkipped = el._skip === true
-                if (id || isSkipped) {
-                    const parts = []
-                    if (id) appendOwnArrayItem(parts, id)
-                    appendOwnArrayItem(parts, `tex3d: ${tex3d}`)
-                    if (geo !== null) appendOwnArrayItem(parts, `geo: ${geo}`)
-                    if (isSkipped) appendOwnArrayItem(parts, '_skip: true')
-                    return `read3d(${joinOwnStrings(parts, ', ')})`
-                }
-                return geo !== null ? `read3d(${tex3d}, ${geo})` : `read3d(${tex3d})`
-            }
+            case 'Read':
+            case 'Read3D':
+                return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
             case 'MaybeTail':
                 return `maybe(${expr(el.probability)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
             case 'Subchain': {
