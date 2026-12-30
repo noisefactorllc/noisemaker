@@ -312,3 +312,70 @@ describe('detached automation properties in direct object returns', () => {
         assert.equal(fields.speed.channel.value, 3)
     })
 })
+
+describe('detached automation leaves in nested return literals', () => {
+    const leaf = compiled => findReturn(compiled).value.properties.outer.properties
+    it('restores a single MIDI leaf from a detached let', () => {
+        const compiled = program('search synth\nlet v = midi(channel: 3)\nreturn {outer: {c: v}}\nrender(o0)')
+        const saved = unparse({ ...compiled, vars: [] })
+        const { c } = leaf(program(saved))
+        assert.equal(c.type, 'Midi')
+        assert.equal(c.channel.value, 3)
+    })
+
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }',
+        'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']) {
+        it('retains automation one literal deep in ' + body, () => {
+            const read = source => {
+                const { c, rate, level } = leaf(program(source.replace('maybe(0)', 'maybe(1)')))
+                assert.deepEqual([c.type, rate.type, level.type], ['Midi', 'Oscillator', 'Audio'])
+                return [c.channel.value, rate.oscType.name, rate.speed.value, level.band.name, level.channel.value]
+            }
+            const statement = 'return /* root */ {outer: {/* leaf */ c: v, rate: r, level: a /* end */}}'
+            const result = program('search synth\nlet v = midi(channel: 3)\nlet r = osc(type: tri, speed: 2)\n' +
+                'let a = audio(band: mid, channel: 4)\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+            const copies = body.includes('maybe') ? [result] : [result, structuredClone(result)]
+            for (const compiled of copies) {
+                const live = unparse(compiled)
+                assert.deepEqual(read(live.replace('channel: 3', 'channel: 5')), [5, 'tri', 2, 'mid', 4])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name !== 'v') })
+                assert.deepEqual(read(partial.replace('tri', 'saw').replace('mid,', 'high,')), [3, 'saw', 2, 'high', 4])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved), [3, 'tri', 2, 'mid', 4])
+                if (compiled === result) {
+                    for (const note of ['/* root */', '/* leaf */', '/* end */']) assert.equal(saved.split(note).length, 2)
+                }
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, result.compileDecisions)
+                if (body.includes('maybe(0)')) assert.equal(findReturn(reopened), null)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('retains edited local controls and compares shared leaves independently', () => {
+        const local = program('search synth\nlet v = midi(channel: 3)\nif (true) { let v = midi(channel: 5)\n' +
+            'return {outer: {c: v}} }\nrender(o0)')
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /c: v\b/)
+        assert.equal(leaf(program(saved.replace('channel: 5', 'channel: 7'))).c.channel.value, 7)
+        const shared = channel => {
+            const compiled = program('search synth\nlet v = midi(channel: 3)\nlet a = audio(band: mid)\n' +
+                'part p { if (true) { return {outer: {c: v, level: a}} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = midi(channel: ' + channel + ')\nuse(p, _id: "last")\nrender(o0)')
+            return leaf(program(unparse({ ...compiled, vars: [] })))
+        }
+        assert.equal(shared(3).c.channel.value, 3)
+        const different = shared(6)
+        assert.equal(different.c.type, 'Ident')
+        assert.equal(different.level.band.name, 'mid')
+    })
+
+    it('leaves object aliases, deeper literals, arrays and vectors unchanged', () => {
+        for (const expression of ['obj', '{outer: obj}', '{outer: {inner: {c: v}}}', '{outer: {c: [v]}}', '{outer: {c: vec2(v, 1)}}']) {
+            const compiled = program('search synth\nlet v = midi(channel: 3)\nlet obj = {c: v}\nreturn ' + expression + '\nrender(o0)')
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})

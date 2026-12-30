@@ -2073,7 +2073,7 @@ function isReturnObjectLiteral(node) {
     return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
 }
 
-function resolvedReturnObject(resolved, visibleLets, direct = false, allowColor = direct) {
+function resolvedReturnObject(resolved, visibleLets, direct = false, literal = direct) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
     if (!isRecord(raw)) return null
@@ -2101,7 +2101,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, allowColor 
             properties[key] = visibleLets === null ? { ...vector, _varRef: ownProp(node, '_varRef') } : vector
             continue
         }
-        if (direct && isAutomationNodeType(type)) {
+        if (literal && isAutomationNodeType(type)) {
             properties[key] = node
             continue
         }
@@ -2113,7 +2113,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, allowColor 
             continue
         }
         const rawValue = ownProp(node, 'value')
-        const color = allowColor && type === 'Color' && returnColorComponents(rawValue)
+        const color = literal && type === 'Color' && returnColorComponents(rawValue)
         const value = color || rawValue
         if (!color && !(type === 'Number' && Number.isFinite(value))
             && !(type === 'String' && typeof value === 'string')
@@ -2126,8 +2126,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, allowColor 
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets, options, direct = true, allowColor = direct) {
-    const normalized = resolvedReturnObject(resolved, visibleLets, direct, allowColor)
+function returnObjectExpression(expression, resolved, visibleLets, options, direct = true, literal = direct) {
+    const normalized = resolvedReturnObject(resolved, visibleLets, direct, literal)
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
