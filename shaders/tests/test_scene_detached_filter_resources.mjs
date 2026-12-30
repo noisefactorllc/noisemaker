@@ -43,6 +43,31 @@ for (const [form, args] of [
     const chain = base + filter + '.write(o0)'
     const part = `part layer { ${chain} }`
 
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { ${chain} }`],
+        ['tail', `${base} maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} keeps detached ${form} resources when re-enabled`, () => {
+            const compiled = program(`${bindings}\n${body}\nrender(o0)`)
+            const live = unparse(compiled)
+            for (const drop of ['src', 'v', 'g', 'all']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars })
+                assert.deepEqual(resources(saved), [])
+                assert.equal(unparse(program(saved)), saved)
+                const enabled = saved.replace('maybe(0)', 'maybe(1)')
+                assert.deepEqual(resources(enabled), [['o1', 'vol0', 'geo0']])
+                const edited = enabled.replace('= o1', '= o2').replace('= vol0', '= vol2').replace('= geo0', '= geo2')
+                const held = name => drop === name || drop === 'all'
+                assert.deepEqual(resources(edited), [[
+                    held('src') ? 'o1' : 'o2', held('v') ? 'vol0' : 'vol2', held('g') ? 'geo0' : 'geo2'
+                ]])
+                for (const mark of ['image', 'volume', 'mesh', 'end']) assert.equal(saved.split(`/* ${mark} */`).length, 2)
+            }
+            assert.equal(unparse(compiled), live)
+        })
+    }
+
     for (const kind of ['part', 'maybe']) {
         test(`${kind} filters retain local ${form} resource lets when an outer declaration is removed`, () => {
             const local = `let src = o1
