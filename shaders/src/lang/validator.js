@@ -3498,6 +3498,9 @@ export function validate(ast, options = {}) {
                             temp: idx,
                             scene: true
                         }
+                        if (call.letCallName) {
+                            Object.defineProperty(step, 'sourceCall', { __proto__: null, value: original })
+                        }
                         registerSceneIds(step)
                         if (original.leadingComments) { step.leadingComments = original.leadingComments }
                         appendOwnArrayItem(chain, step)

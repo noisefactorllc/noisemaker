@@ -2245,6 +2245,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
     const element = (el, lineIndent) => {
         const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), el)
         if (ownProp(edit, 'surfaceNode')) el = edit.surfaceNode
+        if (ownProp(edit, 'sceneAst') && !safeSetHas(ownProp(options, 'visibleLets'), el.name)) {
+            el = edit.sceneAst
+        }
         if (el.type === 'Use') {
             const snapped = new WeakMap()
             if (hasSceneComments(el, new Set(), snapped)) {
@@ -2551,6 +2554,15 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
 
     MAP_FOR_EACH.call(entriesByCall, (entries, sourceCall) => {
+        if (entries[0].step.scene) {
+            // The same source alias may be used in several part instances.
+            const sceneAst = ownProp(entries[0].step.args, '_ast')
+            if (sceneAst && (entries.length === 1 || arrayEvery(entries, e =>
+                e.step.scene && argValueKey(ownProp(e.step.args, '_ast')) === argValueKey(sceneAst)))) {
+                MAP_SET.call(editsByCall, sourceCall, { sceneAst })
+            }
+            return
+        }
         // A shared part may use the common resolved flag, never an override
         // from just one of its instances.
         const readerEntries = sourceCall.type === 'Read' || sourceCall.type === 'Read3D' ? entries : undefined

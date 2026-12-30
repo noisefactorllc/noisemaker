@@ -160,3 +160,29 @@ render(o0)`)
     const edited = validated(text.replace('let sz = [2, 2, 2]', 'let sz = [4, 4, 4]'))
     assert.deepEqual(compileScene(edited).nodes[0].meshParams.size, [4, 4, 4])
 })
+
+for (const [scope, open, close] of [
+    ['part', 'part layer {', '}\nuse(layer)'],
+    ['maybe', 'maybe(1) {', '}'],
+    ['branch', 'if (true) {', '}']
+]) {
+    test(`detached scene alias in a ${scope} expands without changing mesh arguments`, () => {
+        const original = validated(`search synth
+let sz = [2, 2, 2]
+let s = scene(mesh("box", size: sz))
+${open}
+s().write(o0)
+${close}
+render(o0)`)
+        const before = unparse(original)
+        const detached = { ...original, vars: original.vars.filter(v => v.name !== 's') }
+        const text = unparse(detached)
+        const reopened = validated(text)
+        assert.equal(unparse(reopened), text)
+        assert.deepEqual(compileScene(reopened), compileScene(original))
+        assert.equal(unparse(original), before)
+        if (scope !== 'branch') assert.match(before, /\bs\(\)/)
+        const edited = validated(text.replace('let sz = [2, 2, 2]', 'let sz = [4, 4, 4]'))
+        assert.deepEqual(compileScene(edited).nodes[0].meshParams.size, [4, 4, 4])
+    })
+}
