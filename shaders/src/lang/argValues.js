@@ -321,12 +321,14 @@ export function isInlineAutomationMath(type, field, call, count, mathArity) {
     const inline = type === 'Oscillator'
         ? field === 'min' || field === 'max' || field === 'speed' || field === 'offset' || field === 'seed'
         : (type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max')
-    return inline && isReturnAutomationMath(type, field, call, count, mathArity)
+    return (inline || (type === 'Midi' && field === 'sensitivity'))
+        && isReturnAutomationMath(type, field, call, count, mathArity)
 }
 
 export function isReturnAutomationMath(type, field, call, count, mathArity) {
     const allowed = (type === 'Oscillator' && (field === 'min' || field === 'max' || field === 'speed' || field === 'offset' || field === 'seed'))
         || ((type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max'))
+        || (type === 'Midi' && field === 'sensitivity')
     return allowed && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
 }
 

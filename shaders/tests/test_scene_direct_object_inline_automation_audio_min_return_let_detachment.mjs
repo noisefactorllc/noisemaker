@@ -334,7 +334,7 @@ describe('math arguments in inline audio and MIDI ranges of direct object return
     it('leaves other controls, nested properties and unsupported math untouched', () => {
         for (const expr of ['audio(band: mid, min: sin(cos(v)))', 'midi(channel: 1, min: cos(x: v))',
             'audio(band: mid, max: pow(v))', 'audio(band: mid, max: foo(v))', 'midi(channel: 1, max: cos(m))',
-            'audio(band: mid, min: sin(z))', 'midi(channel: 1, sensitivity: sin(v))',
+            'audio(band: mid, min: sin(z))', 'midi(channel: 1, sensitivity: sin(z))',
             '{x: audio(band: mid, min: cos(v))}']) {
             const compiled = compile('search synth\nlet v = 1\nlet m = midi(channel: 2)\nlet z = 1 / 0\nreturn {c: ' + expr + '}\nrender(o0)')
             assert.deepEqual(compiled.diagnostics, [])

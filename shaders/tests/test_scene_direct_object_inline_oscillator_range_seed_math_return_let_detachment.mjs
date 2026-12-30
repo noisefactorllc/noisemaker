@@ -351,7 +351,7 @@ describe('detached numeric arguments in math calls on inline oscillator min, max
             ['non-math snoise', 'let v = 0.4\nreturn { c: osc(min: snoise(v)) }', /min: snoise\(v\)/],
             ['audio channel control', 'let v = 2\nreturn { c: audio(band: mid, channel: floor(v)) }', /channel: floor\(v\)/],
             ['midi channel control', 'let v = 2\nreturn { c: midi(channel: floor(v)) }', /channel: floor\(v\)/],
-            ['midi sensitivity control', 'let v = 0.5\nreturn { c: midi(channel: 2, sensitivity: sin(v)) }', /sensitivity: sin\(v\)/],
+            ['non-finite midi sensitivity control', 'let v = 1 / 0\nreturn { c: midi(channel: 2, sensitivity: sin(v)) }', /sensitivity: sin\(v\)/],
             ['nested osc in audio prop', 'let v = 0.4\nreturn { c: audio(band: mid, min: osc(min: sin(v))) }', /min: sin\(v\)/],
             ['nested osc in midi prop', 'let v = 0.4\nreturn { c: midi(channel: 2, max: osc(seed: cos(v))) }', /seed: cos\(v\)/],
             ['non-finite Infinity', 'let v = 1 / 0\nreturn { c: osc(min: sin(v)) }', /min: sin\(v\)/],

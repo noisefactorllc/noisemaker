@@ -370,7 +370,7 @@ describe('detached numeric arguments in math calls on direct audio and MIDI rang
             ['non-math atan2', 'let v = 0.4\nreturn midi(channel: 2, max: atan2(v, 1))', /max: atan2\(v, 1\)/],
             ['audio channel', 'let v = 2\nreturn audio(band: mid, channel: floor(v))', /channel: floor\(v\)/],
             ['midi channel', 'let v = 2\nreturn midi(channel: floor(v))', /channel: floor\(v\)/],
-            ['midi sensitivity', 'let v = 0.5\nreturn midi(channel: 2, sensitivity: sin(v))', /sensitivity: sin\(v\)/],
+            ['nested midi sensitivity', 'let v = 0.5\nreturn {outer: {c: midi(channel: 2, sensitivity: sin(v))}}', /sensitivity: sin\(v\)/],
             ['midi cc', 'let v = 7\nreturn midi(channel: 2, cc: floor(v))', /cc: floor\(v\)/],
             ['midi nrpn', 'let v = 7\nreturn midi(channel: 2, nrpn: floor(v))', /nrpn: floor\(v\)/],
             ['midi members', 'let v = 4\nreturn midi(zone: lower, members: floor(v))', /members: floor\(v\)/],
