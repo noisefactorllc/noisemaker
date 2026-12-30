@@ -1,4 +1,5 @@
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
+import { numericViewLength } from './linalg.js'
 import { isVectorLike, ownOption } from './node.js'
 
 const typedArrayTag = Object.getOwnPropertyDescriptor(
@@ -59,10 +60,10 @@ function sampler(field, options) {
   const floats = dataTag === 'Float32Array'
   if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1 ||
       (channels !== 1 && channels !== 4) || (!bytes && !floats) ||
-      data.buffer?.detached || data.length !== width * height * channels) {
+      numericViewLength(data) !== width * height * channels) {
     throw new TypeError('Invalid field dimensions, channels or data')
   }
-  if (!bytes && !data.every(Number.isFinite)) throw new RangeError('Nonfinite field data')
+  if (!bytes && !Float32Array.prototype.every.call(data, Number.isFinite)) throw new RangeError('Nonfinite field data')
   const address = ownOption(options, 'address', 'clamp')
   const filter = ownOption(options, 'filter', 'bilinear')
   if (!['clamp', 'wrap', 'mirror'].includes(address)) throw new RangeError('Invalid field address mode')

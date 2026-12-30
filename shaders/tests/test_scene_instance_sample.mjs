@@ -134,6 +134,30 @@ test('repeatable mappings preserve inputs and isolate output vectors and sibling
   assert.deepEqual([source, rgba, options], before)
 })
 
+test('field sampling ignores shadowed view metadata and validates every float', () => {
+  const data = new Float32Array(grid.data)
+  for (const name of ['buffer', 'length', 'every']) {
+    Object.defineProperty(data, name, { get() { throw new Error('read own ' + name) } })
+  }
+  assert.equal(sampleField2D({ ...grid, data }, 0.5, 0.5)[0], 3)
+  data[3] = NaN
+  assert.throws(() => sampleField2D({ ...grid, data }, 0, 0, nearest), /Nonfinite field data/)
+})
+
+test('a spoofed length cannot make shrunken or detached byte fields sampleable', () => {
+  const buffer = new ArrayBuffer(4, { maxByteLength: 8 })
+  const data = new Uint8Array(buffer, 0, 4)
+  Object.defineProperty(data, 'length', { value: 4 })
+  buffer.resize(0)
+  const sample = () => sampleField2D({ ...grid, data }, 0.5, 0.5)
+  assert.throws(sample, /Invalid field dimensions/)
+  buffer.resize(4)
+  data.fill(255)
+  assert.equal(sample()[0], 1)
+  structuredClone(buffer, { transfer: [buffer] })
+  assert.throws(sample, /Invalid field dimensions/)
+})
+
 test('reject malformed fields, nonfinite samples and unknown addressing or filter choices', () => {
   for (const bad of [{ width: 0 }, { height: 1.5 }, { channels: 2 }, { width: 3 },
     { data: [1, 2, 3, 4] }, { data: new Float32Array([0, 0, 0, NaN]) }]) {
