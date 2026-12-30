@@ -6,6 +6,13 @@ const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbo
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 
+function defineOwnProperty(target, key, value) {
+    Object.defineProperty(target, key, {
+        __proto__: null,
+        value, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function liveNumericTypedArrayLength(value) {
     const tag = TYPED_ARRAY_TAG.call(value)
     if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
@@ -34,7 +41,7 @@ export function sceneAncestry(nodes, caller) {
         if (!isNodeRecord(node)) {
             throw new TypeError(`${caller} ir.nodes[${index}] must be an object`)
         }
-        explicitParents[index] = Object.hasOwn(node, 'parent') ? node.parent : undefined
+        defineOwnProperty(explicitParents, index, Object.hasOwn(node, 'parent') ? node.parent : undefined)
         const children = Object.hasOwn(node, 'children') ? node.children : null
         if (!Array.isArray(children)) continue
         const childCount = children.length
@@ -65,7 +72,7 @@ export function* sceneCameras(scene) {
         if (!isNodeRecord(group) || seen.has(group)) return
         seen.add(group)
         const args = Object.hasOwn(group, 'args') ? group.args : null
-        if (Array.isArray(args)) stack.push({ args, index: 0, length: args.length })
+        if (Array.isArray(args)) defineOwnProperty(stack, stack.length, { args, index: 0, length: args.length })
     }
     enter(scene)
     while (stack.length) {

@@ -6,6 +6,13 @@ import { REPLICATE_CURVES } from './replicate.js'
 
 const typedArrayLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'length').get
 
+function defineOwnProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    __proto__: null,
+    value, writable: true, enumerable: true, configurable: true
+  })
+}
+
 function checkId(id) {
   if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {
     throw new TypeError('Missing or invalid trail _id')
@@ -26,7 +33,7 @@ function snapshot(vector, size, min, max) {
   const result = []
   for (let i = 0; i < size; i++) {
     if (!Object.hasOwn(vector, i)) throw new TypeError('Missing trail component')
-    result.push(Math.fround(finite(vector[i], min, max)))
+    defineOwnProperty(result, result.length, Math.fround(finite(vector[i], min, max)))
   }
   return Object.freeze(result)
 }
@@ -131,7 +138,7 @@ export function stepTrail(store, id, position, options = {}) {
     const bound = maxSpan * size
     if (!Number.isFinite(Math.fround(bound)) || distance <= bound * Number.EPSILON) {
       const path = Array.from({ length: size }, (_, i) => sampleAt(drop + i).position)
-      path.push(point)
+      defineOwnProperty(path, path.length, point)
       buildPathFrames(path)
     }
   }
@@ -139,13 +146,13 @@ export function stepTrail(store, id, position, options = {}) {
   let head = 0
   if (previous?.capacity !== capacity) {
     ring = new Array(capacity)
-    for (let i = 0; i < size; i++) ring[i] = sampleAt(drop + i)
+    for (let i = 0; i < size; i++) defineOwnProperty(ring, i, sampleAt(drop + i))
   } else {
     for (let i = 0; i < drop; i++) ring[(previous.head + i) % capacity] = undefined
     head = (previous.head + drop) % capacity
   }
   if (emit) {
-    ring[(head + size) % capacity] = { tick, position: point }
+    defineOwnProperty(ring, (head + size) % capacity, { tick, position: point })
     size++
   }
   store.set(id, { config, tick, ring, head, size, maxSpan })
@@ -175,7 +182,7 @@ export function readTrailPoints(store, id) {
     const sample = entry(history, i)
     const age = elapsed(tick, sample, lifetime) / lifetime
     const t = ease(age)
-    points.push(Object.freeze({
+    defineOwnProperty(points, points.length, Object.freeze({
       position: sample.position, age, opacity: blend(opacity, t),
       width: blend(width, t), occlusion
     }))
@@ -194,9 +201,9 @@ export function readTrailStroke(store, id) {
     const frame = samplePathKnot(path, index)
     return Object.freeze({
       ...point, arcLength: frame.arcLength, u: frame.u,
-      tangent: Object.freeze([...frame.tangent]),
-      normal: Object.freeze([...frame.normal]),
-      binormal: Object.freeze([...frame.binormal])
+      tangent: Object.freeze([frame.tangent[0], frame.tangent[1], frame.tangent[2]]),
+      normal: Object.freeze([frame.normal[0], frame.normal[1], frame.normal[2]]),
+      binormal: Object.freeze([frame.binormal[0], frame.binormal[1], frame.binormal[2]])
     })
   }))
 }

@@ -199,7 +199,7 @@ function birthStreams(options) {
 
 // Local +X follows motion. Roll the local +Z normal about it.
 function orientation(speed, roll) {
-  const length = Math.hypot(...speed)
+  const length = Math.hypot(speed[0], speed[1], speed[2])
   const tangent = length ? speed.map(v => v / length) : [1, 0, 0]
   const [x, y, z] = tangent
   const yaw = Math.atan2(y, x), pitch = -Math.atan2(z, Math.hypot(x, y))
@@ -255,7 +255,7 @@ export function scatterStream(options = {}) {
     if (last && !last.skip && last.birthOrdinal === birthOrdinal && age >= last.age) {
       const delta = point.map((x, k) => x - last.point[k])
       continuous = !space.wraps(delta, sample, last)
-      if (continuous && !Math.hypot(...speed)) speed = delta
+      if (continuous && !Math.hypot(speed[0], speed[1], speed[2])) speed = delta
     }
     const seeds = seedsFor(slot, birthOrdinal)
     const factor = 1 + variation * (2 * randFrom(seeds.appearance) - 1)
@@ -274,9 +274,13 @@ export function scatterStream(options = {}) {
     const worldMatrix = composeTransform(position, frame.rotation, scale)
     const normalMatrix = new Float32Array(16)
     const { negativeDeterminant } = validateInstanceTransform(worldMatrix, normalMatrix, { indexPath })
-    instances.push({
+    const instance = {
       ordinal: slot, birthOrdinal, age, life, position, scale, seeds, continuous,
       ...frame, indexPath, worldMatrix, normalMatrix, negativeDeterminant
+    }
+    Object.defineProperty(instances, instances.length, {
+      __proto__: null,
+      value: instance, writable: true, enumerable: true, configurable: true
     })
     aliveMask[slot] = 1
   }

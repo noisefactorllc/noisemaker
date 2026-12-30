@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
+import { expandEcho } from '../src/scene/echo.js'
+import { countGlowing } from '../src/scene/gi.js'
+import { mapFieldToInstances } from '../src/scene/instance-sample.js'
+import { readTrailPoints, stepTrail } from '../src/scene/trail.js'
 import { sceneAncestry, sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { mat4 } from '../src/scene/math.js'
 import {
@@ -548,4 +552,70 @@ test('scatter-weighted.js rejects detached/OOB/spoofed field & vector buffers an
   })
   assert.equal(rows.length, 1)
   assert.equal(rows[0].cell, 1)
+})
+
+function withInheritedArraySetter(fn, slot = 0) {
+  const length = Array.prototype.length
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, slot)
+  try {
+    Object.defineProperty(Array.prototype, slot, {
+      configurable: true,
+      set() { throw new Error('inherited slot') },
+    })
+    return fn()
+  } finally {
+    if (original) Object.defineProperty(Array.prototype, slot, original)
+    else delete Array.prototype[slot]
+    Array.prototype.length = length
+  }
+}
+
+test('trail samples and point snapshots occupy own slots', () => {
+  const store = new Map()
+  const points = withInheritedArraySetter(() => {
+    stepTrail(store, 'line', [1, 2, 3])
+    stepTrail(store, 'line', [4, 5, 6], { maxSamples: 4 })
+    return readTrailPoints(store, 'line')
+  })
+  assert.deepEqual(points.map(point => point.position), [[1, 2, 3], [4, 5, 6]])
+})
+
+test('echo snapshots bindings and restores the original pose under inherited setters', () => {
+  const target = { _position: [41, 0, 0] }
+  const descriptor = { type: 'SceneSignal', op: 'time', args: [] }
+  const bindings = [{ target, channel: 'position', kind: 'transform', index: 0, descriptor }]
+  const records = withInheritedArraySetter(() =>
+    expandEcho({ bindings, copies: 2, phase: 0.5, step: 0.25 }, () => target._position))
+  assert.deepEqual(records.map(record => record.values[0]), [0.25, 0.5])
+  assert.equal(target._position[0], 41)
+})
+
+test('lighting counts keep the original ancestry and scope sizes under inherited setters', () => {
+  const nodes = [{ type: 'replicate', copies: 3 }, { type: 'mesh', parent: 0, material: 'a' }]
+  const ir = { nodes, materials: { a: { emission: 1 } } }
+  assert.equal(withInheritedArraySetter(() => countGlowing(ir, () => true)), 3)
+})
+
+test('camera traversal owns its stack entries under inherited setters', () => {
+  const camera = { type: 'Call', name: 'camera' }
+  const scene = { args: [{ type: 'Call', name: 'group', args: [camera] }] }
+  const first = withInheritedArraySetter(() => sceneCameras(scene).next())
+  assert.equal(first.value, camera)
+})
+
+test('field mapping owns each sampled instance under inherited setters', () => {
+  const grid = { width: 1, height: 1, channels: 1, data: new Float32Array([0.5]) }
+  const instances = [{ ordinal: 7, uv: [0.5, 0.5], position: [1, 2, 3] }]
+  const rows = withInheritedArraySetter(() =>
+    mapFieldToInstances(instances, grid, { baseColor: ['r', 'g', 'b'] }))
+  assert.equal(rows[0].ordinal, 7)
+  assert.deepEqual(rows[0].baseColor, new Float32Array([0.5, 0.5, 0.5]))
+})
+
+test('particle stream owns its live instance under inherited setters', () => {
+  const source = { xyz0: new Float32Array(5 * 4).fill(1) }
+  const result = withInheritedArraySetter(() =>
+    scatterStream({ space: 'world', owner: 'stream', boundary: 'open', source }), 4)
+  assert.deepEqual(result.instances[4].indexPath, [4])
+  assert.equal(result.aliveMask[4], 1)
 })

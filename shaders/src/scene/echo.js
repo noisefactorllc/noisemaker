@@ -4,6 +4,13 @@ import { ownOption, vectorLength } from './node.js'
 import { REPLICATE_CURVES } from './replicate.js'
 import { isAnimationDescriptor, isSceneSignal } from './signals.js'
 
+function defineOwnProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    __proto__: null,
+    value, writable: true, enumerable: true, configurable: true
+  })
+}
+
 function finite(value, name, min = -Infinity, max = Infinity) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)) || value < min || value > max) {
     throw new RangeError('Invalid echo ' + name)
@@ -122,7 +129,7 @@ export function expandEcho(options = {}, capture) {
     }
     if (Number.isInteger(saved.index)) saved.target = stableRecord(saved.target, targets, true)
     if (saved.range) saved.range = stableRecord(saved.range, descriptors)
-    snappedBindings.push(saved)
+    defineOwnProperty(snappedBindings, snappedBindings.length, saved)
   }
   for (const key of ['signalClock', 'sampleSignals']) {
     Object.defineProperty(snappedBindings, key, { value: Object.hasOwn(bindings, key) ? bindings[key] : undefined })
@@ -151,7 +158,7 @@ export function expandEcho(options = {}, capture) {
       const record = { ordinal, phase: Math.fround(time), opacity: opacity(t), scale: scale(t) }
       if (snappedBindings.length) evaluateBindings(snappedBindings, time)
       if (capture) record.values = snapshot(capture)
-      records[i] = record
+      defineOwnProperty(records, i, record)
     }
     return records
   } finally {

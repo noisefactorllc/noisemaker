@@ -252,7 +252,7 @@ export function mapFieldToInstances(instances, field, mappings) {
       : ownOption(Object.hasOwn(record, 'opacity') ? record : source, 'opacity')
     if (alpha !== undefined && (finite(alpha) < 0 || alpha > 1)) throw new RangeError('Invalid field opacity')
     if (opacity) defineOwnProperty(record, 'opacity', Math.fround(alpha))
-    records.push(record)
+    defineOwnProperty(records, records.length, record)
   }
   return records
 }

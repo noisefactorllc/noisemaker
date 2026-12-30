@@ -38,6 +38,13 @@ export function includeGiLayout(layout, gi, shadowed, driven = undefined) {
     return layout
 }
 
+function defineOwnProperty(target, key, value) {
+    Object.defineProperty(target, key, {
+        __proto__: null,
+        value, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function field(options, name) {
     const value = Object.hasOwn(options, name) ? options[name] : undefined
     // An animation descriptor. collectBindings() replaces it with its value.
@@ -57,7 +64,7 @@ function snapshotNodes(ir) {
     if (!Array.isArray(nodes)) return nodes
     const snapshot = new Array(nodes.length)
     for (let i = 0; i < snapshot.length; i++) {
-        if (Object.hasOwn(nodes, i)) snapshot[i] = nodes[i]
+        if (Object.hasOwn(nodes, i)) defineOwnProperty(snapshot, i, nodes[i])
     }
     return snapshot
 }
@@ -90,7 +97,9 @@ function meshCopies(nodes, ancestry, index, read, scopes = null) {
         }
         copies *= size
         if (copies > MAX_INSTANCES_PER_SCENE) throw new RangeError('Scene copies exceed the instance limit')
-        scopes?.push({ size, binder: type === 'iterate' ? read(scope, 'binder') : null })
+        if (scopes) defineOwnProperty(scopes, scopes.length, {
+            size, binder: type === 'iterate' ? read(scope, 'binder') : null
+        })
     }
     return copies
 }
