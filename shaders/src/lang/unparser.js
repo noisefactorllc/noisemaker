@@ -2699,7 +2699,7 @@ function isInlineAutomationAlias(ownerType, control, node) {
         if ((ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')) return true
         return (ownerType === 'Oscillator' || ownerType === 'Midi') && isLiteralAutomationNode(node, 'Audio')
     }
-    if (control === 'speed' || control === 'offset') {
+    if (control === 'speed' || control === 'offset' || control === 'seed') {
         return ownerType === 'Oscillator' && (isLiteralAutomationNode(node, 'Midi') || isLiteralAutomationNode(node, 'Audio'))
     }
     if (control === 'sensitivity') {

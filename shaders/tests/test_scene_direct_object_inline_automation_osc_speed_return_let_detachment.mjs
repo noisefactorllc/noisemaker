@@ -196,8 +196,8 @@ render(o0)`)
             ['osc speed osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['osc offset midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: midi\(channel: 3\)/],
             ['osc offset audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: audio\(band: mid\)/],
-            ['osc seed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: v\b/],
-            ['osc seed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: v\b/],
+            ['osc seed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: midi\(channel: 3\)/],
+            ['osc seed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: audio\(band: mid\)/],
             ['midi sensitivity audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: audio\(band: mid\)/],
             ['deeper nested automation inside midi speed alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = midi(channel: 3, min: inner)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['deeper nested automation inside audio speed alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = audio(band: mid, min: inner)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
@@ -292,6 +292,84 @@ describe('MIDI and audio offset aliases in inline oscillator return properties',
             const result = compile('search synth\n' + body + '\nrender(o0)')
             assert.deepEqual(result.diagnostics, [])
             assert.match(unparse({ ...result, vars: [] }), /offset: v\b/)
+        }
+    })
+})
+
+describe('MIDI and audio seed aliases in inline oscillator properties', () => {
+    const seed = text => {
+        const program = compile(text.replace('maybe(0)', 'maybe(1)'))
+        assert.deepEqual(program.diagnostics, [])
+        const { c } = findReturnPlan(program).value.properties
+        assert.equal(c.type, 'Oscillator')
+        return [c.seed.type, c.seed.channel?.value ?? c.seed.band?.name, c.speed.value, c.offset.value]
+    }
+    for (const [binding, type, originalValue, edit, editedValue] of [
+        ['midi(channel: 3)', 'Midi', 3, 'midi(channel: 4)', 4],
+        ['audio(band: mid)', 'Audio', 'mid', 'audio(band: high)', 'high']
+    ]) {
+        for (const [scope, body] of [
+            ['direct', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores a detached ' + type + ' seed in ' + scope + ' returns', () => {
+                const statement = 'return {/* field */ c: osc(speed: 2, offset: 0.25, /* seed */ seed: v) /* end */}'
+                const source = 'search synth\nlet v = ' + binding + '\n' + body.replace('RETURN', statement) + '\nrender(o0)'
+                const original = compile(source)
+                assert.deepEqual(original.diagnostics, [])
+                for (const compiled of /maybe|part/.test(body) ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(seed(live.replace(binding, edit)), [type, editedValue, 2, 0.25])
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(seed(saved), [type, originalValue, 2, 0.25])
+                    if (compiled === original) {
+                        for (const marker of ['/* field */', '/* seed */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            })
+        }
+    }
+
+    it('preserves a visible speed and local seed edits', () => {
+        const program = compile('search synth\nlet v = midi(channel: 3)\nlet n = 2\nreturn {c: osc(speed: n, seed: v)}\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        const partial = unparse({ ...program, vars: program.vars.filter(item => item.name === 'n') })
+        assert.deepEqual(seed(partial.replace('n = 2', 'n = 4')), ['Midi', 3, 4, 0])
+        const local = compile('search synth\nlet v = audio(band: mid)\nif (true) { let v = audio(band: low)\nreturn {c: osc(seed: v)} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /seed: v\b/)
+        assert.deepEqual(seed(saved.replace('band: low', 'band: high')), ['Audio', 'high', 1, 0])
+    })
+
+    it('requires shared seeds to agree independently of speed', () => {
+        const save = binding => {
+            const program = compile('search synth\nlet v = midi(channel: 3)\nlet n = 2\n' +
+                'part p { if (true) { return {c: osc(speed: n, seed: v)} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + binding + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save('midi(channel: 3)'), /speed: 2, seed: midi\(channel: 3\)/)
+        for (const other of ['midi(channel: 4)', 'audio(band: mid)']) assert.match(save(other), /speed: 2, seed: v\b/)
+    })
+
+    it('leaves nonliteral bindings and deeper objects untouched', () => {
+        for (const body of [
+            'let n = 3\nlet v = midi(channel: n)\nreturn {c: osc(seed: v)}',
+            'let v = audio(band: mid, min: midi(channel: 1))\nreturn {c: osc(seed: v)}',
+            'let v = audio(band: mid)\nreturn {nested: {c: osc(seed: v)}}'
+        ]) {
+            const program = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /seed: v\b/)
         }
     })
 })
