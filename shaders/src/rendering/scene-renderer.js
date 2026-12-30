@@ -181,7 +181,7 @@ function someItem(list, predicate) {
 function windingTargets(shadowed, modes) {
   const result = []
   for (const target of ownItems(geometryTargets(shadowed))) {
-    if (modes.has(target.cullMode)) appendOwnArrayItem(result, target)
+    if (SET_HAS.call(modes, target.cullMode)) appendOwnArrayItem(result, target)
   }
   return result
 }
@@ -2173,29 +2173,29 @@ export class SceneRenderer {
     if (!this.backend.prepareGeometryTargets) return
     const shadowed = Boolean(shadows)
     const windingPlans = this._windingPlans ?? (this._windingPlans = new WeakMap())
-    let plans = windingPlans.get(batch)
+    let plans = WEAK_MAP_GET.call(windingPlans, batch)
     for (const { name, modes } of ownItems([
       { name: 'scene_mesh_gbuf', modes: mesh },
       { name: this._instancedMeshProgram, modes: copies }
     ])) {
       if (!SET_SIZE.call(modes)) continue
       const id = shadows ? shadows.receiverFor(name === this._instancedMeshProgram ? INSTANCED_MESH_PROGRAM : name) : name
-      let entry = plans?.get(id)
+      let entry = plans ? MAP_GET.call(plans, id) : undefined
       if (!entry) {
-        const spec = batch.specs.get(id)
+        const spec = MAP_GET.call(batch.specs, id)
         const program = this.backend.programs.get(id)
         if (!spec && !program) continue
-        const ready = spec ? undefined : this._winding.get(program)
+        const ready = spec ? undefined : WEAK_MAP_GET.call(this._winding, program)
         const planned = new Set()
-        for (const mode of Set.prototype.values.call(modes)) {
-          if (!ready?.has(mode)) planned.add(mode)
-        }
+        SET_FOR_EACH.call(modes, mode => {
+          if (!ready || !SET_HAS.call(ready, mode)) SET_ADD.call(planned, mode)
+        })
         if (!SET_SIZE.call(planned)) continue
         const needed = windingTargets(shadowed, planned)
         if (!needed.length) continue
         if (!plans) {
           plans = new Map()
-          windingPlans.set(batch, plans)
+          WEAK_MAP_SET.call(windingPlans, batch, plans)
         }
         let extendEntry = null
         if (spec) {
@@ -2205,14 +2205,15 @@ export class SceneRenderer {
           appendOwnArrayItem(batch.extend, extendEntry)
         }
         entry = { shadowed, spec, program, ready, modes: planned, extendEntry }
-        plans.set(id, entry)
+        MAP_SET.call(plans, id, entry)
         appendOwnArrayItem(batch.accept, () => {
           const target = this.backend.programs.get(id)
           if (target && (spec || target === program)) {
-            const current = this._winding.get(target) || ready
-            const merged = current ? new Set(Set.prototype.values.call(current)) : new Set()
-            for (const mode of Set.prototype.values.call(entry.modes)) merged.add(mode)
-            this._winding.set(target, merged)
+            const current = WEAK_MAP_GET.call(this._winding, target) || ready
+            const merged = new Set()
+            if (current) SET_FOR_EACH.call(current, mode => SET_ADD.call(merged, mode))
+            SET_FOR_EACH.call(entry.modes, mode => SET_ADD.call(merged, mode))
+            WEAK_MAP_SET.call(this._winding, target, merged)
           }
         })
         continue
@@ -2221,12 +2222,12 @@ export class SceneRenderer {
         throw new Error(`Incompatible winding targets for ${id}`)
       }
       let added = false
-      for (const mode of Set.prototype.values.call(modes)) {
-        if (!entry.ready?.has(mode) && !entry.modes.has(mode)) {
-          entry.modes.add(mode)
+      SET_FOR_EACH.call(modes, mode => {
+        if ((!entry.ready || !SET_HAS.call(entry.ready, mode)) && !SET_HAS.call(entry.modes, mode)) {
+          SET_ADD.call(entry.modes, mode)
           added = true
         }
-      }
+      })
       if (!added) continue
       const needed = windingTargets(shadowed, entry.modes)
       if (entry.spec) entry.spec.targets = needed
