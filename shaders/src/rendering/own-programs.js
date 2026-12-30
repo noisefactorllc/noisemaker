@@ -36,7 +36,11 @@ function readObjectProperty(target, key) {
     const next = Object.getPrototypeOf(current)
     if (next === null || next === current) return undefined
     if (depth > 0) {
-      if (!seen) seen = new Set([target, current])
+      if (!seen) {
+        seen = new Set()
+        seen.add(target)
+        seen.add(current)
+      }
       if (seen.has(next)) return undefined
       seen.add(next)
     }
@@ -83,11 +87,14 @@ export class OwnPrograms {
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
-    const entries = [...this._compiled]
+    const entries = []
+    for (const entry of this._compiled) appendOwnArrayItem(entries, entry)
     this._compiled.clear()
     if (typeof releaseProgram !== 'function' || entries.length === 0) return
     const table = readProgramTable(this._backend)
-    for (const [id, { program }] of entries) {
+    for (let i = 0; i < entries.length; i++) {
+      const id = entries[i][0]
+      const program = entries[i][1].program
       if (!table || (program !== undefined && program === Reflect.apply(table.get, table.programs, [id]))) {
         releaseProgram(id)
       }
@@ -182,12 +189,12 @@ export class GiLightingPrograms {
     if (retiredPrograms.length > 0) {
       const releaseProgram = readObjectProperty(backend, 'releaseProgram')
       if (typeof releaseProgram === 'function') {
-        for (const program of retiredPrograms) {
-          Reflect.apply(releaseProgram, backend, [program])
+        for (let i = 0; i < retiredPrograms.length; i++) {
+          Reflect.apply(releaseProgram, backend, [retiredPrograms[i]])
         }
       }
     }
-    for (const [count, id] of pending) {
+    for (const { 0: count, 1: id } of pending) {
       cache.set(count, { id, program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined })
       this.id = id
     }
@@ -205,11 +212,13 @@ export class GiLightingPrograms {
   }
 
   release(releaseProgram) {
-    const entries = [...this._variants.values()]
+    const entries = []
+    for (const entry of this._variants.values()) appendOwnArrayItem(entries, entry)
     this._variants.clear()
     if (typeof releaseProgram !== 'function' || entries.length === 0) return
     const table = readProgramTable(this._backend)
-    for (const { id, program } of entries) {
+    for (let i = 0; i < entries.length; i++) {
+      const { id, program } = entries[i]
       const live = table ? Reflect.apply(table.get, table.programs, [id]) : undefined
       if (!live || program === live) releaseProgram(id)
     }

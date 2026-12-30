@@ -34,6 +34,13 @@ const FLAT = 1 / 8
 const ROOM = 1 + 1e-5
 
 const own = (object, name) => (Object.hasOwn(object, name) ? object[name] : undefined)
+const MAX_ARRAY_LENGTH = 0xffffffff
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
+}
 
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
@@ -56,7 +63,7 @@ function readLiveMatrix16(m, out) {
     for (let i = 0; i < 16; i++) out[i] = TYPED_ARRAY_AT.call(m, i)
     return true
   }
-  if (!Array.isArray(m) || m.length < 16) return false
+  if (!Array.isArray(m) || safeArrayLength(m) < 16) return false
   for (let i = 0; i < 16; i++) {
     if (!Object.hasOwn(m, i)) return false
     out[i] = m[i]
@@ -75,17 +82,20 @@ function spread(bits) {
 /** The longest cross product of two of three vectors, as a unit vector in out. Returns its length. */
 function widest(out, a, b, c) {
   let most = 0
-  for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+  function consider(u, v) {
     const x = u[1] * v[2] - u[2] * v[1]
     const y = u[2] * v[0] - u[0] * v[2]
     const z = u[0] * v[1] - u[1] * v[0]
     const size = Math.hypot(x, y, z)
-    if (!(size > most)) continue
+    if (!(size > most)) return
     most = size
     out[0] = x / size
     out[1] = y / size
     out[2] = z / size
   }
+  consider(a, b)
+  consider(b, c)
+  consider(c, a)
   return most
 }
 
@@ -98,8 +108,11 @@ const square = (m, at) => m[at] * m[at] + m[at + 1] * m[at + 1] + m[at + 2] * m[
  * @returns {boolean} Whether the other two span a surface
  */
 function stand(m, half, axis) {
-  const [k, l] = [(axis + 1) % 3, (axis + 2) % 3]
-  const [a, b, c] = [k * 4, l * 4, axis * 4]
+  const k = (axis + 1) % 3
+  const l = (axis + 2) % 3
+  const a = k * 4
+  const b = l * 4
+  const c = axis * 4
   const x = m[a + 1] * m[b + 2] - m[a + 2] * m[b + 1]
   const y = m[a + 2] * m[b] - m[a] * m[b + 2]
   const z = m[a] * m[b + 1] - m[a + 1] * m[b]
@@ -123,7 +136,7 @@ function stand(m, half, axis) {
  * @returns {boolean} Whether the body has a surface
  */
 function solid(m, half) {
-  const flat = half.indexOf(0)
+  const flat = half[0] === 0 ? 0 : half[1] === 0 ? 1 : half[2] === 0 ? 2 : -1
   if (flat >= 0) return stand(m, half, flat)
   const whole = 8 * half[0] * half[1] * half[2]
   const volume = () => whole * Math.abs(m[0] * (m[5] * m[10] - m[6] * m[9]) + m[4] * (m[9] * m[2] - m[10] * m[1]) + m[8] * (m[1] * m[6] - m[2] * m[5]))
@@ -132,7 +145,13 @@ function solid(m, half) {
   // Nearly every body ends here.
   const cube = longest ** 3
   if (volume() >= THIN * cube) return true
-  const [a, b, c] = [0, 1, 2].map(k => [0, 1, 2].map(r => m[k * 4 + r] * 2 * half[k] / longest))
+  const col = (k) => {
+    const scale = 2 * half[k] / longest
+    return [m[k * 4] * scale, m[k * 4 + 1] * scale, m[k * 4 + 2] * scale]
+  }
+  const a = col(0)
+  const b = col(1)
+  const c = col(2)
   const lost = [0, 0, 0]
   const area = widest(lost, a, b, c)
   // What is left is a line.
@@ -141,7 +160,8 @@ function solid(m, half) {
   // The way in the body's own box that the transform makes (almost) nothing of.
   const from = [0, 0, 0]
   widest(from, [a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[2], c[2]])
-  for (const side of [1, -2]) {
+  for (let s = 0; s < 2; s++) {
+    const side = s === 0 ? 1 : -2
     // The first try can meet what little thickness there is from the other side.
     for (let k = 0; k < 3; k++) for (let r = 0; r < 3; r++) m[k * 4 + r] += side * THIN * longest * lost[r] * from[k] / (2 * half[k])
     if (volume() >= THIN * cube * area / 2) return true
@@ -234,7 +254,7 @@ export class WorldBodies {
     const before = this.count
     this.count = 0
     if (Array.isArray(meshNodes)) {
-      const meshCount = meshNodes.length
+      const meshCount = safeArrayLength(meshNodes)
       for (let i = 0; i < meshCount; i++) {
         const node = own(meshNodes, i)
         if (!node || typeof node !== 'object' || Array.isArray(node)) continue
@@ -251,7 +271,7 @@ export class WorldBodies {
           this._add(material, null, mean, emitters !== null && emitters.has(node))
           continue
         }
-        const instanceCount = instances.length
+        const instanceCount = safeArrayLength(instances)
         const nodeId = own(node, 'id')
         const lights = emitters !== null ? emitters.copies(node) : undefined
         for (let k = 0; k < instanceCount; k++) {
@@ -346,8 +366,12 @@ export class WorldBodies {
     this.boxes = grown(this.boxes, Float64Array, size * 6)
     this.flats = grown(this.flats, Float64Array, size)
     this._keys = new Float64Array(size)
-    for (const name of ['table', '_table']) this[name] = grown(this[name], Float32Array, rows * BODIES_PER_ROW * BODY_VALUES)
-    for (const name of ['nodes', '_nodes']) this[name] = grown(this[name], Float32Array, nodeRows * NODES_PER_ROW * NODE_VALUES)
+    const tableLength = rows * BODIES_PER_ROW * BODY_VALUES
+    this.table = grown(this.table, Float32Array, tableLength)
+    this._table = grown(this._table, Float32Array, tableLength)
+    const nodeLength = nodeRows * NODES_PER_ROW * NODE_VALUES
+    this.nodes = grown(this.nodes, Float32Array, nodeLength)
+    this._nodes = grown(this._nodes, Float32Array, nodeLength)
   }
 
   /** Sort the bodies along a curve that fills their box, and halve that order again and again. */

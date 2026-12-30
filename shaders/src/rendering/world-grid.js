@@ -30,6 +30,24 @@ const MOST_ASIDE = 3
  */
 const ROOM = 0.034
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
+}
+
+function defineOwnArrayItem(list, index, value) {
+  Object.defineProperty(list, index, {
+    __proto__: null,
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
 function bodyCount(bodies) {
   const count = Object.hasOwn(bodies, 'count') ? bodies.count : undefined
   if (!Number.isInteger(count) || count < 0 || count > MAX_WORLD_BODIES) {
@@ -45,7 +63,7 @@ function gridSlots(values, length) {
     if (numericViewLength(values) < length) throw new RangeError('Missing world grid values')
     return values
   }
-  if (values.length < length) throw new RangeError('Missing world grid values')
+  if (safeArrayLength(values) < length) throw new RangeError('Missing world grid values')
   const snapshot = new Float64Array(length)
   for (let i = 0; i < length; i++) {
     if (!Object.hasOwn(values, i)) throw new RangeError('Missing world grid values')
@@ -91,7 +109,8 @@ export class LoopBoxes {
       this.flats = new Float64Array(0)
     }
     if (count > this.count) {
-      const [oldBoxes, oldFlats] = [this.boxes, this.flats]
+      const oldBoxes = this.boxes
+      const oldFlats = this.flats
       this.boxes = new Float64Array(count * 6)
       this.flats = new Float64Array(count)
       this.boxes.set(oldBoxes)
@@ -162,10 +181,15 @@ export class WorldGrid {
     const first = [0, 0, 0]
     const many = [0, 0, 0]
     this._setAside(bodies)
-    const [low, high] = [this._low, this._high]
+    const low = this._low
+    const high = this._high
     if (!(low[0] <= high[0])) {
-      low.fill(0)
-      high.fill(1)
+      low[0] = 0
+      low[1] = 0
+      low[2] = 0
+      high[0] = 1
+      high[1] = 1
+      high[2] = 1
     }
     let largest = 0
     let farthest = 0
@@ -190,7 +214,15 @@ export class WorldGrid {
         throw new RangeError('World grid probes must fit finite 32-bit coordinates')
       }
     }
-    const changed = step !== this.step || first.some((value, k) => value !== this.first[k] || many[k] !== this.many[k])
+    let changed = step !== this.step
+    if (!changed) {
+      for (let k = 0; k < 3; k++) {
+        if (first[k] !== this.first[k] || many[k] !== this.many[k]) {
+          changed = true
+          break
+        }
+      }
+    }
     this.step = step
     for (let k = 0; k < 3; k++) {
       this.first[k] = first[k]
@@ -218,13 +250,30 @@ export class WorldGrid {
       if (!(flats[i] > 0)) continue
       let at = longest.length
       while (at > 0 && flats[longest[at - 1]] < flats[i]) at--
-      if (at < MOST_ASIDE) longest.splice(at, 0, i)
-      if (longest.length > MOST_ASIDE) longest.length = MOST_ASIDE
+      if (at < MOST_ASIDE) {
+        const nextLen = Math.min(longest.length + 1, MOST_ASIDE)
+        for (let j = nextLen - 1; j > at; j--) defineOwnArrayItem(longest, j, longest[j - 1])
+        defineOwnArrayItem(longest, at, i)
+      }
     }
+    const low = this._low
+    const high = this._high
     for (let aside = longest.length; aside >= 0; aside--) {
-      const [low, high] = [this._low.fill(Infinity), this._high.fill(-Infinity)]
+      low[0] = Infinity
+      low[1] = Infinity
+      low[2] = Infinity
+      high[0] = -Infinity
+      high[1] = -Infinity
+      high[2] = -Infinity
       for (let i = 0; i < count; i++) {
-        if (longest.lastIndexOf(i, aside - 1) >= 0 && aside > 0) continue
+        let isAside = false
+        for (let j = 0; j < aside; j++) {
+          if (longest[j] === i) {
+            isAside = true
+            break
+          }
+        }
+        if (isAside) continue
         for (let k = 0; k < 3; k++) {
           low[k] = Math.min(low[k], boxes[i * 6 + k])
           high[k] = Math.max(high[k], boxes[i * 6 + 3 + k])
@@ -235,7 +284,8 @@ export class WorldGrid {
       if (!(rest >= 0 && flats[longest[aside - 1]] > ENDLESS * rest)) continue
       // Not below the floor, where no light is wanted.
       for (let k = 0; k < 3; k++) {
-        let [least, most] = [Infinity, -Infinity]
+        let least = Infinity
+        let most = -Infinity
         for (let i = 0; i < count; i++) {
           least = Math.min(least, boxes[i * 6 + k])
           most = Math.max(most, boxes[i * 6 + 3 + k])

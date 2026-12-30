@@ -122,6 +122,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(arr, item) {
   Object.defineProperty(arr, arr.length, {
+    __proto__: null,
     value: item,
     writable: true,
     enumerable: true,
