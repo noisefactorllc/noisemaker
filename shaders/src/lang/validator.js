@@ -297,6 +297,56 @@ function storedResourceRef(type, node) {
     return null
 }
 
+const SAVED_ARG_VALUE_TYPES = buildSet(['surface', 'volume', 'geometry', 'boolean', 'color', 'vec2', 'vec3', 'vec4'])
+
+function storedFiniteVector(node, expectedName, expectedLength) {
+    if (node.type !== 'Call' || node.name !== expectedName || node.kwargs || safeArrayLength(node.args) !== expectedLength) {
+        return undefined
+    }
+    const value = []
+    for (const arg of ownArrayItems(node.args)) {
+        if (arg?.type !== 'Number' || !Number.isFinite(arg.value)) return undefined
+        appendOwnArrayItem(value, arg.value)
+    }
+    return value
+}
+
+function storedSavedArgValue(type, node) {
+    if (!node || typeof node !== 'object') return undefined
+    if (node.type === 'ArrayLiteral') {
+        const value = []
+        for (const element of ownArrayItems(node.elements)) {
+            if (element?.type !== 'Number' || !Number.isFinite(element.value)) return undefined
+            appendOwnArrayItem(value, element.value)
+        }
+        return value
+    }
+    if (type === 'surface' || type === 'volume' || type === 'geometry') {
+        return storedResourceRef(type, node) ?? undefined
+    }
+    if (type === 'boolean') {
+        if (node.type === 'Boolean') return !!node.value
+        if (node.type === 'Number') return node.value !== 0
+        return undefined
+    }
+    if (type === 'color') {
+        if (node.type === 'Color') return node.hex || node.value
+        return storedFiniteVector(node, 'vec3', 3) ?? storedFiniteVector(node, 'vec4', 4)
+    }
+    if (type === 'vec2') {
+        return storedFiniteVector(node, 'vec2', 2)
+    }
+    if (type === 'vec3') {
+        if (node.type === 'Color' && Array.isArray(node.value)) return copyArrayRange(node.value, 0, 3)
+        return storedFiniteVector(node, 'vec3', 3)
+    }
+    if (type === 'vec4') {
+        if (node.type === 'Color' && Array.isArray(node.value)) return copyArrayRange(node.value)
+        return storedFiniteVector(node, 'vec4', 4)
+    }
+    return undefined
+}
+
 // Share the vocabulary and source positions used by S015 and the multi-scene
 // dependency analysis. A scene's inputs live in its resolved argument tree.
 function visitSceneReads(node, visit, seen = new Set()) {
@@ -2173,6 +2223,7 @@ export function validate(ast, options = {}) {
             if (call.namespace) mappedCall.namespace = call.namespace
             if (call.positionalsByIndex) mappedCall.positionalsByIndex = call.positionalsByIndex
             if (call.letApplied) mappedCall.letApplied = true
+            if (call._varRef) mappedCall._varRef = call._varRef
             copyLetMarks(call, mappedCall)
             // A call that comes from a let: its element is written in the
             // let. Not enumerable, so the compiled output is unchanged. The
@@ -4484,15 +4535,15 @@ export function validate(ast, options = {}) {
                         const callSiteKeys = step.letCallKeys || []
                         for (const b of ownArrayItems(bindings)) {
                             const def = b.def
-                            if (def.type !== 'surface' && def.type !== 'volume' && def.type !== 'geometry') continue
+                            if (!SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type) && b.node?.type !== 'ArrayLiteral') continue
                             const key = def.name
                             if (!Object.hasOwn(args, key) || Object.hasOwn(sourceArgValues, key)) continue
                             if (ownIndexOf(callSiteKeys, key) !== -1) continue
                             const varRef = b.node?._varRef
                             if (typeof varRef !== 'string' || !MAP_HAS.call(symbols, varRef)) continue
-                            const liveRef = storedResourceRef(def.type, MAP_GET.call(symbols, varRef))
+                            const liveValue = storedSavedArgValue(def.type, MAP_GET.call(symbols, varRef))
                             const compiledKey = argValueKey(args[key])
-                            if (liveRef !== null && argValueKey(liveRef) === compiledKey) {
+                            if (liveValue !== undefined && argValueKey(liveValue) === compiledKey) {
                                 defineOwnProp(sourceArgValues, key, compiledKey)
                                 defineOwnProp(savedArgRefs, key, varRef)
                             }

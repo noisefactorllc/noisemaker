@@ -3281,7 +3281,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     if (asLetCall && !key.startsWith('_') && !SET_HAS.call(letCallKeys, key)) continue
 
                     // Preserve live let references (including direct and saved-call
-                    // surface/vol/geo bindings) before falling back to resolved resource names.
+                    // value and resource bindings) before falling back to compiled literals.
                     const sourceArg = ownProp(step.sourceCall?.kwargs, key) ?? positionalSourceArg(step, key)
                     // A false literal can be omitted, but a named flag can change on reopen.
                     if (key === '_skip' && value !== true && !(value === false && !asLetCall && sourceArg?.type === 'Ident')) continue
