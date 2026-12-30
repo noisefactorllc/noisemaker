@@ -36,6 +36,7 @@ const MAP_DELETE = Map.prototype.delete
 const MAP_CLEAR = Map.prototype.clear
 const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_FOR_EACH = Set.prototype.forEach
@@ -478,7 +479,7 @@ export class ShadowRenderer {
       WEAK_MAP_SET.call(this._lightingPlans, batch, plan)
     }
     if (SET_HAS.call(plan.cached, lightCount) || MAP_HAS.call(plan.pending, lightCount)) return
-    if (plan.cached.size + plan.pending.size >= MAX_SHADOW_LIGHTING_PROGRAMS) {
+    if (SET_SIZE.call(plan.cached) + MAP_SIZE.call(plan.pending) >= MAX_SHADOW_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the shadow lighting shader cache limit')
     }
     if (this._hasLightingProgram(lightCount)) {

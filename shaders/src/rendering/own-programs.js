@@ -11,6 +11,7 @@ const MAP_DELETE = Map.prototype.delete
 const MAP_CLEAR = Map.prototype.clear
 const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 const WEAK_MAP_GET = WeakMap.prototype.get
 const WEAK_MAP_SET = WeakMap.prototype.set
 
@@ -172,7 +173,7 @@ export class GiLightingPrograms {
       throw new Error('Joint scene staging cannot mix GI lighting shadow layouts')
     }
     if (SET_HAS.call(plan.cached, count) || MAP_HAS.call(plan.pending, count)) return false
-    if (plan.cached.size + plan.pending.size >= MAX_GI_LIGHTING_PROGRAMS) {
+    if (SET_SIZE.call(plan.cached) + MAP_SIZE.call(plan.pending) >= MAX_GI_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the GI lighting shader cache limit')
     }
     const cache = this._variants
