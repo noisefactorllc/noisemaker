@@ -75,8 +75,22 @@ const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
 const MAP_HAS = Map.prototype.has
 const MAP_DELETE = Map.prototype.delete
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const WEAK_MAP_GET = WeakMap.prototype.get
 const WEAK_MAP_SET = WeakMap.prototype.set
+const WEAK_SET_HAS = WeakSet.prototype.has
+const WEAK_SET_ADD = WeakSet.prototype.add
+const WEAK_SET_DELETE = WeakSet.prototype.delete
+
+function isNativeMap(value) {
+  if (value === null || typeof value !== 'object') return false
+  try {
+    MAP_SIZE.call(value)
+    return true
+  } catch {
+    return false
+  }
+}
 
 function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -390,7 +404,8 @@ export class WorldLight {
       const version = spec[1]
       const source = spec[2]
       const formats = spec.length > 3 ? spec[3] : ['rgba32f']
-      if (batch.specs.has(id) || this._programs.has(id, version)) continue
+      const hasSpec = isNativeMap(batch.specs) ? MAP_HAS.call(batch.specs, id) : batch.specs.has(id)
+      if (hasSpec || this._programs.has(id, version)) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
       if (id === names.trace) appendOwnArrayItem(batch.accept, () => { this._holds = false })
       if (id === names[picture]) appendOwnArrayItem(batch.accept, () => { this._joined = false })
@@ -520,13 +535,13 @@ export class WorldLight {
       if (typeof value === 'number') {
         noteNumber(value)
       } else if (Array.isArray(value)) {
-        if (seen.has(value)) return
-        seen.add(value)
+        if (WEAK_SET_HAS.call(seen, value)) return
+        WEAK_SET_ADD.call(seen, value)
         const length = safeArrayLength(value)
         for (let i = 0; i < length; i++) {
           if (Object.hasOwn(value, i)) note(value[i])
         }
-        seen.delete(value)
+        WEAK_SET_DELETE.call(seen, value)
       } else if (ArrayBuffer.isView(value)) {
         const length = readNumericTypedArrayLength(value)
         for (let i = 0; i < length; i++) {
