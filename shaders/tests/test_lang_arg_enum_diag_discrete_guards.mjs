@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { argValueKey } from '../src/lang/argValues.js'
-import { descriptorEnumFields, resolveDescriptorEnum, resolveStdEnumPath } from '../src/lang/descriptorEnums.js'
+import { descriptorEnumFields, enumAlternatives, resolveDescriptorEnum, resolveStdEnumPath } from '../src/lang/descriptorEnums.js'
 import diagnostics, { diagnosticLocation, rememberSourceLocation } from '../src/lang/diagnostics.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 import { checkEffectAlias, registerEffectAlias, withEffectAliasRegistry } from '../src/lang/effectAliases.js'
@@ -19,6 +20,54 @@ import {
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 import { getParamAliases, registerParamAliases, resolveParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
 import { stdEnums } from '../src/lang/std_enums.js'
+
+test('argument keys distinguish foreign collections and detached buffers from empty records', () => {
+    const [map, set, buffer] = runInNewContext("[new Map([['x', 3]]), new Set([1]), new ArrayBuffer(1)]")
+    assert.equal(argValueKey(map), argValueKey(new Map([['x', 3]])))
+    assert.equal(argValueKey(set), argValueKey(new Set([1])))
+    structuredClone(buffer, { transfer: [buffer] })
+    assert.equal(argValueKey(buffer), JSON.stringify('\u0000detached'))
+    assert.equal(argValueKey({ [Symbol.toStringTag]: 'Map' }), '{}')
+    const proxy = new Proxy({ a: 1 }, { has() { throw new Error('unused has') } })
+    assert.equal(argValueKey(proxy), '{"a":1}')
+})
+
+test('argument keys keep the original length and skip fields deleted during reads', () => {
+    const items = [1, 2]
+    Object.defineProperty(items, 0, { get() { items.length = 1; return 1 } })
+    assert.equal(argValueKey(items), '[1,null]')
+    const record = () => ({ __proto__: { beta: 2 }, get alpha() { delete this.beta; return 1 }, beta: 3 })
+    assert.equal(argValueKey(record()), '{"alpha":1}')
+    assert.equal(enumAlternatives(record()), 'alpha')
+})
+
+test('enum member and argument matching use the first validated path and signature', () => {
+    let pathReads = 0, prefixReads = 0, slotReads = 0
+    const member = { type: 'Member', get path() { return ++pathReads === 1 ? ['oscKind', 'sine'] : null } }
+    assert.equal(bareMemberName(member, { get enum() { prefixReads++; return 'oscKind' } }), 'sine')
+    assert.deepEqual([pathReads, prefixReads], [1, 1])
+    const path = ['oscKind', 'sine']
+    Object.defineProperty(path, 0, { get() { path.length = 1; return 'oscKind' } })
+    assert.equal(bareMemberName({ type: 'Member', path }, { enum: 'oscKind' }), undefined)
+    const arg = { type: 'Ident', name: 'sine' }
+    const spec = { name: 'mode', enum: 'oscKind' }
+    const signature = [spec]
+    Object.defineProperty(signature, 0, {
+        get() { return ++slotReads === 1 ? spec : { name: 'other', enum: 'different' } }
+    })
+    const call = { type: 'Call', name: 'fixture', kwargs: { mode: arg } }
+    assert.equal(enumArguments(call, ['test'], { 'test.fixture': signature }).get(arg), spec)
+    assert.equal(slotReads, 1)
+})
+
+test('invalid descriptor and integer inputs skip unused getters and nonfinite choices', () => {
+    const ident = { type: 'Ident', name: 'sine' }
+    const bad = { type: 'Other', get value() { throw new Error('unused value') } }
+    assert.equal(resolveDescriptorEnum(ident, 'oscKind', () => bad), undefined)
+    const bounds = { get min() { throw new Error('unused bounds') } }
+    assert.deepEqual(coerceDiscreteInt(NaN, bounds), { ok: false, reason: 'non-finite' })
+    assert.equal(choiceValue({ bad: Infinity }, 'bad'), undefined)
+})
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {

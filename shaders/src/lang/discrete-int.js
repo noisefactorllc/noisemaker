@@ -33,9 +33,6 @@ export function isValidDiscreteIntBound(value) {
  * @returns {{ ok: true, rounded: number, value: number, outOfRange: boolean } | { ok: false, reason: 'non-finite' | 'out-of-precision' }}
  */
 export function coerceDiscreteInt(raw, bounds = {}, validateClampedResult = false) {
-    const safeBounds = bounds && typeof bounds === 'object' && !Array.isArray(bounds) ? bounds : {}
-    const min = Object.hasOwn(safeBounds, 'min') ? safeBounds.min : undefined
-    const max = Object.hasOwn(safeBounds, 'max') ? safeBounds.max : undefined
     if (typeof raw !== 'number' || !Number.isFinite(raw)) {
         return { ok: false, reason: 'non-finite' }
     }
@@ -46,6 +43,9 @@ export function coerceDiscreteInt(raw, bounds = {}, validateClampedResult = fals
     }
     if (rounded === 0) rounded = 0
 
+    const safeBounds = bounds && typeof bounds === 'object' && !Array.isArray(bounds) ? bounds : {}
+    const min = Object.hasOwn(safeBounds, 'min') ? safeBounds.min : undefined
+    const max = Object.hasOwn(safeBounds, 'max') ? safeBounds.max : undefined
     let clamped = rounded
     const hasMin = isValidDiscreteIntBound(min)
     const hasMax = isValidDiscreteIntBound(max)

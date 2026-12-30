@@ -7,6 +7,34 @@
  * unparser compares it to find a value a host changed in place.
  */
 const MAX_TO_JSON_DEPTH = 32
+const bufferDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+
+function argumentKind(value) {
+    if (value instanceof Map) return 'map'
+    if (value instanceof Set) return 'set'
+    if (ArrayBuffer.isView(value)) return value.buffer?.detached ? 'detached' : undefined
+    if (value instanceof ArrayBuffer) return value.detached ? 'detached' : undefined
+    // Foreign collections have different prototypes. Check their internal slots
+    // without invoking a user-defined tag getter or probing ordinary records.
+    if (value instanceof Object) return undefined
+    try {
+        if (!(Symbol.toStringTag in value)) return undefined
+    } catch {
+        return undefined
+    }
+    try {
+        Map.prototype.has.call(value, undefined)
+        return 'map'
+    } catch { /* not a Map */ }
+    try {
+        Set.prototype.has.call(value, undefined)
+        return 'set'
+    } catch { /* not a Set */ }
+    try {
+        if (bufferDetached?.call(value)) return 'detached'
+    } catch { /* not an ArrayBuffer */ }
+    return undefined
+}
 
 function serializeArgValue(raw, key, active, toJsonDepth = 0) {
     if (raw === null) return 'null'
@@ -32,12 +60,9 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 }
                 if (v !== raw) return serializeArgValue(v, key, active, toJsonDepth + 1)
             }
-            if ((ArrayBuffer.isView(v) && v.buffer?.detached) || (v instanceof ArrayBuffer && v.detached)) {
-                return JSON.stringify('\u0000detached')
-            }
             if (Array.isArray(v)) {
                 const items = new Array(v.length)
-                for (let index = 0; index < v.length; index++) {
+                for (let index = 0; index < items.length; index++) {
                     if (!Object.hasOwn(v, index)) {
                         items[index] = 'null'
                         continue
@@ -54,7 +79,9 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 }
                 return `[${items.join(',')}]`
             }
-            if (v instanceof Map) {
+            const kind = argumentKind(v)
+            if (kind === 'detached') return JSON.stringify('\u0000detached')
+            if (kind === 'map') {
                 let pairs
                 try {
                     pairs = [...v]
@@ -104,7 +131,7 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 }
                 return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
             }
-            if (v instanceof Set) {
+            if (kind === 'set') {
                 let values
                 try {
                     values = [...v]
@@ -127,6 +154,7 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
             for (const k of keys) {
                 let propVal
                 try {
+                    if (!Object.prototype.propertyIsEnumerable.call(v, k)) continue
                     propVal = v[k]
                 } catch {
                     parts.push(`${JSON.stringify(k)}:${JSON.stringify('\u0000error:getter')}`)

@@ -30,12 +30,12 @@ function asEnumNumber(resolved) {
     if (typeof resolved === 'number') return Number.isFinite(resolved) ? resolved : undefined
     if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return undefined
     const type = Object.hasOwn(resolved, 'type') ? resolved.type : undefined
+    if (type !== 'Number' && type !== 'Boolean') return undefined
     const value = Object.hasOwn(resolved, 'value') ? resolved.value : undefined
     if (type === 'Number') {
         return typeof value === 'number' && Number.isFinite(value) ? value : undefined
     }
-    if (type === 'Boolean') return typeof value === 'boolean' ? (value ? 1 : 0) : undefined
-    return undefined
+    return typeof value === 'boolean' ? (value ? 1 : 0) : undefined
 }
 
 /**
@@ -135,5 +135,7 @@ export function isBareName(name) {
 
 export function enumAlternatives(table) {
     if (!table || typeof table !== 'object' || Array.isArray(table)) return ''
-    return Object.keys(table).filter(name => isBareName(name) && table[name] != null).join(', ')
+    return Object.keys(table).filter(name =>
+        isBareName(name) && Object.prototype.propertyIsEnumerable.call(table, name) && table[name] != null
+    ).join(', ')
 }

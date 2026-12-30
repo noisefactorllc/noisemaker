@@ -42,7 +42,8 @@ export function pathStartsWith(path, prefix) {
 
 function ownElements(arr) {
     const out = []
-    for (let i = 0; i < arr.length; i++) {
+    const length = arr.length
+    for (let i = 0; i < length; i++) {
         if (Object.hasOwn(arr, i)) out.push(arr[i])
     }
     return out
@@ -95,6 +96,10 @@ export function parameterChoices(spec, registry = enums) {
     if (!isPlainRecord(spec)) return undefined
     const choices = ownProp(spec, 'choices')
     const path = normalizeMemberPath(ownProp(spec, 'enum') || ownProp(spec, 'enumPath'))
+    return choicesAtPath(choices, path, registry)
+}
+
+function choicesAtPath(choices, path, registry) {
     if (!path) return choices
     let table = isPlainRecord(registry) && Object.hasOwn(registry, path[0]) ? registry
         : Object.hasOwn(enums, path[0]) ? enums : stdEnums
@@ -111,6 +116,7 @@ export function parameterChoices(spec, registry = enums) {
 export function choiceValue(table, name) {
     if (!isPlainRecord(table) || typeof name !== 'string' || !Object.hasOwn(table, name) || name.endsWith(':')) return undefined
     const entry = table[name]
+    if (typeof entry === 'number' && !Number.isFinite(entry)) return undefined
     const entryType = ownProp(entry, 'type')
     if (entryType === 'Number') {
         const val = ownProp(entry, 'value')
@@ -126,15 +132,21 @@ export function choiceValue(table, name) {
 // Only shorten a member in the slot that gives it meaning. Older programs
 // may use another standard enum (e.g. oscType.linear for oscKind.tri).
 export function bareMemberName(node, spec) {
-    if (!isPlainRecord(node) || ownProp(node, 'type') !== 'Member' || !Array.isArray(ownProp(node, 'path'))) return undefined
-    const path = node.path
-    const name = path.length > 0 && Object.hasOwn(path, path.length - 1) ? path[path.length - 1] : undefined
-    const table = parameterChoices(spec)
-    if (!isPlainRecord(table) || !isBareName(name)) return undefined
+    if (ownProp(node, 'type') !== 'Member') return undefined
+    const rawPath = ownProp(node, 'path')
+    if (!Array.isArray(rawPath)) return undefined
+    const length = rawPath.length
+    const path = ownElements(rawPath)
+    if (path.length !== length || length < 2) return undefined
+    const name = path[length - 1]
+    if (!isBareName(name)) return undefined
+    const choices = ownProp(spec, 'choices')
     const prefix = normalizeMemberPath(ownProp(spec, 'enum') || ownProp(spec, 'enumPath'))
+    const table = choicesAtPath(choices, prefix, enums)
+    if (!isPlainRecord(table)) return undefined
     if (prefix && path.length === prefix.length + 1 && pathStartsWith(path, prefix) &&
         choiceValue(table, name) !== undefined) return name
-    if (path.length !== 2 || !Object.hasOwn(path, 0) || typeof path[0] !== 'string' || !Object.hasOwn(stdEnums, path[0])) return undefined
+    if (path.length !== 2 || typeof path[0] !== 'string' || !Object.hasOwn(stdEnums, path[0])) return undefined
     const value = choiceValue(stdEnums[path[0]], name)
     if (value === undefined) return undefined
     if (choiceValue(table, name) === value) return name
@@ -193,8 +205,9 @@ export function enumArguments(call, searchOrder, fallback) {
                     let matchedSpec
                     for (let j = 0; j < args.length; j++) {
                         if (!Object.hasOwn(args, j)) continue
-                        if (ownProp(args[j], 'name') === name) {
-                            matchedSpec = args[j]
+                        const candidate = args[j]
+                        if (ownProp(candidate, 'name') === name) {
+                            matchedSpec = candidate
                             break
                         }
                     }
