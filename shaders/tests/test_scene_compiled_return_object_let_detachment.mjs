@@ -324,8 +324,18 @@ describe('detached range components of returned map properties', () => {
         assert.match(unparse({ ...program, vars: [] }), /c: map\(0\.5, vec2\(0, v\), vec2\(0, 10\)\)/)
     })
 
-    it('leaves mixed input, named controls, automation and nested object properties alone', () => {
-        for (const expr of ['map(v, vec2(0, v), vec2(0, 10))', 'map(0, vec2(v, 1), to: vec2(0, 10))',
+    it('keeps the same binding in the map input and a range component', () => {
+        const compiled = compile('search synth\nlet v = 2\nreturn {c: map(v, vec2(0, v), vec2(0, 10))}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        assert.deepEqual(read(unparse(compiled).replace('v = 2', 'v = 4')), [4, [0, 4], [0, 10]])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.doesNotMatch(saved, /\bv\b/)
+        assert.deepEqual(read(saved), [2, [0, 2], [0, 10]])
+        assert.equal(unparse(compile(saved)), saved)
+    })
+
+    it('leaves extra arguments, named controls, automation and nested object properties alone', () => {
+        for (const expr of ['map(v, vec2(0, v), vec2(0, 10), true)', 'map(0, vec2(v, 1), to: vec2(0, 10))',
             'map(0, vec2(v, 1), vec2(0, 10), false)', 'map(0, vec2(v, 1), vec2(midi(channel: 2), 2))',
             'map(0, vec2(v, 1 / 0), vec2(0, 1))', '{d: map(0, vec2(v, 1), vec2(0, 1))}']) {
             const compiled = compile('search synth\nlet v = 2\nreturn {c: ' + expr + '}\nrender(o0)')
