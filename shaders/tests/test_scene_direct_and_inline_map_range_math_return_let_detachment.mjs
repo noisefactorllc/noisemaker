@@ -607,7 +607,7 @@ describe('scalar inputs with a named range built from scalar bindings', () => {
         it('keeps invalid or unsupported ' + label + ' range bindings', () => {
             const expr = 'map(x, span, vec2(0, 10))'
             const stmt = 'return ' + (key ? '{c: ' + expr + '}' : expr)
-            for (const vector of ['vec2(v)', 'vec3(v, 1, 2)', 'vec2(v, 1 / 0)', 'vec2(sin(v), 1)', 'vec2(x: v, y: 1)']) {
+            for (const vector of ['vec2(v)', 'vec3(v, 1, 2)', 'vec2(v, 1 / 0)', 'vec2(abs(sin(v)), 1)', 'vec2(x: v, y: 1)']) {
                 const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet span = ' + vector + '\n' + stmt + '\nrender(o0)')
                 assert.deepEqual(compiled.diagnostics, [], vector)
                 assert.match(unparse({ ...compiled, vars: [] }), /, span, vec2\(0, 10\)/, vector)

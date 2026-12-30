@@ -380,7 +380,7 @@ describe('detached math and snoise arguments in map ranges alongside positional 
             ['nested object skipped', 'let x = 0.8\nlet v = 0.4\nmaybe(0) { return { outer: { c: map(snoise(x), vec2(0, 1), vec2(0, snoise(v))) } } }', /snoise\(v\)/],
             ['aliased input signal direct', 'let x = 0.8\nlet s = cos(x)\nlet v = 0.4\nreturn map(s, vec2(sin(v), 1), vec2(0, 10))', /sin\(v\)/],
             ['aliased range signal direct', 'let x = 0.8\nlet v = 0.4\nlet s = sin(v)\nreturn map(cos(x), vec2(s, 1), vec2(0, 10))', /vec2\(s, 1\)/],
-            ['aliased vec2 range direct', 'let x = 0.8\nlet v = 0.4\nlet r = vec2(sin(v), 1)\nreturn map(cos(x), r, vec2(0, 10))', /map\(cos\(0\.8\), r,/],
+            ['aliased vec2 range with deeper signal direct', 'let x = 0.8\nlet v = 0.4\nlet r = vec2(abs(sin(v)), 1)\nreturn map(cos(x), r, vec2(0, 10))', /map\(cos\(0\.8\), r,/],
             ['aliased map direct', 'let x = 0.8\nlet v = 0.4\nlet m = map(cos(x), vec2(sin(v), 1), vec2(0, 10))\nreturn m', /return m/],
             ['aliased map inline', 'let x = 0.8\nlet v = 0.4\nlet m = map(snoise(x), vec2(0, 1), vec2(0, snoise(v)))\nreturn { c: m }', /c: m/]
         ]

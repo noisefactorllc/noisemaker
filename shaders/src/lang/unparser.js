@@ -2448,7 +2448,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             args[i] = { type: 'Call', name: 'vec2', args: rangeArgs }
             continue
         }
-        if (ref && allowRangeRefs && literalInput && singleWholeRange && oppositeLiteral
+        if (ref && allowWholeRange && singleWholeRange && oppositeLiteral
             && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
             const keepChildRef = refName => typeof refName === 'string'
