@@ -4,6 +4,11 @@ import { isVectorLike, ownOption } from './node.js'
 import { buildPathFrames, samplePathKnot } from './path-frame.js'
 import { REPLICATE_CURVES } from './replicate.js'
 
+const MAP_CLEAR = Map.prototype.clear
+const MAP_DELETE = Map.prototype.delete
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
 const typedArrayLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'length').get
 
 function defineOwnProperty(target, key, value) {
@@ -64,7 +69,7 @@ function settings(options, previous) {
 }
 
 function readHistory(store, id) {
-  const history = store.get(id)
+  const history = MAP_GET.call(store, id)
   if (history == null) return null
   const ring = ownOption(history, 'ring')
   const capacity = Array.isArray(ring) ? ring.length : 0
@@ -115,8 +120,8 @@ export function stepTrail(store, id, position, options = {}) {
   // Read only the samples needed by this step, even for a long trail.
   const inspected = new Map()
   const sampleAt = index => {
-    if (!inspected.has(index)) inspected.set(index, entry(previous, index))
-    return inspected.get(index)
+    if (!MAP_HAS.call(inspected, index)) MAP_SET.call(inspected, index, entry(previous, index))
+    return MAP_GET.call(inspected, index)
   }
   let drop = Math.max(0, count - capacity)
   while (drop < count && elapsed(tick, sampleAt(drop), config.lifetime) > config.lifetime) drop++
@@ -156,14 +161,14 @@ export function stepTrail(store, id, position, options = {}) {
     defineOwnProperty(ring, (head + size) % capacity, { tick, position: point })
     size++
   }
-  store.set(id, { config, tick, ring, head, size, maxSpan })
+  MAP_SET.call(store, id, { config, tick, ring, head, size, maxSpan })
 }
 
 /** Reset one history, or every history before a full replay. */
 export function resetTrail(store, id) {
-  if (id === undefined) return store.clear()
+  if (id === undefined) return MAP_CLEAR.call(store)
   checkId(id)
-  store.delete(id)
+  MAP_DELETE.call(store, id)
 }
 
 function blend(range, t) {

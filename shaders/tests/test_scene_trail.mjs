@@ -9,6 +9,32 @@ const origin = [0, 0, 0]
 const x = [1, 0, 0]
 const xs = store => readTrailPoints(store, 'a').map(point => point.position[0])
 
+test('trail history retains its samples and isolates resets when Map methods change', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  stepTrail(store, 'b', x)
+  const { get, has, set, delete: remove, clear } = Map.prototype
+  let points, afterReset, remaining
+  try {
+    Map.prototype.get = Map.prototype.has = Map.prototype.set = Map.prototype.delete = Map.prototype.clear =
+      () => { throw new Error('unexpected Map method') }
+    stepTrail(store, 'a', x)
+    stepTrail(store, 'a', null)
+    points = readTrailPoints(store, 'a')
+    resetTrail(store, 'a')
+    afterReset = readTrailPoints(store, 'a')
+    remaining = readTrailPoints(store, 'b')
+    resetTrail(store)
+  } finally {
+    Object.assign(Map.prototype, { get, has, set, delete: remove, clear })
+  }
+  assert.deepEqual(points.map(p => p.position), [origin, x])
+  assert.deepEqual(points.map(p => p.age), [2 * dt, dt])
+  assert.deepEqual(afterReset, [])
+  assert.deepEqual(remaining.map(p => p.position), [x])
+  assert.equal(store.size, 0)
+})
+
 test('trail rejects a buffer view as settings before reading its properties', () => {
   const store = new Map()
   const view = new Uint8Array(1)
