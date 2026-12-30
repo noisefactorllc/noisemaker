@@ -189,6 +189,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
@@ -302,6 +303,7 @@ function readOwnArrayValues(arr, length, path, diagnostics) {
             continue
         }
         Object.defineProperty(out, i, {
+            __proto__: null,
             value: desc.value,
             enumerable: true,
             writable: true,

@@ -164,7 +164,7 @@ export class Effect {
         // keys, its schema and a clone of it are what they were before the
         // Effect kept it: the effects that declare it are the same effects.
         if (typeof starter === 'boolean') {
-            Object.defineProperty(this, 'starter', { value: starter, writable: true, configurable: true, enumerable: false })
+            Object.defineProperty(this, 'starter', { __proto__: null, value: starter, writable: true, configurable: true, enumerable: false })
         }
 
         // When copying an Effect, keep its callback and skip the base dispatcher.
@@ -286,6 +286,7 @@ export function groupGlobalsByCategory(globals, options = {}) {
     const ordered = {}
     const addCategory = cat => {
         Object.defineProperty(ordered, cat, {
+            __proto__: null,
             value: categories[cat],
             writable: true,
             enumerable: true,

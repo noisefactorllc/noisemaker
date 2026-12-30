@@ -61,6 +61,7 @@ function setOwnProperty(target, key, value) {
     target[key] = value
   } else {
     Object.defineProperty(target, key, {
+      __proto__: null,
       value,
       writable: true,
       enumerable: true,
@@ -71,6 +72,7 @@ function setOwnProperty(target, key, value) {
 
 function appendOwnArrayItem(arr, item) {
   Object.defineProperty(arr, arr.length, {
+    __proto__: null,
     value: item,
     writable: true,
     enumerable: true,
