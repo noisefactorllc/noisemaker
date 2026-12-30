@@ -56,6 +56,69 @@ test('value.js rejects sparse shape holes under Array.prototype pollution', () =
   }
 })
 
+test('DSL parser reads each token once and accepts only own payloads', () => {
+  let slots = 0, types = 0, values = 0
+  const token = {
+    get type() { types++; return 'identifier' },
+    get value() { return ++values === 1 ? 'first' : 5 },
+    get line() { throw new Error('unused line') },
+  }
+  const tokens = []
+  Object.defineProperty(tokens, 0, { get() { slots++; return token } })
+  assert.deepEqual(parse(tokens, false).body, { type: 'Identifier', name: 'first' })
+  assert.deepEqual([slots, types, values], [1, 1, 1])
+  const inherited = Object.assign(Object.create({ value: 'other' }), { type: 'identifier' })
+  assert.throws(() => parse([inherited], false), /Unexpected token/)
+  const plus = { type: '+', get value() { throw new Error('unused punctuation') } }
+  assert.equal(parse([plus, { type: 'number', value: 2 }]).body.operator, '+')
+  assert.throws(() => parse([{ type: 'identifier', value: 4, line: 3, column: 2 }]), /line 3, column 2/)
+})
+
+test('DSL literal tokens require their own typed values', () => {
+  for (const [type, value] of [['number', 4], ['string', 's'], ['color', '#abc'], ['boolean', true]]) {
+    const token = Object.assign(Object.create({ value }), { type, line: 2, column: 5 })
+    assert.throws(() => parse([token]), /line 2, column 5/)
+    assert.throws(() => parse([{ type, value: {} }]), /Unexpected token/)
+  }
+})
+
+test('DSL evaluation uses the validated body and unary operator once', () => {
+  let bodies = 0, operators = 0
+  const unary = {
+    type: 'UnaryExpr',
+    get operator() { return ++operators === 1 ? '+' : '-' },
+    argument: { type: 'NumberLiteral', value: 7 },
+  }
+  assert.equal(evaluate({ get body() { return ++bodies === 1 ? unary : null } }), 7)
+  assert.deepEqual([bodies, operators], [1, 1])
+})
+
+test('DSL identifiers and argument lists keep their original values', () => {
+  let values = 0, tables = 0, lists = 0
+  const arg = { type: 'Identifier', name: 'arg' }
+  const operations = { get arg() { return ++values === 1 ? 7 : 8 } }
+  assert.equal(evaluate({ body: arg }, { operations }), 7)
+  assert.equal(evaluate({ body: arg }, { enums: { arg: 0 } }), 0)
+  assert.equal(evaluate({ body: arg }, { surfaces: { arg: false } }), false)
+  const body = {
+    type: 'CallExpr',
+    callee: { type: 'Identifier', name: 'run' },
+    args: { get positional() { return [{ type: 'NumberLiteral', value: ++lists }] } },
+  }
+  const ctx = { get operations() { return ++tables === 1 ? { run: x => x } : { run: () => 0 } } }
+  assert.equal(evaluate({ body }, ctx), 1)
+  assert.deepEqual([values, tables, lists], [1, 1, 1])
+})
+
+test('DSL containers reject inherited fields and slots lost while evaluating', () => {
+  const item = { type: 'NumberLiteral', value: 3 }
+  const prop = Object.create({ key: 'missing', value: item })
+  assert.throws(() => evaluate({ body: { type: 'ObjectExpr', properties: [prop] } }), TypeError)
+  const elements = [item, item]
+  Object.defineProperty(elements, 0, { get() { elements.length = 1; return item } })
+  assert.throws(() => evaluate({ body: { type: 'ArrayExpr', elements } }), TypeError)
+})
+
 test('dsl/parser.js rejects sparse token arrays and prototype-inherited token objects', () => {
   Array.prototype[0] = { type: 'number', value: 7, line: 1, column: 1 }
   try {

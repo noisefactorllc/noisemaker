@@ -185,9 +185,10 @@ function evalNode(node, ctx, depth = 0) {
       return null
     case 'Identifier': {
       const name = node.name
-      if (hasOwn(ctx.operations, name) && ctx.operations[name]) return ctx.operations[name]
-      if (hasOwn(ctx.surfaces, name) && ctx.surfaces[name]) return ctx.surfaces[name]
-      if (hasOwn(ctx.enums, name) && ctx.enums[name]) return ctx.enums[name]
+      for (const key of ['operations', 'surfaces', 'enums']) {
+        const table = ctx[key]
+        if (hasOwn(table, name)) return table[name]
+      }
       return name
     }
     case 'MemberExpr': {
@@ -220,14 +221,16 @@ function evalNode(node, ctx, depth = 0) {
       return undefined
     }
     case 'ArrayExpr': {
-      if (!Array.isArray(node.elements)) {
+      const elements = hasOwn(node, 'elements') ? node.elements : undefined
+      if (!Array.isArray(elements)) {
         throw new TypeError('Invalid ArrayExpr node')
       }
-      const arr = new Array(node.elements.length)
-      const enumNames = new Array(node.elements.length)
+      const length = elements.length
+      const arr = new Array(length)
+      const enumNames = new Array(length)
       let literalElements = true
-      for (let i = 0; i < node.elements.length; i++) {
-        const el = Object.hasOwn(node.elements, i) ? node.elements[i] : undefined
+      for (let i = 0; i < length; i++) {
+        const el = Object.hasOwn(elements, i) ? elements[i] : undefined
         arr[i] = evalNode(el, ctx, depth + 1)
         if (el.type === 'MemberExpr' && el.object.type === 'Identifier') {
           const name = el.object.name
@@ -253,26 +256,30 @@ function evalNode(node, ctx, depth = 0) {
       return arr
     }
     case 'ObjectExpr': {
-      if (!Array.isArray(node.properties)) {
+      const properties = hasOwn(node, 'properties') ? node.properties : undefined
+      if (!Array.isArray(properties)) {
         throw new TypeError('Invalid ObjectExpr node')
       }
       const out = {}
-      for (let i = 0; i < node.properties.length; i++) {
-        const prop = Object.hasOwn(node.properties, i) ? node.properties[i] : undefined
-        if (!prop || typeof prop !== 'object' || Array.isArray(prop) || typeof prop.key !== 'string') {
+      const length = properties.length
+      for (let i = 0; i < length; i++) {
+        const prop = Object.hasOwn(properties, i) ? properties[i] : undefined
+        const key = prop && typeof prop === 'object' && !Array.isArray(prop) && hasOwn(prop, 'key') ? prop.key : undefined
+        if (typeof key !== 'string' || !hasOwn(prop, 'value')) {
           throw new TypeError('Invalid ObjectExpr property')
         }
-        defineOwnDataProperty(out, prop.key, evalNode(prop.value, ctx, depth + 1))
+        defineOwnDataProperty(out, key, evalNode(prop.value, ctx, depth + 1))
       }
       return out
     }
     case 'UnaryExpr': {
       const v = evalNode(node.argument, ctx, depth + 1)
-      if (node.operator !== '+' && node.operator !== '-') {
-        throw new Error(`Unknown operator ${formatEvalArg(node.operator)}`)
+      const operator = hasOwn(node, 'operator') ? node.operator : undefined
+      if (operator !== '+' && operator !== '-') {
+        throw new Error(`Unknown operator ${formatEvalArg(operator)}`)
       }
       const applyUnary = (val) => {
-        if (node.operator === '+') {
+        if (operator === '+') {
           return Array.isArray(val) ? val : +assertUnaryPlusOperand(val)
         }
         return Array.isArray(val)
@@ -316,24 +323,26 @@ function evalArgs(arglist, ctx, depth = 0) {
   if (!arglist || typeof arglist !== 'object' || Array.isArray(arglist)) {
     throw new TypeError('Invalid CallExpr args')
   }
-  if (hasOwn(arglist, 'named') && arglist.named) {
-    if (typeof arglist.named !== 'object' || Array.isArray(arglist.named)) {
+  const named = hasOwn(arglist, 'named') ? arglist.named : undefined
+  if (named) {
+    if (typeof named !== 'object' || Array.isArray(named)) {
       throw new TypeError('Invalid CallExpr named args')
     }
     const params = {}
     const names = []
-    for (const [k, v] of Object.entries(arglist.named)) {
+    for (const [k, v] of Object.entries(named)) {
       defineOwnDataProperty(params, k, evalNode(v, ctx, depth + 1))
       names.push(k)
     }
     return { args: [params], params, paramNames: names }
   }
-  if (!hasOwn(arglist, 'positional') || !Array.isArray(arglist.positional)) {
+  const positional = hasOwn(arglist, 'positional') ? arglist.positional : undefined
+  if (!Array.isArray(positional)) {
     throw new TypeError('Invalid CallExpr positional args')
   }
-  const arr = new Array(arglist.positional.length)
-  for (let i = 0; i < arglist.positional.length; i++) {
-    const a = Object.hasOwn(arglist.positional, i) ? arglist.positional[i] : undefined
+  const arr = new Array(positional.length)
+  for (let i = 0; i < arr.length; i++) {
+    const a = Object.hasOwn(positional, i) ? positional[i] : undefined
     arr[i] = evalNode(a, ctx, depth + 1)
   }
   return { args: arr, params: null, paramNames: null }
@@ -405,15 +414,17 @@ function evalCall(node, ctx, depth = 0) {
   if (depth > MAX_EVAL_DEPTH) {
     throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
   }
-  if (!node.callee || typeof node.callee !== 'object') {
+  const callee = hasOwn(node, 'callee') ? node.callee : undefined
+  if (!callee || typeof callee !== 'object' || Array.isArray(callee)) {
     throw new TypeError('Invalid CallExpr callee')
   }
-  const input = node.input ? evalNode(node.input, ctx, depth + 1) : undefined
+  const inputNode = hasOwn(node, 'input') ? node.input : undefined
+  const input = inputNode ? evalNode(inputNode, ctx, depth + 1) : undefined
   const { args, params, paramNames } = evalArgs(node.args, ctx, depth + 1)
-  const callee = node.callee
-  if (callee.type === 'Identifier') {
+  if (hasOwn(callee, 'type') && callee.type === 'Identifier') {
     const name = callee.name
-    const fn = hasOwn(ctx.operations, name) ? ctx.operations[name] : undefined
+    const operations = ctx.operations
+    const fn = hasOwn(operations, name) ? operations[name] : undefined
     if (typeof fn === 'function') {
       if (fn.__thunk || hasFunction(args) || hasFunction(input)) {
         return (settings) => fn(...resolveValue(args, settings))
@@ -439,19 +450,12 @@ function evalCall(node, ctx, depth = 0) {
 }
 
 export function evaluate(ast, ctx = defaultContext) {
-  if (
-    !ast ||
-    typeof ast !== 'object' ||
-    Array.isArray(ast) ||
-    !hasOwn(ast, 'body') ||
-    !ast.body ||
-    typeof ast.body !== 'object' ||
-    Array.isArray(ast.body)
-  ) {
+  const body = ast && typeof ast === 'object' && !Array.isArray(ast) && hasOwn(ast, 'body') ? ast.body : undefined
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new TypeError('evaluate(ast[, ctx]) requires an AST object with a body node')
   }
   if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx)) {
     throw new TypeError('evaluate(ast[, ctx]) requires a context object')
   }
-  return evalNode(ast.body, ctx)
+  return evalNode(body, ctx)
 }

@@ -15,6 +15,27 @@ function formatTokenValue(value) {
   }
 }
 
+// Lookahead and consumption share the payload. Punctuation needs no value.
+class TokenSnapshot {
+  constructor(source, type) {
+    this.source = source
+    this.type = type
+    this.read = false
+    this.payload = undefined
+  }
+
+  get value() {
+    if (!this.read) {
+      this.payload = Object.hasOwn(this.source, 'value') ? this.source.value : undefined
+      this.read = true
+    }
+    return this.payload
+  }
+
+  get line() { return Object.hasOwn(this.source, 'line') ? this.source.line : undefined }
+  get column() { return Object.hasOwn(this.source, 'column') ? this.source.column : undefined }
+}
+
 // Improved error reporting so that diagnostics include location information.
 // This greatly simplifies debugging of complex DSL programs like the preset
 // collection where a single unexpected token can otherwise be very difficult
@@ -33,6 +54,8 @@ export function parse(tokens, enforcePresetKeys = true) {
   }
   let i = 0
   let depth = 0
+  const length = tokens.length
+  const lookahead = new Map()
 
   function withDepth(fn) {
     if (depth >= MAX_PARSE_DEPTH) {
@@ -48,14 +71,19 @@ export function parse(tokens, enforcePresetKeys = true) {
 
   function peek(offset = 0) {
     const idx = i + offset
-    if (idx < 0 || idx >= tokens.length || !Object.hasOwn(tokens, idx)) {
+    if (lookahead.has(idx)) return lookahead.get(idx)
+    if (idx < 0 || idx >= length || !Object.hasOwn(tokens, idx)) {
       return undefined
     }
     const tok = tokens[idx]
-    if (!tok || typeof tok !== 'object' || Array.isArray(tok) || !Object.hasOwn(tok, 'type') || typeof tok.type !== 'string') {
+    if (!tok || typeof tok !== 'object' || Array.isArray(tok) || !Object.hasOwn(tok, 'type')) {
       return undefined
     }
-    return tok
+    const type = tok.type
+    if (typeof type !== 'string') return undefined
+    const token = new TokenSnapshot(tok, type)
+    lookahead.set(idx, token)
+    return token
   }
 
   function peekIs(type, offset = 0) {
@@ -68,13 +96,14 @@ export function parse(tokens, enforcePresetKeys = true) {
     if (!t || (type && t.type !== type)) {
       unexpected(t)
     }
+    lookahead.delete(i)
     i++
     return t
   }
 
   function match(type) {
     if (peekIs(type)) {
-      i++
+      consume(type)
       return true
     }
     return false
@@ -84,11 +113,11 @@ export function parse(tokens, enforcePresetKeys = true) {
     const t = peek()
     if (t && t.type === '{') {
       const body = parseObjectExpr(enforcePresetKeys)
-      if (i !== tokens.length) unexpected(peek())
+      if (i !== length) unexpected(peek())
       return { type: 'Program', body }
     }
     const expr = parseExpression()
-    if (i !== tokens.length) unexpected(peek())
+    if (i !== length) unexpected(peek())
     return { type: 'Program', body: expr }
   }
 
@@ -309,18 +338,17 @@ export function parse(tokens, enforcePresetKeys = true) {
     const t = peek()
     if (!t) unexpected(t)
     if (t.type === 'number') {
+      if (!Number.isFinite(t.value)) unexpected(t)
       consume('number')
       return { type: 'NumberLiteral', value: t.value }
     }
-    if (t.type === 'string') {
-      consume('string')
-      return { type: 'StringLiteral', value: t.value }
-    }
-    if (t.type === 'color') {
-      consume('color')
+    if (t.type === 'string' || t.type === 'color') {
+      if (typeof t.value !== 'string') unexpected(t)
+      consume(t.type)
       return { type: 'StringLiteral', value: t.value }
     }
     if (t.type === 'boolean') {
+      if (typeof t.value !== 'boolean') unexpected(t)
       consume('boolean')
       return { type: 'BooleanLiteral', value: t.value }
     }
