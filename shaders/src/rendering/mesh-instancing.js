@@ -52,13 +52,35 @@ export const DEFAULT_COLOR = Object.freeze([1, 1, 1])
 export const DEFAULT_UV_SCALE = Object.freeze([1, 1])
 export const DEFAULT_UV_OFFSET = Object.freeze([0, 0])
 
-const VALID_CULL_MODES = new Set(['back', 'front', 'none'])
+const VALID_CULL_MODES = new Set()
+VALID_CULL_MODES.add('back')
+VALID_CULL_MODES.add('front')
+VALID_CULL_MODES.add('none')
 const DEFAULT_POSITION = Object.freeze([0, 0, 0])
 const DEFAULT_ROTATION = Object.freeze([0, 0, 0])
 const DEFAULT_SCALE = Object.freeze([1, 1, 1])
 
-const _trsQuat = quat.create()
-const _trsLocal = mat4.create()
+const _trsQuat = new Float32Array(4)
+_trsQuat[3] = 1
+const _trsLocal = new Float32Array(16)
+const MAP_VALUES = Map.prototype.values
+const SET_HAS = Set.prototype.has
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return -1
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function appendOwnArrayItem(list, item) {
+  Object.defineProperty(list, list.length, {
+    __proto__: null,
+    value: item,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
 
 function readMatrixSlot(matrix, isArr, typedLen, index) {
   if (isArr) return Object.hasOwn(matrix, index) ? matrix[index] : undefined
@@ -182,7 +204,7 @@ function inspectTypedArray(value, allowedTags = null) {
     return { match: false }
   }
   if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return { match: false }
-  if (allowedTags && !allowedTags.includes(tag)) return { match: false }
+  if (allowedTags && !SET_HAS.call(allowedTags, tag)) return { match: false }
   try {
     TYPED_ARRAY_AT.call(value, 0)
     const buffer = TYPED_ARRAY_BUFFER.call(value)
@@ -201,8 +223,11 @@ function inspectTypedArray(value, allowedTags = null) {
   }
 }
 
-const FLOAT_TYPED_ARRAY_TAGS = ['Float32Array', 'Float64Array']
-const FLOAT32_TYPED_ARRAY_TAGS = ['Float32Array']
+const FLOAT_TYPED_ARRAY_TAGS = new Set()
+FLOAT_TYPED_ARRAY_TAGS.add('Float32Array')
+FLOAT_TYPED_ARRAY_TAGS.add('Float64Array')
+const FLOAT32_TYPED_ARRAY_TAGS = new Set()
+FLOAT32_TYPED_ARRAY_TAGS.add('Float32Array')
 
 function assertBudgetInteger(value, field, minValue) {
   if (!Number.isSafeInteger(value) || value < minValue) {
@@ -308,7 +333,8 @@ export function flipCullMode(cullMode) {
 export function determinant3x3(m) {
   if (!isVectorLike(m)) return Number.NaN
   if (Array.isArray(m)) {
-    if (m.length < 16) return Number.NaN
+    const len = safeArrayLength(m)
+    if (len < 16) return Number.NaN
     if (!Object.hasOwn(m, 0)) return Number.NaN
     const a0 = m[0]
     if (typeof a0 !== 'number' || !Object.hasOwn(m, 1)) return Number.NaN
@@ -461,7 +487,14 @@ export function validateSceneInstancingBudget(spec) {
   let totalInstances = 0
   let totalVerticesPerView = 0
   const batchKeys = new Set()
-  const leafCount = leaves.length
+  const leafCount = safeArrayLength(leaves)
+  if (leafCount < 0) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      'validateSceneInstancingBudget leaves array has an invalid length',
+      { field: 'leaves' }
+    )
+  }
 
   for (let i = 0; i < leafCount; i++) {
     const leaf = Object.hasOwn(leaves, i) ? leaves[i] : undefined
@@ -475,7 +508,14 @@ export function validateSceneInstancingBudget(spec) {
 
     const rawMultipliers = ownProp(leaf, 'multipliers')
     const multipliers = Array.isArray(rawMultipliers) ? rawMultipliers : null
-    const multCount = multipliers ? multipliers.length : 0
+    const multCount = multipliers ? safeArrayLength(multipliers) : 0
+    if (multipliers && multCount < 0) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_BUDGET',
+        `Instancing budget leaf at index ${i} has an invalid multipliers length`,
+        { field: 'multipliers', indexPath: [i] }
+      )
+    }
     const leafNodeId = ownProp(leaf, 'nodeId')
     const nestingDepth = ownProp(leaf, 'nestingDepth') ?? (multipliers ? multCount : 1)
     if (!Number.isInteger(nestingDepth) || nestingDepth < 0) {
@@ -600,7 +640,7 @@ function snapshotFiniteVec(value, length, fallback, field, nodeId, indexPath) {
         { field, nodeId, indexPath }
       )
     }
-    const out = new Array(length)
+    const out = []
     for (let i = 0; i < length; i++) {
       const n = Object.hasOwn(value, i) ? value[i] : undefined
       if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
@@ -610,7 +650,7 @@ function snapshotFiniteVec(value, length, fallback, field, nodeId, indexPath) {
           { field: `${field}[${i}]`, nodeId, indexPath }
         )
       }
-      out[i] = n
+      appendOwnArrayItem(out, n)
     }
     return out
   }
@@ -629,7 +669,7 @@ function snapshotFiniteVec(value, length, fallback, field, nodeId, indexPath) {
       { field, nodeId, indexPath }
     )
   }
-  const out = new Array(length)
+  const out = []
   for (let i = 0; i < length; i++) {
     const n = TYPED_ARRAY_AT.call(value, i)
     if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
@@ -639,7 +679,7 @@ function snapshotFiniteVec(value, length, fallback, field, nodeId, indexPath) {
         { field: `${field}[${i}]`, nodeId, indexPath }
       )
     }
-    out[i] = n
+    appendOwnArrayItem(out, n)
   }
   return out
 }
@@ -667,10 +707,10 @@ function readScalars(value, nodeId, indexPath) {
   const isArr = Array.isArray(value)
   if (isArr) {
     const len = value.length
-    if (len > 4) {
+    if (!Number.isSafeInteger(len) || len < 0 || len > 4) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
-        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' accepts at most 4 values, got ${len}`,
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' accepts at most 4 values, got ${formatValue(len)}`,
         { field: 'scalars', nodeId, indexPath, limit: 4, actual: len }
       )
     }
@@ -931,12 +971,19 @@ export function planInstancedBatches(entries, options = {}) {
   const groups = new Map()
   const activeBatchKeys = new Set()
   const strictCullBatchKeys = new Set()
-  const scratchWorld = mat4.create()
-  const scratchNormal = mat4.create()
+  const scratchWorld = new Float32Array(16)
+  const scratchNormal = new Float32Array(16)
 
   let totalInstances = 0
   let totalVerticesPerView = 0
-  const entryCount = entries.length
+  const entryCount = safeArrayLength(entries)
+  if (entryCount < 0) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      'planInstancedBatches entries array has an invalid length',
+      { field: 'entries' }
+    )
+  }
 
   for (let e = 0; e < entryCount; e++) {
     const entry = Object.hasOwn(entries, e) ? entries[e] : undefined
@@ -952,7 +999,15 @@ export function planInstancedBatches(entries, options = {}) {
     const material = ownProp(entry, 'material')
     const instances = ownProp(entry, 'instances')
     const areaLights = ownProp(entry, 'areaLights')
-    const instanceCount = Array.isArray(instances) ? instances.length : 0
+    const rawInstanceCount = Array.isArray(instances) ? safeArrayLength(instances) : 0
+    if (rawInstanceCount < 0) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instanced batch entry at index ${e} has an invalid instances length`,
+        { field: 'instances', indexPath: [e] }
+      )
+    }
+    const instanceCount = rawInstanceCount
     if (instanceCount === 0) continue
     const getWorldMatrix = isRecord(node)
       ? readObjectProperty(node, 'getWorldMatrix')
@@ -1000,7 +1055,8 @@ export function planInstancedBatches(entries, options = {}) {
       ? ownProp(blend, 'opacity')
       : undefined
     const areaLightsIsArray = Array.isArray(areaLights)
-    const areaLightsArrayLen = areaLightsIsArray ? areaLights.length : 0
+    const areaLightsRawLen = areaLightsIsArray ? safeArrayLength(areaLights) : 0
+    const areaLightsArrayLen = areaLightsRawLen > 0 ? areaLightsRawLen : 0
     const areaLightsTyped = !areaLightsIsArray ? inspectTypedArray(areaLights) : null
     const areaLightsTypedLen = areaLightsTyped && areaLightsTyped.match && areaLightsTyped.valid
       ? areaLightsTyped.length
@@ -1170,8 +1226,8 @@ export function planInstancedBatches(entries, options = {}) {
       packedRecord[46] = scalars[2]
       packedRecord[47] = scalars[3]
 
-      if (negativeDeterminant) group.negative.push(packedRecord)
-      else group.positive.push(packedRecord)
+      if (negativeDeterminant) appendOwnArrayItem(group.negative, packedRecord)
+      else appendOwnArrayItem(group.positive, packedRecord)
     }
 
     totalInstances = nextTotal
@@ -1218,8 +1274,10 @@ export function planInstancedBatches(entries, options = {}) {
   }
 
   const packedGroups = []
-  for (const group of groups.values()) {
-    packedGroups.push({
+  const groupIter = MAP_VALUES.call(groups)
+  for (let step = groupIter.next(); !step.done; step = groupIter.next()) {
+    const group = step.value
+    appendOwnArrayItem(packedGroups, {
       ...(Object.hasOwn(group, 'forward') && { forward: group.forward }),
       handle: group.handle,
       meshId: group.meshId,
@@ -1266,7 +1324,8 @@ export function planInstancedBatches(entries, options = {}) {
  */
 export function instancedDraws(groups, baseCullMode, clipEnabled) {
   const draws = []
-  const groupCount = Array.isArray(groups) ? groups.length : 0
+  const rawCount = Array.isArray(groups) ? safeArrayLength(groups) : 0
+  const groupCount = rawCount > 0 ? rawCount : 0
   for (let i = 0; i < groupCount; i++) {
     if (!Object.hasOwn(groups, i)) continue
     const group = groups[i]
@@ -1294,7 +1353,7 @@ export function instancedDraws(groups, baseCullMode, clipEnabled) {
     const push = (offset, count, winding) => {
       const batchKey = `${meshId}${deformationKey}\0${program}\0${albedoKey}\0${winding}\0${reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
       for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
-        draws.push({
+        appendOwnArrayItem(draws, {
           batchKey,
           ...(forward && { forward }),
           handle,

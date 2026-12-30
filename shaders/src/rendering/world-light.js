@@ -70,6 +70,7 @@ const EMPTY_TREE = new Float32Array(NODES_PER_ROW * 2 * 4)
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
 const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
+const MAP_KEYS = Map.prototype.keys
 
 function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -81,11 +82,21 @@ function safeArrayLength(value) {
   return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
 }
 
-function appendOwnArrayItem(list, item) {
-  Object.defineProperty(list, list.length, {
+function ownArrayItem(list, index) {
+  return Array.isArray(list) && Number.isInteger(index) && index >= 0 && index < safeArrayLength(list) && Object.hasOwn(list, index)
+    ? list[index]
+    : undefined
+}
+
+function defineOwnArraySlot(list, index, value) {
+  Object.defineProperty(list, index, {
     __proto__: null,
-    value: item, writable: true, enumerable: true, configurable: true
+    value, writable: true, enumerable: true, configurable: true
   })
+}
+
+function appendOwnArrayItem(list, item) {
+  defineOwnArraySlot(list, list.length, item)
 }
 
 function snapshotMeshNodes(nodes) {
@@ -159,8 +170,11 @@ export class WorldLight {
     this._names = {
       trace: `scene_world_trace@${generation}`,
       gather: `scene_world_gather@${generation}`,
-      spread: `scene_world_spread@${generation}`,
-      ...Object.fromEntries(PICTURES.map(picture => [picture, `scene_world_join_${picture}@${generation}`]))
+      spread: `scene_world_spread@${generation}`
+    }
+    for (let i = 0; i < PICTURES.length; i++) {
+      const picture = PICTURES[i]
+      this._names[picture] = `scene_world_join_${picture}@${generation}`
     }
     this._lighting = new GiLightingPrograms(backend, 'scene_world_lighting', generation)
     this.bodies = new WorldBodies()
@@ -212,13 +226,23 @@ export class WorldLight {
       uniforms: step === 'join' ? uniforms : { ...uniforms, u_worldRead: this._read }
     })
     const cube = { u_giCubeLight: guide.cubeLight, u_giCubeNormal: guide.cubeNormal }
-    this._joinPasses = Object.fromEntries(PICTURES.map(picture => [picture, pass('join', this._names[picture],
-      picture === 'cube' ? cube : {}, withPicture ? { ...PATCH_OUTPUTS, color3: PATCH_HIDDEN } : PATCH_OUTPUTS)]))
+    this._joinPasses = {}
+    for (let i = 0; i < PICTURES.length; i++) {
+      const picture = PICTURES[i]
+      this._joinPasses[picture] = pass(
+        'join',
+        this._names[picture],
+        picture === 'cube' ? cube : {},
+        withPicture ? { ...PATCH_OUTPUTS, color3: PATCH_HIDDEN } : PATCH_OUTPUTS
+      )
+    }
     if (withPicture) patches.u_patchHidden = PATCH_HIDDEN
     this._gatherPass = pass('gather', this._names.gather, patches, { color: SMALL })
     this._spreadPass = pass('spread', this._names.spread,
       { ...patches, u_worldLight: SMALL, ...(withPicture ? { u_pictureLight: guide.gathered } : {}) }, { color: SPREAD })
-    const [near, wide] = guide.filterPasses
+    const filterPasses = guide.filterPasses
+    const near = Array.isArray(filterPasses) ? ownArrayItem(filterPasses, 0) : filterPasses?.[0]
+    const wide = Array.isArray(filterPasses) ? ownArrayItem(filterPasses, 1) : filterPasses?.[1]
     const from = (filter, name) => ({ ...filter, id: `scene_world_filter_${name}_pass`, inputs: { ...filter.inputs, u_giLight: SPREAD } })
     this._filters = { near: from(near, 'near'), wide: from(wide, 'wide') }
     this._meanPasses = []
@@ -312,8 +336,9 @@ export class WorldLight {
   }
 
   _columnOf(surface) {
-    const known = this._surfaces.indexOf(surface)
-    if (known >= 0) return known
+    for (let i = 0; i < this._surfaces.length; i++) {
+      if (this._surfaces[i] === surface) return i
+    }
     const column = this._surfaces.length
     appendOwnArrayItem(this._surfaces, surface)
     return column
@@ -339,7 +364,9 @@ export class WorldLight {
     const lang = this._shaderLang
     const view = guideView(lang)
     const picture = this._pictureFor(cube)
-    const join = Object.values(this._joinPasses[picture].outputs).map(() => 'rgba16f')
+    const join = []
+    const joinOutputCount = Object.keys(this._joinPasses[picture].outputs).length
+    for (let i = 0; i < joinOutputCount; i++) appendOwnArrayItem(join, 'rgba16f')
     const names = this._names
     const lighting = this._lighting.plan(batch, lightCount, shadowed,
       () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed), [{ formats: ['rgba16f'] }])
@@ -350,7 +377,12 @@ export class WorldLight {
       [names.gather, 0, () => worldGatherShader(lang, view, this.withPicture)],
       [names.spread, 0, () => worldSpreadShader(lang, view, this.withPicture)]
     ]
-    for (const [id, version, source, formats = ['rgba32f']] of programs) {
+    for (let i = 0; i < programs.length; i++) {
+      const spec = programs[i]
+      const id = spec[0]
+      const version = spec[1]
+      const source = spec[2]
+      const formats = spec.length > 3 ? spec[3] : ['rgba32f']
       if (batch.specs.has(id) || this._programs.has(id, version)) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
       if (id === names.trace) appendOwnArrayItem(batch.accept, () => { this._holds = false })
@@ -366,21 +398,34 @@ export class WorldLight {
   allocate(width, height) {
     const { grid, bodies } = this
     const topDown = this._shaderLang === 'wgsl' ? 'top-down' : undefined
-    const [across, down] = [grid.tilesAcross, grid.tilesDown]
-    const hits = [across * TILE, down * TILE]
-    const patches = [across * PATCH_TILE, down * PATCH_TILE]
-    for (const [id, format, rows] of [
-      [HIT_OUTPUTS.color0, 'rgba16f'], [HIT_OUTPUTS.color1, 'rgba16f'], [HIT_OUTPUTS.color2, 'rgba16f'],
-      [HIT_OUTPUTS.color3, depthFormat(this._shadowed)], [HIT_LIGHT, 'rgba16f', topDown]
-    ]) {
-      if (this._want(id, ...hits, format, rows)) this._holds = false
+    const across = grid.tilesAcross
+    const down = grid.tilesDown
+    const hitW = across * TILE
+    const hitH = down * TILE
+    const patchW = across * PATCH_TILE
+    const patchH = down * PATCH_TILE
+    const hitSpecs = [
+      [HIT_OUTPUTS.color0, 'rgba16f', undefined],
+      [HIT_OUTPUTS.color1, 'rgba16f', undefined],
+      [HIT_OUTPUTS.color2, 'rgba16f', undefined],
+      [HIT_OUTPUTS.color3, depthFormat(this._shadowed), undefined],
+      [HIT_LIGHT, 'rgba16f', topDown]
+    ]
+    for (let i = 0; i < hitSpecs.length; i++) {
+      const spec = hitSpecs[i]
+      if (this._want(spec[0], hitW, hitH, spec[1], spec[2])) this._holds = false
     }
-    for (const id of Object.values(PATCH_OUTPUTS)) if (this._want(id, ...patches, 'rgba16f')) this._joined = false
-    if (this.withPicture) this._want(PATCH_HIDDEN, ...patches, 'rgba16f')
+    const patchIds = Object.values(PATCH_OUTPUTS)
+    for (let i = 0; i < patchIds.length; i++) {
+      if (this._want(patchIds[i], patchW, patchH, 'rgba16f')) this._joined = false
+    }
+    if (this.withPicture) this._want(PATCH_HIDDEN, patchW, patchH, 'rgba16f')
     this._want(SMALL, Math.ceil(width / 2), Math.ceil(height / 2), 'rgba32f', topDown)
     this._want(SPREAD, width, height, 'rgba32f', topDown)
 
-    for (const id of [BODIES, TREE, EMITTERS]) this._textures.set(id, null)
+    this._textures.set(BODIES, null)
+    this._textures.set(TREE, null)
+    this._textures.set(EMITTERS, null)
     if (!this._sent) {
       const { table, nodes, rows, nodeRows } = bodies
       const hasTable = readNumericTypedArrayLength(table) > 0
@@ -484,7 +529,9 @@ export class WorldLight {
       }
     }
     noteNumber(Number(this._shadowed))
-    for (const pass of [this.tracePass, lighting]) {
+    const passes = [this.tracePass, lighting]
+    for (let p = 0; p < passes.length; p++) {
+      const pass = passes[p]
       const uniforms = isPlainRecord(pass) && Object.hasOwn(pass, 'uniforms')
         ? pass.uniforms
         : null
@@ -520,15 +567,19 @@ export class WorldLight {
     const surfaceCount = this._surfaces.length
     for (let i = 0; i < surfaceCount; i++) {
       const surface = this._surfaces[i]
-      const pass = this._meanPasses[i] ??= {
-        id: `scene_world_mean_pass_${i}`,
-        program: null,
-        surface: null,
-        inputs: { u_albedoTexture: null },
-        outputs: { color: MEANS },
-        viewport: { x: i, y: 0, w: 1, h: 1 },
-        clear: false,
-        uniforms: { u_uvScale: UV_ONE, u_uvOffset: UV_ZERO }
+      let pass = Object.hasOwn(this._meanPasses, i) ? this._meanPasses[i] : undefined
+      if (pass === undefined) {
+        pass = {
+          id: `scene_world_mean_pass_${i}`,
+          program: null,
+          surface: null,
+          inputs: { u_albedoTexture: null },
+          outputs: { color: MEANS },
+          viewport: { x: i, y: 0, w: 1, h: 1 },
+          clear: false,
+          uniforms: { u_uvScale: UV_ONE, u_uvOffset: UV_ZERO }
+        }
+        defineOwnArraySlot(this._meanPasses, i, pass)
       }
       pass.program = this._meanProgram
       if (pass.surface !== surface) {
@@ -555,15 +606,22 @@ export class WorldLight {
     // World light is smooth after the first joining. Only a picture needs both filters.
     if (gatherPass) {
       backend.executePass(this._filters.near, frameState)
-      backend.executePass(this._guide.filterPasses[1], frameState)
+      const widePass = Array.isArray(this._guide.filterPasses)
+        ? ownArrayItem(this._guide.filterPasses, 1)
+        : this._guide.filterPasses?.[1]
+      backend.executePass(widePass, frameState)
     } else backend.executePass(this._filters.wide, frameState)
   }
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
-    const textureIds = [...this._textures.keys()]
+    const textureIds = []
+    const iter = MAP_KEYS.call(this._textures)
+    for (let step = iter.next(); !step.done; step = iter.next()) {
+      appendOwnArrayItem(textureIds, step.value)
+    }
     this._textures.clear()
-    for (const id of textureIds) this.backend.destroyTexture(id)
+    for (let i = 0; i < textureIds.length; i++) this.backend.destroyTexture(textureIds[i])
     this._lighting.release(releaseProgram)
     this._programs.release(releaseProgram)
     this.bodies.clear()

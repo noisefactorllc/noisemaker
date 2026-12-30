@@ -14,7 +14,11 @@ export const GPU_MEMORY_CATEGORIES = Object.freeze([
     'target',
 ])
 
-const VALID_CATEGORIES = new Set(GPU_MEMORY_CATEGORIES)
+const VALID_CATEGORIES = new Set()
+for (let i = 0; i < GPU_MEMORY_CATEGORIES.length; i++) VALID_CATEGORIES.add(GPU_MEMORY_CATEGORIES[i])
+const MAP_KEYS = Map.prototype.keys
+const MAP_VALUES = Map.prototype.values
+const SET_VALUES = Set.prototype.values
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 
@@ -39,6 +43,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(arr, value) {
     Object.defineProperty(arr, arr.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -347,7 +352,7 @@ export class GpuMemoryBudget {
 
     ids() {
         const out = []
-        const iter = Map.prototype.keys.call(this._allocations)
+        const iter = MAP_KEYS.call(this._allocations)
         for (let step = iter.next(); !step.done; step = iter.next()) {
             appendOwnArrayItem(out, step.value)
         }
@@ -356,7 +361,7 @@ export class GpuMemoryBudget {
 
     entries() {
         const out = []
-        const iter = Map.prototype.values.call(this._allocations)
+        const iter = MAP_VALUES.call(this._allocations)
         for (let step = iter.next(); !step.done; step = iter.next()) {
             appendOwnArrayItem(out, { ...step.value })
         }
@@ -441,7 +446,7 @@ export class GpuMemoryBudget {
     releaseMany(ids) {
         let released = 0
         const idSet = toIdSet(ids)
-        const iter = Set.prototype.values.call(idSet)
+        const iter = SET_VALUES.call(idSet)
         for (let step = iter.next(); !step.done; step = iter.next()) {
             const id = step.value
             const entry = this._allocations.get(id)
@@ -457,7 +462,7 @@ export class GpuMemoryBudget {
     releaseOwner(owner) {
         if (owner === null || owner === undefined) return 0
         const toRelease = []
-        const iter = Map.prototype.values.call(this._allocations)
+        const iter = MAP_VALUES.call(this._allocations)
         for (let step = iter.next(); !step.done; step = iter.next()) {
             const entry = step.value
             if (entry.owner === owner) appendOwnArrayItem(toRelease, entry.id)
@@ -492,7 +497,7 @@ export class GpuMemoryBudget {
             appendOwnArrayItem(normalized, entry)
         }
 
-        const relCheckIter = Set.prototype.values.call(releaseSet)
+        const relCheckIter = SET_VALUES.call(releaseSet)
         for (let step = relCheckIter.next(); !step.done; step = relCheckIter.next()) {
             const id = step.value
             if (this._pendingIds.has(id)) {
@@ -503,7 +508,7 @@ export class GpuMemoryBudget {
         // Preflight simultaneous old + new residency BEFORE creating any GPU handles.
         const check = this.assertCanAdmit(additionalBytes, context)
 
-        const relAddIter = Set.prototype.values.call(releaseSet)
+        const relAddIter = SET_VALUES.call(releaseSet)
         for (let step = relAddIter.next(); !step.done; step = relAddIter.next()) {
             this._pendingIds.add(step.value)
         }
@@ -524,7 +529,7 @@ export class GpuMemoryBudget {
     }
 
     _rollbackStaged(stagedKeys, releaseSet) {
-        const relIter = Set.prototype.values.call(releaseSet)
+        const relIter = SET_VALUES.call(releaseSet)
         for (let step = relIter.next(); !step.done; step = relIter.next()) {
             this._pendingIds.delete(step.value)
         }
@@ -541,7 +546,7 @@ export class GpuMemoryBudget {
 
     _commitStaged(stagedKeys, releaseSet) {
         // Swap accounting atomically once old resources have been retired.
-        const relIter = Set.prototype.values.call(releaseSet)
+        const relIter = SET_VALUES.call(releaseSet)
         for (let step = relIter.next(); !step.done; step = relIter.next()) {
             const oldId = step.value
             this.release(oldId)
@@ -682,13 +687,13 @@ export class GpuMemoryBudget {
                 byOwner[ownerKey] = (byOwner[ownerKey] || 0) + entry.bytes
             }
         }
-        const allocIter = Map.prototype.values.call(this._allocations)
+        const allocIter = MAP_VALUES.call(this._allocations)
         for (let step = allocIter.next(); !step.done; step = allocIter.next()) {
             const entry = step.value
             byCategory[entry.category] += entry.bytes
             addOwner(entry)
         }
-        const stagedIter = Map.prototype.values.call(this._staged)
+        const stagedIter = MAP_VALUES.call(this._staged)
         for (let step = stagedIter.next(); !step.done; step = stagedIter.next()) {
             const entry = step.value
             byCategory[entry.category] += entry.bytes
@@ -749,8 +754,9 @@ export function measurePipelineBytes(pipeline, options = {}) {
     for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
         const pair = step.value
         if (!pair || (typeof pair !== 'object' && typeof pair !== 'function')) continue
-        const id = pair[0]
-        const record = pair[1]
+        const pairIsArr = Array.isArray(pair)
+        const id = pairIsArr ? (Object.hasOwn(pair, 0) ? pair[0] : undefined) : pair[0]
+        const record = pairIsArr ? (Object.hasOwn(pair, 1) ? pair[1] : undefined) : pair[1]
         if (!isRecord(record)) continue
         const handle = ownProp(record, 'handle')
         if (handle != null) {
