@@ -127,43 +127,65 @@ function collectLeaves(ir, nodes, materials = null) {
   if (!isPlainRecord(ir)) {
     throw new TypeError('createReplicationPlan requires an IR object')
   }
-  const irNodes = ownProp(ir, 'nodes')
-  if (!Array.isArray(irNodes)) {
+  const sourceNodes = ownProp(ir, 'nodes')
+  if (!Array.isArray(sourceNodes)) {
     throw new TypeError('createReplicationPlan requires an ir.nodes array')
   }
   if (nodes !== null && !Array.isArray(nodes)) {
     throw new TypeError('createReplicationPlan nodes must be an array or null')
   }
+  // Ancestry and the budget must refer to the same authored slots.
+  // Keep missing slots in place for sceneAncestry's indexed diagnostic.
+  const nodeCount = sourceNodes.length
+  const irNodes = Array.from({ length: nodeCount }, (_, i) =>
+    Object.hasOwn(sourceNodes, i) ? sourceNodes[i] : undefined)
+  const liveNodes = new Map()
+  const liveAt = index => {
+    if (!liveNodes.has(index)) liveNodes.set(index, Object.hasOwn(nodes, index) ? nodes[index] : undefined)
+    return liveNodes.get(index)
+  }
   const irMaterials = ownProp(ir, 'materials')
   const activeMaterials = materials ?? irMaterials
   const leaves = []
   const scatterCounts = new Map()
+  const repeatSpecs = new Map()
   const ancestry = sceneAncestry(irNodes, 'createReplicationPlan')
+  const types = irNodes.map(node => ownProp(node, 'type'))
+  const reflections = new Map()
+  const reflects = node => {
+    if (!reflections.has(node)) reflections.set(node, Boolean(ownProp(node, 'planarReflection')))
+    return reflections.get(node)
+  }
   const empty = new Set()
-  for (let index = 0; index < irNodes.length; index++) {
-    const type = ownProp(irNodes[index], 'type')
+  for (let index = 0; index < nodeCount; index++) {
+    const type = types[index]
     if (type === 'replicate' || type === 'scatter' || type === 'echo') empty.add(index)
   }
-  for (let index = 0; index < irNodes.length; index++) {
+  for (let index = 0; index < nodeCount; index++) {
     const desc = irNodes[index]
-    if (ownProp(desc, 'type') !== 'mesh') continue
+    if (types[index] !== 'mesh') continue
     const chain = []
     const multipliers = []
     for (const i of ancestry(index)) {
       const part = irNodes[i]
-      const partType = ownProp(part, 'type')
+      const partType = types[i]
       if (partType === 'replicate') {
         empty.delete(i)
         let repeat
         if (nodes) {
-          const liveNode = Object.hasOwn(nodes, i) ? nodes[i] : undefined
-          const liveReplication = ownProp(liveNode, 'replication')
+          const liveReplication = ownProp(liveAt(i), 'replication')
           if (!isPlainRecord(liveReplication)) {
             throw new TypeError(`createReplicationPlan nodes[${i}].replication must be an object`)
           }
           repeat = liveReplication
         } else {
-          repeat = { ...part }
+          // Share authored inputs, but give each leaf its own resolved vectors.
+          if (!repeatSpecs.has(part)) {
+            const spec = { copies: ownProp(part, 'copies'), mode: ownProp(part, 'mode'), curve: ownProp(part, 'curve') }
+            for (const field of REPLICATE_VECTORS) spec[field] = ownProp(part, field)
+            repeatSpecs.set(part, spec)
+          }
+          repeat = { ...repeatSpecs.get(part) }
         }
         const copies = ownProp(repeat, 'copies')
         const mode = ownProp(repeat, 'mode')
@@ -197,8 +219,7 @@ function collectLeaves(ir, nodes, materials = null) {
       } else if (partType === 'iterate') {
         let iter
         if (nodes) {
-          const liveNode = Object.hasOwn(nodes, i) ? nodes[i] : undefined
-          const liveIteration = ownProp(liveNode, 'iteration')
+          const liveIteration = ownProp(liveAt(i), 'iteration')
           if (!isPlainRecord(liveIteration)) {
             throw new TypeError(`createReplicationPlan nodes[${i}].iteration must be an object`)
           }
@@ -219,7 +240,7 @@ function collectLeaves(ir, nodes, materials = null) {
       } else {
         let transform
         if (nodes) {
-          const liveNode = Object.hasOwn(nodes, i) ? nodes[i] : undefined
+          const liveNode = liveAt(i)
           if (!isPlainRecord(liveNode)) {
             throw new TypeError(`createReplicationPlan transform at node index ${i} must be an object`)
           }
@@ -242,7 +263,7 @@ function collectLeaves(ir, nodes, materials = null) {
       }
     }
     if (!multipliers.length) continue
-    const mesh = nodes && Object.hasOwn(nodes, index) ? nodes[index] : undefined
+    const mesh = nodes ? liveAt(index) : undefined
     const meshType = ownProp(desc, 'meshType')
     const meshRef = ownProp(desc, 'meshRef')
     const descParams = ownProp(desc, 'meshParams')
@@ -254,11 +275,12 @@ function collectLeaves(ir, nodes, materials = null) {
     let material = isPlainRecord(activeMaterials) && typeof descMaterial === 'string' && Object.hasOwn(activeMaterials, descMaterial)
       ? activeMaterials[descMaterial]
       : null
-    const irMaterial = isPlainRecord(irMaterials) && typeof descMaterial === 'string' && Object.hasOwn(irMaterials, descMaterial)
+    const irMaterial = activeMaterials !== irMaterials && isPlainRecord(irMaterials) && typeof descMaterial === 'string' && Object.hasOwn(irMaterials, descMaterial)
       ? irMaterials[descMaterial]
       : null
-    const surface = ownProp(material, 'albedoSurface') ?? ownProp(irMaterial, 'albedoSurface')
-    const previousFrame = (ownProp(material, 'previousFrame') ?? ownProp(irMaterial, 'previousFrame')) === true
+    const fallback = irMaterial === material ? null : irMaterial
+    const surface = ownProp(material, 'albedoSurface') ?? ownProp(fallback, 'albedoSurface')
+    const previousFrame = (ownProp(material, 'previousFrame') ?? ownProp(fallback, 'previousFrame')) === true
     const surfaceKey = previousFrame ? surfaceBindingKey(surface, true) : surface
     const start = chain.findIndex(part => part.echo)
     let bindings = null
@@ -271,14 +293,14 @@ function collectLeaves(ir, nodes, materials = null) {
       nodeId: ownProp(desc, 'id'), chain, mesh, multipliers,
       material, hasMaterialExpr: bindings !== null || materialHasBinderSignal(material),
       meshType, params, geometryKey: JSON.stringify([meshType, geometry]),
-      batchKey: JSON.stringify([meshType, geometry, surfaceKey, ownProp(desc, 'deform'), Boolean(ownProp(desc, 'planarReflection'))])
+      batchKey: JSON.stringify([meshType, geometry, surfaceKey, ownProp(desc, 'deform'), reflects(desc)])
     })
   }
   if (empty.size) {
     const first = empty.values().next().value
-    throw new Error(`${irNodes[first].type}() requires a mesh descendant`)
+    throw new Error(`${types[first]}() requires a mesh descendant`)
   }
-  return { leaves, irNodes }
+  return { leaves, hasPlanarReflection: () => irNodes.some(reflects) }
 }
 
 function invalid(context, field, reason, location = undefined) {
@@ -293,20 +315,19 @@ function checkVector(context, field, values, compiling, env = null, length = 3, 
     invalid(context, field, `must be a ${length}-component vector`)
   }
   const isArray = Array.isArray(values)
-  let result = values
+  // Array slots may be accessors. Consumers must use the checked values.
+  const result = isArray ? new Array(length) : values
   for (let i = 0; i < length; i++) {
     if (isArray && !Object.hasOwn(values, i)) {
       invalid(context, field, `component ${i} is not finite in float32`)
     }
     let v = values[i]
+    if (isArray) result[i] = v
     let loc
     if (hasBinderSignal(v)) {
       if (!env) continue
       loc = v.loc
       const resolved = resolveLeafSignal(v, env, context, field, compiling, phase, signalCache)
-      if (result === values) {
-        result = Array.from({ length: values.length }, (_, idx) => (isArray && !Object.hasOwn(values, idx) ? undefined : values[idx]))
-      }
       if (resolved.bound) {
         result[i] = field === 'scale' ? 1 : 0
         continue
@@ -318,9 +339,6 @@ function checkVector(context, field, values, compiling, env = null, length = 3, 
       // component only to classify static cull keys, never for rendering.
       context.bound = true
       if (field === 'scale') context.boundScale = true
-      if (result === values) {
-        result = Array.from({ length: values.length }, (_, idx) => (isArray && !Object.hasOwn(values, idx) ? undefined : values[idx]))
-      }
       result[i] = field === 'scale' ? 1 : 0
       continue
     }
@@ -423,9 +441,16 @@ function prepareChain(leaf, context, compiling, q) {
   for (const part of leaf.chain) {
     if (part.iterate || part.scatter || part.echo || (leaf.bindings && part.hasBinder)) continue
     if (part.repeat) {
+      if (!part.hasBinder) {
+        part.frameRepeat = {
+          copies: ownProp(part.repeat, 'copies'),
+          curve: ownProp(part.repeat, 'curve'),
+          mode: ownProp(part.repeat, 'mode')
+        }
+      }
       for (const field of REPLICATE_VECTORS) {
         const value = checkVector(context, field, ownProp(part.repeat, field), compiling)
-        if (compiling && !part.hasBinder) part.repeat[field] = value
+        if (!part.hasBinder) part.frameRepeat[field] = value
       }
     } else if (part.hasBinder) {
       checkVector(context, 'position', part.transform.position ?? ZERO, compiling)
@@ -448,10 +473,11 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
   for (const part of chain) {
     if (part.rows != null) {
       // A live source may omit slots, but cannot grow the validated axis.
-      if (!Array.isArray(part.rows) || part.rows.length > multipliers[axis]) {
+      const rowCount = Array.isArray(part.rows) ? part.rows.length : undefined
+      if (!Number.isSafeInteger(rowCount) || rowCount < 0 || rowCount > multipliers[axis]) {
         throw new RangeError('scatter() samples exceed the planned count')
       }
-      multipliers[axis] = part.rows.length
+      multipliers[axis] = rowCount
     }
     if (part.iterate || part.repeat || part.echo || part.scatter) axis++
   }
@@ -506,7 +532,7 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
           if (!(matrix instanceof Float32Array) || matrix.length !== 16) {
             validateInstanceTransform(matrix, scratch.normal, context)
           }
-          indexPath[depth] = row.ordinal
+          indexPath[depth] = ownProp(row, 'ordinal')
           if (part.scatter.layout === 'points' && part.scatter.options.space === 'world') world.set(matrix)
           else mat4.multiply(world, world, matrix)
         } else if (part.matrices) mat4.multiply(world, world, part.matrices[i])
@@ -526,7 +552,7 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
           }
           composeCopy(part.matrix, resolved, k, scratch, context)
         } else {
-          composeCopy(part.matrix, part.repeat, k, scratch, context)
+          composeCopy(part.matrix, part.frameRepeat, k, scratch, context)
         }
         mat4.multiply(world, world, part.matrix)
         continue
@@ -573,7 +599,7 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
     if (records) {
       const record = records[written++] ??= { indexPath: [...indexPath], worldMatrix: mat4.create() }
       // A previously dead slot can change the path of a reused record.
-      for (let i = 0; i < indexPath.length; i++) record.indexPath[i] = indexPath[i]
+      for (let i = 0, end = indexPath.length; i < end; i++) record.indexPath[i] = indexPath[i]
       record.worldMatrix.set(world)
       if (matFields) {
         record.baseColor = matFields.baseColor
@@ -597,7 +623,7 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
 }
 
 export function createReplicationPlan(ir, nodes = null, materials = null) {
-  const { leaves, irNodes } = collectLeaves(ir, nodes, materials)
+  const { leaves, hasPlanarReflection } = collectLeaves(ir, nodes, materials)
   // Reject an unsafe product, sibling sum or key count before building
   // any geometry. Count each distinct geometry once, before expansion.
   validateSceneInstancingBudget({ leaves })
@@ -615,18 +641,19 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   const irLights = ownProp(ir, 'lights')
   let shadowMaps = 0
   if (Array.isArray(irLights)) {
-    for (let i = 0; i < irLights.length; i++) {
+    const lightCount = irLights.length
+    for (let i = 0; i < lightCount; i++) {
       if (!Object.hasOwn(irLights, i)) continue
       const light = irLights[i]
       if (ownProp(light, 'shadow') === true && ownProp(light, 'intensity') !== 0) shadowMaps++
     }
   }
   const viewCount = 1 + shadowMaps + (giIntensity !== 0 ? 1 : 0) + (reflected && ownProp(irSettings, 'reflectionProbe') ? 6 : 0) +
-    (reflected && irNodes.some(node => ownProp(node, 'planarReflection')) ? 1 : 0)
+    (reflected && hasPlanarReflection() ? 1 : 0)
   const budget = validateSceneInstancingBudget({ leaves, viewCount })
   const scratch = {
     q: quat.create(), local: mat4.create(), normal: mat4.create(), world: mat4.create(),
-    offset: [0, 0, 0], factors: [1, 1, 1]
+    offset: new Float64Array(3), factors: new Float64Array(3)
   }
   const keys = new Set()
   // Generate after checking the full nested budget, once per scatter node.

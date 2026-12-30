@@ -11,6 +11,30 @@ const origin = [0, 0, 0]
 const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0]
 const xyz = samples => samples.map(s => Array.from(s.position))
 
+test('scatter rejects a vector slot deleted by an earlier getter', () => {
+  const center = [0, 1, 2]
+  const proto = Object.create(Array.prototype)
+  let inherited = 0
+  Object.defineProperty(proto, 1, { get() { inherited++; return 1 } })
+  Object.setPrototypeOf(center, proto)
+  Object.defineProperty(center, 0, { get() { delete center[1]; return 0 } })
+  assert.throws(() => scatterGrid({ center }), RangeError)
+  assert.equal(inherited, 0)
+})
+
+test('surface scatter samples only the original triangle positions', () => {
+  const positions = [...triangle]
+  let reads = 0
+  Object.defineProperty(positions, 0, { get() {
+    reads++
+    positions.push(10, 20, 30)
+    return 0
+  } })
+  const actual = scatterMeshSurface({ positions, count: 3 })
+  assert.deepEqual(actual, scatterMeshSurface({ positions: triangle, count: 3 }))
+  assert.equal(reads, 1)
+})
+
 function check(samples, count) {
   assert.equal(samples.length, count)
   for (const [ordinal, sample] of samples.entries()) {

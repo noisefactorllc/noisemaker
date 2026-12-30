@@ -15,6 +15,92 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const REPLICATE_URL = pathToFileURL(path.join(REPO_ROOT, 'shaders/src/scene/replicate.js')).href
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+test('replication composes a frame from the vector components it validated', () => {
+    const ir = validReplicateIR()
+    let positions = 0, translations = 0
+    const position = [0, 0, 0]
+    const translation = [0, 0, 0]
+    Object.defineProperty(position, 0, { get() { return ++positions === 1 ? 2 : 7 } })
+    Object.defineProperty(translation, 0, { get() { return ++translations === 1 ? 1 : 9 } })
+    const mesh = { position }
+    const live = [{ replication: { ...ir.nodes[0], translation } }, mesh]
+    const plan = createReplicationPlan(ir, live)
+    positions = translations = 0
+    plan.expand()
+    assert.deepEqual([positions, translations], [1, 1])
+    assert.deepEqual(mesh.instances.map(row => row.worldMatrix[12]), [2, 2.5, 3])
+    mesh.position = [4, 0, 0]
+    live[0].replication.translation = [2, 0, 0]
+    plan.expand()
+    assert.deepEqual(mesh.instances.map(row => row.worldMatrix[12]), [4, 5, 6])
+})
+
+test('replication publishes to the live mesh returned by its original slot', () => {
+    const ir = validReplicateIR()
+    const mesh = {}
+    const live = [{ replication: ir.nodes[0] }, mesh]
+    let reads = 0
+    Object.defineProperty(live, 1, { get() { return ++reads === 1 ? mesh : undefined } })
+    createReplicationPlan(ir, live).expand()
+    assert.equal(reads, 1)
+    assert.equal(mesh.instances.length, 3)
+})
+
+test('replication reads a shared repeat descriptor once across descendants', () => {
+    const ir = validReplicateIR()
+    let types = 0, counts = 0
+    Object.defineProperties(ir.nodes[0], {
+        type: { get() { types++; return 'replicate' } },
+        copies: { get() { counts++; return 3 } },
+    })
+    ir.nodes.push({ ...ir.nodes[1], id: 'second' })
+    ir.nodes[0].children.push(2)
+    assert.equal(createReplicationPlan(ir).budget.totalInstances, 6)
+    assert.deepEqual([types, counts], [1, 1])
+})
+
+test('replication never re-reads a material from the same fallback table', () => {
+    const ir = validReplicateIR({}, { material: 'paint' })
+    let reads = 0, surfaces = 0
+    const paint = { get albedoSurface() { surfaces++; return undefined } }
+    ir.materials = { get paint() { reads++; return paint } }
+    createReplicationPlan(ir)
+    assert.deepEqual([reads, surfaces], [1, 1])
+})
+
+test('replication uses one node snapshot for ancestry, mesh collection and view budgets', () => {
+    let slots = 0, types = 0, reflections = 0
+    const mesh = {
+        get type() { types++; return 'mesh' },
+        get planarReflection() { reflections++; return true },
+        meshType: 'box', meshParams: {}, transform: {},
+    }
+    const nodes = [mesh]
+    Object.defineProperty(nodes, 0, { get() { slots++; return mesh } })
+    createReplicationPlan({ nodes })
+    assert.deepEqual([slots, types, reflections], [1, 1, 1])
+})
+
+test('replication excludes nodes appended by an original slot getter', () => {
+    const mesh = { type: 'mesh', meshType: 'box', meshParams: {}, transform: {} }
+    const nodes = [mesh]
+    Object.defineProperty(nodes, 0, { get() {
+        nodes.push({ type: 'replicate' })
+        return mesh
+    } })
+    assert.doesNotThrow(() => createReplicationPlan({ nodes }))
+})
+
+test('replication counts only lights present before shadow getters run', () => {
+    let extra = 0
+    const lights = [{ get shadow() {
+        lights.push({ get shadow() { extra++; return true } })
+        return true
+    } }]
+    createReplicationPlan({ nodes: [], lights })
+    assert.equal(extra, 0)
+})
+
 test('replication snapshots the node list and shared scatter count before generating placements', () => {
     let reads = 0, counts = 0
     const mesh = { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, transform: {} }

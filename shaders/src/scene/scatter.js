@@ -1,6 +1,6 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
-import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
+import { isVectorLike, ownOption } from './node.js'
 import { buildPathFrames, samplePathAt } from './path-frame.js'
 
 const ZERO = [0, 0, 0]
@@ -17,8 +17,8 @@ function scalar(value, min = -Infinity, max = Infinity) {
 }
 
 function vector(value, min) {
-  if (!hasOwnVec3Elements(value) || value.length !== 3) throw new RangeError('Expected an XYZ vector')
-  return [scalar(value[0], min), scalar(value[1], min), scalar(value[2], min)]
+  if (!isVectorLike(value) || value.length !== 3) throw new RangeError('Expected an XYZ vector')
+  return [scalar(denseElement(value, 0), min), scalar(denseElement(value, 1), min), scalar(denseElement(value, 2), min)]
 }
 
 function countOf(value, min = 0) {
@@ -234,13 +234,16 @@ export const scatterShell = (options = {}) => spherical(options, true)
 export function scatterMeshSurface(options = {}) {
   const count = countOf(ownOption(options, 'count', 1))
   const positions = ownOption(options, 'positions')
-  if (!isVectorLike(positions) || positions.length % 9 !== 0) throw new RangeError('Expected de-indexed triangles')
+  const positionCount = isVectorLike(positions) ? positions.length : undefined
+  if (!Number.isSafeInteger(positionCount) || positionCount < 0 || positionCount % 9 !== 0) {
+    throw new RangeError('Expected de-indexed triangles')
+  }
   const scale = vector(ownOption(options, 'meshScale') ?? ONE)
   const offset = scalar(ownOption(options, 'normalOffset') ?? 0)
   const point = i => scale.map((s, k) => scalar(s * scalar(denseElement(positions, i + k))))
   const faces = []
   let total = 0
-  for (let i = 0; i < positions.length; i += 9) {
+  for (let i = 0; i < positionCount; i += 9) {
     const a = point(i)
     const ab = point(i + 3).map((v, k) => v - a[k])
     const ac = point(i + 6).map((v, k) => v - a[k])
