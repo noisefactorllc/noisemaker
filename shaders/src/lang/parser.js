@@ -1259,6 +1259,12 @@ export function parse(tokens, options = {}) {
             } finally {
                 letContext = previousLet
             }
+            const exprHead = expr?.type === 'Chain' ? expr.chain?.[0] : expr
+            const exprComments = ownProp(exprHead, 'commentsBefore')
+            if (exprComments?.length) {
+                for (let i = 0; i < exprComments.length; i++) appendOwnArrayItem(leadingComments, exprComments[i])
+                delete exprHead.commentsBefore
+            }
             return {type: 'VarAssign', name, expr}
         }
 
