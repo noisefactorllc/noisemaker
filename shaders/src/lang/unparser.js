@@ -2275,6 +2275,14 @@ function colorMixReturnOperands(call, resolved, prior) {
         const matches = color !== undefined && (!prior || (priorColor && argValueKey(priorColor) === argValueKey(color)))
         appendOwnArrayItem(positional, matches ? color : undefined)
     }
+    if (sameArgs && ((count === 4 && !call.kwargs)
+        || (count === 3 && (!call.kwargs || (ownProp(call.kwargs, 'space') && Object.keys(call.kwargs).length === 1))))) {
+        const amount = numericReturnValue(ownArrayItem(call.args, 2), ownArrayItem(resArgs, 2), fromPlan)
+        const previous = prior && ownArrayItem(prior.positional, 2)
+        if (amount !== undefined && (!prior || Object.is(previous?.value, amount))) {
+            appendOwnArrayItem(positional, { type: 'Number', value: amount })
+        }
+    }
     const named = Object.create(null)
     if (isRecord(call.kwargs)) {
         const resKwargs = sameCall ? ownProp(resolved, 'kwargs') : null
@@ -2297,10 +2305,10 @@ function applyColorMixReturnOperands(expression, operands, visible) {
     const args = denseArray(expression.args)
     if (Array.isArray(operands.positional)) {
         for (let i = 0; i < operands.positional.length && i < args.length; i++) {
-            const color = ownArrayItem(operands.positional, i)
+            const operand = ownArrayItem(operands.positional, i)
             const arg = args[i]
-            if (!color || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
-            args[i] = { type: 'Color', value: color.value, commentsBefore: commentsBefore(arg) }
+            if (!operand || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+            args[i] = { ...operand, commentsBefore: commentsBefore(arg) }
             argsChanged = true
         }
     }

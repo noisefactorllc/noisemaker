@@ -4882,7 +4882,9 @@ export function validate(ast, options = {}) {
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
                 && ((Array.isArray(stmt.value.args)
                     && ((Object.hasOwn(stmt.value.args, 0) && stmt.value.args[0]?.type === 'Ident')
-                        || (Object.hasOwn(stmt.value.args, 1) && stmt.value.args[1]?.type === 'Ident')))
+                        || (Object.hasOwn(stmt.value.args, 1) && stmt.value.args[1]?.type === 'Ident')
+                        || (Object.hasOwn(stmt.value.args, 2) && stmt.value.args[2]?.type === 'Ident'
+                            && safeArrayLength(stmt.value.args) <= 4)))
                     || ownProp(stmt.value.kwargs, 'a')?.type === 'Ident'
                     || ownProp(stmt.value.kwargs, 'b')?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
