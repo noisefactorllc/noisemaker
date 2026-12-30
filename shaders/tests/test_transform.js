@@ -923,6 +923,18 @@ test('replaceEffect - canonicalizes registered param aliases for expand and unpa
     assertEqual(Object.hasOwn(both.program.plans[0].chain[1].args, 'blurRadius'), false, 'Raw alias key must not remain when canonical is also passed')
 })
 
+test('replaceEffect - preflight validates the winning canonical argument over a deprecated alias', () => {
+    const compiled = compile('search synth, filter\nseededNoise().aliasBlur(radius: 2).write(o0)\nrender(o0)')
+    const replace = args => replaceEffect(compiled, 1, 'filter.aliasBlur', args, { preflight: true })
+    for (const args of [{ blurRadius: 'bad', radius: 7 }, { radius: 7, blurRadius: 51 }]) {
+        const result = replace(args)
+        assertTrue(result.success, result.error)
+        assertEqual(result.program.plans[0].chain[1].args.radius, 7, 'Use the explicit radius')
+    }
+    assertFalse(replace({ blurRadius: 'bad' }).success, 'A lone invalid alias must fail')
+    assertFalse(replace({ blurRadius: 7, radius: 'bad' }).success, 'An invalid canonical value must fail')
+})
+
 registerOp('filter.typedProbe', {
     name: 'typedProbe',
     args: [

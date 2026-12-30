@@ -532,6 +532,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     // Type and range checks
     for (const [key, value] of Object.entries(provided)) {
         const canonical = resolveAlias(key)
+        if (canonical !== key && Object.hasOwn(provided, canonical)) continue
         const def = knownDefs.get(canonical)
         if (!def) continue
         const rawType = ownProp(def, 'type')
