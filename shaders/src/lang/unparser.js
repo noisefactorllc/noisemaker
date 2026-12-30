@@ -2073,6 +2073,40 @@ function isReturnObjectLiteral(node) {
     return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
 }
 
+function inlineReturnArguments(node, visibleLets, allowMath) {
+    const rawArgs = ownProp(node, 'args')
+    const count = safeArrayLength(rawArgs)
+    const args = []
+    for (let j = 0; j < count; j++) {
+        const component = ownArrayItem(rawArgs, j)
+        const value = ownProp(component, 'value')
+        const ref = ownProp(component, '_varRef')
+        if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
+            appendOwnArrayItem(args, typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+                ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
+        } else if (allowMath && !ref && ownProp(component, 'type') === 'Call'
+            && isReturnMathCall(component, safeArrayLength(ownProp(component, 'args')), MATH_ARITY)) {
+            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
+        } else {
+            appendOwnArrayItem(args, null)
+        }
+    }
+    return args
+}
+
+function retainSharedArguments(args, previous) {
+    for (let i = 0; i < args.length; i++) {
+        const current = args[i]
+        const earlier = previous[i]
+        if (current?.type === 'Call' && earlier?.type === 'Call' && current.name === earlier.name
+            && current.args.length === earlier.args.length) {
+            retainSharedArguments(current.args, earlier.args)
+        } else if (!current || !earlier || argValueKey(current) !== argValueKey(earlier)) {
+            args[i] = null
+        }
+    }
+}
+
 function resolvedReturnObject(resolved, visibleLets, direct = false, literal = direct) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
@@ -2125,18 +2159,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
-            const args = []
-            for (let j = 0; j < count; j++) {
-                const component = ownArrayItem(rawArgs, j)
-                const value = ownProp(component, 'value')
-                const ref = ownProp(component, '_varRef')
-                if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
-                    appendOwnArrayItem(args, typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
-                        ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
-                } else {
-                    appendOwnArrayItem(args, null)
-                }
-            }
+            const args = inlineReturnArguments(node, visibleLets, isReturnMathCall(node, count, MATH_ARITY))
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2201,12 +2224,15 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const arg = nodeArgs[j]
                     const entry = resArgs[j]
                     const argRef = ownProp(arg, 'type') === 'Ident' ? ownProp(arg, 'name') : ownProp(arg, '_varRef')
-                    if (ownProp(node, 'name') === 'map' && j > 0 && !argRef && entry && !ownProp(entry, '_varRef')
-                        && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2) {
-                        const components = numericReturnComponents(hasSource ? arg : entry, entry, 2)
-                        const vector = applyReturnComponents(arg, components, visibleLets, options)
-                        if (vector !== arg) {
-                            nodeArgs[j] = { ...vector, commentsBefore: commentsBefore(arg) }
+                    const count = safeArrayLength(ownProp(arg, 'args'))
+                    if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
+                        && arg.name === entry.name && count === safeArrayLength(entry.args)
+                        && ((ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
+                            || (isReturnMathCall(node, nodeArgs.length, MATH_ARITY) && isReturnMathCall(arg, count, MATH_ARITY)))) {
+                        const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, false)
+                        const nested = applyReturnComponents(arg, components, visibleLets, options)
+                        if (nested !== arg) {
+                            nodeArgs[j] = { ...nested, commentsBefore: commentsBefore(arg) }
                             argsChanged = true
                         }
                         continue
@@ -3952,11 +3978,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             if (args.length !== prevArgs.length) {
                                 delete current.properties[key]
                             } else {
-                                for (let j = 0; j < args.length; j++) {
-                                    if (!args[j] || !prevArgs[j] || argValueKey(args[j]) !== argValueKey(prevArgs[j])) {
-                                        args[j] = null
-                                    }
-                                }
+                                retainSharedArguments(args, prevArgs)
                                 current.properties[key] = { ...field, args }
                             }
                         } else if (!previous || propertyKey(previous) !== propertyKey(field)) {

@@ -4883,7 +4883,10 @@ export function validate(ast, options = {}) {
                     }
                     if (field?.type === 'Call') {
                         return (isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
-                            && someOwnArray(field.args, arg => arg?.type === 'Ident'))
+                            && someOwnArray(field.args, arg => arg?.type === 'Ident'
+                                || (arg?.type === 'Call' && isReturnMathCall(field, safeArrayLength(field.args), MATH_ARITY)
+                                    && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
+                                    && someOwnArray(arg.args, inner => inner?.type === 'Ident'))))
                             || (!field.kwargs && safeArrayLength(field.args) === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
                                 && hasMapRangeReference(field.args))

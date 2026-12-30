@@ -156,10 +156,10 @@ render(o0)`)
         assert.match(shared(2, 7), /pow\(pow\(0\.4, 2\), exp\)/)
     })
 
-    it('excludes deeper nesting, object properties, vectors, automation, named controls, let-bound inner calls, non-finite numbers, and arbitrary calls', () => {
+    it('excludes deeper nesting, nested objects, vectors, automation, named controls, let-bound inner calls, non-finite numbers, and arbitrary calls', () => {
         const cases = [
             ['deeper nesting abs(sin(cos(v)))', 'search synth\nlet v = 0.4\nreturn abs(sin(cos(v)))\nrender(o0)', /cos\(v\)/],
-            ['object property nested math', 'search synth\nlet v = 0.4\nreturn {c: abs(sin(v))}\nrender(o0)', /abs\(sin\(v\)\)/],
+            ['nested object property math', 'search synth\nlet v = 0.4\nreturn {outer: {c: abs(sin(v))}}\nrender(o0)', /abs\(sin\(v\)\)/],
             ['vector outer call with nested math', 'search synth\nlet v = 0.4\nreturn vec2(sin(v), 1)\nrender(o0)', /vec2\(sin\(v\), 1\)/],
             ['snoise outer call with nested math', 'search synth\nlet v = 0.4\nreturn snoise(sin(v))\nrender(o0)', /snoise\(sin\(v\)\)/],
             ['snoise inner call inside math', 'search synth\nlet v = 0.4\nreturn abs(snoise(v))\nrender(o0)', /abs\(snoise\(v\)\)/],

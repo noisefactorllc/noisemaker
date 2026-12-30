@@ -164,3 +164,76 @@ render(o0)`)
         }
     })
 })
+
+describe('numeric arguments in nested math properties of direct object returns', () => {
+    const read = text => {
+        const active = compile(text.replace('maybe(0)', 'maybe(1)'))
+        assert.deepEqual(active.diagnostics, [])
+        const value = node => {
+            if (node.type === 'Call') return [node.name, ...node.args.map(value)]
+            assert.equal(node.type, 'Number')
+            return node.value
+        }
+        return value(findReturnPlan(active).value.properties.c)
+    }
+    for (const [scope, body] of [
+        ['direct', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('preserves detached inner arguments in ' + scope + ' returns', () => {
+            for (const expr of ['abs(sin(v))', 'pow(sin(v), 2)', 'sin(cos(v))', 'pow(w, cos(v))',
+                'pow(/* call */ pow(v, /* inner */ w), sin(v) /* end */)']) {
+                const statement = 'return {c: ' + expr + ', enabled: true}'
+                const source = 'search synth\nlet v = 0.4\nlet w = 2\n' + body.replace('RETURN', statement) + '\nrender(o0)'
+                const program = compile(source)
+                assert.deepEqual(program.diagnostics, [])
+                for (const compiled of /part|maybe/.test(body) ? [program] : [program, structuredClone(program)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('v = 0.4', 'v = 0')), read(source.replace('v = 0.4', 'v = 0')))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                    assert.deepEqual(read(partial.replace('w = 2', 'w = 5')), read(source.replace('w = 2', 'w = 5')))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), read(source))
+                    if (program === compiled && expr.includes('/* call */')) {
+                        for (const marker of ['/* call */', '/* inner */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('preserves local names and requires agreement across part uses', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn {c: abs(sin(v))} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /abs\(sin\(v\)\)/)
+        assert.deepEqual(read(saved.replace('v = 2', 'v = 4')), ['abs', ['sin', 4]])
+        const save = (n, expr = 'pow(sin(v), w)') => {
+            const program = compile('search synth\nlet v = 1\nlet w = 2\n' +
+                'part p { if (true) { return {c: ' + expr + '} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save(1), /pow\(sin\(1\), 2\)/)
+        assert.match(save(3), /pow\(sin\(v\), 2\)/)
+        assert.match(save(3, 'sin(pow(v, w))'), /sin\(pow\(v, 2\)\)/)
+    })
+
+    it('preserves unsupported and deeper expressions', () => {
+        for (const expr of ['sin(cos(abs(v)))', '{d: sin(cos(v))}', 'sin(foo(v))', 'foo(sin(v))',
+            'pow(sin(v))', 'sin(pow(v))', 'abs(sin(x: v))', 'abs(x: sin(v))',
+            'sin(vec2(v, 1))', 'vec2(sin(v), 1)', 'sin(cos(m))', 'sin(cos(z))']) {
+            const program = compile('search synth\nlet v = 2\nlet m = midi(channel: 3)\nlet z = 1 / 0\nreturn {c: ' + expr + '}\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            assert.equal(unparse({ ...program, vars: [] }).split('return ')[1], unparse(program).split('return ')[1])
+        }
+    })
+})
