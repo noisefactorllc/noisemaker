@@ -113,6 +113,8 @@ function loopBoxesOf(sceneIR, meshes) {
 }
 import { writeBoundVectorComponents, writeUniformAliases } from '../runtime/uniform-aliases.js'
 
+const SET_HAS = Set.prototype.has
+
 // Re-export for convenience
 export { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager }
 
@@ -2320,7 +2322,7 @@ export class CanvasRenderer {
         const hostWritten = programCameraWrites(this._camera)
         const candidate = {}
         for (const { 0: name, 1: value } of ownItems(Object.entries(pending ?? {}))) {
-            if (!hostWritten.has(name)) candidate[name] = value
+            if (!SET_HAS.call(hostWritten, name)) candidate[name] = value
         }
         const pipeline = this._pipeline
         const restore = bindings?.signalClock?.keep()
@@ -2340,7 +2342,7 @@ export class CanvasRenderer {
             }
             const resolve = v => isSceneSignal(v) ? evaluateSignal(v, normalizedTime, cache) : v
             for (const name of ownItems(programCamera.bound)) {
-                if (hostWritten.has(name)) continue
+                if (SET_HAS.call(hostWritten, name)) continue
                 const { 0: min, 1: max } = CAMERA_FIELDS[name].range
                 const field = programCamera.fields[name]
                 let value
