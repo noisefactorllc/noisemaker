@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import {
     compileProgramCamera,
     compileProgramCameraCall,
     compileScene,
     compileScenes,
 } from '../src/rendering/scene-compiler.js'
+
+const TEST_DIR = fileURLToPath(new URL('.', import.meta.url))
 
 function withPrototypePollution(proto, descriptors, fn) {
     const keys = Reflect.ownKeys(descriptors)
@@ -263,4 +267,90 @@ test('scene-compiler.js: reflector args Proxy length is bounded and error diagno
         kwargs: { unknownKey: { type: 'Number', value: 1 } },
         args: [],
     }))), /Unknown keyword 'unknownKey'/)
+})
+
+test('scene-compiler.js loads all module-level sets, arrays, and lists without Array.prototype map/filter/join/iterator', () => {
+    const script = `
+        import '../src/rendering/scene-compiler.js'
+        const origIter = Array.prototype[Symbol.iterator]
+        const origMap = Array.prototype.map
+        const origFilter = Array.prototype.filter
+        const origJoin = Array.prototype.join
+        const origFromEntries = Object.fromEntries
+        try {
+            Array.prototype[Symbol.iterator] = () => { throw new Error('poisoned iterator') }
+            Array.prototype.map = () => { throw new Error('poisoned map') }
+            Array.prototype.filter = () => { throw new Error('poisoned filter') }
+            Array.prototype.join = () => { throw new Error('poisoned join') }
+            Object.fromEntries = () => { throw new Error('poisoned fromEntries') }
+            const mod = await import('../src/rendering/scene-compiler.js?fresh')
+            console.log(typeof mod.compileScene)
+        } finally {
+            Array.prototype[Symbol.iterator] = origIter
+            Array.prototype.map = origMap
+            Array.prototype.filter = origFilter
+            Array.prototype.join = origJoin
+            Object.fromEntries = origFromEntries
+        }
+    `
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+        cwd: TEST_DIR,
+        encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), 'function')
+})
+
+test('scene-compiler.js compileScene survives Object.prototype.get descriptor pollution', () => {
+    const sceneAst = {
+        type: 'Call',
+        name: 'scene',
+        kwargs: {},
+        args: [
+            {
+                type: 'Call',
+                name: 'light',
+                args: [],
+                kwargs: {
+                    type: { type: 'String', value: 'directional' },
+                    intensity: { type: 'Number', value: 1.5 },
+                },
+            },
+            {
+                type: 'Call',
+                name: 'fog',
+                args: [],
+                kwargs: {
+                    mode: { type: 'String', value: 'linear' },
+                    near: { type: 'Number', value: 1 },
+                    far: { type: 'Number', value: 10 },
+                },
+            },
+            {
+                type: 'Call',
+                name: 'mesh',
+                args: [{ type: 'String', value: 'box' }],
+                kwargs: {},
+            },
+        ],
+    }
+    const prevGet = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+    let nodeCount = 0
+    let lightCount = 0
+    try {
+        Object.defineProperty(Object.prototype, 'get', {
+            __proto__: null,
+            configurable: true,
+            writable: true,
+            value() { return undefined },
+        })
+        const ir = compileScene(makeSceneProgram(sceneAst))
+        nodeCount = ir.nodes.length
+        lightCount = ir.lights.length
+    } finally {
+        if (prevGet) Object.defineProperty(Object.prototype, 'get', Object.assign(Object.create(null), prevGet))
+        else delete Object.prototype.get
+    }
+    assert.equal(nodeCount, 1)
+    assert.equal(lightCount, 1)
 })

@@ -53,11 +53,14 @@ const GEOMETRY_DEFAULTS = {
     grid: { width: 1, height: 1, segX: 1, segY: 1 }
 }
 
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_ADD = Set.prototype.add
+
 /** Light types the deferred lighting pass understands. */
-const LIGHT_TYPES = new Set(['directional', 'point', 'spot'])
+const LIGHT_TYPES = buildKeySet(['directional', 'point', 'spot'])
 
 /** Keyword args that describe placement rather than geometry. */
-const TRANSFORM_KEYS = new Set(['id', 'pos', 'rot', 'scale'])
+const TRANSFORM_KEYS = buildKeySet(['id', 'pos', 'rot', 'scale'])
 
 /**
  * What each call of the scene vocabulary is. The vocabulary itself is the
@@ -94,28 +97,26 @@ export const SCENE_CALL_KINDS = Object.freeze({
 })
 
 function sceneCallsOfKind(kind) {
-    return Object.keys(SURFACE.sceneCalls).filter(name => SCENE_CALL_KINDS[name] === kind)
+    return filterOwnArray(Object.keys(SURFACE.sceneCalls), name => SCENE_CALL_KINDS[name] === kind)
 }
 
 /** The only chain links a mesh/volume/group node accepts. */
-const NODE_LINKS = new Set(sceneCallsOfKind('link'))
-const NON_SOLID_NODES = new Set(sceneCallsOfKind('node').filter(name => SURFACE.sceneCalls[name] === 'scene.nonSolid'))
+const NODE_LINKS = buildKeySet(sceneCallsOfKind('link'))
+const NON_SOLID_NODES = buildKeySet(filterOwnArray(sceneCallsOfKind('node'), name => SURFACE.sceneCalls[name] === 'scene.nonSolid'))
 
 /** The node kinds a group() nests, named in the diagnostic. */
-const NODE_CHILDREN = [...sceneCallsOfKind('node'), ...sceneCallsOfKind('placement')]
-const NODE_CHILDREN_EXPECTED = NODE_CHILDREN.map(n => `${n}()`).join(', ')
-const COPY_CHILDREN = new Set(sceneCallsOfKind('node').filter(name => name !== 'volume'))
-const COPY_EXPECTED = `accepts only ${[...COPY_CHILDREN].map(name => name + '()').join(', ')} children`
+const NODE_CHILDREN = concatOwnArrays(sceneCallsOfKind('node'), sceneCallsOfKind('placement'))
+const NODE_CHILDREN_EXPECTED = joinOwnArray(NODE_CHILDREN, ', ', n => `${n}()`)
+const COPY_CHILDREN = buildKeySet(filterOwnArray(sceneCallsOfKind('node'), name => name !== 'volume'))
+const COPY_EXPECTED = `accepts only ${joinOwnArray(COPY_CHILDREN, ', ', name => name + '()')} children`
 
 /** Scene children that are legal at scene() level but never inside a group(). */
-const SCENE_LEVEL_ONLY = new Set(sceneCallsOfKind('sceneLevel'))
-const LEAF_CALLS = new Set([...SCENE_LEVEL_ONLY, ...sceneCallsOfKind('placement')])
-const PROJECTION_MODES = new Set(['perspective', 'orthographic'])
-const SURFACE_ALLOWED_KEYS = new Set(['tint', 'uvScale', 'uvOffset'])
-const SEED_KEYS = new Set(['seed', 'appearanceSeed', 'rotationSeed'])
+const SCENE_LEVEL_ONLY = buildKeySet(sceneCallsOfKind('sceneLevel'))
+const LEAF_CALLS = buildKeySet(SCENE_LEVEL_ONLY, sceneCallsOfKind('placement'))
+const PROJECTION_MODES = buildKeySet(['perspective', 'orthographic'])
+const SURFACE_ALLOWED_KEYS = buildKeySet(['tint', 'uvScale', 'uvOffset'])
+const SEED_KEYS = buildKeySet(['seed', 'appearanceSeed', 'rotationSeed'])
 const EMPTY_KEY_SET = new Set()
-const SET_FOR_EACH = Set.prototype.forEach
-const SET_ADD = Set.prototype.add
 let replicateAllowedKeys = null
 
 /**
@@ -157,23 +158,23 @@ const VOLUME_REF = /^vol[0-7]$/
  * the check a mistyped keyword is dropped in silence and the node renders with
  * a default in its place.
  */
-const CAMERA_KEYS = new Set(Object.keys(CAMERA_FIELDS))
-const ENVIRONMENT_KEYS = new Set(['intensity'])
-const FOG_KEYS = new Set(FOG_KEYWORD_ORDER)
-const FOG_MODE_SET = new Set(FOG_MODES)
-const FOG_DISTANCE_SET = new Set(FOG_DISTANCE_MODES)
-const GI_KEYS = new Set(GI_KEYWORD_ORDER)
-const GI_MODE_SET = new Set(GI_MODES)
-const SOLID_KEYS = new Set(['color'])
-const PBR_KEYS = new Set(['metallic', 'roughness'])
-const EMIT_KEYS = new Set(['strength'])
-const BLEND_KEYS = new Set(['mode', 'opacity'])
+const CAMERA_KEYS = buildKeySet(Object.keys(CAMERA_FIELDS))
+const ENVIRONMENT_KEYS = buildKeySet(['intensity'])
+const FOG_KEYS = buildKeySet(FOG_KEYWORD_ORDER)
+const FOG_MODE_SET = buildKeySet(FOG_MODES)
+const FOG_DISTANCE_SET = buildKeySet(FOG_DISTANCE_MODES)
+const GI_KEYS = buildKeySet(GI_KEYWORD_ORDER)
+const GI_MODE_SET = buildKeySet(GI_MODES)
+const SOLID_KEYS = buildKeySet(['color'])
+const PBR_KEYS = buildKeySet(['metallic', 'roughness'])
+const EMIT_KEYS = buildKeySet(['strength'])
+const BLEND_KEYS = buildKeySet(['mode', 'opacity'])
 /**
  * volume() takes placement, the iso level and the marching mode. `threshold`
  * matches the range render3d's own uniform declares (0..1, default 0.5) so a
  * program moved from the marcher to the scene graph keeps its value.
  */
-const VOLUME_KEYS = new Set(['id', 'pos', 'rot', 'scale', 'threshold', 'mode'])
+const VOLUME_KEYS = buildKeySet(['id', 'pos', 'rot', 'scale', 'threshold', 'mode'])
 
 /**
  * The two ways a volume() can be marched, mirroring render3d's two branches.
@@ -188,9 +189,9 @@ const VOLUME_KEYS = new Set(['id', 'pos', 'rot', 'scale', 'threshold', 'mode'])
  * "blocky"` fell through to the default and rendered smooth without a word.
  */
 const VOLUME_MODES = ['smooth', 'voxel']
-const VOLUME_MODES_LIST = VOLUME_MODES.join(', ')
+const VOLUME_MODES_LIST = joinOwnArray(VOLUME_MODES, ', ')
 const DEFAULT_VOLUME_MODE = 'smooth'
-const SCENE_SETTING_KEYS = new Set([
+const SCENE_SETTING_KEYS = buildKeySet([
     'ambient', 'background', 'exposure', 'ground', 'sky',
     'reflections', 'reflectionProbe', 'reflectionProbeSize',
     'ssao', 'ssaoRadius'
@@ -227,9 +228,9 @@ const SCENE_SETTING_SPEC = {
 
 /** Light keywords, by light type — `angle`/`penumbra` are spot-only. */
 const LIGHT_KEYS = {
-    directional: new Set(['type', 'color', 'intensity', 'dir', 'shadow']),
-    point: new Set(['type', 'color', 'intensity', 'pos', 'falloff']),
-    spot: new Set(['type', 'color', 'intensity', 'pos', 'falloff', 'dir', 'angle', 'penumbra'])
+    directional: buildKeySet(['type', 'color', 'intensity', 'dir', 'shadow']),
+    point: buildKeySet(['type', 'color', 'intensity', 'pos', 'falloff']),
+    spot: buildKeySet(['type', 'color', 'intensity', 'pos', 'falloff', 'dir', 'angle', 'penumbra'])
 }
 /**
  * How each mesh shape parameter is validated. Unchecked, these reach the
@@ -252,15 +253,20 @@ const MESH_PARAM_SPEC = {
 
 /** Shape parameters per mesh type, mirroring geometry/primitives.js. */
 const MESH_PARAM_KEYS = {
-    sphere: new Set(['radius', 'segments']),
-    box: new Set(['size']),
-    plane: new Set(['width', 'height']),
-    cylinder: new Set(['radius', 'height', 'segments']),
-    torus: new Set(['radius', 'tube', 'segments', 'tubeSegments']),
-    ...Object.fromEntries(Object.entries(GEOMETRY_DEFAULTS).map(([shape, params]) =>
-        [shape, new Set(Object.keys(params))]))
+    sphere: buildKeySet(['radius', 'segments']),
+    box: buildKeySet(['size']),
+    plane: buildKeySet(['width', 'height']),
+    cylinder: buildKeySet(['radius', 'height', 'segments']),
+    torus: buildKeySet(['radius', 'tube', 'segments', 'tubeSegments'])
 }
-const MESH_TYPES = new Set(Object.keys(MESH_PARAM_KEYS))
+{
+    const defaultShapes = Object.keys(GEOMETRY_DEFAULTS)
+    for (let i = 0; i < defaultShapes.length; i++) {
+        const shape = defaultShapes[i]
+        MESH_PARAM_KEYS[shape] = buildKeySet(Object.keys(GEOMETRY_DEFAULTS[shape]))
+    }
+}
+const MESH_TYPES = buildKeySet(Object.keys(MESH_PARAM_KEYS))
 
 /**
  * The "(expected: ...)" tail every closed-set diagnostic carries.
@@ -306,14 +312,14 @@ function located(node, fallback) {
     return (node?.loc || node?.position) ? node : fallback
 }
 
-const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
-const RESERVED_BINDER_NAMES = new Set([
+const BINDER_PROPERTIES = buildKeySet(['index', 'pos', 'count'])
+const RESERVED_BINDER_NAMES = buildKeySet(
     // Preserve binder names that predate the corresponding calls.
-    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && name !== 'echo' && name !== 'deform' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
-    ...Object.keys(SURFACE.sceneValues).filter(name => !isStatefulSignalCall(name)),
-    'vec3', 'Math', 'time', 'true', 'false', 'null'
-])
-const ITERATE_FORBIDDEN_CALLS = new Set(['volume', 'camera', 'light', 'environment', 'fog', 'gi'])
+    filterOwnArray(Object.keys(SURFACE.sceneCalls), name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && name !== 'echo' && name !== 'deform' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
+    filterOwnArray(Object.keys(SURFACE.sceneValues), name => !isStatefulSignalCall(name)),
+    ['vec3', 'Math', 'time', 'true', 'false', 'null']
+)
+const ITERATE_FORBIDDEN_CALLS = buildKeySet(['volume', 'camera', 'light', 'environment', 'fog', 'gi'])
 
 /**
  * Active lexical binder evaluation state during compileScene().
@@ -1031,7 +1037,7 @@ function safeArrayLength(arr) {
 }
 
 function appendOwnArrayItem(array, value) {
-    Object.defineProperty(array, array.length, { value, writable: true, enumerable: true, configurable: true })
+    Object.defineProperty(array, array.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true })
 }
 
 function copyOwnArray(source) {
@@ -1116,6 +1122,24 @@ function buildKeySet(...sources) {
     return set
 }
 
+function concatOwnArrays(...sources) {
+    const out = []
+    for (let i = 0; i < sources.length; i++) {
+        const src = sources[i]
+        if (typeof src === 'string') {
+            appendOwnArrayItem(out, src)
+        } else if (Array.isArray(src)) {
+            const len = safeArrayLength(src)
+            for (let j = 0; j < len; j++) {
+                if (Object.hasOwn(src, j)) appendOwnArrayItem(out, src[j])
+            }
+        } else if (src instanceof Set) {
+            SET_FOR_EACH.call(src, item => appendOwnArrayItem(out, item))
+        }
+    }
+    return out
+}
+
 function memberPath(node) {
     const path = ownProperty(node, 'path')
     const length = Array.isArray(path) ? safeArrayLength(path) : 0
@@ -1135,6 +1159,7 @@ function appendDiagnostics(sink, items) {
     }
     for (let i = 0; i < items.length; i++) {
         Object.defineProperty(sink, length + i, {
+            __proto__: null,
             value: items[i],
             writable: true,
             enumerable: true,
@@ -1886,10 +1911,10 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
     return { meshType, meshParams, ...(meshRef !== undefined && { meshRef }) }
 }
 
-const QUAD_KEYS = new Set([...TRANSFORM_KEYS, 'width', 'height'])
-const LINE_KEYS = new Set([...TRANSFORM_KEYS, 'width', 'points', 'closed'])
-const RIBBON_KEYS = new Set([...LINE_KEYS, 'widths', 'twist'])
-const WIRE_KEYS = new Set(['width'])
+const QUAD_KEYS = buildKeySet(TRANSFORM_KEYS, 'width', 'height')
+const LINE_KEYS = buildKeySet(TRANSFORM_KEYS, 'width', 'points', 'closed')
+const RIBBON_KEYS = buildKeySet(LINE_KEYS, 'widths', 'twist')
+const WIRE_KEYS = buildKeySet('width')
 
 function nonSolidDimension(value, key, anchor) {
     const number = validateMeshParam(key, value, anchor)
@@ -2005,7 +2030,7 @@ function buildDeform(call) {
     return deform
 }
 
-const ECHO_KEYS = new Set(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'])
+const ECHO_KEYS = buildKeySet(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'])
 
 function buildEcho(call) {
     assertKnownKeywords(call, ECHO_KEYS)
@@ -2047,11 +2072,11 @@ const SCATTER_KEYS = [
 const WEIGHT_KEYS = ['source', 'channel', 'threshold', 'curve', 'power', 'extent', 'offset', 'jitter', 'normalOffset']
 const SOURCE_LAYOUTS = {
     mask: WEIGHT_KEYS,
-    height: [...WEIGHT_KEYS, 'heightScale'],
+    height: concatOwnArrays(WEIGHT_KEYS, 'heightScale'),
     volume: WEIGHT_KEYS,
     points: ['source', 'space', 'extent', 'pivot', 'boundary']
 }
-const SCATTER_LAYOUT_LIST = [...Object.keys(SCATTER_LAYOUTS), ...Object.keys(SOURCE_LAYOUTS)].join(', ')
+const SCATTER_LAYOUT_LIST = joinOwnArray(concatOwnArrays(Object.keys(SCATTER_LAYOUTS), Object.keys(SOURCE_LAYOUTS)), ', ')
 
 function buildScatter(call) {
     const { node: layoutNode, value: rawLayout } = kwWithNode(call, 'layout')
@@ -2256,7 +2281,7 @@ function walkNode(
     }
     if (head.name === 'scatter') {
         Object.assign(node, withForbidBinders('scatter() layout', () => buildScatter(head)))
-        Object.defineProperty(node, 'scatterLoc', { value: locOf(head) })
+        Object.defineProperty(node, 'scatterLoc', { __proto__: null, value: locOf(head) })
     }
     if (head.name === 'iterate') {
         node.binder = iterSpec.binderName
@@ -2382,8 +2407,8 @@ function walkNode(
     return index
 }
 
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES, 'scatter', 'echo']
-const SCENE_CHILDREN_LIST = SCENE_CHILDREN.join(', ')
+const SCENE_CHILDREN = concatOwnArrays(['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate'], NON_SOLID_NODES, ['scatter', 'echo'])
+const SCENE_CHILDREN_LIST = joinOwnArray(SCENE_CHILDREN, ', ')
 
 function buildPartsMap(compilationResult) {
     const partsMap = new Map()
