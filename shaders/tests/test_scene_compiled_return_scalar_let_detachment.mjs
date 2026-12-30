@@ -649,3 +649,55 @@ render(o0)`)
         assert.match(save('vec2(1, 4)'), /pos: v, count: 3/)
     })
 })
+
+describe('named HSL components in compiled scene returns', () => {
+    for (const [body, values] of [
+        ['return hsl(h: v, s: 0.2, l: 0.8)', { h: 0.5, s: 0.2, l: 0.8 }],
+        ['if (true) { return /* color */ hsl(l: v, /* hue */ h: v, s: w /* end */) }', { l: 0.5, h: 0.5, s: 0.2 }],
+        ['return hsl(s: v)', { s: 0.5 }]
+    ]) {
+        it('retains detached controls in ' + body, () => {
+            const result = compile('search synth\nlet v = 0.5\nlet w = 0.2\n' + body + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            const read = source => {
+                const reopened = compile(source)
+                assert.deepEqual(reopened.diagnostics, [])
+                const { name, kwargs } = findReturnPlan(reopened).value
+                assert.equal(name, 'hsl')
+                return Object.entries(kwargs).map(([key, node]) => {
+                    assert.equal(node.type, 'Number')
+                    return [key, node.value]
+                })
+            }
+            for (const compiled of [result, structuredClone(result)]) {
+                const live = unparse(compiled)
+                const expected = read(live)
+                assert.deepEqual(Object.fromEntries(expected), values)
+                assert.deepEqual(read(live.replace('v = 0.5', 'v = 0')), expected.map(([k, n]) => [k, n === 0.5 ? 0 : n]))
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved), expected)
+                if (body.includes('s: w')) {
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'w') })
+                    assert.deepEqual(read(partial.replace('w = 0.2', 'w = 0.7')), expected.map(([k, n]) => [k, k === 's' ? 0.7 : n]))
+                    if (compiled === result) {
+                        for (const comment of ['/* color */', '/* hue */', '/* end */']) assert.equal(saved.split(comment).length, 2)
+                    }
+                }
+                assert.equal(unparse(compile(saved)), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('leaves local bindings, unknown controls and unrelated keyword calls alone', () => {
+        for (const body of [
+            'if (true) { let v = 1\nreturn hsl(h: v) }',
+            'return hsl(other: v)',
+            'return other(h: v)'
+        ]) {
+            const compiled = compile('search synth\nlet v = 0.5\n' + body + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.match(unparse({ ...compiled, vars: [] }), /(?:h|other): v\b/)
+        }
+    })
+})

@@ -2151,6 +2151,13 @@ function resolvedReturnVector(resolved) {
     return { type: 'Call', name, args }
 }
 
+function numericReturnValue(arg, component, fromPlan) {
+    const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
+    const value = ownProp(component, 'value')
+    return typeof ref === 'string' && ownProp(component, '_varRef') === ref
+        && ownProp(component, 'type') === 'Number' && Number.isFinite(value) ? value : undefined
+}
+
 function numericReturnComponents(call, resolved, count, prior) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
@@ -2160,25 +2167,52 @@ function numericReturnComponents(call, resolved, count, prior) {
     for (let i = 0; i < count; i++) {
         const arg = ownArrayItem(call.args, i)
         const component = ownArrayItem(args, i)
-        const value = ownProp(component, 'value')
-        const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
-        const matches = sameCall && typeof ref === 'string' && ownProp(component, '_varRef') === ref
-            && ownProp(component, 'type') === 'Number' && Number.isFinite(value)
-            && (!prior || Object.is(ownArrayItem(prior, i), value))
+        const value = numericReturnValue(arg, component, call === resolved)
+        const matches = sameCall && (!prior || Object.is(ownArrayItem(prior, i), value))
         appendOwnArrayItem(components, matches ? value : undefined)
     }
     return components
 }
 
+function numericReturnKeywords(call, resolved, prior) {
+    if (call.name !== 'hsl' || safeArrayLength(call.args) !== 0 || !isRecord(call.kwargs)) return null
+    const values = Object.create(null)
+    if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'name') !== call.name
+        || safeArrayLength(ownProp(resolved, 'args')) !== 0) return values
+    const kwargs = ownProp(resolved, 'kwargs')
+    const fields = SIGNAL_PARAMETERS.hsl
+    for (let i = 0; i < fields.length; i++) {
+        const key = fields[i]
+        const value = numericReturnValue(ownProp(call.kwargs, key), ownProp(kwargs, key), call === resolved)
+        if (value !== undefined && (!prior || Object.is(ownProp(prior, key), value))) values[key] = value
+    }
+    return values
+}
+
 function returnExpression(source, options, resolved) {
     const expression = source.value
-    let components = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnComponents
+    const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), source)
+    let components = edit?.returnComponents
+    let keywords = edit?.returnKeywords
     if (!components && resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
         const count = safeArrayLength(expression.args)
         if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
+        else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
+    }
+    const visible = ownProp(options, 'visibleLets')
+    if (keywords) {
+        let kwargs = expression.kwargs
+        const keys = Object.keys(keywords)
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i]
+            const arg = ownProp(expression.kwargs, key)
+            if (!arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+            if (kwargs === expression.kwargs) kwargs = { ...kwargs }
+            kwargs[key] = { type: 'Number', value: keywords[key], commentsBefore: commentsBefore(arg) }
+        }
+        return kwargs === expression.kwargs ? expression : { ...expression, kwargs, commentsAtEnd: commentsAtEnd(expression) }
     }
     if (!components) return expression
-    const visible = ownProp(options, 'visibleLets')
     const args = denseArray(expression.args)
     if (args.length !== components.length) return expression
     let changed = false
