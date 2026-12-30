@@ -3302,7 +3302,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
     // `body` is the parser block, which keeps the comments before its '}'
     const block = (plans, body) => {
         const text = unparsePlans({ searchNamespaces, plans, trailingComments: body?.trailingComments }, overrides,
-            { ...options, omitSearchDirective: true }, cursor)
+            { ...options, omitSearchDirective: true }, cursor, topLevel)
         return text ? `${text}\n` : ''
     }
     let text
