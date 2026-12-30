@@ -23,6 +23,53 @@ export const SRGB = 'srgb'
 export const DISPLAY_P3 = 'display-p3'
 export const COLOR_OUTPUTS = Object.freeze([SRGB, DISPLAY_P3])
 
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (proto === null || typeof proto !== 'object') return false
+    if (Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    if (!ctorDesc || !Object.hasOwn(ctorDesc, 'value') || typeof ctorDesc.value !== 'function') return false
+    return Object.hasOwn(proto, 'hasOwnProperty') && Object.hasOwn(proto, 'isPrototypeOf')
+}
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function hasInstanceProp(obj, key) {
+    if (!isRecord(obj)) return false
+    let cur = obj
+    let depth = 0
+    const seen = new Set()
+    while (cur && !isObjectPrototype(cur) && depth < MAX_PROTO_DEPTH) {
+        if (seen.has(cur)) return false
+        seen.add(cur)
+        if (Object.hasOwn(cur, key)) return true
+        cur = Object.getPrototypeOf(cur)
+        depth += 1
+    }
+    return false
+}
+
+function readInstanceProp(obj, key) {
+    if (!isRecord(obj)) return undefined
+    let cur = obj
+    let depth = 0
+    const seen = new Set()
+    while (cur && !isObjectPrototype(cur) && depth < MAX_PROTO_DEPTH) {
+        if (seen.has(cur)) return undefined
+        seen.add(cur)
+        if (Object.hasOwn(cur, key)) {
+            return Reflect.get(cur, key, obj)
+        }
+        cur = Object.getPrototypeOf(cur)
+        depth += 1
+    }
+    return undefined
+}
+
 /**
  * Whether the display reports a Display P3 gamut.
  * @param {{matchMedia?: Function}} [env=globalThis]
@@ -30,7 +77,8 @@ export const COLOR_OUTPUTS = Object.freeze([SRGB, DISPLAY_P3])
  */
 export function displaySupportsP3(env = globalThis) {
     try {
-        return gamutQuery(env)?.matches === true
+        const query = gamutQuery(env)
+        return readInstanceProp(query, 'matches') === true
     } catch {
         return false
     }
@@ -43,10 +91,10 @@ export function displaySupportsP3(env = globalThis) {
  */
 export function webgpuConfiguredColorSpace(context) {
     try {
-        const getConfiguration = context?.getConfiguration
+        const getConfiguration = readInstanceProp(context, 'getConfiguration')
         if (typeof getConfiguration !== 'function') return SRGB
         const actual = Reflect.apply(getConfiguration, context, [])
-        return isRecord(actual) && actual.colorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
+        return isRecord(actual) && readInstanceProp(actual, 'colorSpace') === DISPLAY_P3 ? DISPLAY_P3 : SRGB
     } catch {
         return SRGB
     }
@@ -54,7 +102,7 @@ export function webgpuConfiguredColorSpace(context) {
 
 function canvasConfigure(context) {
     try {
-        const configure = context?.configure
+        const configure = readInstanceProp(context, 'configure')
         return typeof configure === 'function' ? (config) => Reflect.apply(configure, context, [config]) : null
     } catch {
         return null
@@ -108,10 +156,6 @@ export const P3_CANVAS_FORMAT = 'rgba16float'
 const COPY_SRC = 0x01
 const RENDER_ATTACHMENT = 0x10
 
-function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 const WIDE_OVERRIDDEN_KEYS = new Set(['format', 'usage', 'colorSpace', 'toneMapping'])
 
 function ownProp(obj, key) {
@@ -121,7 +165,8 @@ function ownProp(obj, key) {
 function cloneRecordWithout(record, excluded, includeSymbols = false) {
     const out = {}
     const keys = includeSymbols ? Reflect.ownKeys(record) : Object.keys(record)
-    for (const key of keys) {
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
         if (excluded.has(key) || !Object.prototype.propertyIsEnumerable.call(record, key)) continue
         Object.defineProperty(out, key, {
             value: record[key],
@@ -170,21 +215,22 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             const toneMapping = ownProp(opts, 'toneMapping')
             const wide = { ...cloneRecordWithout(config, WIDE_OVERRIDDEN_KEYS), format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
             const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
-            for (const mode of modes) {
+            for (let i = 0; i < modes.length; i++) {
+                const mode = modes[i]
                 const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
                 try {
                     configure(candidate)
                     // WebIDL silently ignores unsupported dictionary members.
-                    const getConfiguration = context.getConfiguration
+                    const getConfiguration = readInstanceProp(context, 'getConfiguration')
                     const actual = typeof getConfiguration === 'function'
                         ? Reflect.apply(getConfiguration, context, [])
                         : undefined
-                    if (isRecord(actual) && actual.colorSpace === DISPLAY_P3 && actual.format === P3_CANVAS_FORMAT) {
+                    if (isRecord(actual) && readInstanceProp(actual, 'colorSpace') === DISPLAY_P3 && readInstanceProp(actual, 'format') === P3_CANVAS_FORMAT) {
                         if (mode === 'standard') {
                             return { colorOutput: DISPLAY_P3, configuration: candidate }
                         }
-                        const actualToneMapping = actual.toneMapping
-                        if (isRecord(actualToneMapping) && actualToneMapping.mode === 'extended') {
+                        const actualToneMapping = readInstanceProp(actual, 'toneMapping')
+                        if (isRecord(actualToneMapping) && readInstanceProp(actualToneMapping, 'mode') === 'extended') {
                             return { colorOutput: DISPLAY_P3, configuration: candidate }
                         }
                     }
@@ -205,7 +251,7 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
  */
 export function gamutQuery(env = globalThis) {
     try {
-        const matchMedia = env?.matchMedia
+        const matchMedia = readInstanceProp(env, 'matchMedia')
         return typeof matchMedia === 'function'
             ? (Reflect.apply(matchMedia, env, ['(color-gamut: p3)']) ?? null)
             : null
@@ -221,10 +267,10 @@ export function gamutQuery(env = globalThis) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGL2ColorOutput(gl) {
-    if (!isRecord(gl) || !('drawingBufferColorSpace' in gl)) return SRGB
+    if (!hasInstanceProp(gl, 'drawingBufferColorSpace')) return SRGB
     try {
         gl.drawingBufferColorSpace = DISPLAY_P3
-        return gl.drawingBufferColorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
+        return readInstanceProp(gl, 'drawingBufferColorSpace') === DISPLAY_P3 ? DISPLAY_P3 : SRGB
     } catch {
         return SRGB
     }
@@ -272,19 +318,19 @@ const RGBA16F = 0x881A
 function setDrawingBufferFormat(gl, format) {
     if (!isRecord(gl)) return false
     try {
-        const drawingBufferStorage = gl.drawingBufferStorage
+        const drawingBufferStorage = readInstanceProp(gl, 'drawingBufferStorage')
         if (typeof drawingBufferStorage !== 'function') return false
         if (format === RGBA16F) {
-            const getExtension = gl.getExtension
+            const getExtension = readInstanceProp(gl, 'getExtension')
             if (typeof getExtension !== 'function' || !Reflect.apply(getExtension, gl, ['EXT_color_buffer_float'])) {
                 return false
             }
         }
         // drawingBufferStorage() clears the buffer, so a buffer already in the
         // format is not made again: a reused context keeps its last frame.
-        if (gl.drawingBufferFormat === format) return true
-        Reflect.apply(drawingBufferStorage, gl, [format, gl.drawingBufferWidth, gl.drawingBufferHeight])
-        return gl.drawingBufferFormat === format
+        if (readInstanceProp(gl, 'drawingBufferFormat') === format) return true
+        Reflect.apply(drawingBufferStorage, gl, [format, readInstanceProp(gl, 'drawingBufferWidth'), readInstanceProp(gl, 'drawingBufferHeight')])
+        return readInstanceProp(gl, 'drawingBufferFormat') === format
     } catch {
         return false
     }
@@ -332,8 +378,8 @@ export function configureWebGL2Canvas(gl, options = {}) {
 export function restoreWebGL2Canvas(gl) {
     if (!isRecord(gl)) return
     try {
-        if (!('drawingBufferColorSpace' in gl)) return
-        if (gl.drawingBufferColorSpace !== SRGB) {
+        if (!hasInstanceProp(gl, 'drawingBufferColorSpace')) return
+        if (readInstanceProp(gl, 'drawingBufferColorSpace') !== SRGB) {
             gl.drawingBufferColorSpace = SRGB
         }
     } catch {
@@ -342,7 +388,7 @@ export function restoreWebGL2Canvas(gl) {
     // Only the format this module sets is put back: a host's own format
     // (RGB8 for alpha: false, SRGB8_ALPHA8) is left as it is.
     try {
-        if (gl.drawingBufferFormat === RGBA16F) setDrawingBufferFormat(gl, RGBA8)
+        if (readInstanceProp(gl, 'drawingBufferFormat') === RGBA16F) setDrawingBufferFormat(gl, RGBA8)
     } catch {
         // Ignore lost-context format read failures during restore.
     }
