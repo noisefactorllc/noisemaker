@@ -66,6 +66,20 @@ test('enum member and prefix copying use the original path length once', () => {
     }
     assert.equal(bareMemberName({ type: 'Member', path: path() }, { enum: 'oscKind' }), 'sine')
     assert.deepEqual(applyEnumPrefix(path(), path()), ['oscKind', 'sine'])
+    assert.equal(resolveStdEnumPath(path()), resolveStdEnumPath(['oscKind', 'sine']))
+    assert.equal(resolveDescriptorEnum({ type: 'Member', path: path() }, 'oscKind'), 0)
+})
+
+test('impossible descriptor enum path lengths never reach the resolver', () => {
+    for (const length of [-1, 1.5, 2 ** 32]) {
+        const path = new Proxy(['oscKind', 'sine'], {
+            get(target, key, receiver) {
+                return key === 'length' ? length : Reflect.get(target, key, receiver)
+            },
+        })
+        assert.equal(resolveStdEnumPath(path), undefined)
+        assert.equal(resolveDescriptorEnum({ type: 'Member', path }, 'oscKind', () => assert.fail('invalid path')), undefined)
+    }
 })
 
 test('enum argument discovery ignores appended namespaces, signature slots, positionals and picks', () => {

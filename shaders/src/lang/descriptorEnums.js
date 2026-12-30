@@ -38,6 +38,11 @@ function asEnumNumber(resolved) {
     return typeof value === 'boolean' ? (value ? 1 : 0) : undefined
 }
 
+function enumPathLength(path) {
+    const length = Array.isArray(path) ? path.length : 0
+    return Number.isInteger(length) && length > 0 && length <= 0xFFFFFFFF ? length : 0
+}
+
 /**
  * Walk a member path through the standard enum tables.
  *
@@ -48,8 +53,8 @@ function asEnumNumber(resolved) {
  * @returns {*} The enum entry, or undefined
  */
 export function resolveStdEnumPath(path) {
-    if (!Array.isArray(path) || path.length === 0) return undefined
-    const length = path.length
+    const length = enumPathLength(path)
+    if (!length) return undefined
     let cur = stdEnums
     for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(path, i)) return undefined
@@ -95,8 +100,8 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
     }
     if (type === 'Member') {
         const path = Object.hasOwn(node, 'path') ? node.path : undefined
-        if (!Array.isArray(path) || path.length === 0) return undefined
-        const length = path.length
+        const length = enumPathLength(path)
+        if (!length) return undefined
         const densePath = new Array(length)
         for (let i = 0; i < length; i++) {
             if (!Object.hasOwn(path, i)) return undefined
