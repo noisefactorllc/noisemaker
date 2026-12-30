@@ -10,6 +10,10 @@
 import { composeWorldMatrix, instanceRecordAt } from './mesh-instancing.js'
 import { mat4, quat } from '../scene/linalg.js'
 
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+
 /** The size of a shadow map along both sides, in texels. */
 export const SHADOW_MAP_SIZE = 2048
 
@@ -148,8 +152,8 @@ function keepsFace(node, half) {
   let pressed = false
   const chain = []
   const seen = new Set()
-  for (let at = node; isPlainRecord(at) && !seen.has(at); at = at.parent) {
-    seen.add(at)
+  for (let at = node; isPlainRecord(at) && !SET_HAS.call(seen, at); at = at.parent) {
+    SET_ADD.call(seen, at)
     const scale = readLiveVec3(at.scale)
     const nodePressed = isPressed(scale)
     pressed ||= nodePressed
@@ -527,7 +531,7 @@ export class ShadowView {
     this.aim(direction)
     const { right, up, forward, aside, idle } = this
     boxes.setAside(this._toLight, aside)
-    idle.clear()
+    SET_CLEAR.call(idle)
     if (aside.length === boxes.count) return false
 
     let left = Infinity
@@ -569,7 +573,7 @@ export class ShadowView {
 
     for (let i = 0; i < aside.length; i++) {
       const index = aside[i]
-      if (boxes.isIdle(index, this._toLight)) idle.add(boxes.owners[index])
+      if (boxes.isIdle(index, this._toLight)) SET_ADD.call(idle, boxes.owners[index])
     }
     return true
   }
