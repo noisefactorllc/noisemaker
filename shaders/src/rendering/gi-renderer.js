@@ -48,6 +48,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
   Object.defineProperty(target, target.length, {
+    __proto__: null,
     value,
     enumerable: true,
     writable: true,
@@ -58,6 +59,7 @@ function appendOwnArrayItem(target, value) {
 function setOwnArraySlot(target, index, value) {
   if (Array.isArray(target)) {
     Object.defineProperty(target, index, {
+      __proto__: null,
       value,
       enumerable: true,
       writable: true,
@@ -318,6 +320,7 @@ export class GiRenderer {
           if (key === 'lightCount' || key === 'meshNodes' || key === 'materials' || key === 'emitters') continue
           if (Object.prototype.propertyIsEnumerable.call(scene, key)) {
             Object.defineProperty(worldScene, key, {
+              __proto__: null,
               value: scene[key],
               enumerable: true,
               writable: true,

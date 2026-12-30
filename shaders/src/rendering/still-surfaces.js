@@ -87,6 +87,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
   Object.defineProperty(target, target.length, {
+    __proto__: null,
     value,
     enumerable: true,
     writable: true,
@@ -523,6 +524,7 @@ export class KeptMeans {
     } else {
       held = { takes: 0 }
       Object.defineProperty(this._columns, column, {
+        __proto__: null,
         value: held,
         enumerable: true,
         writable: true,

@@ -55,6 +55,7 @@ function safeArrayLength(array) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         enumerable: true,
         writable: true,
@@ -78,6 +79,7 @@ function removeOwnItem(items, index) {
     for (let i = index + 1; i < length; i++) {
         if (Object.hasOwn(items, i)) {
             Object.defineProperty(items, i - 1, {
+                __proto__: null,
                 value: items[i], writable: true, enumerable: true, configurable: true
             })
         } else delete items[i - 1]
@@ -817,6 +819,7 @@ export class WebGPUBackend extends Backend {
             const key = optKeys[i]
             if (key === 'gpuConstants') continue
             Object.defineProperty(queueOptions, key, {
+                __proto__: null,
                 value: opts[key],
                 enumerable: true,
                 writable: true,
@@ -1881,6 +1884,7 @@ export class WebGPUBackend extends Backend {
                         ]
                     })
                     Object.defineProperty(tex.mipBindGroups, level, {
+                        __proto__: null,
                         value: bindGroup,
                         enumerable: true,
                         writable: true,
@@ -4813,7 +4817,7 @@ export class WebGPUBackend extends Backend {
                                 else if (elemType.startsWith('vec2')) stride = 8
                                 else if (elemType.startsWith('vec3') || elemType.startsWith('vec4')) stride = 16
                                 const count = this._safeUniformArrayCount(m[2], stride)
-                                value = count !== null ? Array.from({ length: (count * stride) / 4 }, () => 0) : 0
+                                value = count !== null ? Array.from({ __proto__: null, length: (count * stride) / 4 }, () => 0) : 0
                             } else {
                                 value = 0
                             }
