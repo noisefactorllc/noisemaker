@@ -58,8 +58,10 @@ export function resolveTile(region, width, height) {
     const fullResolution = Object.hasOwn(region, 'fullResolution') ? region.fullResolution : null
     if (!Array.isArray(offset) || offset.length !== 2 || !Object.hasOwn(offset, 0) || !Object.hasOwn(offset, 1)) return null
     if (!Array.isArray(fullResolution) || fullResolution.length !== 2 || !Object.hasOwn(fullResolution, 0) || !Object.hasOwn(fullResolution, 1)) return null
-    const [x, y] = offset
-    const [fullWidth, fullHeight] = fullResolution
+    const x = offset[0]
+    const y = offset[1]
+    const fullWidth = fullResolution[0]
+    const fullHeight = fullResolution[1]
     for (const value of [x, y, width, height, fullWidth, fullHeight]) {
         if (typeof value !== 'number' || !Number.isFinite(value)) return null
     }
@@ -81,17 +83,32 @@ function copyInto(out, values, length) {
     return out
 }
 
-function isFiniteVector(value, length, float32 = false) {
-    if (value == null || typeof value !== 'object') return false
+const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+)?.get
+
+function snapshotFiniteVector(value, length, float32 = false) {
+    if (value == null || typeof value !== 'object') return null
     const array = Array.isArray(value)
-    if (!array && (!ArrayBuffer.isView(value) || value instanceof DataView)) return false
-    if (value.length < length) return false
-    for (let i = 0; i < length; i++) {
-        if (array && !Object.hasOwn(value, i)) return false
-        const component = value[i]
-        if (!Number.isFinite(component) || (float32 && !Number.isFinite(Math.fround(component)))) return false
+    if (!array) {
+        if (!ArrayBuffer.isView(value) || !typedArrayToStringTag) return null
+        const tag = typedArrayToStringTag.call(value)
+        if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array' || value.buffer?.detached) {
+            return null
+        }
     }
-    return true
+    if (value.length < length) return null
+    const out = new Array(length)
+    for (let i = 0; i < length; i++) {
+        if (array && !Object.hasOwn(value, i)) return null
+        const component = value[i]
+        if (typeof component !== 'number' || !Number.isFinite(component) || (float32 && !Number.isFinite(Math.fround(component)))) {
+            return null
+        }
+        out[i] = component
+    }
+    return out
 }
 
 function formatKey(value) {
@@ -211,24 +228,40 @@ export class ViewContext {
      * @returns {ViewContext} this
      */
     copyFrom(view) {
-        if (!view || typeof view !== 'object' || Array.isArray(view) ||
-            !view._sets || typeof view._sets !== 'object' || Array.isArray(view._sets) ||
-            !isFiniteVector(view.position, 3) || !isFiniteVector(view.target, 3) ||
-            !isFiniteVector(view.up, 3) || !isFiniteVector(view.viewMatrix, 16, true)) {
+        if (!view || typeof view !== 'object' || Array.isArray(view)) {
             throw new TypeError('ViewContext.copyFrom requires a ViewContext')
         }
+        const viewSets = view._sets
+        const position = snapshotFiniteVector(view.position, 3)
+        const target = snapshotFiniteVector(view.target, 3)
+        const up = snapshotFiniteVector(view.up, 3)
+        const viewMatrix = snapshotFiniteVector(view.viewMatrix, 16, true)
+        if (!viewSets || typeof viewSets !== 'object' || Array.isArray(viewSets) ||
+            !position || !target || !up || !viewMatrix) {
+            throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+        }
+        const snappedSets = {}
         for (const backend of BACKENDS) {
-            const backendSets = Object.hasOwn(view._sets, backend) ? view._sets[backend] : null
+            const backendSets = Object.hasOwn(viewSets, backend) ? viewSets[backend] : null
             if (!backendSets || typeof backendSets !== 'object' || Array.isArray(backendSets)) {
                 throw new TypeError('ViewContext.copyFrom requires a ViewContext')
             }
+            snappedSets[backend] = {}
             for (const projection of PROJECTIONS) {
                 const from = Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
-                if (!from || typeof from !== 'object' || Array.isArray(from) ||
-                    !isFiniteVector(from.projection, 16, true) ||
-                    !isFiniteVector(from.viewProjection, 16, true) ||
-                    !isFiniteVector(from.inverseViewProjection, 16, true)) {
+                if (!from || typeof from !== 'object' || Array.isArray(from)) {
                     throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+                }
+                const projectionMat = snapshotFiniteVector(from.projection, 16, true)
+                const viewProjectionMat = snapshotFiniteVector(from.viewProjection, 16, true)
+                const inverseViewProjectionMat = snapshotFiniteVector(from.inverseViewProjection, 16, true)
+                if (!projectionMat || !viewProjectionMat || !inverseViewProjectionMat) {
+                    throw new TypeError('ViewContext.copyFrom requires a ViewContext')
+                }
+                snappedSets[backend][projection] = {
+                    projection: projectionMat,
+                    viewProjection: viewProjectionMat,
+                    inverseViewProjection: inverseViewProjectionMat,
                 }
             }
         }
@@ -243,19 +276,19 @@ export class ViewContext {
         this.tileRegion = view.tileRegion
         this.tile = view.tile
         this.renderScale = view.renderScale
-        copyInto(this.position, view.position, 3)
-        copyInto(this.target, view.target, 3)
-        copyInto(this.up, view.up, 3)
+        copyInto(this.position, position, 3)
+        copyInto(this.target, target, 3)
+        copyInto(this.up, up, 3)
         this.fov = view.fov
         this.orthoHeight = view.orthoHeight
         this.near = view.near
         this.far = view.far
         this.tanHalfFov = view.tanHalfFov
-        copyInto(this.viewMatrix, view.viewMatrix, 16)
+        copyInto(this.viewMatrix, viewMatrix, 16)
         for (const backend of BACKENDS) {
             for (const projection of PROJECTIONS) {
                 const out = this._sets[backend][projection]
-                const from = view._sets[backend][projection]
+                const from = snappedSets[backend][projection]
                 copyInto(out.projection, from.projection, 16)
                 copyInto(out.viewProjection, from.viewProjection, 16)
                 copyInto(out.inverseViewProjection, from.inverseViewProjection, 16)
@@ -458,22 +491,21 @@ export class ViewContext {
             throw new TypeError('ViewContext.writeGlobals requires a globals object')
         }
         const set = this.matrices(backend, 'perspective')
-        if (!Object.hasOwn(globals, 'viewMatrix') || !Array.isArray(globals.viewMatrix)) {
-            globals.viewMatrix = new Array(16).fill(0)
+        const ensureArray = (key, length) => {
+            const existing = Object.hasOwn(globals, key) ? globals[key] : undefined
+            if (Array.isArray(existing)) return existing
+            const next = new Array(length).fill(0)
+            globals[key] = next
+            return next
         }
-        if (!Object.hasOwn(globals, 'projectionMatrix') || !Array.isArray(globals.projectionMatrix)) {
-            globals.projectionMatrix = new Array(16).fill(0)
-        }
-        if (!Object.hasOwn(globals, 'inverseViewProjection') || !Array.isArray(globals.inverseViewProjection)) {
-            globals.inverseViewProjection = new Array(16).fill(0)
-        }
-        if (!Object.hasOwn(globals, 'viewPosition') || !Array.isArray(globals.viewPosition)) {
-            globals.viewPosition = [0, 0, 0]
-        }
-        copyInto(globals.viewMatrix, this.viewMatrix, 16)
-        copyInto(globals.projectionMatrix, set.projection, 16)
-        copyInto(globals.inverseViewProjection, set.inverseViewProjection, 16)
-        copyInto(globals.viewPosition, this.position, 3)
+        const viewMatrix = ensureArray('viewMatrix', 16)
+        const projectionMatrix = ensureArray('projectionMatrix', 16)
+        const inverseViewProjection = ensureArray('inverseViewProjection', 16)
+        const viewPosition = ensureArray('viewPosition', 3)
+        copyInto(viewMatrix, this.viewMatrix, 16)
+        copyInto(projectionMatrix, set.projection, 16)
+        copyInto(inverseViewProjection, set.inverseViewProjection, 16)
+        copyInto(viewPosition, this.position, 3)
         globals.viewNear = this.near
         globals.viewFar = this.far
         globals.viewTanHalfFov = this.tanHalfFov

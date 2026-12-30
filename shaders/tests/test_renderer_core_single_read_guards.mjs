@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import vm from 'node:vm'
+
+import {
+    getPrimarySurfaceParam,
+    hasExplicitTexParam,
+    is3dGenerator,
+    is3dProcessor,
+    isStarterEffect,
+    needsInputTex3d,
+} from '../src/renderer/canvas.js'
+import { directionToFaceUV } from '../src/renderer/cubeCamera.js'
+import { createGaussianEditor } from '../src/renderer/gaussian-editor.js'
+import { ViewContext, resolveTile } from '../src/renderer/view-context.js'
+
+test('cubeCamera.directionToFaceUV rejects cross-realm DataView, cross-realm BigInt arrays, and detached Float32Array', () => {
+    const crossDataView = vm.runInNewContext('Object.assign(new DataView(new ArrayBuffer(16)), { length: 3, 0: 1, 1: 0, 2: 0 })')
+    assert.throws(() => directionToFaceUV(crossDataView), RangeError)
+
+    const crossBigInt = vm.runInNewContext('new BigInt64Array([1n, 0n, 0n])')
+    assert.throws(() => directionToFaceUV(crossBigInt), RangeError)
+
+    const ab = new ArrayBuffer(12)
+    const detached = new Float32Array(ab)
+    detached.set([1, 0, 0])
+    structuredClone(ab, { transfer: [ab] })
+    assert.throws(() => directionToFaceUV(detached), RangeError)
+
+    const crossFloat32 = vm.runInNewContext('new Float32Array([1, 0, 0])')
+    const uv = directionToFaceUV(crossFloat32)
+    assert.equal(uv.face, 0)
+    assert.equal(uv.u, 0)
+    assert.equal(uv.v, 0)
+})
+
+test('ViewContext.copyFrom snapshots vectors once, writeGlobals reads target slots once, and resolveTile avoids Symbol.iterator', () => {
+    const src = new ViewContext()
+    src.latch(320, 240)
+    const dst = new ViewContext()
+
+    let posReads = 0
+    const mutatingPos = [0, 0, 5]
+    Object.defineProperty(mutatingPos, 0, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            posReads += 1
+            return posReads === 1 ? 1.5 : Number.NaN
+        },
+    })
+    const fakeView = {
+        camera: src.camera,
+        width: src.width,
+        height: src.height,
+        aspect: src.aspect,
+        tileRegion: src.tileRegion,
+        tile: src.tile,
+        renderScale: src.renderScale,
+        position: mutatingPos,
+        target: src.target,
+        up: src.up,
+        fov: src.fov,
+        orthoHeight: src.orthoHeight,
+        near: src.near,
+        far: src.far,
+        tanHalfFov: src.tanHalfFov,
+        viewMatrix: src.viewMatrix,
+        _sets: src._sets,
+    }
+    dst.copyFrom(fakeView)
+    assert.equal(posReads, 1)
+    assert.equal(dst.position[0], 1.5)
+
+    // writeGlobals reads existing target arrays once
+    let vmReads = 0
+    const backingVm = new Array(16).fill(0)
+    const globals = {}
+    Object.defineProperty(globals, 'viewMatrix', {
+        enumerable: true,
+        configurable: true,
+        get() {
+            vmReads += 1
+            return vmReads === 1 ? backingVm : null
+        },
+        set() {},
+    })
+    dst.writeGlobals(globals, 'webgl2')
+    assert.equal(vmReads, 1)
+    assert.equal(backingVm[15], 1)
+
+    // resolveTile reads indexed elements without calling custom Symbol.iterator
+    let iteratorCalled = false
+    const offset = [10, 20]
+    offset[Symbol.iterator] = () => {
+        iteratorCalled = true
+        return [][Symbol.iterator]()
+    }
+    const tile = resolveTile({ offset, fullResolution: [100, 100] }, 50, 50)
+    assert.equal(iteratorCalled, false)
+    assert.deepEqual(tile, { x: 10, y: 20, width: 50, height: 50, fullWidth: 100, fullHeight: 100 })
+})
+
+test('gaussian-editor moveCenter snapshots position once before formatting DSL', async () => {
+    const dsl = 'search synth, render\nscene(group(id: "g1", pos: [0, 0, 0])).write(o0)\nrender(o0)'
+    let compiledDsl = null
+    const node = { id: 'g1', position: [0, 0, 0] }
+    const sceneTree = { root: { id: 'root' }, getById: (id) => (id === 'g1' ? node : null) }
+    const resource = {
+        id: 'res1',
+        kind: 'gaussians',
+        attributes: { scale: { name: 'scale' }, rotation: { name: 'rotation' } },
+        disposed: false,
+        budget: { reserve() {}, release() {} },
+        async moveCenterByIdentity() {},
+    }
+    const renderer = {
+        currentDsl: dsl,
+        sceneTree,
+        pipeline: { backend: {}, graph: {} },
+        getPointResource: (id) => (id === 'res1' ? resource : null),
+        async compile(nextDsl) {
+            compiledDsl = nextDsl
+            return this.pipeline
+        },
+    }
+    const editor = createGaussianEditor(renderer, resource, { objectId: 1, birthId: 1 }, 'g1')
+
+    let xReads = 0
+    const pos = [0, 2, 3]
+    Object.defineProperty(pos, 0, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            xReads += 1
+            return xReads === 1 ? 1.25 : Number.NaN
+        },
+    })
+    await editor.moveCenter(pos)
+    assert.equal(xReads, 1)
+    assert.match(compiledDsl, /\[1\.25,\s*2,\s*3\]/)
+})
+
+test('canvas effect helpers ignore inherited instance properties and read effect fields once', () => {
+    const inherited3d = Object.create({
+        instance: {
+            outputTex3d: true,
+            func: 'noise3d',
+            starter: false,
+            passes: [{ inputs: { a: 'inputTex3d' } }],
+        },
+    })
+    assert.equal(needsInputTex3d(inherited3d), false)
+    assert.equal(is3dGenerator(inherited3d), false)
+    assert.equal(is3dProcessor(inherited3d), false)
+    assert.equal(isStarterEffect(inherited3d), false)
+
+    let texReads = 0
+    let instanceReads = 0
+    const globals = {
+        get tex() {
+            texReads += 1
+            return { type: 'float' }
+        },
+        mask: { type: 'surface', default: 'o0' },
+    }
+    const effect = {
+        get instance() {
+            instanceReads += 1
+            return { globals }
+        },
+    }
+    assert.equal(hasExplicitTexParam(effect), true)
+    assert.equal(instanceReads, 1)
+    assert.equal(texReads, 1)
+
+    let primaryTexReads = 0
+    const globals2 = {
+        get tex() {
+            primaryTexReads += 1
+            return { type: 'float' }
+        },
+        src: { type: 'surface', default: 'inputTex' },
+    }
+    assert.equal(getPrimarySurfaceParam({ globals: globals2 }), 'src')
+    assert.equal(primaryTexReads, 1)
+})

@@ -244,6 +244,21 @@ export function sanitizeEnumName(name) {
     return result
 }
 
+function findPrimarySurfaceSpec(effect) {
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    const instanceGlobals = isRecord(instance) ? ownProp(instance, 'globals') : undefined
+    const globals = instanceGlobals ?? (isRecord(effect) ? ownProp(effect, 'globals') : undefined)
+    if (!isRecord(globals)) return null
+    const tex = ownProp(globals, 'tex')
+    if (isRecord(tex) && ownProp(tex, 'type') === 'surface') return { key: 'tex', spec: tex }
+    for (const key of Object.keys(globals)) {
+        if (key === 'tex' || !Object.hasOwn(globals, key)) continue
+        const spec = globals[key]
+        if (isRecord(spec) && ownProp(spec, 'type') === 'surface') return { key, spec }
+    }
+    return null
+}
+
 /**
  * Return the name of an effect's primary surface input parameter, if any.
  * Prefers a legacy 'tex' surface parameter when present, otherwise the first
@@ -252,16 +267,7 @@ export function sanitizeEnumName(name) {
  * @returns {string|null}
  */
 export function getPrimarySurfaceParam(effect) {
-    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
-    const instanceGlobals = isRecord(instance) ? ownProp(instance, 'globals') : undefined
-    const globals = instanceGlobals ?? (isRecord(effect) ? ownProp(effect, 'globals') : undefined)
-    if (!isRecord(globals)) return null
-    const tex = ownProp(globals, 'tex')
-    if (isRecord(tex) && ownProp(tex, 'type') === 'surface') return 'tex'
-    for (const [key, spec] of Object.entries(globals)) {
-        if (isRecord(spec) && ownProp(spec, 'type') === 'surface') return key
-    }
-    return null
+    return findPrimarySurfaceSpec(effect)?.key ?? null
 }
 
 /**
@@ -289,7 +295,8 @@ function hasPassInput(passes, matches) {
  * @returns {boolean}
  */
 export function needsInputTex3d(effect) {
-    return hasPassInput(effect?.instance?.passes, value => value === 'inputTex3d')
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    return hasPassInput(isRecord(instance) ? ownProp(instance, 'passes') : undefined, value => value === 'inputTex3d')
 }
 
 /**
@@ -298,9 +305,10 @@ export function needsInputTex3d(effect) {
  * @returns {boolean}
  */
 export function is3dGenerator(effect) {
-    if (!effect || !effect.instance) return false
-    const func = effect.instance.func
-    return Boolean(effect.instance.outputTex3d) && KNOWN_3D_GENERATORS.includes(func)
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    if (!isRecord(instance)) return false
+    const func = ownProp(instance, 'func')
+    return Boolean(ownProp(instance, 'outputTex3d')) && KNOWN_3D_GENERATORS.includes(func)
 }
 
 /**
@@ -309,9 +317,10 @@ export function is3dGenerator(effect) {
  * @returns {boolean}
  */
 export function is3dProcessor(effect) {
-    if (!effect || !effect.instance) return false
-    const func = effect.instance.func
-    return Boolean(effect.instance.outputTex3d) && KNOWN_3D_PROCESSORS.includes(func)
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    if (!isRecord(instance)) return false
+    const func = ownProp(instance, 'func')
+    return Boolean(ownProp(instance, 'outputTex3d')) && KNOWN_3D_PROCESSORS.includes(func)
 }
 
 /**
@@ -321,13 +330,9 @@ export function is3dProcessor(effect) {
  * @returns {boolean}
  */
 export function hasExplicitTexParam(effect) {
-    const key = getPrimarySurfaceParam(effect)
-    if (!key) return false
-    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
-    const instanceGlobals = isRecord(instance) ? ownProp(instance, 'globals') : undefined
-    const globals = instanceGlobals ?? (isRecord(effect) ? ownProp(effect, 'globals') : undefined)
-    const spec = isRecord(globals) ? ownProp(globals, key) : undefined
-    return ownProp(spec, 'default') !== 'inputTex'
+    const match = findPrimarySurfaceSpec(effect)
+    if (!match) return false
+    return ownProp(match.spec, 'default') !== 'inputTex'
 }
 
 /**
@@ -362,10 +367,13 @@ export function getVolGeoParams(effect) {
  * @returns {boolean}
  */
 export function isStarterEffect(effect) {
-    if (!effect?.instance) return false
-    if (typeof effect.instance.starter === 'boolean') return effect.instance.starter
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    if (!isRecord(instance)) return false
+    const starter = ownProp(instance, 'starter')
+    if (typeof starter === 'boolean') return starter
 
-    const passes = Array.isArray(effect.instance.passes) ? effect.instance.passes : []
+    const rawPasses = ownProp(instance, 'passes')
+    const passes = Array.isArray(rawPasses) ? rawPasses : []
     if (passes.length === 0) return true
 
     const pipelineInputs = new Set([

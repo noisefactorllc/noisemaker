@@ -120,14 +120,20 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
 
     async function apply(graph) {
         checkLive()
-        if (!isPlainObject(graph) || typeof graph.source !== 'string') {
+        if (!isPlainObject(graph)) {
             throw new TypeError('Gaussian center edit requires a compiled graph object with a string source')
         }
-        const next = centerSource(graph.source, nodeId)
+        const source = ownProp(graph, 'source')
+        if (typeof source !== 'string') {
+            throw new TypeError('Gaussian center edit requires a compiled graph object with a string source')
+        }
+        const next = centerSource(source, nodeId)
         if (prefix !== next.prefix || suffix !== next.suffix) {
             throw new Error('A Gaussian center edit may only change the selected group position')
         }
         const graphSceneIR = ownProp(graph, 'sceneIR')
+        const graphId = ownProp(graph, 'id')
+        const graphCompiledAt = ownProp(graph, 'compiledAt')
         const irNodes = ownProp(graphSceneIR, 'nodes')
         let targetGroup = null
         if (Array.isArray(irNodes)) {
@@ -153,8 +159,7 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
         }
         node.position = position
         // Keep the compiled passes, bindings, clock and all view handles live.
-        const { id, source, compiledAt, sceneIR } = graph
-        Object.assign(pipeline.graph, { id, source, compiledAt, sceneIR })
+        Object.assign(pipeline.graph, { id: graphId, source, compiledAt: graphCompiledAt, sceneIR: graphSceneIR })
         return pipeline
     }
 
@@ -169,12 +174,15 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
             position.length !== 3 ||
             !Object.hasOwn(position, 0) ||
             !Object.hasOwn(position, 1) ||
-            !Object.hasOwn(position, 2) ||
-            !position.every(v => typeof v === 'number' && Number.isFinite(v) && Number.isFinite(Math.fround(v)))
+            !Object.hasOwn(position, 2)
         ) {
             throw new TypeError('Expected a finite Gaussian center')
         }
-        return history.commit(prefix + formatValue(position, null, {}, 'array') + suffix, route)
+        const snapped = [position[0], position[1], position[2]]
+        if (!snapped.every(v => typeof v === 'number' && Number.isFinite(v) && Number.isFinite(Math.fround(v)))) {
+            throw new TypeError('Expected a finite Gaussian center')
+        }
+        return history.commit(prefix + formatValue(snapped, null, {}, 'array') + suffix, route)
     }
 
     return {

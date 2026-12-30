@@ -76,12 +76,19 @@ export function faceDirection(face, u, v) {
   ])
 }
 
+const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)?.get
+
 function isNumericVectorLike(value) {
   if (Array.isArray(value)) return true
-  return ArrayBuffer.isView(value)
-    && !(value instanceof DataView)
-    && !(value instanceof BigInt64Array)
-    && !(value instanceof BigUint64Array)
+  if (!ArrayBuffer.isView(value) || !typedArrayToStringTag) return false
+  const tag = typedArrayToStringTag.call(value)
+  return tag !== undefined
+    && tag !== 'BigInt64Array'
+    && tag !== 'BigUint64Array'
+    && !value.buffer?.detached
 }
 
 // Inverse, correct by construction: choose the face whose forward axis is most
