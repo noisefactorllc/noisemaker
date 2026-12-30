@@ -58,21 +58,43 @@ function dimension(params, key, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.abs(value) : fallback
 }
 
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
-).get
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function liveFloatViewLength(value) {
+  const tag = TYPED_ARRAY_TAG.call(value)
+  if (tag !== 'Float32Array' && tag !== 'Float64Array') return -1
+  try {
+    TYPED_ARRAY_AT.call(value, 0)
+    return TYPED_ARRAY_LENGTH.call(value)
+  } catch {
+    return -1
+  }
+}
 
 function vector(value, fallback, out) {
-  if (!Array.isArray(value)) {
-    const tag = typedArrayTag.call(value)
-    if (tag !== 'Float32Array' && tag !== 'Float64Array') return fallback
+  const expected = fallback.length
+  const snapshot = new Array(expected)
+  if (Array.isArray(value)) {
+    if (value.length !== expected) return fallback
+    for (let i = 0; i < expected; i++) {
+      const component = own(value, i)
+      if (!Number.isFinite(component)) return fallback
+      snapshot[i] = component
+    }
+  } else {
+    if (liveFloatViewLength(value) !== expected) return fallback
+    for (let i = 0; i < expected; i++) {
+      const component = TYPED_ARRAY_AT.call(value, i)
+      if (!Number.isFinite(component)) return fallback
+      snapshot[i] = component
+    }
   }
-  if (value.length !== fallback.length) return fallback
-  const snapshot = out ?? new Array(fallback.length)
-  for (let i = 0; i < fallback.length; i++) {
-    const component = own(value, i)
-    if (!Number.isFinite(component)) return fallback
-    snapshot[i] = component
+  if (out) {
+    for (let i = 0; i < expected; i++) out[i] = snapshot[i]
+    return out
   }
   return snapshot
 }
@@ -262,24 +284,29 @@ export class EmitterSet {
    */
   collect(meshNodes, materials, origin) {
     this.clear()
-    for (let i = 0; i < meshNodes.length && !this.overflow; i++) {
+    const nodeCount = Array.isArray(meshNodes) ? meshNodes.length : 0
+    let originSnap = null
+    const readOrigin = () => (originSnap ??= [origin[0], origin[1], origin[2]])
+    for (let i = 0; i < nodeCount && !this.overflow; i++) {
       const node = own(meshNodes, i)
       if (!node) continue
       const material = own(materials, node.materialId)
       if (!material || typeof material !== 'object') continue
-      if (!Array.isArray(node.instances)) {
+      const instances = node.instances
+      if (!Array.isArray(instances)) {
         const emission = this._emission(material, null)
         if (emission !== null && this._shapeOf(node)) {
-          this._add(node, -1, node.getWorldMatrix(), material, null, origin, emission)
+          this._add(node, -1, 0, node.getWorldMatrix(), material, null, readOrigin(), emission)
         }
         continue
       }
-      for (let k = 0; k < node.instances.length && !this.overflow; k++) {
-        const record = instanceRecordAt(node.instances, k, node.id)
+      const instanceCount = instances.length
+      for (let k = 0; k < instanceCount && !this.overflow; k++) {
+        const record = instanceRecordAt(instances, k, node.id)
         const emission = this._emission(material, record)
         if (emission === null || !this._shapeOf(node)) continue
         composeWorldMatrix(this._world, node.getWorldMatrix(), record, node.id, record.indexPath ?? [k])
-        this._add(node, k, this._world, material, record, origin, emission)
+        this._add(node, k, instanceCount, this._world, material, record, readOrigin(), emission)
       }
     }
     return this
@@ -292,8 +319,16 @@ export class EmitterSet {
    */
   relativeTo(origin, out) {
     out.set(this.data)
+    if (this.count === 0) return out
+    const ox = origin[0]
+    const oy = origin[1]
+    const oz = origin[2]
     for (let i = 0; i < this.count; i++) {
-      for (let k = 0; k < 3; k++) out[i * 4 + k] = this.centres[i * 3 + k] - origin[k]
+      const base = i * 4
+      const c = i * 3
+      out[base] = this.centres[c] - ox
+      out[base + 1] = this.centres[c + 1] - oy
+      out[base + 2] = this.centres[c + 2] - oz
     }
     return out
   }
@@ -309,7 +344,7 @@ export class EmitterSet {
     return !node.deform && localShape(node.meshType, node.meshParams, this._shape)
   }
 
-  _add(node, index, world, material, record, origin, emission) {
+  _add(node, index, instanceCount, world, material, record, origin, emission) {
     if (this.count === MAX_EMITTERS) {
       this.overflow = true
       return
@@ -402,7 +437,7 @@ export class EmitterSet {
     this.count++
     if (index >= 0) {
       let copies = this._copies.get(node)
-      if (copies?.length !== node.instances.length) this._copies.set(node, copies = new Uint8Array(node.instances.length))
+      if (copies?.length !== instanceCount) this._copies.set(node, copies = new Uint8Array(instanceCount))
       else if (!this._nodes.has(node)) copies.fill(0)
       copies[index] = 1
     }
