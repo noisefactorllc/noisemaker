@@ -61,7 +61,7 @@ void main() {
 }
 
 export function presentShader(backend, options = {}) {
-  const linearize = Boolean(options && typeof options === 'object' && !Array.isArray(options) && Object.hasOwn(options, 'linearize') && options.linearize)
+  const linearize = Boolean(options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options) && Object.hasOwn(options, 'linearize') && options.linearize)
   if (linearize) return environmentShader(backend)
   if (backend === 'wgsl') return presentShaderWGSL()
   return `#version 300 es

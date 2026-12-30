@@ -143,6 +143,7 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> @locati
 // Main view only, after reflections and before the output transform. Bind
 // scene_gbuf_depth as u_depth and load the existing lit or reflected color.
 export function buildForwardMeshShaders(options = {}) {
+  if (ArrayBuffer.isView(options)) options = null
   const instanced = ownOption(options, 'instanced', false)
   const hasSurface = ownOption(options, 'hasSurface', false)
   const hasFog = ownOption(options, 'hasFog', false)

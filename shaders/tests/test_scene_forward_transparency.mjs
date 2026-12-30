@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { presentShader } from '../src/rendering/post-shaders.js'
 import { buildForwardMeshShaders, forwardBlendState } from '../src/rendering/forward-shaders.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
@@ -7,6 +9,18 @@ import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 const backend = Object.create(WebGPUBackend.prototype)
 const gbuffer = new GBufferConfig(64, 64)
 const flags = [false, true]
+
+test('forward and presentation shaders ignore option properties on buffer views', () => {
+    for (const options of [runInNewContext('new Uint8Array(4)'), new DataView(new ArrayBuffer(4))]) {
+        for (const key of ['instanced', 'hasSurface', 'hasFog', 'blendMode', 'linearize']) {
+            Object.defineProperty(options, key, { get() { throw new Error('unexpected ' + key) } })
+        }
+        assert.deepEqual(buildForwardMeshShaders(options), buildForwardMeshShaders())
+        for (const language of ['glsl', 'wgsl']) {
+            assert.equal(presentShader(language, options), presentShader(language))
+        }
+    }
+})
 
 test('forward shader options ignore inherited material bindings and blending', () => {
     const inherited = Object.create({ instanced: true, hasSurface: true, hasFog: true, blendMode: 'add' })
