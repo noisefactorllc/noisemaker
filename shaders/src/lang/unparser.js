@@ -2369,6 +2369,16 @@ function formatSourceStatement(node, options = {}, indent = '') {
             const fallback = safeMapGet(edit?.argumentFallbacks, value)
             const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
             let rendered = value
+            if (value?.type === 'Audio' && edit?.argumentFallbacks) {
+                for (const field of VALUE_NODE_FIELDS.Audio.keys) {
+                    const ref = ownProp(value, field)
+                    const resolved = safeMapGet(edit.argumentFallbacks, ref)
+                    if (!resolved || safeSetHas(ownProp(options, 'visibleLets'), ref.name)) continue
+                    if (rendered === value) rendered = { ...value }
+                    rendered[field] = resolved
+                }
+                if (rendered !== value) rendered = { type: '_RawDsl', text: formatAudioAst(rendered, options) }
+            }
             if (value?.type === 'Oscillator' && value.speed?.type === 'Ident'
                 && !safeSetHas(ownProp(options, 'visibleLets'), value.speed.name)) {
                 const speed = safeMapGet(edit?.argumentFallbacks, value.speed)
@@ -2613,8 +2623,23 @@ function filterArgumentFallbacks(entries, source, options) {
         const key = keys[i]
         const value = ownProp(step.args, key)
         const bound = ownProp(step.sourceArgValues, key) !== undefined
-        if (!bound && ownProp(value, 'type') !== 'Oscillator') continue
+        const control = ownProp(value, 'type')
+        if (!bound && control !== 'Oscillator' && control !== 'Audio') continue
         const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
+        if (step.from != null && arg?.type === 'Audio' && control === 'Audio') {
+            const ast = ownProp(value, '_ast')
+            for (const field of VALUE_NODE_FIELDS.Audio.keys) {
+                if (field === 'name' || field === 'id') continue
+                const ref = ownProp(arg, field)
+                const resolved = ownProp(ast, field)
+                if (ref?.type !== 'Ident' || ownProp(resolved, '_varRef') !== ref.name) continue
+                const original = argValueKey(ownProp(value, field))
+                if (!arrayEvery(entries, entry => argValueKey(ownProp(ownProp(entry.step.args, key), field)) === original)) continue
+                fallbacks ??= new Map()
+                MAP_SET.call(fallbacks, ref, resolved)
+            }
+            continue
+        }
         if (step.from != null && arg?.type === 'Oscillator' && arg.speed?.type === 'Ident') {
             const speed = ownProp(value, 'speed')
             if (Number.isFinite(speed) && arrayEvery(entries, entry => ownProp(ownProp(entry.step.args, key), 'speed') === speed)) {

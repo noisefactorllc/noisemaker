@@ -320,3 +320,58 @@ render(o0)`)
     assert.equal(unparse(program(saved)), saved)
     assert.match(unparse(compiled), /speed: f\b/)
 })
+
+for (const [form, prefix] of [['named', 'amount: '], ['positional', '']]) {
+    const filter = `.diagFilter(/* audio */ ${prefix}audio(band: mid, min: lo, channel: ch))`
+    const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
+    for (const [kind, body] of [
+        ['part', part],
+        ['maybe', `read(o1) maybe(1) { ${filter} }.write(o0)`],
+        ['shared', part + '\nuse(layer, _id: "second")']
+    ]) {
+        test(`${kind} retains detached ${form} audio controls in a direct filter`, () => {
+            const compiled = program(`search synth
+let lo = 0.1
+let ch = 2
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const live = unparse(compiled)
+            const expected = value => kind === 'shared' ? [value, value] : [value]
+            const controls = source => values(source).map(({ amount }) => amount.type === 'Audio'
+                ? [amount.band, amount.min, amount.channel] : amount)
+            const original = [1, 0.1, 2]
+            for (const missing of ['all', 'lo', 'ch', 'none']) {
+                const vars = compiled.vars.filter(v => missing !== 'all' && v.name !== missing)
+                const saved = unparse({ ...compiled, vars })
+                assert.deepEqual(controls(saved), expected(original))
+                assert.equal(saved.split('/* audio */').length, 2)
+                assert.equal(unparse(program(saved)), saved)
+                const changed = saved.replace('= 0.1', '= 0.3').replace('= 2', '= 4')
+                const keep = name => missing === 'all' || missing === name
+                assert.deepEqual(controls(changed), expected([1, keep('lo') ? 0.1 : 0.3, keep('ch') ? 2 : 4]))
+            }
+            const detached = { ...compiled, vars: [] }
+            const edited = unparse(detached, { 3: { amount: 0.75 } })
+            assert.deepEqual(controls(edited), expected(kind === 'shared' ? original : 0.75))
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('detaching audio band and channel keeps editable default bounds', () => {
+    const compiled = program(`search synth
+let b = audioBand.vol
+let lo = 0
+let hi = 1
+let ch = 2
+scene(mesh("box")).write(o1)
+part layer { read(o1).diagFilter(audio(band: b, min: lo, max: hi, channel: ch)).write(o0) }
+use(layer)
+render(o0)`)
+    const vars = compiled.vars.filter(v => v.name === 'lo' || v.name === 'hi')
+    const saved = unparse({ ...compiled, vars })
+    const [{ amount }] = values(saved.replace('= 0', '= 0.2').replace('= 1', '= 0.9'))
+    assert.deepEqual([amount.band, amount.min, amount.max, amount.channel], [3, 0.2, 0.9, 2])
+    assert.equal(unparse(program(saved)), saved)
+})
