@@ -2110,6 +2110,12 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
         }
         if (direct && type === 'Call' && !ownProp(node, '_varRef')) {
             const name = ownProp(node, 'name')
+            if (name === 'map') {
+                const mapped = resolvedReturnMap(node, true, visibleLets)
+                if (!mapped) return null
+                properties[key] = mapped
+                continue
+            }
             const rawArgs = ownProp(node, 'args')
             const count = safeArrayLength(rawArgs)
             if (ownProp(node, 'kwargs') || !isInlineReturnPropertyCall({ name }, count, SIGNAL_PARAMETERS, MATH_ARITY)) return null
@@ -2275,14 +2281,20 @@ function resolvedReturnColorMix(resolved, inline = false) {
     return { type: 'Call', name: 'colorMix', args }
 }
 
-function resolvedReturnMap(resolved) {
+function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
-    const value = ownProp(x, 'value')
-    if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || ownProp(x, '_varRef')) return null
-    args[0] = { type: 'Number', value }
+    if (allowInputRef && x === null) {
+        args[0] = null
+    } else {
+        const value = ownProp(x, 'value')
+        const ref = ownProp(x, '_varRef')
+        if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || (!allowInputRef && ref)) return null
+        args[0] = allowInputRef && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+            ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
+    }
     for (let i = 1; i < args.length; i++) {
         if (ownProp(args[i], '_varRef')) return null
         const range = resolvedReturnVector(args[i])

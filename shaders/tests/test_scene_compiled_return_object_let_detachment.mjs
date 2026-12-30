@@ -248,7 +248,7 @@ describe('detached map properties in direct returns', () => {
             assert.deepEqual(compiled.diagnostics, [])
             assert.match(unparse({ ...compiled, vars: [] }), /c: v\b/)
         }
-        for (const expr of ['{outer: {c: v}}', '{c: map(x, vec2(0, 1), vec2(0, 2))}']) {
+        for (const expr of ['{outer: {c: v}}', '{c: map(x, vec2(0, 1), vec2(0, 2), true)}']) {
             const compiled = compile('search synth\nlet x = 1\nlet v = map(1, vec2(0, 1), vec2(0, 2))\nreturn ' + expr + '\nrender(o0)')
             assert.deepEqual(compiled.diagnostics, [])
             assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])

@@ -4871,8 +4871,11 @@ export function validate(ast, options = {}) {
                 && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident'
                     || (field?.type === 'Object' && someOwnArray(Object.values(field.properties || {}), leaf => leaf?.type === 'Ident'))
                     || (field?.type === 'Call'
-                        && isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
-                        && someOwnArray(field.args, arg => arg?.type === 'Ident')))) {
+                        && ((isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                            && someOwnArray(field.args, arg => arg?.type === 'Ident'))
+                            || (!field.kwargs && safeArrayLength(field.args) === 3
+                                && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
+                                && Object.hasOwn(field.args, 0) && field.args[0]?.type === 'Ident'))))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
                 && ownProp(stmt.value.kwargs, 'amount')?.type === 'Ident'
