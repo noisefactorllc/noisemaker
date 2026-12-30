@@ -2252,7 +2252,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     }
                     if (!entry || typeof argRef !== 'string') continue
                     const mix = ownProp(node, 'name') === 'colorMix'
-                    const range = ownProp(node, 'name') === 'map' && j > 0
+                    const range = ownProp(node, 'name') === 'map' && (j > 0 || ownProp(entry, 'type') === 'Call')
                     if ((mix || range) && ownProp(entry, '_varRef') !== argRef) continue
                     if (range || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
                         if (safeSetHas(visibleLets, argRef)) {
@@ -2389,6 +2389,22 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     let signalInput = false
     if (allowInputRef && x === null) {
         args[0] = null
+    } else if (allowRangeRefs && typeof ownProp(x, '_varRef') === 'string' && ownProp(x, 'type') === 'Call'
+        && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+        && hasNumericMapArguments(x, false)) {
+        for (let i = 1; i < args.length; i++) {
+            const range = resolvedReturnVector(args[i])
+            if (ownProp(args[i], '_varRef') || range?.name !== 'vec2' || arraySome(range.args, item => ownProp(item, '_varRef'))) return null
+            args[i] = range
+        }
+        const values = inlineReturnArguments(x, visibleLets, false)
+        if (localLets) {
+            for (let i = 0; i < values.length; i++) {
+                if (safeSetHas(localLets, ownProp(values[i], '_varRef'))) values[i] = { type: 'Number', value: values[i].value }
+            }
+        }
+        args[0] = { type: 'Call', name: x.name, args: values, _varRef: allowInputRef ? ownProp(x, '_varRef') : undefined }
+        return { type: 'Call', name: 'map', args }
     } else if ((allowInputRef || allowRangeRefs) && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
         && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
         signalInput = hasNumericMapArguments(x, allowInputRef)
@@ -2525,7 +2541,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         const arg = ownArrayItem(call.args, i)
         const component = ownArrayItem(args, i)
         const priorVal = prior ? ownArrayItem(prior, i) : undefined
-        if (call.name === 'map' && i !== 0) {
+        if (call.name === 'map' && (i !== 0 || (mapped && ownProp(component, '_varRef') && mapped.args[0]?.type === 'Call'))) {
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
             const range = mapped?.args[i]
             if (range && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && !ownProp(component, '_varRef')

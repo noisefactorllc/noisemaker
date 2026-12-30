@@ -316,8 +316,8 @@ describe('detached numeric arguments in snoise inputs to direct and inline map r
             ['nested object map snoise', 'let v = 0.4\nreturn { outer: { c: map(snoise(v), vec2(0, 1), vec2(0, 10)) } }', /snoise\(v\)/],
             ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { c: map(snoise(v), vec2(0, 1), vec2(0, 10)) } } }', /snoise\(v\)/],
             ['automation inside snoise', 'let m = midi(channel: 3)\nreturn map(snoise(m), vec2(0, 1), vec2(0, 10))', /snoise\(m\)/],
-            ['let-bound snoise alias direct', 'let v = 0.4\nlet s = snoise(v)\nreturn map(s, vec2(0, 1), vec2(0, 10))', /map\(s,/],
-            ['let-bound snoise alias inline', 'let v = 0.4\nlet s = snoise(v)\nreturn { c: map(s, vec2(0, 1), vec2(0, 10)) }', /map\(s,/],
+            ['let-bound nested snoise alias direct', 'let v = 0.4\nlet s = snoise(sin(v))\nreturn map(s, vec2(0, 1), vec2(0, 10))', /map\(s,/],
+            ['let-bound nested snoise alias inline', 'let v = 0.4\nlet s = snoise(sin(v))\nreturn { c: map(s, vec2(0, 1), vec2(0, 10)) }', /map\(s,/],
             ['non-finite Infinity direct', 'let v = 1 / 0\nreturn map(snoise(v), vec2(0, 1), vec2(0, 10))', /snoise\(v\)/],
             ['non-finite NaN inline', 'let v = 0 / 0\nreturn { c: map(snoise(v), vec2(0, 1), vec2(0, 10)) }', /snoise\(v\)/]
         ]
@@ -744,6 +744,88 @@ describe('detached scalar-backed vec2 alias opposite a signal component', () => 
             assert.match(shared('r = vec2(v, 1)'), /map\(snoise\(0\.8\), vec2\(0\.4, 1\), vec2\(2, sin\(0\.4\)\)\)/)
             assert.match(shared('r = vec2(3, 4)'), /map\(snoise\(0\.8\), r, vec2\(2, sin\(0\.4\)\)\)/)
             assert.match(shared('v = 0.7'), /map\(snoise\(0\.8\), vec2\(0\.4, 1\), vec2\(2, sin\(v\)\)\)/)
+        })
+    }
+})
+
+describe('detached map signal input aliases with literal ranges', () => {
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => inline ? '{ c: ' + expr + ' }' : expr
+        const build = (signal, body) => program('search synth\nlet x = 0.8\nlet w = ' + signal + '\n' + body + '\nrender(o0)')
+        const statement = 'return ' + wrap('map(/* input */ w, vec2(0, 1), vec2(2, 10))')
+        const check = (text, name, args) => {
+            const input = readMap(text, inline).args[0]
+            assert.equal(input.type, 'Call')
+            assert.equal(input.name, name)
+            assert.deepEqual(input.args.map(arg => arg.value), args)
+        }
+        for (const [name, signal, expected] of [
+            ['sin', 'sin(x)', x => [x]], ['snoise', 'snoise(1, x)', x => [1, x]]
+        ]) {
+            for (const [label, body] of [
+                ['active', statement], ['branch', 'if (true) { ' + statement + ' }'],
+                ['skipped', 'maybe(0) { ' + statement + ' }'],
+                ['skipped part', 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('restores ' + shape + ' ' + label + ' map with ' + signal, () => {
+                    const compiled = build(signal, body)
+                    const live = unparse(compiled)
+                    check(live.replace('x = 0.8', 'x = 0.7'), name, expected(0.7))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'x') })
+                    check(partial.replace('x = 0.8', 'x = 0.6'), name, expected(0.6))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    check(saved, name, expected(0.8))
+                    assert.equal(saved.split('/* input */').length, 2)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                })
+            }
+        }
+
+        it('handles ' + shape + ' input aliases in source-free and locally shadowed returns', () => {
+            const compiled = build('sin(x)', statement)
+            const detached = { ...stripSources(compiled), vars: [], ast: undefined }
+            const saved = unparse(detached)
+            check(saved, 'sin', [0.8])
+            assert.equal(unparse(program(saved)), saved)
+            assert.match(unparse(detached, {}, { visibleLets: ['w'] }), /\bw\b/)
+            const shadow = build('sin(x)', 'if (true) { let x = 0.3\n' + statement + ' }')
+            check(unparse({ ...shadow, vars: [] }), 'sin', [0.8])
+            const local = build('sin(x)', 'if (true) { let w = cos(x)\n' + statement + ' }')
+            assert.match(unparse({ ...local, vars: [] }), /input \*\/\s+w,/)
+        })
+
+        it('restores ' + shape + ' shared input aliases only when calls agree', () => {
+            const part = 'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = signal => unparse({ ...build('sin(x)', part + 'let w = ' + signal + '\nuse(p, _id: "last")'), vars: [] })
+            assert.match(shared('sin(x)'), /input \*\/\s+sin\(0\.8\),/)
+            assert.match(shared('sin(0.7)'), /input \*\/\s+w,/)
+            assert.match(shared('cos(x)'), /input \*\/\s+w,/)
+        })
+
+        it('excludes ' + shape + ' unsupported signal aliases and mismatched names', () => {
+            for (const signal of ['sin(x, 1)', 'sin(x: x)', 'sin(cos(x))', 'snoise(1 / 0)', 'snoise(x, 1, 2, 3, 4)']) {
+                const compiled = build(signal, statement)
+                assert.match(unparse({ ...compiled, vars: [] }), /input \*\/\s+w,/, signal)
+            }
+            const compiled = build('sin(x)', statement)
+            const result = findReturn(compiled).value
+            const call = inline ? result.properties.c : result
+            call.args[0]._varRef = 'other'
+            assert.match(unparse({ ...compiled, vars: [] }), /input \*\/\s+w,/)
+        })
+
+        it('restricts ' + shape + ' detached map signal inputs to positional literal ranges', () => {
+            for (const expr of [
+                'map(w, vec2(0, 1), vec2(2, 10), true)', 'map(w, vec3(0, 1, 2), vec2(2, 10))',
+                'map(w, vec2(0, 1), vec2(2, 1 / 0))', 'map(w, vec2(x: 0, y: 1), vec2(2, 10))'
+            ]) {
+                const compiled = build('sin(x)', 'return ' + wrap(expr))
+                assert.match(unparse({ ...compiled, vars: [] }), /map\(w,/, expr)
+            }
         })
     }
 })

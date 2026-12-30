@@ -218,8 +218,8 @@ render(o0)`)
             ['object unknown call in map', 'search synth\nlet v = 0.4\nreturn {c: map(foo(v), vec2(0, 1), vec2(0, 10))}\nrender(o0)', /foo\(v\)/],
             ['direct automation inside math in map', 'search synth\nlet m = midi(channel: 3)\nreturn map(sin(m), vec2(0, 1), vec2(0, 10))\nrender(o0)', /sin\(m\)/],
             ['object automation inside math in map', 'search synth\nlet m = midi(channel: 3)\nreturn {c: map(sin(m), vec2(0, 1), vec2(0, 10))}\nrender(o0)', /sin\(m\)/],
-            ['direct let-bound math alias in map', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn map(s, vec2(0, 1), vec2(0, 10))\nrender(o0)', /map\(s,/],
-            ['object let-bound math alias in map', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn {c: map(s, vec2(0, 1), vec2(0, 10))}\nrender(o0)', /map\(s,/],
+            ['direct let-bound nested math alias in map', 'search synth\nlet v = 0.4\nlet s = sin(cos(v))\nreturn map(s, vec2(0, 1), vec2(0, 10))\nrender(o0)', /map\(s,/],
+            ['object let-bound nested math alias in map', 'search synth\nlet v = 0.4\nlet s = sin(cos(v))\nreturn {c: map(s, vec2(0, 1), vec2(0, 10))}\nrender(o0)', /map\(s,/],
             ['direct non-finite math arg in map', 'search synth\nlet v = 1 / 0\nreturn map(sin(v), vec2(0, 1), vec2(0, 10))\nrender(o0)', /sin\(v\)/],
             ['object non-finite math arg in map', 'search synth\nlet v = 1 / 0\nreturn {c: map(sin(v), vec2(0, 1), vec2(0, 10))}\nrender(o0)', /sin\(v\)/]
         ]
