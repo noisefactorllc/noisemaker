@@ -88,6 +88,22 @@ test('maybe lookahead distinguishes statements and tails within the parser nesti
         error => error instanceof SyntaxError && /Maximum nesting/.test(error.message))
 })
 
+test('arrow delimiters ignore inherited template and control flags', () => {
+    for (const [key, first] of [['template', '(x + y)'], ['control', '`value=${x}`']]) {
+        const original = Object.getOwnPropertyDescriptor(Object.prototype, key)
+        try {
+            Object.defineProperty(Object.prototype, key, {
+                configurable: true,
+                get() { throw new Error(`read inherited ${key}`) }
+            })
+            assert.equal(scanArrowSource(first + ', next', 0, assert.fail).end, first.length)
+        } finally {
+            if (original) Object.defineProperty(Object.prototype, key, original)
+            else delete Object.prototype[key]
+        }
+    }
+})
+
 test('arrow division after a keyword property preserves the next DSL argument', () => {
     for (const property of ['obj.return', 'a?.in', 'obj. new', 'a?. /* c */ typeof', 'obj.delete', 'a?.return',
         '1..return', '1.5.in', 'obj2.new']) {
@@ -408,6 +424,28 @@ test('scene assignment and inline namespace diagnostics still trigger through co
         () => parse(lex('search synth\nscene(iterate(i: 2, mesh("box", pos: (i = 1)))).write(o0)\nrender(o0)')),
         (err) => err.diagnostic?.code === 'P001' && /Cannot assign to 'i'; iterate\(\) binders are immutable/.test(err.message)
     )
+})
+
+test('parser rejects buffer views posing as scene tokens before reading their fields', () => {
+    const tokens = lex('search synth\nscene(mesh("box")).write(o0)\nrender(o0)')
+    const index = tokens.findIndex(token => token.lexeme === 'scene')
+    for (const view of [new Uint8Array(1), new DataView(new ArrayBuffer(1))]) {
+        Object.defineProperty(view, 'type', { get() { throw new Error('read type') } })
+        tokens[index] = view
+        assert.throws(() => parse(tokens), err => err.diagnostic?.code === 'P001' &&
+            err.message === `Invalid token at index ${index}`)
+    }
+})
+
+test('parser ignores buffer views posing as options or token positions', () => {
+    const view = new DataView(new ArrayBuffer(1))
+    Object.defineProperties(view, {
+        subchainArguments: { get() { throw new Error('read subchainArguments') } },
+        line: { get() { throw new Error('read line') } }
+    })
+    const token = { type: 'RPAREN', lexeme: ')', line: 2, col: 3, position: view }
+    assert.throws(() => parse([token], view), err => err.diagnostic?.code === 'P001' &&
+        err.diagnostic.location?.line === 2 && err.diagnostic.location.column === 3 && err.diagnostic.span === null)
 })
 
 test('parser rejects prototype-inherited tokens and ignores inherited diagnostic locations', () => {

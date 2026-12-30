@@ -76,7 +76,7 @@ export function scanArrowSource(src, start, fail, visit) {
                 if (src[j] === '\\' && j + 1 < src.length) {
                     j += src[j + 1] === '\r' && src[j + 2] === '\n' ? 3 : 2
                 } else if (quote === '`' && src[j] === '$' && src[j + 1] === '{') {
-                    stack.push({ open: '{', close: '}', offset: j + 1, template: true })
+                    stack.push({ open: '{', close: '}', offset: j + 1, template: true, control: false })
                     interpolation = true
                     token('{', true)
                     j += 2
@@ -118,7 +118,10 @@ export function scanArrowSource(src, start, fail, visit) {
             continue
         }
         if (c === '(' || c === '[' || c === '{') {
-            stack.push({ open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j, control: c === '(' && controlHead })
+            stack.push({
+                open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j,
+                template: false, control: c === '(' && controlHead
+            })
             token(c, true)
         } else if (c === ')' || c === ']' || c === '}') {
             if (!stack.length && onFail) break

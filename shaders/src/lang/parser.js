@@ -102,8 +102,12 @@ function ownProp(obj, key) {
 
 const SYNTHETIC_EOF = Object.freeze({ type: 'EOF', lexeme: '', line: 1, col: 1 })
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 export function parse(tokens, options = {}) {
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const opts = isRecord(options) ? options : {}
     let current = 0
     // A newline before a dot ends a part's let only at its outermost depth.
     let partLetDepth = null
@@ -173,7 +177,7 @@ export function parse(tokens, options = {}) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
         const tok = tokens[i]
-        const isTokObj = tok && typeof tok === 'object' && !Array.isArray(tok)
+        const isTokObj = isRecord(tok)
         const tokType = isTokObj && Object.hasOwn(tok, 'type') ? tok.type : undefined
         const hasLexeme = isTokObj && Object.hasOwn(tok, 'lexeme')
         const tokLexeme = hasLexeme ? tok.lexeme : undefined
@@ -193,7 +197,7 @@ export function parse(tokens, options = {}) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
         const pos = ownProp(tok, 'position')
-        const position = pos && typeof pos === 'object' && !Array.isArray(pos) ? {
+        const position = isRecord(pos) ? {
             line: ownProp(pos, 'line'),
             column: ownProp(pos, 'column'),
             start: ownProp(pos, 'start'),
