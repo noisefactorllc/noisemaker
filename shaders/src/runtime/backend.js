@@ -25,6 +25,18 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readNonObjectProtoProp(obj, key) {
+    if (!isRecord(obj)) return undefined
+    let current = obj
+    while (current !== null) {
+        const next = Object.getPrototypeOf(current)
+        if (current !== obj && next === null) break
+        if (Object.hasOwn(current, key)) return obj[key]
+        current = next
+    }
+    return undefined
+}
+
 function isNonNegativeSafeInt(value) {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -56,7 +68,7 @@ function readDataViewByteLength(view) {
             return -1
         }
     }
-    const len = ownProp(view, 'byteLength')
+    const len = readNonObjectProtoProp(view, 'byteLength')
     return isNonNegativeSafeInt(len) ? len : -1
 }
 
@@ -140,6 +152,14 @@ export class Backend {
         const isRealDataView = ArrayBuffer.isView(view)
         const initialByteLength = readDataViewByteLength(view)
         if (initialByteLength < 0) return
+        const setters = Object.create(null)
+        const getSetter = (methodName) => {
+            if (!(methodName in setters)) {
+                const fn = readNonObjectProtoProp(view, methodName)
+                setters[methodName] = typeof fn === 'function' ? fn : null
+            }
+            return setters[methodName]
+        }
         const entryCount = entries.length
         for (let idx = 0; idx < entryCount; idx++) {
             if (!Object.hasOwn(entries, idx)) continue
@@ -168,6 +188,9 @@ export class Backend {
                 (typeStr === 'mat3' || typeStr === 'mat3x3' || typeStr === 'mat3x3f' || typeStr === 'mat3x3<f32>')
             const signed = SIGNED_UNIFORM.test(typeStr)
             const unsigned = UNSIGNED_UNIFORM.test(typeStr)
+            const setterName = signed ? 'setInt32' : unsigned ? 'setUint32' : 'setFloat32'
+            const writeValue = count > 0 ? getSetter(setterName) : null
+            if (!writeValue) continue
 
             for (let i = 0; i < count; i++) {
                 const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
@@ -178,9 +201,7 @@ export class Backend {
                 if (typeof raw !== 'number' && typeof raw !== 'boolean') continue
                 const component = Number(raw)
                 if (isRealDataView && at + 4 > readDataViewByteLength(view)) continue
-                if (signed) view.setInt32(at, Math.round(component), true)
-                else if (unsigned) view.setUint32(at, Math.round(component), true)
-                else view.setFloat32(at, component, true)
+                writeValue.call(view, at, (signed || unsigned) ? Math.round(component) : component, true)
             }
         }
     }
@@ -253,7 +274,7 @@ export class Backend {
      */
     executePasses(passes, state) {
         if (!Array.isArray(passes)) {
-            for (const pass of [...passes]) this.executePass(pass, state)
+            for (const pass of passes) this.executePass(pass, state)
             return
         }
         const count = passes.length

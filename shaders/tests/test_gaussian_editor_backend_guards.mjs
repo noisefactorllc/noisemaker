@@ -165,4 +165,54 @@ test('backend.js bounds byte-layout and executePasses loops and validates TypedA
   })
   backend.executePasses(passes, {})
   assert.deepEqual(seenPasses, ['p0'])
+
+  // 4. Non-array iterable (generator yielding a reused mutable pass) stays lazy.
+  const executedIds = []
+  backend.executePass = (p) => executedIds.push(p.id)
+  function* mutablePasses() {
+    const pass = { id: 'a' }
+    yield pass
+    pass.id = 'b'
+    yield pass
+  }
+  backend.executePasses(mutablePasses(), {})
+  assert.deepEqual(executedIds, ['a', 'b'])
+
+  // 5. Host view class with prototype byteLength getter works and caches setFloat32 once per vec2.
+  const hostWrites = []
+  let setterReads = 0
+  class HostView {
+    get byteLength() { return 8 }
+    get setFloat32() {
+      setterReads += 1
+      return (offset, value) => hostWrites.push([offset, value])
+    }
+  }
+  backend._writeByteUniforms(
+    new HostView(),
+    { u_v: [2, 3] },
+    [{ name: 'u_v', offset: 0, size: 8, type: 'vec2<f32>' }]
+  )
+  assert.deepEqual(hostWrites, [[0, 2], [4, 3]])
+  assert.equal(setterReads, 1)
+
+  // 6. Real DataView with own setFloat32 getter reads the setter once across vec2 components.
+  let dvSetterReads = 0
+  const realDv = new DataView(new ArrayBuffer(8))
+  Object.defineProperty(realDv, 'setFloat32', {
+    configurable: true,
+    get() {
+      dvSetterReads += 1
+      if (dvSetterReads > 1) throw new Error('setFloat32 read more than once')
+      return DataView.prototype.setFloat32
+    }
+  })
+  backend._writeByteUniforms(
+    realDv,
+    { u_v: [4, 5] },
+    [{ name: 'u_v', offset: 0, size: 8, type: 'vec2<f32>' }]
+  )
+  assert.equal(dvSetterReads, 1)
+  assert.equal(realDv.getFloat32(0, true), 4)
+  assert.equal(realDv.getFloat32(4, true), 5)
 })
