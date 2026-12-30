@@ -11,14 +11,45 @@ const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
 const PACKED_COMPONENT_OFFSET = Object.freeze({ x: 0, y: 4, z: 8, w: 12 })
 const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
 const MAX_BYTE_LAYOUT_SIZE = Math.floor(Number.MAX_SAFE_INTEGER / 16) * 16
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAX_PROTO_DEPTH = 64
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TO_STRING_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 const DATA_VIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
 
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (proto === null || typeof proto !== 'object') return false
+    try {
+        if (Object.getPrototypeOf(proto) !== null) return false
+    } catch {
+        return false
+    }
+    return Object.hasOwn(proto, 'constructor') &&
+        Object.hasOwn(proto, 'hasOwnProperty') &&
+        Object.hasOwn(proto, 'isPrototypeOf')
+}
+
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function isDataView(value) {
+    if (!ArrayBuffer.isView(value) || typeof DATA_VIEW_BYTE_LENGTH !== 'function') return false
+    try {
+        DATA_VIEW_BYTE_LENGTH.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
 }
 
 function ownProp(obj, key) {
@@ -26,11 +57,19 @@ function ownProp(obj, key) {
 }
 
 function readNonObjectProtoProp(obj, key) {
-    if (!isRecord(obj)) return undefined
+    if (!isRecord(obj) && !isDataView(obj)) return undefined
     let current = obj
-    while (current !== null) {
-        const next = Object.getPrototypeOf(current)
-        if (current !== obj && next === null) break
+    const seen = new Set()
+    for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
+        if (seen.has(current)) return undefined
+        seen.add(current)
+        let next
+        try {
+            next = Object.getPrototypeOf(current)
+        } catch {
+            return undefined
+        }
+        if (current !== obj && (next === null || isObjectPrototype(current))) break
         if (Object.hasOwn(current, key)) return obj[key]
         current = next
     }
@@ -132,23 +171,26 @@ export class Backend {
             ? explicitSize
             : 0
         if (!size) {
-            const entryCount = entries.length
-            for (let idx = 0; idx < entryCount; idx++) {
-                if (!Object.hasOwn(entries, idx)) continue
-                const entry = entries[idx]
-                const offset = ownProp(entry, 'offset')
-                const entrySize = ownProp(entry, 'size')
-                if (!isNonNegativeSafeInt(offset) || !isNonNegativeSafeInt(entrySize)) continue
-                const end = offset + entrySize
-                if (!Number.isSafeInteger(end) || end > MAX_BYTE_LAYOUT_SIZE) continue
-                size = Math.max(size, end)
+            const entryCount = safeArrayLength(entries)
+            if (entryCount > 0) {
+                for (let idx = 0; idx < entryCount; idx++) {
+                    if (!Object.hasOwn(entries, idx)) continue
+                    const entry = entries[idx]
+                    const offset = ownProp(entry, 'offset')
+                    const entrySize = ownProp(entry, 'size')
+                    if (!isNonNegativeSafeInt(offset) || !isNonNegativeSafeInt(entrySize)) continue
+                    const end = offset + entrySize
+                    if (!Number.isSafeInteger(end) || end > MAX_BYTE_LAYOUT_SIZE) continue
+                    size = Math.max(size, end)
+                }
             }
         }
         return Math.max(16, Math.ceil(size / 16) * 16)
     }
 
     _writeByteUniforms(view, uniforms, entries) {
-        if (!Array.isArray(entries)) return
+        const entryCount = safeArrayLength(entries)
+        if (entryCount <= 0) return
         const isRealDataView = ArrayBuffer.isView(view)
         const initialByteLength = readDataViewByteLength(view)
         if (initialByteLength < 0) return
@@ -160,7 +202,6 @@ export class Backend {
             }
             return setters[methodName]
         }
-        const entryCount = entries.length
         for (let idx = 0; idx < entryCount; idx++) {
             if (!Object.hasOwn(entries, idx)) continue
             const entry = entries[idx]
@@ -170,9 +211,9 @@ export class Backend {
             const name = ownProp(entry, 'name')
             const type = ownProp(entry, 'type')
             const value = this._resolveUniformAlias(name, uniforms, BYTE_LAYOUT_ALIASES)
-            const isJsArray = Array.isArray(value)
-            const typedLen = isJsArray ? -1 : readTypedArrayLength(value)
-            const vector = isJsArray || typedLen >= 0
+            const jsLen = Array.isArray(value) ? safeArrayLength(value) : -1
+            const typedLen = jsLen >= 0 ? -1 : readTypedArrayLength(value)
+            const vector = jsLen >= 0 || typedLen >= 0
             if (!vector && typeof value !== 'number' && typeof value !== 'boolean') continue
 
             const capacity = Math.floor(size / 4)
@@ -182,7 +223,7 @@ export class Backend {
             const components = Number.isInteger(entryComponents) && entryComponents > 0
                 ? entryComponents
                 : width ? Number(width[1]) : capacity
-            const vecLen = isJsArray ? value.length : (typedLen >= 0 ? typedLen : 0)
+            const vecLen = jsLen >= 0 ? jsLen : (typedLen >= 0 ? typedLen : 0)
             const count = Math.min(components, capacity, vector ? vecLen : 1)
             const padColumns = vector && vecLen <= 9 && capacity >= 12 &&
                 (typeStr === 'mat3' || typeStr === 'mat3x3' || typeStr === 'mat3x3f' || typeStr === 'mat3x3<f32>')
@@ -196,8 +237,19 @@ export class Backend {
                 const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
                 const currentByteLength = isRealDataView ? readDataViewByteLength(view) : initialByteLength
                 if (!Number.isSafeInteger(at) || at < 0 || at + 4 > currentByteLength) continue
-                if (vector && !Object.hasOwn(value, i)) continue
-                const raw = vector ? value[i] : value
+                let raw
+                if (jsLen >= 0) {
+                    if (!Object.hasOwn(value, i)) continue
+                    raw = value[i]
+                } else if (typedLen >= 0) {
+                    try {
+                        raw = TYPED_ARRAY_AT.call(value, i)
+                    } catch {
+                        continue
+                    }
+                } else {
+                    raw = value
+                }
                 if (typeof raw !== 'number' && typeof raw !== 'boolean') continue
                 const component = Number(raw)
                 if (isRealDataView && at + 4 > readDataViewByteLength(view)) continue
@@ -274,10 +326,14 @@ export class Backend {
      */
     executePasses(passes, state) {
         if (!Array.isArray(passes)) {
-            for (const pass of passes) this.executePass(pass, state)
+            const iterMethod = readNonObjectProtoProp(passes, Symbol.iterator)
+            if (typeof iterMethod !== 'function') return
+            const iterable = { [Symbol.iterator]() { return Reflect.apply(iterMethod, passes, []) } }
+            for (const pass of iterable) this.executePass(pass, state)
             return
         }
-        const count = passes.length
+        const count = safeArrayLength(passes)
+        if (count <= 0) return
         for (let i = 0; i < count; i++) {
             if (Object.hasOwn(passes, i)) this.executePass(passes[i], state)
         }
