@@ -3308,8 +3308,9 @@ export class PointResource {
         if (!Number.isSafeInteger(slot) || slot < 0 || slot >= this._capacity) {
             throw new RangeError(`Respawn slot ${slot} out of bounds [0, ${this._capacity - 1}]`)
         }
-        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.position) || payload.position.length !== 3 ||
-            !payload.position.every(v => typeof v === 'number' && Number.isFinite(v))) {
+        const position = ownProp(payload, 'position')
+        if (!Array.isArray(position) || position.length !== 3 ||
+            ![0, 1, 2].every(i => Object.hasOwn(position, i) && isFiniteFloat32(position[i]))) {
             throw new TypeError('respawnIntoSlot requires payload.position as a finite [x, y, z] tuple')
         }
         const opts = options && typeof options === 'object' ? options : {}
@@ -3328,7 +3329,7 @@ export class PointResource {
 
         // Use the batch preflight and staging path for a single fresh identity.
         // A respawn resets omitted attributes instead of inheriting dead data.
-        const { position, vel = [0, 0, 0, 0], legacyRgba = new Uint8Array([255, 255, 255, 255]), custom = {} } = payload
+        const { vel = [0, 0, 0, 0], legacyRgba = new Uint8Array([255, 255, 255, 255]), custom = {} } = payload
         const entry = {
             slot, xyz: [position[0], position[1], position[2], 2], vel, legacyRgba,
             linearColor: payload.linearColor, scale: payload.scale, rotation: payload.rotation,

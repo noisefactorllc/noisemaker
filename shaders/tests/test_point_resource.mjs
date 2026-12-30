@@ -1255,6 +1255,9 @@ test('writeSlots and respawnIntoSlot reject malformed tuples before staging, ide
     }
     await assert.rejects(points.writeSlots([{ slot: 0, xyz: [Infinity, 0, 0, 1] }]))
     await assert.rejects(points.respawnIntoSlot(1, { position: [0, 1e100, 0] }))
+    const sparsePosition = [1, , 3]
+    Object.setPrototypeOf(sparsePosition, Object.assign(Object.create(Array.prototype), { 1: 2 }))
+    await assert.rejects(points.respawnIntoSlot(1, { position: sparsePosition }), /finite/)
     assert.deepEqual(snapshot(), before)
     assert.equal(backend.getMemoryStats().peakTotalBytes, before.live)
     points.dispose()
