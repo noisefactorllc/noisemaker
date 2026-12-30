@@ -94,7 +94,7 @@ function boxSide(size, length, index) {
 
 function writeComponent(target, index, value) {
   if (Array.isArray(target) && !Object.hasOwn(target, index)) {
-    Object.defineProperty(target, index, { value, writable: true, enumerable: true, configurable: true })
+    Object.defineProperty(target, index, { __proto__: null, value, writable: true, enumerable: true, configurable: true })
   } else {
     target[index] = value
   }

@@ -56,7 +56,7 @@ function safeArrayLength(value) {
 
 function setOwnArraySlot(array, index, value) {
   if (Object.hasOwn(array, index)) array[index] = value
-  else Object.defineProperty(array, index, { value, writable: true, enumerable: true, configurable: true })
+  else Object.defineProperty(array, index, { __proto__: null, value, writable: true, enumerable: true, configurable: true })
 }
 
 function readLiveVec3(vec) {

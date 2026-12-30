@@ -66,6 +66,7 @@ function safeArrayLength(value) {
 
 function defineOwnArraySlot(arr, index, item) {
   Object.defineProperty(arr, index, {
+    __proto__: null,
     value: item,
     writable: true,
     enumerable: true,

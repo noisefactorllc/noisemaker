@@ -51,7 +51,7 @@ function isPlainRecord(value) {
 }
 
 function appendOwnArrayItem(target, value) {
-    Object.defineProperty(target, target.length, { value, writable: true, enumerable: true, configurable: true })
+    Object.defineProperty(target, target.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true })
 }
 
 function ownProp(obj, key) {
