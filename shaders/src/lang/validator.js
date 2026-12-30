@@ -4642,6 +4642,7 @@ export function validate(ast, options = {}) {
                         const value = ownProp(args, key)
                         if (ownProp(value, 'type') === 'Oscillator') {
                             const ast = ownProp(value, '_ast')
+                            if (node?.type === 'Ident' && ownProp(ast, '_varRef') === node.name) return true
                             if (typeof ownProp(ownProp(ast, 'min'), '_varRef') === 'string'
                                 || typeof ownProp(ownProp(ast, 'max'), '_varRef') === 'string') return true
                             if (node?.type === 'Oscillator') {

@@ -2804,7 +2804,7 @@ function filterArgumentFallbacks(entries, source, options) {
             const ast = ownProp(value, '_ast')
             if (ownProp(ast, 'type') !== 'Oscillator' || ownProp(ast, '_varRef') !== arg.name) continue
             const original = ownProp(step.sourceArgValues, key)
-            if (!arrayEvery(entries, e => e.stepIndex !== null && argValueKey(ownProp(e.step.args, key)) === original)) continue
+            if (!arrayEvery(entries, e => argValueKey(ownProp(e.step.args, key)) === original)) continue
             text = { kind: 'oscAst', ast }
         } else if (isRecord(value) && value.kind && value.kind !== 'temp' && typeof value.name === 'string') {
             if (!arrayEvery(entries, entry => {

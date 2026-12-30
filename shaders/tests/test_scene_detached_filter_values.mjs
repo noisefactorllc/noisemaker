@@ -759,6 +759,31 @@ render(o0)`)
 for (const [form, arg] of [['named', 'amount: f'], ['positional', 'f']]) {
     const filter = `.diagFilter(/* control */ ${arg} /* end */)`
     const chain = `read(o1)${filter}.write(o0)`
+    for (const [scope, body] of [
+        ['statement', `maybe(0) { ${chain} }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${scope} restores a detached ${form} oscillator alias on re-enable`, () => {
+            const compiled = program(`search synth
+let f = osc(speed: 2, offset: 0.25)
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const live = unparse(compiled)
+            const saved = unparse({ ...compiled, vars: [] }, { 3: { amount: 0.75 } })
+            const reopened = program(saved)
+            assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+            assert.deepEqual(values(saved), [])
+            assert.equal(unparse(reopened), saved)
+            for (const mark of ['/* control */', '/* end */']) assert.equal(saved.split(mark).length, 2)
+            const controls = text => values(text.replace('maybe(0)', 'maybe(1)'))
+                .map(({ amount }) => [amount.type, amount.speed, amount.offset])
+            assert.deepEqual(controls(saved), [['Oscillator', 2, 0.25]])
+            assert.deepEqual(controls(live.replace('speed: 2', 'speed: 3')), [['Oscillator', 3, 0.25]])
+            assert.equal(unparse(compiled), live)
+        })
+    }
+
     const part = `part layer { ${chain} }\nuse(layer, _id: "first")`
     for (const [scope, body] of [
         ['part', part],
