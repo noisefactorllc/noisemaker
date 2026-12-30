@@ -19,14 +19,22 @@ function safeArrayLength(arr) {
     return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
 }
 
-function writeOwnUniform(uniforms, name, value) {
-    if (Object.hasOwn(uniforms, name)) {
-        uniforms[name] = value
+function writeOwnValue(target, key, value) {
+    if (Object.hasOwn(target, key)) {
+        target[key] = value
     } else {
-        Object.defineProperty(uniforms, name, {
+        Object.defineProperty(target, key, {
             value, writable: true, enumerable: true, configurable: true
         })
     }
+}
+
+function snapshotArray(source, length) {
+    const copy = new Array(length)
+    for (let i = 0; i < length; i++) {
+        writeOwnValue(copy, i, Object.hasOwn(source, i) ? source[i] : undefined)
+    }
+    return copy
 }
 
 function passUniforms(pass) {
@@ -86,15 +94,10 @@ function writeAliases(pass, uniforms, paramName, uniformName, value, options, ed
         let next = value
         if (isArrayValue) {
             if (resolvedLength < 0) continue
-            if (arraySnapshot === null) {
-                arraySnapshot = new Array(resolvedLength)
-                for (let i = 0; i < resolvedLength; i++) {
-                    arraySnapshot[i] = Object.hasOwn(value, i) ? value[i] : undefined
-                }
-            }
-            next = arraySnapshot.slice()
+            arraySnapshot ??= snapshotArray(value, resolvedLength)
+            next = snapshotArray(arraySnapshot, resolvedLength)
         }
-        writeOwnUniform(uniforms, shaderName, next)
+        writeOwnValue(uniforms, shaderName, next)
         wrote = true
     }
     return wrote
@@ -108,10 +111,7 @@ function updateComponents(uniforms, name, value, edits, valueLength) {
     if (!Array.isArray(current)) return false
     const currentLength = safeArrayLength(current)
     if (currentLength !== valueLength) return false
-    const snapshot = new Array(currentLength)
-    for (let i = 0; i < currentLength; i++) {
-        snapshot[i] = Object.hasOwn(current, i) ? current[i] : undefined
-    }
+    const snapshot = snapshotArray(current, currentLength)
     let changed = false
     for (let i = 0; i < currentLength; i++) {
         const previous = snapshot[i]
@@ -127,7 +127,7 @@ function updateComponents(uniforms, name, value, edits, valueLength) {
         changed = true
     }
     if (!changed) return false
-    writeOwnUniform(uniforms, name, snapshot)
+    writeOwnValue(uniforms, name, snapshot)
     return true
 }
 
