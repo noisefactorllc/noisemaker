@@ -260,6 +260,29 @@ for (const [form, args] of [
             assert.deepEqual(vectors(changed), expected(kind === 'shared' ? captured : { ...captured, v4 }))
         })
     }
+
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { scene(mesh("box"))${filter}.write(o0) }`],
+        ['tail', `scene(mesh("box")) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} keeps detached ${form} vectors when re-enabled`, () => {
+            const compiled = program(`${vectorLets}\n${body}\nrender(o0)`)
+            const live = unparse(compiled)
+            for (const drop of ['all', 'a2', 'a3', 'a4']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars }, { 1: { v4: [9, 9, 9, 9] } })
+                assert.deepEqual(vectors(saved), [])
+                assert.equal(unparse(program(saved)), saved)
+                assert.equal(saved.split('/* vectors */').length, 2)
+                const enabled = saved.replace('maybe(0)', 'maybe(1)')
+                assert.deepEqual(vectors(enabled), [captured])
+                const edited = enabled.replace('= vec2(0.1,', '= vec2(6,')
+                const v2 = drop === 'all' || drop === 'a2' ? captured.v2 : [6, 0.2]
+                assert.deepEqual(vectors(edited), [{ ...captured, v2 }])
+            }
+            assert.equal(unparse(compiled), live)
+        })
+    }
 }
 
 test('a structured vec4 edit survives even within the same hex color', () => {

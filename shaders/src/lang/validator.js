@@ -4625,7 +4625,7 @@ export function validate(ast, options = {}) {
                     const boundValue = step.sourceArgValues && someOwnArray(bindings, ({ def }) => {
                         const key = def.name
                         if (!Object.hasOwn(step.sourceArgValues, key)) return false
-                        if (def.type === 'boolean' || def.type === 'color') return true
+                        if (def.type === 'boolean' || def.type === 'color' || /^vec[234]$/.test(def.type)) return true
                         const value = ownProp(args, key)
                         return typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))
                     })
