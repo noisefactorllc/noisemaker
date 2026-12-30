@@ -260,3 +260,55 @@ test('validate caches loop lengths on searchOrder, ast.plans, and ast.parts', ()
     assert.equal(part0Reads, 1)
     assert.deepEqual(compiled.diagnostics, [])
 })
+
+test('scene scheduling ignores impossible list lengths before reading slots', () => {
+    for (const length of [Infinity, 2 ** 32, -1, NaN, 2.5]) {
+        const invalid = new Proxy([], {
+            get(target, key, receiver) {
+                return key === 'length' ? length : Reflect.get(target, key, receiver)
+            },
+            getOwnPropertyDescriptor() { assert.fail('invalid length reached an entry') }
+        })
+        assert.deepEqual(analyzeSceneDependencies(invalid), { order: [], diagnostics: [] })
+        assert.deepEqual(resolveActivePlans(invalid), [])
+        const plans = [
+            { chain: invalid },
+            { chain: [{ op: '_scene.scene', args: { _ast: { type: 'Call', name: 'surface', args: invalid } } }] },
+            { chain: [{ op: '_scene.scene', args: { _ast: { elements: invalid } } }] },
+        ]
+        assert.deepEqual(analyzeSceneDependencies(plans), { order: [0, 1, 2], diagnostics: [] })
+        assert.throws(() => validate({ namespace: { searchOrder: invalid } }), /Missing required 'search'/)
+    }
+})
+
+test('scene dependencies ignore attached fields on buffer views', () => {
+    const view = new DataView(new ArrayBuffer(1))
+    Object.defineProperty(view, 'elements', { get() { assert.fail('inspected view elements') } })
+    const plans = [
+        { chain: [{ op: '_scene.scene', args: { _ast: view } }] },
+        { chain: [{ op: '_scene.scene', args: { _ast: { type: 'Call', name: 'scene', args: [] } } }] },
+    ]
+    assert.deepEqual(analyzeSceneDependencies(plans), { order: [0, 1], diagnostics: [] })
+})
+
+test('scene scheduling owns its array slots and preserves forward reads', () => {
+    const ref = { type: 'OutputRef', name: 'o0' }
+    const read = { type: 'Call', name: 'surface', args: [ref] }
+    const plans = [
+        { chain: [{ op: '_scene.scene', args: { _ast: { kwargs: { nested: read } } } }] },
+        { chain: [{ op: '_scene.scene', args: {} }], write: { name: 'o0' } },
+    ]
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    let result
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        result = analyzeSceneDependencies(resolveActivePlans(plans))
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+    assert.deepEqual(result, { order: [1, 0], diagnostics: [] })
+})

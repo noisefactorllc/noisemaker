@@ -97,9 +97,7 @@ export function registerValidatorHook(name, hook) {
 }
 
 export function registerStarterOps(names = []) {
-    if (!Array.isArray(names)) { return }
-    const count = names.length
-    if (!Number.isSafeInteger(count) || count < 0 || count > 0xffffffff) return
+    const count = safeArrayLength(names)
     for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(names, i)) continue
         const name = names[i]
@@ -199,30 +197,26 @@ function toSurface(arg) {
 }
 
 function callToSurface(node) {
-    if (!node || typeof node !== 'object') { return null }
-    if (node.type === 'Chain' && Array.isArray(node.chain) && node.chain.length === 1) {
-        return callToSurface(node.chain[0])
+    const type = ownProp(node, 'type')
+    if (type === 'Chain') {
+        const chain = ownProp(node, 'chain')
+        return safeArrayLength(chain) === 1 && Object.hasOwn(chain, 0) ? callToSurface(chain[0]) : null
     }
-    if (node.type !== 'Call' || !SURFACE_PASSTHROUGH_CALLS.has(node.name)) { return null }
-    let target = null
-    if (Array.isArray(node.args) && node.args.length) {
-        target = node.args[0]
-    }
-    if (!target && node.kwargs && typeof node.kwargs === 'object') {
-        target = node.kwargs.tex
-    }
-    if (!target) { return null }
-    return toSurface(target)
+    if (type !== 'Call' || !SURFACE_PASSTHROUGH_CALLS.has(ownProp(node, 'name'))) return null
+    const args = ownProp(node, 'args')
+    const first = safeArrayLength(args) && Object.hasOwn(args, 0) ? args[0] : null
+    const target = first || ownProp(ownProp(node, 'kwargs'), 'tex')
+    return isPlainRecord(target) ? toSurface(target) : null
 }
 
 // Share the vocabulary and source positions used by S015 and the multi-scene
 // dependency analysis. A scene's inputs live in its resolved argument tree.
 function visitSceneReads(node, visit, seen = new Set()) {
-    if (!node || typeof node !== 'object' || seen.has(node)) return
+    if ((!Array.isArray(node) && !isPlainRecord(node)) || seen.has(node)) return
     seen.add(node)
     try {
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i)) visitSceneReads(node[i], visit, seen)
             }
@@ -235,12 +229,12 @@ function visitSceneReads(node, visit, seen = new Set()) {
         let firstArg
         if (Array.isArray(nodeArgs)) {
             argsSnap = []
-            const argLen = nodeArgs.length
+            const argLen = safeArrayLength(nodeArgs)
             for (let i = 0; i < argLen; i++) {
                 if (!Object.hasOwn(nodeArgs, i)) continue
                 const val = nodeArgs[i]
                 if (i === 0) firstArg = val
-                argsSnap.push(val)
+                appendOwnArrayItem(argsSnap, val)
             }
         }
         let kwEntries = null
@@ -250,7 +244,7 @@ function visitSceneReads(node, visit, seen = new Set()) {
             for (let i = 0; i < kwKeys.length; i++) {
                 const k = kwKeys[i]
                 if (!Object.prototype.propertyIsEnumerable.call(nodeKwargs, k)) continue
-                kwEntries.push([k, nodeKwargs[k]])
+                appendOwnArrayItem(kwEntries, [k, nodeKwargs[k]])
             }
         }
         if (nodeType === 'Call') {
@@ -333,12 +327,22 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return 0
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(list, item) {
+    defineOwnProp(list, list.length, item)
+}
+
 function snapshotOwnArray(arr) {
     if (!Array.isArray(arr)) return []
-    const len = arr.length
+    const len = safeArrayLength(arr)
     const out = []
     for (let i = 0; i < len; i++) {
-        if (Object.hasOwn(arr, i)) out.push(arr[i])
+        if (Object.hasOwn(arr, i)) appendOwnArrayItem(out, arr[i])
     }
     return out
 }
@@ -367,7 +371,7 @@ export function resolveActivePlans(plans) {
     }
     const flattenPlans = (list, out = [], seen = new Set(), nested = false) => {
         if (!Array.isArray(list)) return out
-        const listLen = list.length
+        const listLen = safeArrayLength(list)
         for (let i = 0; i < listLen; i++) {
             if (!Object.hasOwn(list, i)) continue
             const entry = list[i]
@@ -381,7 +385,7 @@ export function resolveActivePlans(plans) {
                 if (cond) flattenPlans(thenList, out, seen, true)
                 continue
             }
-            out.push(entry)
+            appendOwnArrayItem(out, entry)
         }
         return out
     }
@@ -396,19 +400,19 @@ export function resolveActivePlans(plans) {
 export function analyzeSceneDependencies(plans, isFeedback) {
     if (!Array.isArray(plans)) return { order: [], diagnostics: [] }
     const feedbackFn = typeof isFeedback === 'function' ? isFeedback : null
-    const planCount = plans.length
+    const planCount = safeArrayLength(plans)
     const indices = new Array(planCount)
     const planSnapshots = new Array(planCount)
     const connected = new Set()
     for (let i = 0; i < planCount; i++) {
-        indices[i] = i
+        defineOwnProp(indices, i, i)
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
         if (!isPlainRecord(plan)) continue
         const rawChain = ownProp(plan, 'chain')
         const stepSnaps = []
         if (Array.isArray(rawChain)) {
-            const chainLen = rawChain.length
+            const chainLen = safeArrayLength(rawChain)
             for (let j = 0; j < chainLen; j++) {
                 if (!Object.hasOwn(rawChain, j)) continue
                 const step = rawChain[j]
@@ -420,10 +424,10 @@ export function analyzeSceneDependencies(plans, isFeedback) {
                 if (!skip && stepOp === '_scene.scene') {
                     connected.add(i)
                 }
-                stepSnaps.push({ step, stepOp, stepArgs, skip })
+                appendOwnArrayItem(stepSnaps, { step, stepOp, stepArgs, skip })
             }
         }
-        planSnapshots[i] = { plan, stepSnaps }
+        defineOwnProp(planSnapshots, i, { plan, stepSnaps })
     }
     if (connected.size < 2) return { order: indices, diagnostics: [] }
 
@@ -440,6 +444,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         return surfaces.get(name)
     }
     for (let index = 0; index < planCount; index++) {
+        if (!Object.hasOwn(planSnapshots, index)) continue
         const snap = planSnapshots[index]
         if (!snap) continue
         const { plan, stepSnaps } = snap
@@ -449,7 +454,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
             const { writers } = surface(refName)
             if (writers.at(-1) === index) return
             if (writers.length) precede(writers.at(-1), index)
-            writers.push(index)
+            appendOwnArrayItem(writers, index)
         }
         for (let j = 0; j < stepSnaps.length; j++) {
             const { step, stepOp, stepArgs, skip } = stepSnaps[j]
@@ -460,7 +465,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
                 const { writers, reads } = surface(refName)
                 // Inline writes are already visible within their own chain.
                 if (writers.at(-1) === index) return
-                reads.push({ index, name: refName, loc, version: Math.max(0, writers.length - 1) })
+                appendOwnArrayItem(reads, { index, name: refName, loc, version: Math.max(0, writers.length - 1) })
             }
             if (stepOp === '_scene.scene') {
                 visitSceneReads(ownProp(stepArgs, '_ast'), read)
@@ -518,7 +523,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
             return { order: [], diagnostics: [sceneCycle(incoming, pending.values().next().value)] }
         }
         pending.delete(next)
-        order.push(next)
+        appendOwnArrayItem(order, next)
         for (const after of outgoing[next]) incoming[after].delete(next)
     }
     return { order, diagnostics: [] }
@@ -588,7 +593,7 @@ export function validate(ast, options = {}) {
             const loc = diagnosticLocation(node.loc)
             location = { line: loc.line, column: loc.column ?? loc.col }
         }
-        diagnosticsList.push({
+        appendOwnArrayItem(diagnosticsList, {
             code,
             message: enrichedMessage,
             severity: diagnostics[code].severity,
@@ -632,7 +637,7 @@ export function validate(ast, options = {}) {
                     for (const branch of node.elif ?? []) walk(branch.then)
                     walk(node.else)
                 } else if (node) {
-                    leaves.push(node)
+                    appendOwnArrayItem(leaves, node)
                 }
             }
         }
@@ -641,11 +646,11 @@ export function validate(ast, options = {}) {
         if (!plans.some(plan => plan?.chain?.some(step => step.op === '_scene.scene' && step.args?._skip !== true))) return
         const writes = (plan) => {
             const names = []
-            if (plan?.write?.name) names.push(plan.write.name)
-            if (plan?.write3d?.tex3d?.name) names.push(plan.write3d.tex3d.name)
+            if (plan?.write?.name) appendOwnArrayItem(names, plan.write.name)
+            if (plan?.write3d?.tex3d?.name) appendOwnArrayItem(names, plan.write3d.tex3d.name)
             for (const step of plan?.chain ?? []) {
-                if (step.op === '_write' && step.args?.tex?.name) names.push(step.args.tex.name)
-                if (step.op === '_write3d' && step.args?.tex3d?.name) names.push(step.args.tex3d.name)
+                if (step.op === '_write' && step.args?.tex?.name) appendOwnArrayItem(names, step.args.tex.name)
+                if (step.op === '_write3d' && step.args?.tex3d?.name) appendOwnArrayItem(names, step.args.tex3d.name)
             }
             return names
         }
@@ -772,7 +777,7 @@ export function validate(ast, options = {}) {
                 } else {
                     const args = {}
                     elementId(node.kwargs._id, node, args)
-                    if (elementIdRecords.has(args)) signals.push({ args, temp: step.temp })
+                    if (elementIdRecords.has(args)) appendOwnArrayItem(signals, { args, temp: step.temp })
                 }
             }
             for (const child of Object.values(node)) visit(child)
@@ -788,8 +793,8 @@ export function validate(ast, options = {}) {
             if (Array.isArray(node)) { node.forEach(visit); return }
             if (Array.isArray(node.chain)) {
                 for (const step of node.chain) {
-                    if (step?.args && elementIdRecords.has(step.args)) steps.push(step)
-                    for (const signal of sceneIdSteps.get(step) ?? []) steps.push(signal)
+                    if (step?.args && elementIdRecords.has(step.args)) appendOwnArrayItem(steps, step)
+                    for (const signal of sceneIdSteps.get(step) ?? []) appendOwnArrayItem(steps, signal)
                 }
             }
             for (const key of ['then', 'elif', 'else', 'body']) visit(node[key])
@@ -805,7 +810,7 @@ export function validate(ast, options = {}) {
             if (record.scope) step.idScope = record.scope
             const key = `${record.scope}\u0000${record.id}`
             if (!byId.has(key)) byId.set(key, [])
-            byId.get(key).push(record)
+            appendOwnArrayItem(byId.get(key), record)
         }
         for (const records of byId.values()) {
             const id = records[0].id
@@ -823,7 +828,7 @@ export function validate(ast, options = {}) {
         if (!node || typeof node !== 'object' || seen.has(node)) return
         seen.add(node)
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i)) markLetIds(node[i], seen)
             }
@@ -841,11 +846,11 @@ export function validate(ast, options = {}) {
     const rawSearchOrder = ownProp(ownProp(ast, 'namespace'), 'searchOrder')
     const programSearchOrder = []
     if (Array.isArray(rawSearchOrder)) {
-        const searchLen = rawSearchOrder.length
+        const searchLen = safeArrayLength(rawSearchOrder)
         for (let i = 0; i < searchLen; i++) {
             if (!Object.hasOwn(rawSearchOrder, i)) continue
             const ns = rawSearchOrder[i]
-            if (typeof ns === 'string' && ns) programSearchOrder.push(ns)
+            if (typeof ns === 'string' && ns) appendOwnArrayItem(programSearchOrder, ns)
         }
     }
     if (programSearchOrder.length === 0) {
@@ -853,10 +858,10 @@ export function validate(ast, options = {}) {
     }
 
     const rawAstPlans = ownProp(ast, 'plans')
-    const rawAstPlansLen = Array.isArray(rawAstPlans) ? rawAstPlans.length : 0
+    const rawAstPlansLen = safeArrayLength(rawAstPlans)
     const statements = new Array(rawAstPlansLen)
     for (let i = 0; i < rawAstPlansLen; i++) {
-        statements[i] = Object.hasOwn(rawAstPlans, i) ? rawAstPlans[i] : undefined
+        defineOwnProp(statements, i, Object.hasOwn(rawAstPlans, i) ? rawAstPlans[i] : undefined)
     }
     const rawAstParts = ownProp(ast, 'parts')
     const astPartsSnap = snapshotOwnArray(rawAstParts)
@@ -892,7 +897,7 @@ export function validate(ast, options = {}) {
             if (!node || typeof node !== 'object' || seen.has(node)) return
             seen.add(node)
             if (Array.isArray(node)) {
-                const len = node.length
+                const len = safeArrayLength(node)
                 for (let i = 0; i < len; i++) {
                     if (Object.hasOwn(node, i)) visit(node[i])
                 }
@@ -963,7 +968,7 @@ export function validate(ast, options = {}) {
         if (!node || typeof node !== 'object' || seen.has(node)) return
         seen.add(node)
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i)) recordLetCalls(node[i], seen)
             }
@@ -1077,7 +1082,7 @@ export function validate(ast, options = {}) {
         else partDecls.set(declName, decl)
         const rawBody = ownProp(decl, 'body')
         if (Array.isArray(rawBody)) {
-            const bodyLen = rawBody.length
+            const bodyLen = safeArrayLength(rawBody)
             for (let j = 0; j < bodyLen; j++) {
                 if (!Object.hasOwn(rawBody, j)) continue
                 const item = rawBody[j]
@@ -1196,13 +1201,16 @@ export function validate(ast, options = {}) {
             }
         }
         const savedScope = keyScope.splice(0)
-        if (ownSeed !== null) keyScope.push(`part:${decl.name}`)
-        else keyScope.push(...savedScope, useKey)
-        if (ownSeed !== null) {
-            seedScopes.push(ownSeed)
-            seedScopeOwn.push(true)
+        if (ownSeed !== null) appendOwnArrayItem(keyScope, `part:${decl.name}`)
+        else {
+            for (const key of savedScope) appendOwnArrayItem(keyScope, key)
+            appendOwnArrayItem(keyScope, useKey)
         }
-        partScopes.push(keyScope.join('/'))
+        if (ownSeed !== null) {
+            appendOwnArrayItem(seedScopes, ownSeed)
+            appendOwnArrayItem(seedScopeOwn, true)
+        }
+        appendOwnArrayItem(partScopes, keyScope.join('/'))
         const savedCounts = occurrenceCounts
         occurrenceCounts = new Map()
         // Each instance of the part counts its lets' declarations afresh, so
@@ -1215,7 +1223,7 @@ export function validate(ast, options = {}) {
         ifCount = 0
         const savedNaming = namingBody
         namingBody = newNamingBody(decl.body)
-        usePath.push({ name: useKey.slice('use@'.length), hasId: use.kwargs?._id !== undefined })
+        appendOwnArrayItem(usePath, { name: useKey.slice('use@'.length), hasId: use.kwargs?._id !== undefined })
         const shadowed = new Map()
         for (const item of decl.body) {
             if (item.type === 'VarAssign' && !shadowed.has(item.name)) {
@@ -1227,8 +1235,8 @@ export function validate(ast, options = {}) {
                 })
             }
         }
-        partUseIds.push(++partUseCounter)
-        partStack.push(decl.name)
+        appendOwnArrayItem(partUseIds, ++partUseCounter)
+        appendOwnArrayItem(partStack, decl.name)
         try {
             body(item => {
                 // A part's top-level let, replaced by a use argument or not.
@@ -1259,7 +1267,7 @@ export function validate(ast, options = {}) {
                             Object.assign(c, letKeys.get(item), { _letOccurrence: `${c.name}_${n}` })
                             const id = c.kwargs?._id
                             if (id && typeof id === 'object' && id._letIdOrigin === undefined) id._letIdOrigin = ++letIdOrigins
-                            own.push(c)
+                            appendOwnArrayItem(own, c)
                         }
                         nameLetElements(own, letKeys.get(item))
                     }
@@ -1346,7 +1354,8 @@ export function validate(ast, options = {}) {
     }
 
     function resolveEnum(path) {
-        if (!Array.isArray(path) || path.length === 0 || !Object.hasOwn(path, 0)) return undefined
+        const pathLen = safeArrayLength(path)
+        if (!pathLen || !Object.hasOwn(path, 0)) return undefined
         const head = path[0]
         if (typeof head !== 'string' || !head) return undefined
         let cur
@@ -1361,7 +1370,6 @@ export function validate(ast, options = {}) {
         } else {
             return undefined
         }
-        const pathLen = path.length
         for (let i = 1; i < pathLen; i++) {
             if (!Object.hasOwn(path, i)) return undefined
             const part = path[i]
@@ -1427,9 +1435,9 @@ export function validate(ast, options = {}) {
             const source = value.type === 'Ident' ? literalSource(value) : literalSources.get(value)
             if (source) literalSources.set(out, source)
             if (Array.isArray(value)) {
-                const valueLen = value.length
+                const valueLen = safeArrayLength(value)
                 for (let i = 0; i < valueLen; i++) {
-                    out.push(Object.hasOwn(value, i) ? (copy(value[i]) ?? null) : null)
+                    appendOwnArrayItem(out, Object.hasOwn(value, i) ? (copy(value[i]) ?? null) : null)
                 }
             } else {
                 const keys = Object.keys(value)
@@ -1533,9 +1541,9 @@ export function validate(ast, options = {}) {
 
                 // Let's fix this to APPEND.
                 const callArgs = Array.isArray(call.args) ? call.args : []
-                const callArgCount = callArgs.length
+                const callArgCount = safeArrayLength(callArgs)
                 for (let i = 0; i < callArgCount; i++) {
-                    if (Object.hasOwn(callArgs, i)) mergedArgs.push(callArgs[i])
+                    if (Object.hasOwn(callArgs, i)) appendOwnArrayItem(mergedArgs, callArgs[i])
                 }
 
                 let mergedKw = isPlainRecord(val.kwargs) ? {...val.kwargs} : undefined
@@ -1636,7 +1644,7 @@ export function validate(ast, options = {}) {
         if (node.type === 'Chain') {
             const nodeChain = ownProp(node, 'chain')
             if (!Array.isArray(nodeChain)) return null
-            const chainLen = nodeChain.length
+            const chainLen = safeArrayLength(nodeChain)
             for (let i = 0; i < chainLen; i++) {
                 if (!Object.hasOwn(nodeChain, i)) continue
                 const entry = nodeChain[i]
@@ -1668,7 +1676,7 @@ export function validate(ast, options = {}) {
         if (!node || typeof node !== 'object' || seen.has(node)) return false
         seen.add(node)
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i) && namesScene(node[i], seen)) return true
             }
@@ -1712,7 +1720,7 @@ export function validate(ast, options = {}) {
         if (!node || typeof node !== 'object' || seen.has(node) || blockedNames.size === 0) return
         seen.add(node)
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i)) markOuterBinders(node[i], blockedNames, seen)
             }
@@ -1843,9 +1851,9 @@ export function validate(ast, options = {}) {
             if (literalDepth > 0 && expandingNames.has(node.name)) return node
             chargeLiteralRead(symbols.get(node.name))
             const stored = clone(symbols.get(node.name))
-            expanding.push({ name: node.name, stored })
+            appendOwnArrayItem(expanding, { name: node.name, stored })
             expandingNames.add(node.name)
-            resolving.path.push(node.name)
+            appendOwnArrayItem(resolving.path, node.name)
             resolving.names.add(node.name)
             const blockedForOuterLet = inScene && sceneBinders.size > 0 ? new Set(sceneBinders) : null
             let result
@@ -2121,7 +2129,7 @@ export function validate(ast, options = {}) {
         if (!node || typeof node !== 'object' || seen.has(node)) return
         seen.add(node)
         if (Array.isArray(node)) {
-            const len = node.length
+            const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
                 if (Object.hasOwn(node, i)) dropMarks(node[i], seen)
             }
@@ -2141,9 +2149,9 @@ export function validate(ast, options = {}) {
     // The op a call names, as the compiler resolves it, or null.
     function opNameOf(call) {
         const candidates = []
-        if (call.namespace?.resolved) candidates.push(`${call.namespace.resolved}.${call.name}`)
+        if (call.namespace?.resolved) appendOwnArrayItem(candidates, `${call.namespace.resolved}.${call.name}`)
         const searchOrder = (call.namespace || { searchOrder: programSearchOrder }).searchOrder
-        if (Array.isArray(searchOrder)) for (const ns of searchOrder) candidates.push(`${ns}.${call.name}`)
+        if (Array.isArray(searchOrder)) for (const ns of searchOrder) appendOwnArrayItem(candidates, `${ns}.${call.name}`)
         return candidates.find(name => ops[name]) ?? null
     }
     // Bind a call's arguments to its op's parameters, as the compiler does:
@@ -2157,8 +2165,8 @@ export function validate(ast, options = {}) {
         // — otherwise the first keyword shifts every later positional
         // and the trailing one falls off the end.
         const positionals = Array.isArray(call.args) ? call.args : []
-        const posCount = positionals.length
-        const specCount = specArgs.length
+        const posCount = safeArrayLength(positionals)
+        const specCount = safeArrayLength(specArgs)
         let posCursor = 0
         // A call not written in the mixed form binds each positional
         // to the slot at its own index instead: a call with no
@@ -2205,7 +2213,7 @@ export function validate(ast, options = {}) {
             // A splatted colour supplies this slot: take the component
             // rather than consuming a positional for it.
             if (!fromKeyword && splatValues && Object.hasOwn(splatValues, def.name) && splatValues[def.name] !== undefined) {
-                bound.push({ def, splat: splatValues[def.name], node: splatSource })
+                appendOwnArrayItem(bound, { def, splat: splatValues[def.name], node: splatSource })
                 continue
             }
             let node
@@ -2215,7 +2223,7 @@ export function validate(ast, options = {}) {
                 node = Object.hasOwn(positionals, posCursor) ? positionals[posCursor] : undefined
                 posCursor++
             }
-            bound.push({ def, node })
+            appendOwnArrayItem(bound, { def, node })
         }
         // How many positionals the parameters took, for the check of extra
         // positionals.
@@ -2282,12 +2290,12 @@ export function validate(ast, options = {}) {
                     Object.assign(c, marks)
                 } else {
                     Object.assign(c, marks, { _letOccurrence: nextOccurrence(occurrenceOf(c)) })
-                    own.push(c)
+                    appendOwnArrayItem(own, c)
                     recordMergeOrigin(c, letSplitOrigins)
                 }
             } else if (c.letCallName) {
                 Object.assign(c, marks, { _letName: undefined })
-                own.push(c)
+                appendOwnArrayItem(own, c)
                 recordMergeOrigin(c, letSplitOrigins)
             }
             for (const value of effectValuesOf(c)) markLetValue(value)
@@ -2830,7 +2838,7 @@ export function validate(ast, options = {}) {
             const chainSplitOrigins = options.chainSplitOrigins || new Map()
             const subOptions = { ...options, chainSplitOrigins }
             let current = input
-            const callCount = calls.length
+            const callCount = safeArrayLength(calls)
             for (let callIdx = 0; callIdx < callCount; callIdx++) {
                 if (!Object.hasOwn(calls, callIdx)) continue
                 const original = calls[callIdx]
@@ -2838,8 +2846,8 @@ export function validate(ast, options = {}) {
                 if (original.type === 'MaybeTail') {
                     const maybeKey = nextOccurrence('maybe')
                     const taken = maybeDecision(original, maybeKey)
-                    compileDecisions.push(['maybe', joinKey(...keyScope, maybeKey), taken])
-                    keyScope.push(maybeKey)
+                    appendOwnArrayItem(compileDecisions, ['maybe', joinKey(...keyScope, maybeKey), taken])
+                    appendOwnArrayItem(keyScope, maybeKey)
                     try {
                         if (taken) {
                             current = processChain(original.body, current, subOptions)
@@ -2860,7 +2868,7 @@ export function validate(ast, options = {}) {
                 if (original.type === 'Use') {
                     const useKey = `use@${useKeyName(original)}`
                     const decl = resolvePartTarget(original, useKey)
-                    compileDecisions.push(['use', joinKey(...keyScope, useKey), decl?.name ?? null])
+                    appendOwnArrayItem(compileDecisions, ['use', joinKey(...keyScope, useKey), decl?.name ?? null])
                     if (!decl) continue
                     withPart(decl, original, useKey, declare => {
                         for (const item of decl.body) {
@@ -2916,7 +2924,7 @@ export function validate(ast, options = {}) {
                     }
                     Object.defineProperty(step, 'sourceLoc', { value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    chain.push(step)
+                    appendOwnArrayItem(chain, step)
                     current = idx
                     continue
                 }
@@ -2977,7 +2985,7 @@ export function validate(ast, options = {}) {
                     }
                     Object.defineProperty(step, 'sourceLoc', { value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    chain.push(step)
+                    appendOwnArrayItem(chain, step)
                     current = idx
                     continue
                 }
@@ -3004,7 +3012,7 @@ export function validate(ast, options = {}) {
                         builtin: true
                     }
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    chain.push(step)
+                    appendOwnArrayItem(chain, step)
                     current = idx
                     continue
                 }
@@ -3042,7 +3050,7 @@ export function validate(ast, options = {}) {
                         builtin: true
                     }
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    chain.push(step)
+                    appendOwnArrayItem(chain, step)
                     current = idx
                     continue
                 }
@@ -3054,7 +3062,7 @@ export function validate(ast, options = {}) {
                     const argDiagnostics = original.subchainArgumentDiagnostics
                     if (Array.isArray(argDiagnostics)) {
                         for (const report of argDiagnostics) {
-                            diagnosticsList.push({
+                            appendOwnArrayItem(diagnosticsList, {
                                 code: report.code,
                                 message: report.message,
                                 severity: report.severity,
@@ -3080,7 +3088,7 @@ export function validate(ast, options = {}) {
                         builtin: true
                     }
                     if (original.leadingComments) { beginStep.leadingComments = original.leadingComments }
-                    chain.push(beginStep)
+                    appendOwnArrayItem(chain, beginStep)
                     current = beginIdx
 
                     // Process the subchain body by recursively calling processChain
@@ -3099,7 +3107,7 @@ export function validate(ast, options = {}) {
                         temp: endIdx,
                         builtin: true
                     }
-                    chain.push(endStep)
+                    appendOwnArrayItem(chain, endStep)
                     current = endIdx
                     continue
                 }
@@ -3111,12 +3119,12 @@ export function validate(ast, options = {}) {
 
                 const candidateNames = []
                 if (call.namespace && call.namespace.resolved) {
-                    candidateNames.push(`${call.namespace.resolved}.${call.name}`)
+                    appendOwnArrayItem(candidateNames, `${call.namespace.resolved}.${call.name}`)
                 }
                 const searchOrder = effectiveNamespace.searchOrder
                 if (Array.isArray(searchOrder)) {
                     for (const ns of searchOrder) {
-                        candidateNames.push(`${ns}.${call.name}`)
+                        appendOwnArrayItem(candidateNames, `${ns}.${call.name}`)
                     }
                 }
                 for (const candidate of candidateNames) {
@@ -3163,7 +3171,7 @@ export function validate(ast, options = {}) {
                         programHasScene = true
                         // The scene's camera() node declares the program camera.
                         for (const node of sceneCameras(sceneAst)) {
-                            cameraDeclarations.push({ node, kind: 'scene' })
+                            appendOwnArrayItem(cameraDeclarations, { node, kind: 'scene' })
                         }
                         const idx = tempIndex++
                         const step = {
@@ -3175,7 +3183,7 @@ export function validate(ast, options = {}) {
                         }
                         registerSceneIds(step)
                         if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                        chain.push(step)
+                        appendOwnArrayItem(chain, step)
                         current = idx
                         continue
                     }
@@ -3194,7 +3202,7 @@ export function validate(ast, options = {}) {
                     const step = {op: opName, args, from: current, temp: idx}
                     if (namespaceSnapshot) { step.namespace = namespaceSnapshot }
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    chain.push(step)
+                    appendOwnArrayItem(chain, step)
                     current = idx
                     continue
                 }
@@ -3343,7 +3351,7 @@ export function validate(ast, options = {}) {
                     const argKey = def.name
                     if (authoredInputs && binding.node !== undefined &&
                         (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
-                        authoredInputs.push(def.name)
+                        appendOwnArrayItem(authoredInputs, def.name)
                     }
                     if (kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined) seen.add(def.name)
                     if (node?.type === 'Chain' && node.chain.some(entry => entry.type !== 'Call')) {
@@ -3353,8 +3361,8 @@ export function validate(ast, options = {}) {
                     }
                     const isSeedParam = def.name === 'seed' || def.inheritsSeed === true
                     if (isSeedParam && inherits) {
-                        if (node !== undefined) authoredSeeds.push(def.name)
-                        else inheritable.push(def)
+                        if (node !== undefined) appendOwnArrayItem(authoredSeeds, def.name)
+                        else appendOwnArrayItem(inheritable, def)
                     }
                     if (node && node.type === 'Func' && sourceCallsRandom(node.src)) {
                         pushDiag('S013', original, `A random call cannot be evaluated at run time, in '${def.name}' of ${call.name}()`)
@@ -3398,11 +3406,11 @@ export function validate(ast, options = {}) {
                                     pushDiag('S002', el, `Argument out of range for '${def.name}' in ${call.name}() (got ${el.value}, requires a finite number)`)
                                     hasNonFinite = true
                                 } else {
-                                    value.push(el.value)
+                                    appendOwnArrayItem(value, el.value)
                                 }
                             } else {
                                 pushDiag('S002', el, `Array element must be a number for '${def.name}' in ${call.name}()`)
-                                value.push(0)
+                                appendOwnArrayItem(value, 0)
                             }
                         }
                         if (hasNonFinite) {
@@ -3452,10 +3460,10 @@ export function validate(ast, options = {}) {
                         pushDiag('S005', original)
                         alreadyDiagnosed = true
                     } else if (node && node.type === 'Chain') {
-                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
-                        valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
-                        seedScopes.push(callSeed)
-                        seedScopeOwn.push(restartsKeys || inOwnSeed())
+                        appendOwnArrayItem(valueKeys, joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
+                        appendOwnArrayItem(valueAbsolute, absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
+                        appendOwnArrayItem(seedScopes, callSeed)
+                        appendOwnArrayItem(seedScopeOwn, restartsKeys || inOwnSeed())
                         const diagCountBefore = diagnosticsList.length
                         let idx
                         try {
@@ -3474,10 +3482,10 @@ export function validate(ast, options = {}) {
                             alreadyDiagnosed = true
                         }
                     } else if (node && node.type === 'Call') {
-                        valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
-                        valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
-                        seedScopes.push(callSeed)
-                        seedScopeOwn.push(restartsKeys || inOwnSeed())
+                        appendOwnArrayItem(valueKeys, joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
+                        appendOwnArrayItem(valueAbsolute, absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
+                        appendOwnArrayItem(seedScopes, callSeed)
+                        appendOwnArrayItem(seedScopeOwn, restartsKeys || inOwnSeed())
                         const diagCountBefore = diagnosticsList.length
                         let idx
                         try {
@@ -3587,11 +3595,11 @@ export function validate(ast, options = {}) {
                                         pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
                                         hasNonFinite = true
                                     } else {
-                                        value.push(arg.value)
+                                        appendOwnArrayItem(value, arg.value)
                                     }
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
-                                    value.push(0)
+                                    appendOwnArrayItem(value, 0)
                                 }
                             }
                             if (hasNonFinite) {
@@ -3628,13 +3636,13 @@ export function validate(ast, options = {}) {
                                         pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
                                         hasNonFinite = true
                                     } else {
-                                        value.push(arg.value)
+                                        appendOwnArrayItem(value, arg.value)
                                     }
                                 } else if (typeof arg.type === 'string' && Object.hasOwn(AUTOMATION_FIELDS, arg.type)) {
-                                    value.push(compileAutomationDescriptor(arg))
+                                    appendOwnArrayItem(value, compileAutomationDescriptor(arg))
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
-                                    value.push(0)
+                                    appendOwnArrayItem(value, 0)
                                 }
                             }
                             if (hasNonFinite) {
@@ -3667,11 +3675,11 @@ export function validate(ast, options = {}) {
                                         pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
                                         hasNonFinite = true
                                     } else {
-                                        value.push(arg.value)
+                                        appendOwnArrayItem(value, arg.value)
                                     }
                                 } else {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}()`)
-                                    value.push(0)
+                                    appendOwnArrayItem(value, 0)
                                 }
                             }
                             if (hasNonFinite) {
@@ -4134,12 +4142,12 @@ export function validate(ast, options = {}) {
                         allocateTemp: () => tempIndex++,
                         addStep: (step) => {
                             if (step && typeof step === 'object') {
-                                chain.push(step)
+                                appendOwnArrayItem(chain, step)
                             }
                         },
                         addState: (state) => {
                             if (state && typeof state === 'object') {
-                                states.push(state)
+                                appendOwnArrayItem(states, state)
                             }
                         },
                         pushDiagnostic: pushDiag,
@@ -4225,7 +4233,7 @@ export function validate(ast, options = {}) {
                                 const posIdx = original.args.indexOf(b.node)
                                 if (posIdx !== -1) {
                                     if (!positionalMap.has(posIdx)) positionalMap.set(posIdx, [])
-                                    positionalMap.get(posIdx).push(b.def.name)
+                                    appendOwnArrayItem(positionalMap.get(posIdx), b.def.name)
                                 }
                             }
                         }
@@ -4234,7 +4242,7 @@ export function validate(ast, options = {}) {
                         }
                     }
                 }
-                chain.push(step)
+                appendOwnArrayItem(chain, step)
                 current = idx
             }
             return current
@@ -4256,7 +4264,7 @@ export function validate(ast, options = {}) {
         // A `let` inside a block applies to the rest of that block only, so a
         // block cannot change how statements outside it compile.
         const shadowed = new Map()
-        const bodyLen = Array.isArray(body) ? body.length : 0
+        const bodyLen = safeArrayLength(body)
         for (let i = 0; i < bodyLen; i++) {
             if (!Object.hasOwn(body, i)) continue
             const s = body[i]
@@ -4272,11 +4280,11 @@ export function validate(ast, options = {}) {
                 }
                 declareVar(s)
                 // Kept as the parser node, like the top-level `vars` entries
-                result.push(s)
+                appendOwnArrayItem(result, s)
                 continue
             }
             const compiled = compileStmt(s)
-            if (compiled) result.push(compiled)
+            if (compiled) appendOwnArrayItem(result, compiled)
         }
         for (const [name, previous] of shadowed) {
             if (previous.hasSymbol) symbols.set(name, previous.symbol)
@@ -4310,7 +4318,7 @@ export function validate(ast, options = {}) {
         const call = stmt.chain[0]
         reportReadsBeforeLet(stmt.chain)
         const resolved = useResolvedElements(substitute(clone(call)))
-        cameraDeclarations.push({ node: call, kind: 'statement' })
+        appendOwnArrayItem(cameraDeclarations, { node: call, kind: 'statement' })
         if (!cameraStatement) {
             // Its statement order, as the parser counted it: the plans, lets
             // and parts written before it.
@@ -4338,7 +4346,7 @@ export function validate(ast, options = {}) {
                 return resolveRandomAt(substitute(clone(condition)), joinKey(ifKey, `cond${k}`)) ?? {type: 'Boolean', value: false}
             }
             const inBranch = (k, body) => {
-                keyScope.push(`${ifKey}/b${k}`)
+                appendOwnArrayItem(keyScope, `${ifKey}/b${k}`)
                 try {
                     return compileBlock(body)
                 } finally {
@@ -4348,7 +4356,7 @@ export function validate(ast, options = {}) {
             reportReadsBeforeLet(stmt.condition)
             const cond = evalCondition(resolveCondition(stmt.condition, 0))
             const ifEntry = ['if', joinKey(...keyScope, ifKey), typeof cond === 'boolean' ? cond : 'dynamic']
-            compileDecisions.push(ifEntry)
+            appendOwnArrayItem(compileDecisions, ifEntry)
             let staticTaken = cond === true ? 0 : -1
             const beforeThen = compileDecisions.length
             const thenBranch = inBranch(0, stmt.then)
@@ -4356,7 +4364,7 @@ export function validate(ast, options = {}) {
             const elif = []
             let branch = 0
             const rawElif = ownProp(stmt, 'elif')
-            const elifLen = Array.isArray(rawElif) ? rawElif.length : 0
+            const elifLen = safeArrayLength(rawElif)
             for (let ei = 0; ei < elifLen; ei++) {
                 if (!Object.hasOwn(rawElif, ei)) continue
                 const e = rawElif[ei]
@@ -4366,13 +4374,13 @@ export function validate(ast, options = {}) {
                 const eCond = evalCondition(resolveCondition(e.condition, branch))
                 const reachable = staticTaken === -1
                 if (reachable) {
-                    ifEntry.push(typeof eCond === 'boolean' ? eCond : 'dynamic')
+                    appendOwnArrayItem(ifEntry, typeof eCond === 'boolean' ? eCond : 'dynamic')
                     if (eCond === true) staticTaken = branch
                 }
                 const beforeElif = compileDecisions.length
                 const eThen = inBranch(branch, e.then)
                 if (!reachable || eCond === false) compileDecisions.length = beforeElif
-                elif.push({cond: eCond, then: eThen})
+                appendOwnArrayItem(elif, {cond: eCond, then: eThen})
             }
             const beforeElse = compileDecisions.length
             const elseBranch = inBranch(branch + 1, stmt.else)
@@ -4396,12 +4404,12 @@ export function validate(ast, options = {}) {
         if (stmt.type === 'MaybeStmt') {
             const maybeKey = nextOccurrence('maybe')
             const taken = maybeDecision(stmt, maybeKey)
-            compileDecisions.push(['maybe', joinKey(...keyScope, maybeKey), taken])
+            appendOwnArrayItem(compileDecisions, ['maybe', joinKey(...keyScope, maybeKey), taken])
             const savedTemp = tempIndex
             const savedDecisions = compileDecisions.length
             const savedProgramHasScene = programHasScene
             const savedCameras = cameraDeclarations.length
-            keyScope.push(maybeKey)
+            appendOwnArrayItem(keyScope, maybeKey)
             let body
             try {
                 body = compileBlock(stmt.body)
@@ -4420,12 +4428,12 @@ export function validate(ast, options = {}) {
             const use = stmt.chain[0]
             const useKey = `use@${useKeyName(use)}`
             const decl = resolvePartTarget(use, useKey)
-            compileDecisions.push(['use', joinKey(...keyScope, useKey), decl?.name ?? null])
+            appendOwnArrayItem(compileDecisions, ['use', joinKey(...keyScope, useKey), decl?.name ?? null])
             const body = []
             if (decl) {
                 withPart(decl, use, useKey, declare => {
                     const declBody = ownProp(decl, 'body')
-                    const bodyLen = Array.isArray(declBody) ? declBody.length : 0
+                    const bodyLen = safeArrayLength(declBody)
                     for (let bi = 0; bi < bodyLen; bi++) {
                         if (!Object.hasOwn(declBody, bi)) continue
                         const item = declBody[bi]
@@ -4434,7 +4442,7 @@ export function validate(ast, options = {}) {
                             declare(item)
                         } else if (item.type === 'MaybeStmt' || item.type === 'IfStmt' || item.write || item.write3d || isStandaloneUseStmt(item)) {
                             const compiled = compileStmt(item)
-                            if (compiled) body.push(compiled)
+                            if (compiled) appendOwnArrayItem(body, compiled)
                         } else {
                             pushDiag('S005', use, `part '${decl.name}' continues a chain; use it in a chain`)
                         }
@@ -4475,7 +4483,7 @@ export function validate(ast, options = {}) {
         if (!stmt || typeof stmt !== 'object') continue
         try {
             const compiled = compileStmt(stmt)
-            if (compiled) plans.push(compiled)
+            if (compiled) appendOwnArrayItem(plans, compiled)
         } catch (error) {
             if (error !== partLimitReached) throw error
             // Stop the entire expansion, not just the innermost use.
