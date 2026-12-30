@@ -14,7 +14,9 @@ function liveTypedArrayLength(value, allowedTags) {
   const tag = TYPED_ARRAY_TAG.call(value)
   if (tag === undefined) return -1
   if (allowedTags) {
-    if (!allowedTags.includes(tag)) return -1
+    let i = 0
+    while (i < allowedTags.length && allowedTags[i] !== tag) i++
+    if (i === allowedTags.length) return -1
   } else if (tag === 'BigInt64Array' || tag === 'BigUint64Array') {
     return -1
   }
@@ -54,13 +56,15 @@ function vector(value, min) {
     if (value.length !== 3 || !Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) || !Object.hasOwn(value, 2)) {
       throw new TypeError('Expected an XYZ vector')
     }
-    return [0, 1, 2].map(i => {
+    const read = i => {
       if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ vector')
       return scalar(value[i], min)
-    })
+    }
+    return [read(0), read(1), read(2)]
   }
   if (liveTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ vector')
-  return [0, 1, 2].map(i => scalar(TYPED_ARRAY_AT.call(value, i), min))
+  const read = i => scalar(TYPED_ARRAY_AT.call(value, i), min)
+  return [read(0), read(1), read(2)]
 }
 
 function grid(source, volume, limit) {
@@ -87,7 +91,7 @@ function distribution(field, channel, threshold, curve, power) {
   const values = new Float64Array(cells)
   const ends = new Float64Array(cells)
   const indices = new Uint32Array(cells)
-  const component = ['r', 'g', 'b', 'a'].indexOf(channel)
+  const component = channel === 'r' ? 0 : channel === 'g' ? 1 : channel === 'b' ? 2 : channel === 'a' ? 3 : -1
   let peak = 0
   for (let i = 0; i < cells; i++) {
     const k = i * channels
@@ -134,8 +138,8 @@ function select(table, target) {
 }
 
 function unit(v) {
-  const length = Math.hypot(...v)
-  return v.map(n => n / length)
+  const length = Math.hypot(v[0], v[1], v[2])
+  return [v[0] / length, v[1] / length, v[2] / length]
 }
 
 function slope(values, cell, index, stride, size, extent) {
@@ -154,7 +158,8 @@ function coordinate(index, size, jitter, draw) {
 function place(rows, field, table, key, options) {
   const { width, height, depth } = field
   const { mode, extent, offset, jitter, heightScale, normalOffset } = options
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
     const mass = randFrom(mix32(key ^ row.ordinal)) * table.total
     const cell = select(table, mass)
     const x = cell % width, y = Math.floor(cell / width) % height
@@ -172,8 +177,13 @@ function place(rows, field, table, key, options) {
     } else if (mode === 'volume') {
       position[2] = (w - 0.5) * extent[2]
     }
-    row.position.set(position.map((p, i) => scalar(p + offset[i] + normalOffset * row.normal[i])))
-    defineOwnProperty(row, 'uv', new Float32Array([u, v]))
+    for (let k = 0; k < 3; k++) {
+      row.position[k] = scalar(position[k] + offset[k] + normalOffset * row.normal[k])
+    }
+    const uv = new Float32Array(2)
+    uv[0] = u
+    uv[1] = v
+    defineOwnProperty(row, 'uv', uv)
     defineOwnProperty(row, 'cell', cell)
     // The surface normal controls placement. The seeded rotation orients the mesh.
     const indexPath = [row.ordinal]
@@ -222,9 +232,9 @@ export function createWeightedScatter(limits = {}) {
     const mode = get('mode', 'mask')
     const curve = get('curve', 'linear')
     const channel = get('channel', 'r')
-    if (!['mask', 'height', 'volume'].includes(mode)) throw new RangeError('Invalid scatter mode')
-    if (!['linear', 'power', 'smoothstep'].includes(curve)) throw new RangeError('Invalid weight curve')
-    if (!['r', 'g', 'b', 'a', 'luma'].includes(channel)) throw new RangeError('Invalid weight channel')
+    if (mode !== 'mask' && mode !== 'height' && mode !== 'volume') throw new RangeError('Invalid scatter mode')
+    if (curve !== 'linear' && curve !== 'power' && curve !== 'smoothstep') throw new RangeError('Invalid weight curve')
+    if (channel !== 'r' && channel !== 'g' && channel !== 'b' && channel !== 'a' && channel !== 'luma') throw new RangeError('Invalid weight channel')
     const threshold = scalar(get('threshold', 0), 0)
     const power = scalar(get('power', 2))
     if (power <= 0) throw new RangeError('Invalid weight exponent')
@@ -245,7 +255,8 @@ export function createWeightedScatter(limits = {}) {
     const field = grid(source, mode === 'volume', cap)
     const params = [source, field.data, field.width, field.height, field.depth, field.channels,
       revision, channel, curve, threshold, power]
-    const reuse = revision !== undefined && cache && params.every((value, i) => value === cache.params[i])
+    let reuse = revision !== undefined && cache !== undefined
+    for (let i = 0; reuse && i < params.length; i++) reuse = params[i] === cache.params[i]
     let reserved = false
     if (!reuse) {
       if (remaining <= 0) throw new RangeError('Scatter rebuild budget exhausted')

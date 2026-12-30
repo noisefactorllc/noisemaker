@@ -29,7 +29,8 @@ function component(v, i, label) {
 
 function vector(v, min) {
   if (vectorLength(v) !== 3) throw new TypeError('Expected XYZ sample')
-  return [0, 1, 2].map(i => scalar(component(v, i, 'sample'), min))
+  const read = i => scalar(component(v, i, 'sample'), min)
+  return [read(0), read(1), read(2)]
 }
 
 const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
@@ -72,18 +73,21 @@ function channel(previous, name, Type, size, data = ownOption(previous, name)) {
 function launch(axis, speed, spread, seed) {
   const length = Math.hypot(axis[0], axis[1], axis[2])
   if (!speed || !length) return ZERO
-  const direction = axis.map(x => x / length)
-  if (!spread) return direction.map(x => x * speed)
+  const direction = [axis[0] / length, axis[1] / length, axis[2] / length]
+  if (!spread) return [direction[0] * speed, direction[1] * speed, direction[2] * speed]
   const z = randFrom(drawU32(seed, 'cone'), Math.cos(degToRad(spread)), 1)
   const angle = randFrom(drawU32(seed, 'azimuth'), 0, 2 * Math.PI)
   const r = Math.sqrt(1 - z * z)
-  const frame = lookAtMatrix(mat4.create(), direction, ZERO, UP)
+  const frame = lookAtMatrix(new Float32Array(16), direction, ZERO, UP)
   mat4.transpose(frame, frame)
-  return worldPoint([0, 0, 0], frame, [r * Math.cos(angle), r * Math.sin(angle), z]).map(x => speed * x)
+  const point = worldPoint([0, 0, 0], frame, [r * Math.cos(angle), r * Math.sin(angle), z])
+  return [speed * point[0], speed * point[1], speed * point[2]]
 }
 
 function initialAxis(direction, v, position, origin, linear) {
-  if (direction === 'radial') return origin.map((x, i) => position[i] - x)
+  if (direction === 'radial') {
+    return [position[0] - origin[0], position[1] - origin[1], position[2] - origin[2]]
+  }
   if (!linear || !Math.hypot(v[0], v[1], v[2])) return v
   return direction === 'normal' ? worldDirection([0, 0, 0], linear, v) : worldPoint([0, 0, 0], linear, v)
 }
@@ -125,10 +129,11 @@ export function scatterBirth(options = {}) {
     if (vectorLength(ordinal) !== count) throw new RangeError('Mismatched birth ordinals')
   } else integer(ordinal, 0, 0xffffffff)
   const space = get('space'), image = space === 'image'
-  const pivot = vector(get('pivot', image ? [0.5, 0.5, 0] : ZERO)).map(Math.fround)
+  const pivot = vector(get('pivot', image ? [0.5, 0.5, 0] : ZERO))
+  for (let k = 0; k < 3; k++) pivot[k] = Math.fround(pivot[k])
   const extent = vector(get('extent', [1, 1, 1]), 0)
   const direction = get('direction', 'radial')
-  if (!['radial', 'tangent', 'normal', 'field'].includes(direction)) throw new TypeError('Invalid birth direction')
+  if (direction !== 'radial' && direction !== 'tangent' && direction !== 'normal' && direction !== 'field') throw new TypeError('Invalid birth direction')
   const speed = scalar(get('speed', 0), 0), spread = scalar(get('spread', 0), 0, 180)
   const lifespan = Math.fround(scalar(get('lifespan', 1), 0))
   if (!lifespan) throw new RangeError('Expected positive lifespan')
@@ -185,15 +190,22 @@ export function scatterBirth(options = {}) {
     space, pivot, extent, boundary: get('boundary'), owner: space === 'world' ? 'stream' : 'emitter',
     emitterMatrix, seed, occurrence, appearanceSeed: get('appearanceSeed', seed)
   })
-  if (fresh.diagnostics.some(d => d.code === 'invalid')) throw new RangeError('Unrepresentable birth position')
-  const origin = space === 'world' ? pivot : emitterMatrix ? worldPoint([0, 0, 0], emitterMatrix, ZERO).map(Math.fround) : ZERO
-  const linear = emitterMatrix && emitterMatrix.slice().fill(0, 12, 15)
-  for (const row of fresh.instances) {
+  for (let i = 0; i < fresh.diagnostics.length; i++) {
+    if (fresh.diagnostics[i].code === 'invalid') throw new RangeError('Unrepresentable birth position')
+  }
+  const origin = space === 'world' ? pivot : emitterMatrix ? worldPoint([0, 0, 0], emitterMatrix, ZERO) : ZERO
+  if (space !== 'world' && emitterMatrix) {
+    for (let k = 0; k < 3; k++) origin[k] = Math.fround(origin[k])
+  }
+  const linear = emitterMatrix && Array.from({ __proto__: null, length: 16 },
+    (_, i) => i >= 12 && i < 15 ? 0 : emitterMatrix[i])
+  for (let index = 0; index < fresh.instances.length; index++) {
+    const row = fresh.instances[index]
     const i = row.ordinal
     const axis = initialAxis(direction, direction === 'radial' ? undefined : axes[i], row.position, origin, linear)
     const velocity = launch(axis, speed, spread, row.seeds.velocity)
     state.position.set(row.position, i * 3)
-    state.velocity.set(velocity.map(x => scalar(x)), i * 3)
+    for (let k = 0; k < 3; k++) state.velocity[i * 3 + k] = scalar(velocity[k])
     state.life[i] = lifespan
     state.phase[i] = phase ?? randFrom(drawU32(placement, joinKey('phase', i, row.birthOrdinal)))
     state.age[i] = state.phase[i] * lifespan
@@ -241,10 +253,11 @@ function populate(data, width, height, depth, get) {
       const size = [width, height, depth]
       const rows = scatterClusters({
         count, clusters, seed: get('seed', 0), occurrence: get('occurrence', 0), spread: get('spread', 0.25),
-        extent: size, center: size.map(n => n / 2)
+        extent: size, center: [width / 2, height / 2, depth / 2]
       })
-      for (const row of rows) {
-        const cell = size.map((n, k) => Math.min(n - 1, Math.floor(row.position[k])))
+      for (let i = 0; i < rows.length; i++) {
+        const cell = [0, 0, 0]
+        for (let k = 0; k < 3; k++) cell[k] = Math.min(size[k] - 1, Math.floor(rows[i].position[k]))
         deposit(data, width, height, depth, cell)
       }
       break

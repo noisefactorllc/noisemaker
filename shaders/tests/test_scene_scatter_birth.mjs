@@ -6,7 +6,7 @@ import { SimulationClock } from '../src/runtime/simulation-clock.js'
 import { composeTransform } from '../src/scene/math.js'
 import { scatterBirth, seedScatterField } from '../src/scene/scatter-birth.js'
 import { scatterStream } from '../src/scene/scatter-stream.js'
-import { MAX_WEIGHT_CELLS, scatterWeighted } from '../src/scene/scatter-weighted.js'
+import { createWeightedScatter, MAX_WEIGHT_CELLS, scatterWeighted } from '../src/scene/scatter-weighted.js'
 
 const world = { space: 'world', boundary: 'open' }
 const birth = options => scatterBirth({ ...world, ...options })
@@ -245,4 +245,61 @@ test('reject malformed streams, ambiguous starts and unbounded or unusable field
     { recipe: 'points', points: [[2, 0, 0]] }, { recipe: 'bands', layers: 3 }, { recipe: 'clusters', count: 0 }]) {
     assert.throws(() => seedScatterField({ ...grid, ...bad }))
   }
+})
+
+function withoutArrayMethods(run, iterator = false) {
+  const proto = Array.prototype
+  const fail = () => { throw new Error('inherited scatter operation') }
+  const keys = ['map', 'some', 'every', 'includes', 'indexOf', 'slice', 'fill', 'filter', '0']
+  if (iterator) keys.push(Symbol.iterator)
+  const descriptors = keys.map(key => Object.getOwnPropertyDescriptor(proto, key))
+  const length = proto.length
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      Object.defineProperty(proto, keys[i], keys[i] === '0'
+        ? { configurable: true, get: fail, set: fail }
+        : { configurable: true, value: fail })
+    }
+    return run()
+  } finally {
+    for (let i = 0; i < keys.length; i++) {
+      if (descriptors[i]) Object.defineProperty(proto, keys[i], descriptors[i])
+      else delete proto[keys[i]]
+    }
+    proto.length = length
+  }
+}
+
+test('scatter stream compacts and reports dropped slots without inherited array operations', () => {
+  const options = {
+    source: { xyz0: new Float32Array([0.9, 0, 0, 1, 0, 0, 0, 0]) },
+    previous: { xyz0: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]) },
+    space: 'object', owner: 'emitter', boundary: 'wrap',
+    emitterMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1]
+  }
+  const expected = scatterStream(options)
+  assert.deepEqual(withoutArrayMethods(() => scatterStream(options)), expected)
+  options.source.xyz0[3] = 0
+  const empty = withoutArrayMethods(() => scatterStream(options), true)
+  assert.deepEqual(empty.diagnostics, [{ severity: 'warning', code: 'dead', count: 2 }])
+})
+
+test('scatter birth and clustered seeding preserve draws without inherited array operations', () => {
+  const options = { source: [point(1, 2, 3)], speed: 5, spread: 12, seed: 47 }
+  const field = { recipe: 'clusters', width: 4, height: 3, clusters: 2, count: 8 }
+  const expected = birth(options)
+  const seeded = seedScatterField(field)
+  assert.deepEqual(withoutArrayMethods(() => birth(options)), expected)
+  assert.deepEqual(withoutArrayMethods(() => seedScatterField(field)), seeded)
+})
+
+test('weighted scatter reuses its distribution without inherited array operations', () => {
+  const options = {
+    source: { width: 2, height: 1, channels: 1, data: new Float32Array([1, 3]) },
+    count: 3, mode: 'height', revision: 1, extent: new Float32Array([1, 1, 1])
+  }
+  const sample = createWeightedScatter({ maxRebuilds: 1 })
+  const expected = sample(options)
+  assert.deepEqual(withoutArrayMethods(() => sample(options)), expected)
+  assert.deepEqual(withoutArrayMethods(() => scatterWeighted(options)), expected)
 })

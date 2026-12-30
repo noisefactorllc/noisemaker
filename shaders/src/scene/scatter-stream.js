@@ -9,11 +9,20 @@ const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbo
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 
+function appendOwnArrayItem(list, value) {
+  Object.defineProperty(list, list.length, {
+    __proto__: null,
+    value, writable: true, enumerable: true, configurable: true
+  })
+}
+
 function liveTypedArrayLength(value, allowedTags) {
   const tag = TYPED_ARRAY_TAG.call(value)
   if (tag === undefined) return -1
   if (allowedTags) {
-    if (!allowedTags.includes(tag)) return -1
+    let i = 0
+    while (i < allowedTags.length && allowedTags[i] !== tag) i++
+    if (i === allowedTags.length) return -1
   } else if (tag === 'BigInt64Array' || tag === 'BigUint64Array') {
     return -1
   }
@@ -35,13 +44,15 @@ function checked(value, min = -Infinity, max = Infinity) {
 function vector(value, min) {
   if (Array.isArray(value)) {
     if (value.length !== 3) throw new TypeError('Expected an XYZ vector')
-    return [0, 1, 2].map(i => {
+    const read = i => {
       if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ vector')
       return checked(value[i], min)
-    })
+    }
+    return [read(0), read(1), read(2)]
   }
   if (liveTypedArrayLength(value) !== 3) throw new TypeError('Expected an XYZ vector')
-  return [0, 1, 2].map(i => checked(TYPED_ARRAY_AT.call(value, i), min))
+  const read = i => checked(TYPED_ARRAY_AT.call(value, i), min)
+  return [read(0), read(1), read(2)]
 }
 
 function buffer(value, length, name, types = ['Float32Array']) {
@@ -63,7 +74,8 @@ function streams(source, previous = false) {
   }
   const count = positionLength / stride
   if (count > MAX_INSTANCES_PER_SCENE) throw new RangeError('Particle instance limit exceeded')
-  if (packed ? ['position', 'velocity', 'life', 'age'].some(key => get(key) !== undefined)
+  if (packed ? get('position') !== undefined || get('velocity') !== undefined ||
+      get('life') !== undefined || get('age') !== undefined
     : get('vel0') !== undefined) throw new TypeError('Mixed particle stream formats')
   const velocity = get(packed ? 'vel0' : 'velocity')
   const age = packed ? undefined : get('age'), life = packed ? undefined : get('life')
@@ -88,6 +100,10 @@ function assertStreamLive(stream) {
   if (mask !== undefined) buffer(mask, count, 'mask', ['Uint8Array', 'Float32Array'])
 }
 
+function finite3(v) {
+  return Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2])
+}
+
 function slotAt(stream, slot, physical) {
   const i = slot * stream.stride
   const { position, velocity } = stream
@@ -99,7 +115,7 @@ function slotAt(stream, slot, physical) {
   if (!(mask > 0 && mask <= 1)) return { skip: 'masked' }
   const point = [position[i], position[i + 1], position[i + 2]]
   const speed = physical && velocity ? [velocity[i], velocity[i + 1], velocity[i + 2]] : [0, 0, 0]
-  if (!point.every(Number.isFinite) || !speed.every(Number.isFinite)) return { skip: 'invalid' }
+  if (!finite3(point) || !finite3(speed)) return { skip: 'invalid' }
   return { point, speed, life, age, skip: null, tile: null, birthOrdinal: stream.birth?.[slot] ?? 0 }
 }
 
@@ -107,8 +123,9 @@ function coordinateSpace(options) {
   const space = ownOption(options, 'space')
   const owner = ownOption(options, 'owner')
   const boundary = ownOption(options, 'boundary')
-  if (!['image', 'object', 'world'].includes(space) || !['emitter', 'stream'].includes(owner) ||
-      !['open', 'wrap', 'discard'].includes(boundary) || (space === 'world' && owner !== 'stream')) {
+  if ((space !== 'image' && space !== 'object' && space !== 'world') ||
+      (owner !== 'emitter' && owner !== 'stream') ||
+      (boundary !== 'open' && boundary !== 'wrap' && boundary !== 'discard') || (space === 'world' && owner !== 'stream')) {
     throw new TypeError('Declare valid particle space, position owner and boundary')
   }
   const image = space === 'image'
@@ -141,11 +158,11 @@ function coordinateSpace(options) {
     worldPoint([0, 0, 0], affine, [0, 0, 0])
   }
   const transform = owner === 'emitter' ? affine : null
-  const linear = transform ? transform.slice() : null
-  if (linear) linear.fill(0, 12, 15)
+  const linear = transform ? Array.from({ __proto__: null, length: 16 },
+    (_, i) => i >= 12 && i < 15 ? 0 : transform[i]) : null
   const span = image ? [1, 1, 1] : extent
-  const lower = image ? [0, 0, 0] : pivot.map((p, k) => p - extent[k] / 2)
-  const upper = image ? [1, 1, 1] : pivot.map((p, k) => p + extent[k] / 2)
+  const lower = image ? [0, 0, 0] : [pivot[0] - extent[0] / 2, pivot[1] - extent[1] / 2, pivot[2] - extent[2] / 2]
+  const upper = image ? [1, 1, 1] : [pivot[0] + extent[0] / 2, pivot[1] + extent[1] / 2, pivot[2] + extent[2] / 2]
   function resolve(sample) {
     if (sample.skip) return sample
     for (let k = 0; k < 3; k++) {
@@ -164,15 +181,21 @@ function coordinateSpace(options) {
     return sample
   }
   function convert(v, direction) {
-    const local = v.map((x, k) => {
-      const value = direction || space === 'world' ? x : x - pivot[k]
-      return image ? value * extent[k] : value
-    })
+    const local = [0, 0, 0]
+    for (let k = 0; k < 3; k++) {
+      const value = direction || space === 'world' ? v[k] : v[k] - pivot[k]
+      local[k] = image ? value * extent[k] : value
+    }
     return transform ? worldPoint([0, 0, 0], direction ? linear : transform, local) : local
   }
   // Track explicit crossings and detect jumps in already wrapped streams.
-  const wraps = (delta, a, b) => boundary === 'wrap' && delta.some((v, k) =>
-    (a.tile?.[k] ?? 0) !== (b.tile?.[k] ?? 0) || (span[k] > 0 && Math.abs(v) > span[k] / 2))
+  function wraps(delta, a, b) {
+    if (boundary !== 'wrap') return false
+    for (let k = 0; k < 3; k++) {
+      if ((a.tile?.[k] ?? 0) !== (b.tile?.[k] ?? 0) || (span[k] > 0 && Math.abs(delta[k]) > span[k] / 2)) return true
+    }
+    return false
+  }
   return { resolve, convert, wraps }
 }
 
@@ -195,22 +218,31 @@ function birthStreams(options) {
   }
 }
 
+function vec3ToFloat32(x, y, z) {
+  const out = new Float32Array(3)
+  out[0] = x
+  out[1] = y
+  out[2] = z
+  return out
+}
+
 // Local +X follows motion. Roll the local +Z normal about it.
 function orientation(speed, roll) {
   const length = Math.hypot(speed[0], speed[1], speed[2])
-  const tangent = length ? speed.map(v => v / length) : [1, 0, 0]
-  const [x, y, z] = tangent
+  const x = length ? speed[0] / length : 1
+  const y = length ? speed[1] / length : 0
+  const z = length ? speed[2] / length : 0
   const yaw = Math.atan2(y, x), pitch = -Math.atan2(z, Math.hypot(x, y))
   const r = degToRad(roll)
   const c = Math.cos(r), s = Math.sin(r)
   return {
-    tangent: new Float32Array(tangent),
-    normal: new Float32Array([
+    tangent: vec3ToFloat32(x, y, z),
+    normal: vec3ToFloat32(
       Math.cos(yaw) * Math.sin(pitch) * c + Math.sin(yaw) * s,
       Math.sin(yaw) * Math.sin(pitch) * c - Math.cos(yaw) * s,
       Math.cos(pitch) * c
-    ]),
-    rotation: new Float32Array([roll, radToDeg(pitch), radToDeg(yaw)])
+    ),
+    rotation: vec3ToFloat32(roll, radToDeg(pitch), radToDeg(yaw))
   }
 }
 
@@ -251,16 +283,17 @@ export function scatterStream(options = {}) {
     let speed = sample.speed
     let continuous = false
     if (last && !last.skip && last.birthOrdinal === birthOrdinal && age >= last.age) {
-      const delta = point.map((x, k) => x - last.point[k])
+      const delta = [point[0] - last.point[0], point[1] - last.point[1], point[2] - last.point[2]]
       continuous = !space.wraps(delta, sample, last)
       if (continuous && !Math.hypot(speed[0], speed[1], speed[2])) speed = delta
     }
     const seeds = seedsFor(slot, birthOrdinal)
     const factor = 1 + variation * (2 * randFrom(seeds.appearance) - 1)
-    const scale = Float32Array.from(base, x => checked(x * factor))
+    const scale = vec3ToFloat32(checked(base[0] * factor), checked(base[1] * factor), checked(base[2] * factor))
     if (scale.includes(0)) throw new RangeError('Degenerate particle scale')
     const roll = Math.fround(spin * (2 * randFrom(seeds.rotation) - 1))
-    const position = new Float32Array(space.convert(point, false))
+    const converted = space.convert(point, false)
+    const position = vec3ToFloat32(converted[0], converted[1], converted[2])
     if (!position.every(Number.isFinite)) {
       skipped.invalid++
       continue
@@ -276,13 +309,14 @@ export function scatterStream(options = {}) {
       ordinal: slot, birthOrdinal, age, life, position, scale, seeds, continuous,
       ...frame, indexPath, worldMatrix, normalMatrix, negativeDeterminant
     }
-    Object.defineProperty(instances, instances.length, {
-      __proto__: null,
-      value: instance, writable: true, enumerable: true, configurable: true
-    })
+    appendOwnArrayItem(instances, instance)
     aliveMask[slot] = 1
   }
-  const diagnostics = Object.entries(skipped).filter(([, count]) => count)
-    .map(([code, count]) => ({ severity: 'warning', code, count }))
+  const diagnostics = []
+  const codes = Object.keys(skipped)
+  for (let i = 0; i < codes.length; i++) {
+    const code = codes[i], count = skipped[code]
+    if (count) appendOwnArrayItem(diagnostics, { severity: 'warning', code, count })
+  }
   return { instances, aliveMask, diagnostics }
 }
