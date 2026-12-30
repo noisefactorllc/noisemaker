@@ -214,7 +214,11 @@
             "ui": {
                 "label": "bg color",
                 "control": "color",
-                "category": "background"
+                "category": "background",
+                "enabledBy": {
+                    "param": "bgAlpha",
+                    "gt": 0
+                }
             }
         },
         "bgAlpha": {
