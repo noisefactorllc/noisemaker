@@ -17,8 +17,15 @@ function isObjectPrototype(proto) {
   )
 }
 
+function appendOwnArrayItem(list, item) {
+  Object.defineProperty(list, list.length, {
+    __proto__: null,
+    value: item, writable: true, enumerable: true, configurable: true
+  })
+}
+
 function readObjectProperty(target, key) {
-  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target) || ArrayBuffer.isView(target)) {
     return undefined
   }
   let current = target
@@ -67,7 +74,7 @@ export class OwnPrograms {
 
   plan(batch, id, spec, version = 0) {
     batch.specs.set(id, spec)
-    batch.accept.push(() => {
+    appendOwnArrayItem(batch.accept, () => {
       const table = readProgramTable(this._backend)
       const program = table ? Reflect.apply(table.get, table.programs, [id]) : undefined
       this._compiled.set(id, { version, program })
@@ -138,7 +145,7 @@ export class GiLightingPrograms {
       ? first.id : `${this._name}@${GiLightingPrograms.nextGeneration()}`
     batch.specs.set(id, { fragment, perBindingUniforms: true, targets })
     plan.pending.set(count, id)
-    if (plan.pending.size === 1) batch.accept.push(() => this._install(plan))
+    if (plan.pending.size === 1) appendOwnArrayItem(batch.accept, () => this._install(plan))
     return true
   }
 
@@ -169,7 +176,7 @@ export class GiLightingPrograms {
           hasDelete = typeof deleteProgram === 'function'
         }
         if (hasDelete) Reflect.apply(deleteProgram, table.programs, [retired.id])
-        retiredPrograms.push(retired.program)
+        appendOwnArrayItem(retiredPrograms, retired.program)
       }
     }
     if (retiredPrograms.length > 0) {

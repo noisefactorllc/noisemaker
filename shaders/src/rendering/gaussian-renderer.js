@@ -64,8 +64,20 @@ function snapshotFiniteMat4(value) {
     return out
 }
 
+function safeArrayLength(list) {
+    const length = list.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        __proto__: null,
+        value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function validateBackend(backend) {
-    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend) || ArrayBuffer.isView(backend)) {
         throw new TypeError('GaussianRenderer requires a backend object')
     }
     const textures = backend.textures
@@ -73,7 +85,7 @@ function validateBackend(backend) {
         throw new TypeError('GaussianRenderer requires backend.textures Map')
     }
     const capabilities = backend.capabilities
-    if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) {
+    if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities) || ArrayBuffer.isView(capabilities)) {
         throw new TypeError('GaussianRenderer requires backend.capabilities object')
     }
     if (typeof backend.getName !== 'function' || typeof backend.destroyTexture !== 'function') {
@@ -109,7 +121,7 @@ export class GaussianRenderer {
     constructor(backend, resource) {
         const alignment = validateBackend(backend)
         const resources = Array.isArray(resource)
-            ? Array.from({ length: resource.length }, (_, i) => (Object.hasOwn(resource, i) ? resource[i] : undefined))
+            ? Array.from({ length: safeArrayLength(resource) }, (_, i) => (Object.hasOwn(resource, i) ? resource[i] : undefined))
             : [resource]
         if (!resources.length) throw new RangeError('A Gaussian view requires a point resource')
         assertGaussianRenderable(resources[0])
@@ -148,8 +160,8 @@ export class GaussianRenderer {
         function texture(name, category, w, h) {
             const id = `${owner}_${category}_${name}_${next.generation}`
             const spec = { width: w, height: h, format: 'rgba32f', usage: ['render', 'sample', 'copySrc'] }
-            records.push({ id, name, spec, category, owner, bytes: computeTextureBytes(spec) })
-            if (old) retired.push(old[name])
+            appendOwnArrayItem(records, { id, name, spec, category, owner, bytes: computeTextureBytes(spec) })
+            if (old) appendOwnArrayItem(retired, old[name])
         }
         if (resizePoints) {
             texture('centers', 'view', resourceWidth, resourceHeight)
@@ -162,7 +174,7 @@ export class GaussianRenderer {
             texture('mergedOrderB', 'order', resourceWidth, resourceHeight)
         }
         if (!old && backend.device) {
-            records.push({
+            appendOwnArrayItem(records, {
                 id: `${owner}_uniform`, name: 'uniform', category: 'view', owner,
                 bytes: (resources.length - 1) * this.uniformStride + this.camera.bytes.byteLength,
             })
@@ -187,7 +199,7 @@ export class GaussianRenderer {
                                 size: item.bytes, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
                             })
                         }
-                        created.push(item)
+                        appendOwnArrayItem(created, item)
                     }
                     return render(draw, next)
                 })

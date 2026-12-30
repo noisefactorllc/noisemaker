@@ -20,19 +20,26 @@ export function forwardBlendState(blendMode) {
 // Keep the per-binding WebGPU material and WebGL uniforms in lockstep.
 function materialFields(instanced, hasSurface, hasFog) {
   const fields = []
-  if (hasFog) fields.push(['u_viewMatrix', 'mat4', 'mat4x4f'])
-  if (!instanced) fields.push(['u_baseColor', 'vec4', 'vec4f'])
+  const appendField = field => {
+    Object.defineProperty(fields, fields.length, {
+      __proto__: null,
+      value: field, writable: true, enumerable: true, configurable: true
+    })
+  }
+  if (hasFog) appendField(['u_viewMatrix', 'mat4', 'mat4x4f'])
+  if (!instanced) appendField(['u_baseColor', 'vec4', 'vec4f'])
   if (hasSurface && !instanced) {
-    fields.push(['u_uvScale', 'vec2', 'vec2f'], ['u_uvOffset', 'vec2', 'vec2f'])
+    appendField(['u_uvScale', 'vec2', 'vec2f'])
+    appendField(['u_uvOffset', 'vec2', 'vec2f'])
   }
   if (hasFog) {
-    fields.push(['u_fogColor', 'vec3', 'vec3f'])
+    appendField(['u_fogColor', 'vec3', 'vec3f'])
     for (const name of ['u_fogMode', 'u_fogDistanceMode', 'u_fogNear', 'u_fogFar', 'u_fogDensity']) {
-      fields.push([name, 'float', 'f32'])
+      appendField([name, 'float', 'f32'])
     }
   }
-  if (hasSurface) fields.push(['u_extendedColor', 'float', 'f32'])
-  fields.push(['u_opacity', 'float', 'f32'])
+  if (hasSurface) appendField(['u_extendedColor', 'float', 'f32'])
+  appendField(['u_opacity', 'float', 'f32'])
   return fields
 }
 

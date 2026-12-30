@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { buildForwardMeshShaders } from '../src/rendering/forward-shaders.js'
+import { GiLightingPrograms, OwnPrograms } from '../src/rendering/own-programs.js'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { GpuMemoryBudget, computeTextureBytes, computeStagingBufferBytes, measurePipelineBytes } from '../src/runtime/gpu-memory-budget.js'
@@ -317,4 +319,81 @@ test('GAP-794: GaussianRenderer.render requires own width, height, and projectio
     // Explicit own undefined projection falls back to perspective
     renderer.render(validCam, { width: 4, height: 4, projection: undefined })
     assert.equal(renderer.camera.projection[15], 0)
+})
+
+function withInheritedArraySetter(fn) {
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, '0', original)
+        else delete Array.prototype[0]
+    }
+}
+
+test('GaussianRenderer rejects buffer views as backend or capabilities', () => {
+    const backend = Object.assign(new Uint8Array(1), mockBackend())
+    assert.throws(() => new GaussianRenderer(backend, mockResource()), /requires a backend object/)
+    const capabilities = new DataView(new ArrayBuffer(8))
+    assert.throws(() => new GaussianRenderer(mockBackend({ capabilities }), mockResource()), /backend.capabilities/)
+})
+
+test('GaussianRenderer validates point list length before allocation or reading a resource', () => {
+    for (const length of [1.5, Infinity, 2 ** 32, -1, NaN]) {
+        const list = new Proxy([], {
+            get(target, key, receiver) {
+                return key === 'length' ? length : Reflect.get(target, key, receiver)
+            },
+            getOwnPropertyDescriptor() { assert.fail('inspected invalid resource list') },
+        })
+        assert.throws(() => new GaussianRenderer(mockBackend(), list), /requires a point resource/)
+    }
+})
+
+test('GaussianRenderer prepares owned resize records and retired texture handles', () => {
+    const stop = new Error('allocation boundary')
+    let allocations, retired
+    const budget = new GpuMemoryBudget()
+    budget.transaction = (records, options) => {
+        allocations = records
+        retired = options.releaseIds
+        throw stop
+    }
+    const renderer = new GaussianRenderer(mockBackend(), mockResource(budget))
+    renderer.storage = { width: 2, height: 2, resourceWidth: 2, resourceHeight: 2, color: 'old' }
+    assert.throws(() => withInheritedArraySetter(() => renderer._renderView(4, 4, 2, 2, () => {})), stop)
+    assert.deepEqual(retired, ['old'])
+    assert.equal(allocations[0].name, 'color')
+})
+
+test('forward shader generation preserves uniform order under inherited setters', () => {
+    const options = { hasSurface: true, hasFog: true }
+    const expected = buildForwardMeshShaders(options)
+    assert.deepEqual(withInheritedArraySetter(() => buildForwardMeshShaders(options)), expected)
+})
+
+test('program ownership ignores attached tables on buffer views', () => {
+    const backend = new DataView(new ArrayBuffer(8))
+    Object.defineProperty(backend, 'programs', { get() { assert.fail('read view programs') } })
+    const owner = new OwnPrograms(backend)
+    const batch = { specs: new Map(), accept: [] }
+    owner.plan(batch, 'a', {})
+    batch.accept[0]()
+    assert.ok(owner.has('a'))
+})
+
+test('program owners append their own installation callbacks', () => {
+    const batch = { specs: new Map(), accept: [] }
+    const owner = new OwnPrograms({})
+    const lighting = new GiLightingPrograms({}, 'lighting', 1)
+    withInheritedArraySetter(() => owner.plan(batch, 'a', {}))
+    const second = { specs: new Map(), accept: [] }
+    withInheritedArraySetter(() => lighting.plan(second, 1, false, () => '', []))
+    batch.accept[0]()
+    second.accept[0]()
+    assert.ok(owner.has('a'))
 })
