@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4916,6 +4916,8 @@ export function validate(ast, options = {}) {
                         if (someOwnArray(fields, control => {
                             const srcControl = ownProp(field, control)
                             const resControl = ownProp(resField, control)
+                            if (isInlineAutomationMath(field.type, control, srcControl, safeArrayLength(srcControl?.args), MATH_ARITY)
+                                && someOwnArray(srcControl.args, arg => arg?.type === 'Ident')) return true
                             if (srcControl?.type !== 'Ident' || ownProp(resControl, '_varRef') !== srcControl.name) return false
                             const type = ownProp(resControl, 'type')
                             if (type === 'Number') return Number.isFinite(ownProp(resControl, 'value'))

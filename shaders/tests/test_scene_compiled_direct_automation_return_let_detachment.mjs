@@ -261,10 +261,72 @@ describe('detached positional math in direct oscillator speed and offset', () =>
         for (const expression of ['osc(speed: sin(cos(v)))', 'osc(offset: sin(x: v))', 'osc(speed: foo(v))',
             'osc(speed: sin(v, 2))', 'osc(seed: sin(v))', 'osc(min: sin(v))', 'osc(max: sin(v))',
             'osc(speed: sin(m))', 'osc(offset: pow(z, 2))',
-            'audio(band: mid, max: osc(speed: sin(v)))', '{c: osc(speed: sin(v))}', 'osc(offset: s)']) {
+            'audio(band: mid, max: osc(speed: sin(v)))', 'osc(offset: s)']) {
             const compiled = program('search synth\nlet v = 1\nlet s = sin(v)\nlet m = midi(channel: 2)\nlet z = 1 / 0\nreturn ' +
                 expression + '\nrender(o0)')
             assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})
+
+describe('detached math inputs on inline oscillator properties', () => {
+    const read = text => findReturn(program(text.replace('maybe(0)', 'maybe(1)'))).value.properties.c
+
+    for (const field of ['speed', 'offset']) {
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores ' + field + ' math in ' + name + ' returns', () => {
+                const statement = 'return /* root */ { /* prop */ c: osc(' + field + ': /* call */ pow(/* base */ v, u), min: m) }'
+                const compiled = program('search synth\nlet v = 0.4\nlet u = 2\nlet m = midi(channel: 3)\n' +
+                    body.replace('RETURN', statement) + '\nrender(o0)')
+                const live = unparse(compiled)
+                assert.equal(read(live.replace('v = 0.4', 'v = 0.7'))[field].args[0].value, 0.7)
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                assert.deepEqual(read(partial.replace('u = 2', 'u = 3'))[field].args.map(arg => arg.value), [0.4, 3])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved)[field].args.map(arg => arg.value), [0.4, 2])
+                assert.equal(read(saved).min.channel.value, 3)
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+    }
+
+    it('restores agreed arguments across skipped and active uses without replacing conflicting inputs', () => {
+        const save = value => {
+            const compiled = program('search synth\nlet v = 0.4\nlet u = 2\n' +
+                'part p { if (true) { return {c: osc(speed: pow(v, u), offset: cos(v))} } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet u = ' + value + '\nuse(p, _id: "last")\nrender(o0)')
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(2), /speed: pow\(0\.4, 2\), offset: cos\(0\.4\)/)
+        assert.match(save(3), /speed: pow\(0\.4, u\), offset: cos\(0\.4\)/)
+    })
+
+    it('retains the input in source-free plans and respects visible bindings', () => {
+        const compiled = program('search synth\nlet v = 1\nreturn {c: osc(speed: sin(v))}\nrender(o0)')
+        const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+        const saved = unparse({ ...compiled, plans, vars: [] })
+        assert.match(saved, /speed: sin\(1\)/)
+        assert.equal(read(saved).speed.args[0].value, 1)
+        assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /sin\(v\)/)
+    })
+
+    it('preserves local bindings, unsupported controls and deeper expressions', () => {
+        for (const body of [
+            'if (true) { let v = 0.7\nreturn {c: osc(speed: sin(v))} }',
+            'return {c: osc(speed: abs(sin(v)))}', 'return {c: osc(offset: sin(x: v))}',
+            'return {c: osc(seed: sin(v))}', 'return {c: osc(speed: unknown(v))}',
+            'return {outer: {c: osc(speed: sin(v))}}', 'return {c: osc(offset: sin(v, 2))}'
+        ]) {
+            const compiled = program('search synth\nlet v = 0.4\n' + body + '\nrender(o0)')
+            assert.match(unparse({ ...compiled, vars: [] }), /(?:sin|unknown)\((?:x: )?v\b/)
         }
     })
 })

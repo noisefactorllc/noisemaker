@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2810,7 +2810,8 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (!Number.isFinite(num) || !detached) continue
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
-        } else if (direct && resFieldType === 'Call') {
+        } else if (resFieldType === 'Call' && (direct || (!allowNested
+            && isInlineAutomationMath(resolvedType, field, srcField, safeArrayLength(ownProp(srcField, 'args')), MATH_ARITY)))) {
             const components = automationMathComponents(resolvedType, field, srcField, resField)
             if (components) next = applyControlMath(expression, next, field, components, visibleLets, options)
         } else if (isAutomationNodeType(resFieldType) && (allowNested
@@ -3988,6 +3989,16 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 const control = fields[j]
                                 const fVal = ownProp(field, control)
                                 const pVal = ownProp(previous, control)
+                                const count = safeArrayLength(ownProp(fVal, 'args'))
+                                if (isInlineAutomationMath(fieldType, control, fVal, count, MATH_ARITY)
+                                    && !ownProp(fVal, '_varRef') && !ownProp(pVal, '_varRef')
+                                    && ownProp(pVal, 'type') === 'Call' && pVal.name === fVal.name
+                                    && !ownProp(pVal, 'kwargs') && safeArrayLength(ownProp(pVal, 'args')) === count) {
+                                    const args = inlineReturnArguments(fVal, null, false)
+                                    retainSharedArguments(args, inlineReturnArguments(pVal, null, false))
+                                    merged[control] = { ...fVal, args }
+                                    continue
+                                }
                                 if (isInlineAutomationAlias(fieldType, control, fVal)
                                     && ownProp(pVal, 'type') === ownProp(fVal, 'type')
                                     && isInlineAutomationAlias(fieldType, control, pVal)) {

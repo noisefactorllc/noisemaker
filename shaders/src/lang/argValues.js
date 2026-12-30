@@ -317,6 +317,11 @@ export function isReturnMathCall(call, count, mathArity) {
     return !call.kwargs && typeof call.name === 'string' && Object.hasOwn(mathArity, call.name) && mathArity[call.name] === count
 }
 
+export function isInlineAutomationMath(type, field, call, count, mathArity) {
+    return type === 'Oscillator' && (field === 'speed' || field === 'offset')
+        && isReturnAutomationMath(type, field, call, count, mathArity)
+}
+
 export function isReturnAutomationMath(type, field, call, count, mathArity) {
     const allowed = (type === 'Oscillator' && (field === 'speed' || field === 'offset'))
         || ((type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max'))
