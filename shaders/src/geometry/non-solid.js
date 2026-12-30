@@ -1,5 +1,5 @@
 import { buildGeometryPathFrames } from '../scene/path-frame.js'
-import { Geometry } from './geometry.js'
+import { Geometry, isNumericArray } from './geometry.js'
 import { numericViewLength } from '../scene/linalg.js'
 
 const Y = [0, 1, 0]
@@ -17,6 +17,7 @@ function ownElement(values, index) {
 function sourceLength(values) {
   if (values === undefined) return 0
   if (values === null) throw new TypeError('Expected an array of coordinates')
+  if (ArrayBuffer.isView(values) && !isNumericArray(values)) throw new RangeError('Expected a numeric coordinate buffer')
   const length = ArrayBuffer.isView(values) ? numericViewLength(values) : ownElement(values, 'length')
   if (!Number.isSafeInteger(length) || length < 0) throw new RangeError('Expected a finite array length')
   return length

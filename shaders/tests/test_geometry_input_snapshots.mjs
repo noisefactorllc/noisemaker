@@ -157,3 +157,12 @@ test('a missing buffer view fails before reading normalization', () => {
   })
   assert.throws(() => parseGLTF(json, []), /bufferView 5 not found/)
 })
+
+test('non-numeric views cannot masquerade as empty paths or triangle lists', () => {
+  const views = [new DataView(new ArrayBuffer(36)), new BigInt64Array(9), runInNewContext('new BigUint64Array(9)')]
+  for (const values of views) {
+    assert.throws(() => buildWireframeEdgesGeometry({ positions: values }), RangeError)
+    assert.throws(() => buildRibbonGeometry({ points: values }), RangeError)
+  }
+  assert.equal(buildWireframeEdgesGeometry({ positions: new Float32Array(0) }).vertexCount, 0)
+})
