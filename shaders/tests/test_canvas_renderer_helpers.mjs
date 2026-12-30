@@ -1594,3 +1594,32 @@ for (const path of ['ProgramState', 'applyStepParameterValues', 'applyParameterV
         assert.equal(original[2], 0)
     })
 }
+
+test('manifest selection ignores inherited filter, map and sort hooks', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    renderer._manifest = { 's/b': {}, 's/a': {}, 'x/c': {}, 's/d': { hidden: true } }
+    const { filter, map, sort } = Array.prototype
+    let entries
+    try {
+        Array.prototype.filter = Array.prototype.map = Array.prototype.sort = () => { throw new Error('inherited manifest operation') }
+        entries = renderer.getEffectsFromManifest('s')
+    } finally {
+        Object.assign(Array.prototype, { filter, map, sort })
+    }
+    assert.deepEqual(entries, ['a', 'b'])
+})
+
+test('loop GPU cleanup retires only the completed submission without list hooks', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    const earlier = {}
+    const later = {}
+    const queue = renderer._loopGpuInFlight = [earlier]
+    const fail = () => { throw new Error('inherited cleanup operation') }
+    queue.indexOf = queue.splice = fail
+    let finish
+    const tracked = { then(resolve) { finish = resolve } }
+    renderer._trackLoopGpuWork({ then() {}, catch: () => tracked })
+    queue[queue.length] = later
+    finish()
+    assert.deepEqual([...queue], [earlier, later])
+})

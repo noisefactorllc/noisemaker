@@ -490,3 +490,36 @@ test('webgpu: executeRenderPass, executeMRTRenderPass, resolveWorkgroups, create
     await assert.rejects(() => backend.readPixels('badDim'), RangeError)
     assert.equal(createdBuffers.length, beforeCount)
 })
+
+test('WebGPU preserves binding order and drops unused bindings without array hooks', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const source = `
+        @group(1) @binding(2) var second: texture_2d<f32>;
+        @group(0) @binding(0) var first: texture_2d<f32>;
+        @group(0) @binding(3) var dead: texture_2d<f32>;
+        fn sample() { let size = textureDimensions(first) + textureDimensions(second); }`
+    const fail = () => { throw new Error('inherited binding operation') }
+    const bindings = withPrototypePollutionSync(Array.prototype, { filter: fail, sort: fail },
+        () => backend.parseShaderBindings(source))
+    assert.deepEqual(bindings.map(binding => binding.name), ['first', 'second'])
+})
+
+test('WebGPU retirement and canvas copy release ignore list methods and drain once', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const fail = () => { throw new Error('inherited retirement operation') }
+    let finish
+    backend.device = { queue: { onSubmittedWorkDone: () => ({ then(done) { finish = done } }) } }
+    const pending = backend._retiredDepthTextures = []
+    pending.indexOf = pending.splice = fail
+    let destroyed = 0
+    backend.retireDepthTexture({ destroy() { destroyed++ } })
+    finish()
+    finish()
+    assert.equal(destroyed, 1)
+    const rejected = []
+    const requests = backend._canvasCopyRequests = [{ reject: error => rejected.push(error.message) }]
+    requests.splice = fail
+    backend.releaseColorOutput('released')
+    backend.releaseColorOutput('again')
+    assert.deepEqual(rejected, ['released'])
+})

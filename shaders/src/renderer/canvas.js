@@ -67,13 +67,13 @@ import '../portable/providers/index.js'
 let sceneModules = null
 async function loadSceneModules() {
     if (!sceneModules) {
-        const [tree, renderer, clock, bindings, worldLight] = await Promise.all([
+        const { 0: tree, 1: renderer, 2: clock, 3: bindings, 4: worldLight } = await Promise.all(ownItems([
             import('../scene/tree.js'),
             import('../rendering/scene-renderer.js'),
             import('../scene/clock.js'),
             import('../scene/bindings.js'),
             import('../rendering/world-light.js')
-        ])
+        ]))
         sceneModules = {
             SceneTree: tree.SceneTree,
             SceneRenderer: renderer.SceneRenderer,
@@ -164,6 +164,89 @@ function appendOwnArrayItem(target, value) {
         writable: true,
         configurable: true
     })
+}
+
+function* ownItems(items) {
+    if (!Array.isArray(items)) {
+        yield* items
+        return
+    }
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) yield items[i]
+    }
+}
+
+function removeOwnItem(items, index) {
+    const length = safeArrayLength(items)
+    for (let i = index + 1; i < length; i++) {
+        if (Object.hasOwn(items, i)) {
+            Object.defineProperty(items, i - 1, {
+                value: items[i], writable: true, enumerable: true, configurable: true
+            })
+        } else delete items[i - 1]
+    }
+    items.length = length - 1
+}
+
+function mapOwn(items, select) {
+    const length = Math.max(0, safeArrayLength(items))
+    const result = new Array(length)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) Object.defineProperty(result, i, {
+            value: select(items[i], i), enumerable: true, configurable: true, writable: true
+        })
+    }
+    return result
+}
+
+function filterOwn(items, match) {
+    const result = []
+    for (const item of ownItems(items)) {
+        if (match(item)) appendOwnArrayItem(result, item)
+    }
+    return result
+}
+
+function findOwn(items, match) {
+    for (const item of ownItems(items)) {
+        if (match(item)) return item
+    }
+    return undefined
+}
+
+function someOwn(items, match) {
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i) && match(items[i], i)) return true
+    }
+    return false
+}
+
+function arrayIncludes(items, target) {
+    return someOwn(items, item => item === target)
+}
+
+function sortStrings(items) {
+    for (let i = 1; i < items.length; i++) {
+        const item = items[i]
+        let pos = i
+        while (pos > 0 && items[pos - 1] > item) {
+            items[pos] = items[pos - 1]
+            pos--
+        }
+        items[pos] = item
+    }
+    return items
+}
+
+function joinOwnStrings(items, separator) {
+    let text = ''
+    for (const item of ownItems(items)) {
+        if (text) text += separator
+        text += item
+    }
+    return text
 }
 
 function isLocaleCode(value) {
@@ -266,7 +349,7 @@ function findPrimarySurfaceSpec(effect) {
     if (!isRecord(globals)) return null
     const tex = ownProp(globals, 'tex')
     if (isRecord(tex) && ownProp(tex, 'type') === 'surface') return { key: 'tex', spec: tex }
-    for (const key of Object.keys(globals)) {
+    for (const key of ownItems(Object.keys(globals))) {
         if (key === 'tex' || !Object.hasOwn(globals, key)) continue
         const spec = globals[key]
         if (isRecord(spec) && ownProp(spec, 'type') === 'surface') return { key, spec }
@@ -300,7 +383,7 @@ function hasPassInput(passes, matches) {
     for (let i = 0; i < count; i++) {
         const pass = ownProp(passes, i)
         const inputs = isRecord(pass) ? ownProp(pass, 'inputs') : undefined
-        if (isRecord(inputs) && Object.values(inputs).some(matches)) return true
+        if (isRecord(inputs) && someOwn(Object.values(inputs), matches)) return true
     }
     return false
 }
@@ -324,7 +407,7 @@ export function is3dGenerator(effect) {
     const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
     if (!isRecord(instance)) return false
     const func = ownProp(instance, 'func')
-    return Boolean(ownProp(instance, 'outputTex3d')) && KNOWN_3D_GENERATORS.includes(func)
+    return Boolean(ownProp(instance, 'outputTex3d')) && arrayIncludes(KNOWN_3D_GENERATORS, func)
 }
 
 /**
@@ -336,7 +419,7 @@ export function is3dProcessor(effect) {
     const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
     if (!isRecord(instance)) return false
     const func = ownProp(instance, 'func')
-    return Boolean(ownProp(instance, 'outputTex3d')) && KNOWN_3D_PROCESSORS.includes(func)
+    return Boolean(ownProp(instance, 'outputTex3d')) && arrayIncludes(KNOWN_3D_PROCESSORS, func)
 }
 
 /**
@@ -364,7 +447,7 @@ export function getVolGeoParams(effect) {
     }
     let volParam = null
     let geoParam = null
-    for (const [key, spec] of Object.entries(globals)) {
+    for (const { 0: key, 1: spec } of ownItems(Object.entries(globals))) {
         if (!isRecord(spec)) continue
         const specType = ownProp(spec, 'type')
         if (specType === 'volume' && !volParam) {
@@ -392,11 +475,11 @@ export function isStarterEffect(effect) {
     const passes = Array.isArray(rawPasses) ? rawPasses : []
     if (passes.length === 0) return true
 
-    const pipelineInputs = new Set([
+    const pipelineInputs = new Set(ownItems([
         'inputTex', 'inputColor', 'inputTex3d', 'inputGeo',
         'inputXyz', 'inputVel', 'inputRgba', 'src',
         'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7'
-    ])
+    ]))
 
     return !hasPassInput(passes, value => pipelineInputs.has(value))
 }
@@ -1300,7 +1383,7 @@ export class CanvasRenderer {
         // The simulation clock's steps per loop; the state is kept.
         this._pipeline?.setLoopDuration?.(duration)
         this._sceneBindings?.signalClock?.setLoopDuration(duration)
-        for (const { bindings } of this._sceneSequence?.draws ?? []) {
+        for (const { bindings } of ownItems(this._sceneSequence?.draws ?? [])) {
             bindings.signalClock?.setLoopDuration(duration)
         }
     }
@@ -1767,7 +1850,7 @@ export class CanvasRenderer {
      */
     syncTime(normalizedTime) {
         this._sceneBindings?.signalClock?.seek(normalizedTime)
-        for (const { bindings } of this._sceneSequence?.draws ?? []) {
+        for (const { bindings } of ownItems(this._sceneSequence?.draws ?? [])) {
             bindings.signalClock?.seek(normalizedTime)
         }
         if (this._pipeline) {
@@ -1788,7 +1871,7 @@ export class CanvasRenderer {
                 if (this._simRenderQueue === pending && !(this._loopGpuInFlight?.length > 0)) break
                 continue
             }
-            await Promise.allSettled([...this._loopGpuInFlight])
+            await Promise.allSettled(ownItems(this._loopGpuInFlight))
         }
     }
 
@@ -1798,8 +1881,13 @@ export class CanvasRenderer {
         const inFlight = (this._loopGpuInFlight ??= [])
         const tracked = promise.catch(() => {})
         const cleanup = () => {
-            const idx = inFlight.indexOf(tracked)
-            if (idx !== -1) inFlight.splice(idx, 1)
+            const count = safeArrayLength(inFlight)
+            for (let i = 0; i < count; i++) {
+                if (Object.hasOwn(inFlight, i) && inFlight[i] === tracked) {
+                    removeOwnItem(inFlight, i)
+                    break
+                }
+            }
         }
         appendOwnArrayItem(inFlight, tracked)
         tracked.then(cleanup, cleanup)
@@ -1820,7 +1908,7 @@ export class CanvasRenderer {
     /** @private Serialize a WebGPU simulation render behind any in-flight frame. */
     _enqueueSimRender(fn) {
         const prev = this._simRenderQueue
-        const prevLoopGpu = this._loopGpuInFlight?.length > 0 ? [...this._loopGpuInFlight] : null
+        const prevLoopGpu = this._loopGpuInFlight?.length > 0 ? Array.from(ownItems(this._loopGpuInFlight)) : null
         const backend = this._pipeline?.backend
         const next = (async () => {
             if (prev) {
@@ -1831,7 +1919,7 @@ export class CanvasRenderer {
                 }
             }
             if (prevLoopGpu) {
-                await Promise.allSettled(prevLoopGpu)
+                await Promise.allSettled(ownItems(prevLoopGpu))
             }
             if (this._isDisposed || this._isContextLost) return
             return await fn()
@@ -2053,15 +2141,18 @@ export class CanvasRenderer {
             this._pipeline === pipeline && pipeline.graph === graph && graph.sceneDraws === draws &&
             this._sceneRenderer === renderer && pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE) === target
         const matches = (state, draw) => draw && state?.draw === draw && state.ir === draw.ir
-        if (!target || !current() || states.length !== draws.length ||
-            !draws.every((draw, i) => matches(states[i], draw))) return false
+        const drawCount = safeArrayLength(draws)
+        if (!target || !current() || drawCount <= 0 || safeArrayLength(states) !== drawCount) return false
+        for (let i = 0; i < drawCount; i++) {
+            if (!Object.hasOwn(draws, i) || !Object.hasOwn(states, i) || !matches(states[i], draws[i])) return false
+        }
 
         const previousClock = { ...clock }
         const restore = []
         const ownsFrame = () => this._sceneRenderPending === pending && !pipeline.isCompiling && current() &&
             (loopGeneration === undefined || (this._isRunning && this._renderLoopGeneration === loopGeneration))
         const drawScene = async (draw, previousSurface) => {
-            const state = states[restore.length]
+            const state = Object.hasOwn(states, restore.length) ? states[restore.length] : undefined
             if (!ownsFrame() || !matches(state, draw)) return false
             const { tree, bindings } = state
             if (!restore.length) {
@@ -2085,6 +2176,7 @@ export class CanvasRenderer {
             // An uninstalled preview still needs to stage the program camera.
             if (this._programCamera !== graph.camera) this._stageProgramCamera(graph.camera)
             const keepView = this._keepPreparedView(prepared)
+            if (!Object.hasOwn(states, 0)) return false
             const refusal = this._preflightCamera(normalizedTime, states[0].bindings)
             if (refusal) throw refusal
             restoreView = keepView
@@ -2109,7 +2201,7 @@ export class CanvasRenderer {
             }
             if (!presented) {
                 Object.assign(clock, previousClock)
-                for (const undo of restore) undo()
+                for (const undo of ownItems(restore)) undo()
                 if (owner && current()) restoreView?.()
             }
         }
@@ -2119,7 +2211,7 @@ export class CanvasRenderer {
     _keepPreparedView(prepared) {
         const camera = this._camera
         const fields = { ...programCameraState(camera) }
-        const writes = [...programCameraWrites(camera)]
+        const writes = Array.from(programCameraWrites(camera))
         const literals = this._cameraLiteralPending
         const previous = (prepared.previousView ??= new ViewContext(camera))
         previous.copyFrom(this._view)
@@ -2138,7 +2230,7 @@ export class CanvasRenderer {
                 // host's valid camera in that case, without masking a draw error.
                 if (!recent.size || !(error instanceof RangeError)) throw error
             }
-            for (const key of writes) recent.add(key)
+            for (const key of ownItems(writes)) recent.add(key)
         }
     }
 
@@ -2150,8 +2242,8 @@ export class CanvasRenderer {
         clearProgramCameraWrites(this._camera)
         if (!programCamera) return
         const literal = {}
-        for (const [name, value] of Object.entries(programCamera.fields)) {
-            if (!programCamera.bound.includes(name)) literal[name] = value
+        for (const { 0: name, 1: value } of ownItems(Object.entries(programCamera.fields))) {
+            if (!arrayIncludes(programCamera.bound, name)) literal[name] = value
         }
         this._cameraLiteralPending = literal
     }
@@ -2207,7 +2299,7 @@ export class CanvasRenderer {
         const state = programCameraState(this._camera)
         const hostWritten = programCameraWrites(this._camera)
         const candidate = {}
-        for (const [name, value] of Object.entries(pending ?? {})) {
+        for (const { 0: name, 1: value } of ownItems(Object.entries(pending ?? {}))) {
             if (!hostWritten.has(name)) candidate[name] = value
         }
         const pipeline = this._pipeline
@@ -2227,13 +2319,13 @@ export class CanvasRenderer {
                 return refuse(error.message)
             }
             const resolve = v => isSceneSignal(v) ? evaluateSignal(v, normalizedTime, cache) : v
-            for (const name of programCamera.bound) {
+            for (const name of ownItems(programCamera.bound)) {
                 if (hostWritten.has(name)) continue
-                const [min, max] = CAMERA_FIELDS[name].range
+                const { 0: min, 1: max } = CAMERA_FIELDS[name].range
                 const field = programCamera.fields[name]
                 let value
                 try {
-                    value = Array.isArray(field) ? field.map(resolve) : resolve(field)
+                    value = Array.isArray(field) ? mapOwn(field, resolve) : resolve(field)
                 } catch (error) {
                     return refuse(`${name}: ${error.message}`)
                 }
@@ -2982,13 +3074,13 @@ export class CanvasRenderer {
 
     /** @private Reserve the layout once and stage all draws against one renderer revision. */
     _sceneResourcePlan(renderer, { graph, draws }) {
-        for (const { tree } of draws) {
+        for (const { tree } of ownItems(draws)) {
             tree.updateWorldMatrices()
             // Surface contents belong to the first draw.
             if (tree.hasReplicateNodes) tree.expandReplicatedInstances(undefined, undefined, true)
         }
         const extended = graph.gamut === 'p3'
-        if (draws.length === 1) {
+        if (draws.length === 1 && Object.hasOwn(draws, 0)) {
             const { tree, bindings } = draws[0]
             return () => renderer.prepare(tree, bindings, extended)
         }
@@ -3033,20 +3125,20 @@ export class CanvasRenderer {
             // Snapshot the edition's effect lookup (plus any user.* portable effects)
             // onto the graph so runtime resize/regen/recovery never hits 2.x globals.
             const editionLookup = new Map(legacyEdition.effects)
-            for (const [id, eff] of this._loadedEffects) {
+            for (const { 0: id, 1: eff } of this._loadedEffects) {
                 if (!id.startsWith('user/') || !eff?.instance) continue
                 const func = eff.instance.func || eff.name
                 editionLookup.set(`user.${func}`, eff.instance)
                 editionLookup.set(`user/${func}`, eff.instance)
             }
             if (scopeRecord) {
-                for (const [key, value] of scopeRecord.effects) editionLookup.set(key, value)
+                for (const { 0: key, 1: value } of scopeRecord.effects) editionLookup.set(key, value)
                 graph.scopedInstances = new Set(scopeRecord.instances)
             }
             graph.effectRegistry = editionLookup
         } else if (scopeRecord) {
             const scopedLookup = new Map(getAllEffects())
-            for (const [key, value] of scopeRecord.effects) scopedLookup.set(key, value)
+            for (const { 0: key, 1: value } of scopeRecord.effects) scopedLookup.set(key, value)
             graph.effectRegistry = scopedLookup
             graph.scopedInstances = new Set(scopeRecord.instances)
         }
@@ -3242,7 +3334,7 @@ export class CanvasRenderer {
                 const acceptedPrograms = backendPrograms instanceof Map ? graphPrograms(backendPrograms) : null
                 const releaseReplacedAccepted = ({ recycle = false } = {}) => {
                     if (!acceptedPrograms || !backendPrograms) return
-                    for (const [id, program] of acceptedPrograms) {
+                    for (const { 0: id, 1: program } of acceptedPrograms) {
                         if (backendPrograms.get(id) !== program) {
                             if (recycle && typeof backend.recycleProgram === 'function') {
                                 backend.recycleProgram(program)
@@ -3341,8 +3433,9 @@ export class CanvasRenderer {
         const backend = pipeline?.backend
         if (!this._mediaUploads || !backend) return
         const gamut = pipeline.graph?.gamut ?? null
-        const mediaTextures = new Set((pipeline.graph?.mediaSteps ?? []).map(step => step.textureId))
-        for (const [texId, upload] of this._mediaUploads) {
+        const mediaTextures = new Set()
+        for (const step of ownItems(pipeline.graph?.mediaSteps ?? [])) mediaTextures.add(step.textureId)
+        for (const { 0: texId, 1: upload } of this._mediaUploads) {
             // A texture on another backend, or one the backend no longer
             // holds, is not kept.
             if (upload.backend !== backend || !backend.textures?.has(texId)) {
@@ -3412,7 +3505,7 @@ export class CanvasRenderer {
             return
         }
 
-        for (const [meshId, cached] of this._meshCache) {
+        for (const { 0: meshId, 1: cached } of this._meshCache) {
             try {
                 this._pipeline.backend.uploadMeshData(
                     meshId,
@@ -3491,7 +3584,7 @@ export class CanvasRenderer {
         // Register starter ops from manifest
         const nextManifest = {}
         const starterNames = []
-        for (const [effectId, entry] of Object.entries(parsed)) {
+        for (const { 0: effectId, 1: entry } of ownItems(Object.entries(parsed))) {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
             Object.defineProperty(nextManifest, effectId, {
                 value: entry,
@@ -3535,10 +3628,13 @@ export class CanvasRenderer {
         const includeHidden = rawIncludeHidden === undefined ? false : rawIncludeHidden
         if (typeof namespace !== 'string' || !this._manifest || typeof this._manifest !== 'object') return []
         const prefix = `${namespace}/`
-        return Object.keys(this._manifest)
-            .filter(key => key.startsWith(prefix) && (includeHidden || !this._manifest[key]?.hidden))
-            .map(key => key.slice(prefix.length))
-            .sort()
+        const names = []
+        for (const key of ownItems(Object.keys(this._manifest))) {
+            if (key.startsWith(prefix) && (includeHidden || !this._manifest[key]?.hidden)) {
+                appendOwnArrayItem(names, key.slice(prefix.length))
+            }
+        }
+        return sortStrings(names)
     }
 
     /**
@@ -3708,7 +3804,7 @@ export class CanvasRenderer {
         const glslMap = effectManifest.glsl && typeof effectManifest.glsl === 'object' ? effectManifest.glsl : null
         const wgslMap = effectManifest.wgsl && typeof effectManifest.wgsl === 'object' ? effectManifest.wgsl : null
 
-        for (const pass of instance.passes) {
+        for (const pass of ownItems(instance.passes)) {
             if (!pass || typeof pass !== 'object' || typeof pass.program !== 'string' || !pass.program) continue
 
             const prog = pass.program
@@ -3782,14 +3878,14 @@ export class CanvasRenderer {
         }
 
         const sharedFileMap = new Map()
-        for (const incPath of declaredIncludes) {
+        for (const incPath of ownItems(declaredIncludes)) {
             appendOwnArrayItem(shaderPromises,
                 fetchStageBytes(`${this._basePath}/${incPath}`, true)
                     .then((res) => { sharedFileMap.set(incPath, res.bytes) })
             )
         }
 
-        await Promise.all(shaderPromises)
+        await Promise.all(ownItems(shaderPromises))
 
         if (declaredIncludes.length > 0) {
             const resolved = resolvePackageIncludes({
@@ -3798,15 +3894,15 @@ export class CanvasRenderer {
                 fileMap: sharedFileMap,
             })
             if (resolved.diagnostics.length > 0) {
-                const detail = resolved.diagnostics.map((d) => `${d.message} (${d.path})`).join('; ')
+                const detail = joinOwnStrings(mapOwn(resolved.diagnostics, (d) => `${d.message} (${d.path})`), '; ')
                 throw new Error(`${effectId}: shader include resolution failed: ${detail}`)
             }
-            for (const entry of stageEntries) {
+            for (const entry of ownItems(stageEntries)) {
                 loadedBuckets[entry.program][entry.key] = resolved.expandedByStagePath.get(entry.stagePath)
             }
         }
 
-        for (const [prog, bucket] of Object.entries(loadedBuckets)) {
+        for (const { 0: prog, 1: bucket } of ownItems(Object.entries(loadedBuckets))) {
             const existing = Object.hasOwn(instance.shaders, prog) && instance.shaders[prog] && typeof instance.shaders[prog] === 'object'
                 ? instance.shaders[prog]
                 : {}
@@ -3903,11 +3999,12 @@ export class CanvasRenderer {
             throw error
         }
         const mergedEffects = new Map(getAllEffects())
-        for (const [key, value] of store.effects) mergedEffects.set(key, value)
+        for (const { 0: key, 1: value } of store.effects) mergedEffects.set(key, value)
         const mergedOps = Object.create(null)
-        for (const key of Reflect.ownKeys(ops)) mergedOps[key] = ops[key]
-        for (const key of Object.keys(store.ops)) mergedOps[key] = store.ops[key]
-        const mergedStarterOps = new Set([...getStarterOps(), ...store.starterOps])
+        for (const key of ownItems(Reflect.ownKeys(ops))) mergedOps[key] = ops[key]
+        for (const key of ownItems(Object.keys(store.ops))) mergedOps[key] = store.ops[key]
+        const mergedStarterOps = new Set(ownItems(getStarterOps()))
+        for (const op of ownItems(store.starterOps)) mergedStarterOps.add(op)
         const activeEnumStore = this._compositionEnumStore(store, globalEnums)
         const run = () => withEffectsMap(mergedEffects, () =>
             withOpsMap(mergedOps, () =>
@@ -3935,7 +4032,7 @@ export class CanvasRenderer {
     /** @private Map an Error from effect validation/registration to diagnostic entries under a prefix. */
     _diagnosticsWithPrefix(error, prefix) {
         if (Array.isArray(error?.diagnostics) && error.diagnostics.length > 0) {
-            return error.diagnostics.map(entry => ({
+            return mapOwn(error.diagnostics, entry => ({
                 code: entry.code || 'invalid-effect',
                 path: entry.path ? `${prefix}/${entry.path}` : prefix,
                 message: entry.message || String(error),
@@ -3951,7 +4048,7 @@ export class CanvasRenderer {
     /** @private Build manifest lookup map `ns/func -> ns/id`. */
     _manifestFuncMap(manifest) {
         const byNsFunc = new Map()
-        for (const [id, entry] of Object.entries(manifest || {})) {
+        for (const { 0: id, 1: entry } of ownItems(Object.entries(manifest || {}))) {
             const slash = id.indexOf('/')
             if (slash < 0) continue
             const ns = id.slice(0, slash)
@@ -3985,8 +4082,8 @@ export class CanvasRenderer {
         // is returned as it is, and the checks below apply as before.
         const normalized = normalizePortableDefinition(definition, { loadedShaders: true })
         if (normalized.diagnostics.length > 0) {
-            const error = new Error(`Portable effect: ${normalized.diagnostics.map(entry => entry.code === 'invalid-declaration' || !entry.path
-                ? entry.message : `${entry.message} (${entry.path})`).join('; ')}`)
+            const error = new Error(`Portable effect: ${joinOwnStrings(mapOwn(normalized.diagnostics, entry => entry.code === 'invalid-declaration' || !entry.path
+                ? entry.message : `${entry.message} (${entry.path})`), '; ')}`)
             error.diagnostics = normalized.diagnostics
             throw error
         }
@@ -4001,22 +4098,24 @@ export class CanvasRenderer {
         if (!parsesAsUserEffectCall(func)) fail(`reserved func ${func}`)
         // The shared operator/enum registries use object trees. JSON keys that
         // control their prototypes must never reach those registration paths.
-        const reserved = [...Object.getOwnPropertyNames(Object.prototype), 'prototype']
-        if (reserved.includes(func)) fail(`reserved func ${func}`)
+        const reserved = Object.getOwnPropertyNames(Object.prototype)
+        appendOwnArrayItem(reserved, 'prototype')
+        if (arrayIncludes(reserved, func)) fail(`reserved func ${func}`)
         const pending = [definition]
         const visited = new Set()
         while (pending.length) {
-            const value = pending.pop()
+            const value = pending[pending.length - 1]
+            pending.length--
             if (!value || typeof value !== 'object' || visited.has(value)) continue
             visited.add(value)
-            for (const [key, child] of Object.entries(value)) {
-                if (reserved.includes(key)) fail(`reserved metadata key ${key}`)
+            for (const { 0: key, 1: child } of ownItems(Object.entries(value))) {
+                if (arrayIncludes(reserved, key)) fail(`reserved metadata key ${key}`)
                 if (child && typeof child === 'object') appendOwnArrayItem(pending, child)
             }
         }
         if (namespace !== undefined && namespace !== 'user') fail('namespace must be user')
         if (starter !== undefined && typeof starter !== 'boolean') fail('starter must be boolean')
-        for (const field of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
+        for (const field of ownItems(['onInit', 'onUpdate', 'onDestroy', 'asyncInit'])) {
             if (definition[field] !== undefined && typeof definition[field] !== 'function') fail(`${field} must be a function`)
         }
         if (!Array.isArray(passes) || passes.length === 0) fail('passes must be a nonempty array')
@@ -4044,7 +4143,7 @@ export class CanvasRenderer {
             const fromFiles = files ? loadPortablePackage(files) : null
             if (fromFiles) {
                 if (fromFiles.diagnostics.length > 0) {
-                    const error = new Error(`Portable effect: ${fromFiles.diagnostics.map(entry => `${entry.message} (${entry.path})`).join('; ')}`)
+                    const error = new Error(`Portable effect: ${joinOwnStrings(mapOwn(fromFiles.diagnostics, entry => `${entry.message} (${entry.path})`), '; ')}`)
                     error.diagnostics = fromFiles.diagnostics
                     throw error
                 }
@@ -4056,25 +4155,25 @@ export class CanvasRenderer {
             }
             if (declaredIncludes.length > 0) {
                 const expectedShaders = fromFiles.shaders || {}
-                const expectedPrograms = Object.keys(expectedShaders).sort()
-                const actualPrograms = Object.keys(shaders).sort()
-                if (expectedPrograms.length !== actualPrograms.length || expectedPrograms.some((p, i) => p !== actualPrograms[i])) {
+                const expectedPrograms = sortStrings(Object.keys(expectedShaders))
+                const actualPrograms = sortStrings(Object.keys(shaders))
+                if (expectedPrograms.length !== actualPrograms.length || someOwn(expectedPrograms, (p, i) => p !== actualPrograms[i])) {
                     refuse('shader-mismatch', 'shaders',
-                        `supplied shader programs [${actualPrograms.join(', ')}] do not match files [${expectedPrograms.join(', ')}]`)
+                        `supplied shader programs [${joinOwnStrings(actualPrograms, ', ')}] do not match files [${joinOwnStrings(expectedPrograms, ', ')}]`)
                 }
-                for (const prog of expectedPrograms) {
+                for (const prog of ownItems(expectedPrograms)) {
                     const expStages = expectedShaders[prog]
                     const actStages = shaders[prog]
                     if (!isRecord(actStages)) {
                         refuse('shader-mismatch', `shaders/${prog}`, `supplied stages for ${prog} must be an object`)
                     }
-                    const expKeys = Object.keys(expStages).sort()
-                    const actKeys = Object.keys(actStages).sort()
-                    if (expKeys.length !== actKeys.length || expKeys.some((k, i) => k !== actKeys[i])) {
+                    const expKeys = sortStrings(Object.keys(expStages))
+                    const actKeys = sortStrings(Object.keys(actStages))
+                    if (expKeys.length !== actKeys.length || someOwn(expKeys, (k, i) => k !== actKeys[i])) {
                         refuse('shader-mismatch', `shaders/${prog}`,
-                            `supplied stages for ${prog} [${actKeys.join(', ')}] do not match files [${expKeys.join(', ')}]`)
+                            `supplied stages for ${prog} [${joinOwnStrings(actKeys, ', ')}] do not match files [${joinOwnStrings(expKeys, ', ')}]`)
                     }
-                    for (const stageKey of expKeys) {
+                    for (const stageKey of ownItems(expKeys)) {
                         if (actStages[stageKey] !== expStages[stageKey]) {
                             refuse('shader-mismatch', `shaders/${prog}.${stageKey}`,
                                 `supplied expanded source for ${prog}.${stageKey} does not match authoritative files`)
@@ -4083,9 +4182,9 @@ export class CanvasRenderer {
                 }
             } else {
                 const rawDiags = []
-                for (const [prog, stageMap] of Object.entries(shaders)) {
+                for (const { 0: prog, 1: stageMap } of ownItems(Object.entries(shaders))) {
                     if (!isRecord(stageMap)) continue
-                    for (const [stageKey, src] of Object.entries(stageMap)) {
+                    for (const { 0: stageKey, 1: src } of ownItems(Object.entries(stageMap))) {
                         if (typeof src !== 'string') continue
                         const lang = stageKey === 'wgsl' ? 'wgsl' : 'glsl'
                         const ext = stageKey === 'vertex' ? '.vert' : stageKey === 'fragment' ? '.frag' : `.${lang}`
@@ -4095,7 +4194,7 @@ export class CanvasRenderer {
                         for (let i = 0, count = safeArrayLength(diagnostics); i < count; i++) {
                             if (Object.hasOwn(diagnostics, i)) appendOwnArrayItem(rawDiags, diagnostics[i])
                         }
-                        for (const d of scanned.directives) {
+                        for (const d of ownItems(scanned.directives)) {
                             appendOwnArrayItem(rawDiags, {
                                 code: 'undeclared-include',
                                 path: stagePath,
@@ -4105,7 +4204,7 @@ export class CanvasRenderer {
                     }
                 }
                 if (rawDiags.length > 0) {
-                    const error = new Error(`Portable effect: ${rawDiags.map(entry => `${entry.message} (${entry.path})`).join('; ')}`)
+                    const error = new Error(`Portable effect: ${joinOwnStrings(mapOwn(rawDiags, entry => `${entry.message} (${entry.path})`), '; ')}`)
                     error.diagnostics = rawDiags
                     throw error
                 }
@@ -4119,14 +4218,14 @@ export class CanvasRenderer {
         }
         // A program's stages, read only from the map's own entries.
         const stagesOf = program => (Object.hasOwn(shaders, program) ? shaders[program] : undefined)
-        for (const pass of passes) {
+        for (const pass of ownItems(passes)) {
             if (!isRecord(pass) || typeof pass.program !== 'string' || !pass.program) fail('each pass must name a program')
-            for (const field of ['inputs', 'outputs']) {
-                if (pass[field] !== undefined && (!isRecord(pass[field]) || Object.values(pass[field]).some(value => !hasSource(value)))) {
+            for (const field of ownItems(['inputs', 'outputs'])) {
+                if (pass[field] !== undefined && (!isRecord(pass[field]) || someOwn(Object.values(pass[field]), value => !hasSource(value)))) {
                     fail(`pass ${field} must map names to nonempty texture references`)
                 }
             }
-            if (reserved.includes(pass.program)) fail(`reserved program name ${pass.program}`)
+            if (arrayIncludes(reserved, pass.program)) fail(`reserved program name ${pass.program}`)
             const source = stagesOf(pass.program)
             if (!isRecord(source) || !(covers.glsl(source) || covers.wgsl(source))) {
                 fail(`missing shader source for ${pass.program}`)
@@ -4139,9 +4238,9 @@ export class CanvasRenderer {
                 refuse('missing-stage', `shaders/${pass.program}`, `program ${pass.program} gives a vertex stage without its fragment stage`)
             }
         }
-        for (const language of ['glsl', 'wgsl']) {
-            if (passes.some(pass => covers[language](stagesOf(pass.program)))) {
-                for (const pass of passes) {
+        for (const language of ownItems(['glsl', 'wgsl'])) {
+            if (someOwn(passes, pass => covers[language](stagesOf(pass.program)))) {
+                for (const pass of ownItems(passes)) {
                     if (!covers[language](stagesOf(pass.program))) fail(`missing ${language} shader source for ${pass.program}`)
                 }
             }
@@ -4155,16 +4254,16 @@ export class CanvasRenderer {
         const explicitLang = this._normalizeBackendLanguage(explicitBackend)
         const pipelineBackend = this._pipeline?.backend?.getName?.()
         const running = explicitLang ?? (pipelineBackend ? this.backend : (this.preferredBackend === 'glsl' ? 'glsl' : null))
-        const uncovered = running ? passes.find(pass => !covers[running](stagesOf(pass.program))) : undefined
+        const uncovered = running ? findOwn(passes, pass => !covers[running](stagesOf(pass.program))) : undefined
         if (uncovered) {
             refuse('missing-backend', `shaders/${uncovered.program}`,
                 `${running === 'wgsl' ? 'WebGPU' : 'WebGL2'} runs ${running}, and program ${uncovered.program} has no ${running} source`)
         }
-        if (globals !== undefined && (!isRecord(globals) || Object.values(globals).some(spec => !isRecord(spec)))) {
+        if (globals !== undefined && (!isRecord(globals) || someOwn(Object.values(globals), spec => !isRecord(spec)))) {
             fail('globals must contain parameter objects')
         }
-        for (const [key, spec] of Object.entries(globals || {})) {
-            if (spec.choices !== undefined && (!isRecord(spec.choices) || Object.values(spec.choices).some(value =>
+        for (const { 0: key, 1: spec } of ownItems(Object.entries(globals || {}))) {
+            if (spec.choices !== undefined && (!isRecord(spec.choices) || someOwn(Object.values(spec.choices), value =>
                 value !== null && (spec.type === 'string' ? typeof value !== 'string' : !Number.isFinite(value))))) {
                 fail(`choices for ${key} must map names to ${spec.type === 'string' ? 'strings' : 'numbers'} or null`)
             }
@@ -4172,7 +4271,7 @@ export class CanvasRenderer {
         if (definition.paramAliases !== undefined) fail('paramAliases is no longer supported')
         // The 2D and agent textures an effect hands on are texture names: the
         // expander reads them as strings.
-        for (const field of ['outputTex', 'outputXyz', 'outputVel', 'outputRgba']) {
+        for (const field of ownItems(['outputTex', 'outputXyz', 'outputVel', 'outputRgba'])) {
             if (definition[field] !== undefined && !hasSource(definition[field])) fail(`${field} must be a nonempty texture name`)
         }
         if (targetStore) {
@@ -4194,8 +4293,8 @@ export class CanvasRenderer {
             : new Effect({ ...runtimeDefinition, func, namespace: 'user' })
         instance.shaders = shaders
         const pipelineInputs = ['inputTex', 'inputColor', 'inputTex3d', 'inputGeo', 'inputXyz', 'inputVel', 'inputRgba', 'src', 'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7']
-        instance.starter = starter ?? !passes.some(pass =>
-            Object.values(pass.inputs || {}).some(input => pipelineInputs.includes(input)))
+        instance.starter = starter ?? !someOwn(passes, pass =>
+            someOwn(Object.values(pass.inputs || {}), input => arrayIncludes(pipelineInputs, input)))
         const effect = { namespace: 'user', name: func, instance }
         if (targetStore) {
             let choices
@@ -4310,9 +4409,10 @@ export class CanvasRenderer {
             } else if (node.type === 'Ident' && typeof node.name === 'string') {
                 refNames.add(node.name)
             }
-            for (const val of Object.values(node)) {
-                if (Array.isArray(val)) val.forEach(visitRefs)
-                else if (val && typeof val === 'object') visitRefs(val)
+            for (const val of ownItems(Object.values(node))) {
+                if (Array.isArray(val)) {
+                    for (const entry of ownItems(val)) visitRefs(entry)
+                } else if (val && typeof val === 'object') visitRefs(val)
             }
         }
         visitRefs(ast)
@@ -4321,13 +4421,13 @@ export class CanvasRenderer {
         for (const refName of refNames) {
             if (refName.startsWith('user.')) continue
             if (refName.includes('.')) {
-                const [ns, name] = refName.split('.')
+                const { 0: ns, 1: name } = refName.split('.')
                 const candidate = `${ns}/${name}`
                 if (Object.hasOwn(manifest, candidate)) toLoad.add(candidate)
                 else if (byNsFunc.has(candidate)) toLoad.add(byNsFunc.get(candidate))
                 continue
             }
-            for (const ns of searchNamespaces) {
+            for (const ns of ownItems(searchNamespaces)) {
                 const candidate = `${ns}/${refName}`
                 if (Object.hasOwn(manifest, candidate)) {
                     toLoad.add(candidate)
@@ -4340,16 +4440,16 @@ export class CanvasRenderer {
             }
         }
         if (toLoad.size > 0) {
-            await this.loadEffects([...toLoad])
+            await this.loadEffects(Array.from(toLoad))
         }
 
         const tempStore = this._createCompositionStore()
         const funcToEffectId = new Map()
-        for (const member of workspace.effects) {
+        for (const member of ownItems(workspace.effects)) {
             const files = effectFileMap(member)
             const loaded = loadPortablePackage(files, backend !== undefined ? { backend } : {})
             if (loaded.diagnostics.length > 0) {
-                return loaded.diagnostics.map(entry => ({
+                return mapOwn(loaded.diagnostics, entry => ({
                     code: entry.code,
                     path: entry.path ? `effects/${member.id}/${entry.path}` : `effects/${member.id}`,
                     message: entry.message,
@@ -4380,10 +4480,10 @@ export class CanvasRenderer {
             }]
         }
         const compileErrors = Array.isArray(compiled?.diagnostics)
-            ? compiled.diagnostics.filter(d => !d.severity || d.severity === 'error')
+            ? filterOwn(compiled.diagnostics, d => !d.severity || d.severity === 'error')
             : []
         if (compileErrors.length > 0) {
-            return compileErrors.map(entry => ({
+            return mapOwn(compileErrors, entry => ({
                 code: 'compile-error',
                 path: 'composition.dsl',
                 message: entry.message || String(entry),
@@ -4391,10 +4491,10 @@ export class CanvasRenderer {
         }
 
         const diagnostics = []
-        const declaredIds = new Set(workspace.composition.effectIds)
+        const declaredIds = new Set(ownItems(workspace.composition.effectIds))
         const usedIds = new Set()
         const steps = listSteps(compiled)
-        for (const step of steps) {
+        for (const step of ownItems(steps)) {
             if (step.kind === 'builtin') continue
             const opName = step.effectName
             if (typeof opName !== 'string' || !opName) continue
@@ -4434,8 +4534,8 @@ export class CanvasRenderer {
         }
 
         if (workspace.version === 2 && Object.hasOwn(workspace.composition, 'media')) {
-            for (const entry of workspace.composition.media) {
-                const matchingStep = steps.find(step =>
+            for (const entry of ownItems(workspace.composition.media)) {
+                const matchingStep = findOwn(steps, step =>
                     step.kind !== 'builtin' && typeof step.args?._id === 'string' && step.args._id === entry.id
                 )
                 const effectDef = matchingStep
@@ -4500,7 +4600,7 @@ export class CanvasRenderer {
 
         const offlineDiagnostics = checkComposition(workspace, backend !== undefined ? { backend } : {})
         if (offlineDiagnostics.length > 0) {
-            const error = new Error(`Composition: ${offlineDiagnostics.map(d => `${d.message} (${d.path})`).join('; ')}`)
+            const error = new Error(`Composition: ${joinOwnStrings(mapOwn(offlineDiagnostics, d => `${d.message} (${d.path})`), '; ')}`)
             error.diagnostics = offlineDiagnostics
             throw error
         }
@@ -4508,7 +4608,7 @@ export class CanvasRenderer {
         const store = this._createCompositionStore()
         const disposeStore = () => {
             store.disposed = true
-            for (const instance of store.instances) {
+            for (const instance of ownItems(store.instances)) {
                 try {
                     abortPortableEffect(instance)
                 } catch (abortError) {
@@ -4519,12 +4619,12 @@ export class CanvasRenderer {
             store.instances.clear()
         }
         try {
-            for (const member of workspace.effects) {
+            for (const member of ownItems(workspace.effects)) {
                 const files = effectFileMap(member)
                 const loaded = loadPortablePackage(files, backend !== undefined ? { backend } : {})
                 if (loaded.diagnostics.length > 0) {
-                    const error = new Error(`Composition: ${loaded.diagnostics.map(d => `${d.message} (${d.path})`).join('; ')}`)
-                    error.diagnostics = loaded.diagnostics.map(d => ({
+                    const error = new Error(`Composition: ${joinOwnStrings(mapOwn(loaded.diagnostics, d => `${d.message} (${d.path})`), '; ')}`)
+                    error.diagnostics = mapOwn(loaded.diagnostics, d => ({
                         code: d.code,
                         path: d.path ? `effects/${member.id}/${d.path}` : `effects/${member.id}`,
                         message: d.message,
@@ -4544,7 +4644,7 @@ export class CanvasRenderer {
         }
 
         const digest = compositionDigest(workspace)
-        const functions = Object.freeze([...store.functions])
+        const functions = Object.freeze(Array.from(ownItems(store.functions)))
         const handle = {
             id: workspace.id,
             digest,
@@ -4593,7 +4693,7 @@ export class CanvasRenderer {
                 error.code = 'invalid-media-asset'
                 throw error
             }
-            const step = mediaSteps.find(candidate => this.keyOf(entry.id, candidate.uniform) === candidate.textureId)
+            const step = findOwn(mediaSteps, candidate => this.keyOf(entry.id, candidate.uniform) === candidate.textureId)
             if (!step) {
                 const error = new Error(`Composition media binding "${entry.id}" does not match any media step in the current program`)
                 error.code = 'unbound-media'
@@ -4603,13 +4703,13 @@ export class CanvasRenderer {
         }
 
         const decoded = []
-        for (const item of resolved) {
+        for (const item of ownItems(resolved)) {
             const bitmap = await createImageBitmap(new Blob([item.asset.data]))
             appendOwnArrayItem(decoded, { ...item, bitmap })
         }
 
         const stepParameterValues = {}
-        for (const { bitmap, step } of decoded) {
+        for (const { bitmap, step } of ownItems(decoded)) {
             // Do not flip Y: synth/media flips st.y internally on both backends (demo-ui.js:620-621),
             // and WebGL2 ignores UNPACK_FLIP_Y_WEBGL for ImageBitmap while WebGPU honors flipY.
             this.updateTextureFromSource(step.textureId, bitmap, { flipY: false })
@@ -4641,7 +4741,7 @@ export class CanvasRenderer {
         if (instance.func) {
             const choicesToRegister = Object.create(null)
 
-            const args = Object.entries(instance.globals || {}).map(([key, spec]) => {
+            const args = mapOwn(Object.entries(instance.globals || {}), ({ 0: key, 1: spec }) => {
                 if (!spec || typeof spec !== 'object') {
                     return { name: key }
                 }
@@ -4657,7 +4757,7 @@ export class CanvasRenderer {
                     }
                     choicesToRegister[namespace][instance.func][key] = Object.create(null)
 
-                    for (const [name, val] of Object.entries(spec.choices)) {
+                    for (const { 0: name, 1: val } of ownItems(Object.entries(spec.choices))) {
                         if (val === null || name.endsWith(':')) continue
                         const type = typeof val === 'string' ? 'String' : 'Number'
                         choicesToRegister[namespace][instance.func][key][name] = { type, value: val }
@@ -4825,9 +4925,10 @@ export class CanvasRenderer {
             } else if (node.type === 'Ident' && typeof node.name === 'string') {
                 refNames.add(node.name)
             }
-            for (const val of Object.values(node)) {
-                if (Array.isArray(val)) val.forEach(visitRefs)
-                else if (val && typeof val === 'object') visitRefs(val)
+            for (const val of ownItems(Object.values(node))) {
+                if (Array.isArray(val)) {
+                    for (const entry of ownItems(val)) visitRefs(entry)
+                } else if (val && typeof val === 'object') visitRefs(val)
             }
         }
         visitRefs(ast)
@@ -4835,7 +4936,7 @@ export class CanvasRenderer {
         const toLoad = new Set()
         const manifest = edition.manifest || {}
         const byNsFunc = new Map()
-        for (const [id, entry] of Object.entries(manifest)) {
+        for (const { 0: id, 1: entry } of ownItems(Object.entries(manifest))) {
             const slash = id.indexOf('/')
             if (slash < 0) continue
             const ns = id.slice(0, slash)
@@ -4845,13 +4946,13 @@ export class CanvasRenderer {
         for (const refName of refNames) {
             if (refName.startsWith('user.')) continue
             if (refName.includes('.')) {
-                const [ns, name] = refName.split('.')
+                const { 0: ns, 1: name } = refName.split('.')
                 const candidate = `${ns}/${name}`
                 if (Object.hasOwn(manifest, candidate)) toLoad.add(candidate)
                 else if (byNsFunc.has(candidate)) toLoad.add(byNsFunc.get(candidate))
                 continue
             }
-            for (const ns of searchNamespaces) {
+            for (const ns of ownItems(searchNamespaces)) {
                 const candidate = `${ns}/${refName}`
                 if (Object.hasOwn(manifest, candidate)) {
                     toLoad.add(candidate)
@@ -4864,7 +4965,7 @@ export class CanvasRenderer {
             }
         }
 
-        await Promise.all([...toLoad].map((id) => this._loadLegacyEffect(edition, id)))
+        await Promise.all(ownItems(Array.from(toLoad, id => this._loadLegacyEffect(edition, id))))
         return edition
     }
 
@@ -4873,7 +4974,7 @@ export class CanvasRenderer {
         if (edition.loadedEffects.has(effectId)) return edition.loadedEffects.get(effectId)
         if (edition.loadingPromises.has(effectId)) return edition.loadingPromises.get(effectId)
 
-        const [namespace, effectName] = effectId.split('/')
+        const { 0: namespace, 1: effectName } = effectId.split('/')
         const promise = (async () => {
             try {
                 let effect
@@ -4938,7 +5039,7 @@ export class CanvasRenderer {
             return this._effectLoadingPromises.get(effectId)
         }
 
-        const [namespace, effectName] = effectId.split('/')
+        const { 0: namespace, 1: effectName } = effectId.split('/')
         if (!namespace || !effectName) {
             throw new Error(`Invalid effect ID: ${effectId}`)
         }
@@ -5005,10 +5106,10 @@ export class CanvasRenderer {
         const loadOptions = (options && typeof options === 'object') ? options : {}
 
         // Filter out already loaded effects
-        const needsLoading = effectIds.filter(id => !this._loadedEffects.has(id))
+        const needsLoading = filterOwn(effectIds, id => !this._loadedEffects.has(id))
 
         if (needsLoading.length === 0) {
-            return Object.assign(effectIds.map(id => this._loadedEffects.get(id)), { failed: [] })
+            return Object.assign(mapOwn(effectIds, id => this._loadedEffects.get(id)), { failed: [] })
         }
 
         if (this._onLoadingStart) {
@@ -5018,7 +5119,7 @@ export class CanvasRenderer {
         try {
             // Each definition can fan out into several shader requests.
             // Keep the browser request queue bounded during catalog loads.
-            const queue = [...new Set(needsLoading)]
+            const queue = Array.from(new Set(ownItems(needsLoading)))
             const errors = new Map()
             let next = 0
             const loadWorker = async () => {
@@ -5032,17 +5133,17 @@ export class CanvasRenderer {
                     }
                 }
             }
-            await Promise.all(Array.from({ length: Math.min(32, queue.length) }, loadWorker))
+            await Promise.all(ownItems(Array.from({ length: Math.min(32, queue.length) }, loadWorker)))
 
             // Match request order, including duplicates, regardless of completion order.
-            const failed = needsLoading.filter(id => errors.has(id))
-                .map(effectId => ({ effectId, error: errors.get(effectId) }))
+            const failed = mapOwn(filterOwn(needsLoading, id => errors.has(id)),
+                effectId => ({ effectId, error: errors.get(effectId) }))
 
             if (this._onLoadingEnd) {
                 this._onLoadingEnd()
             }
 
-            return Object.assign(effectIds.map(id => this._loadedEffects.get(id)).filter(Boolean), { failed })
+            return Object.assign(filterOwn(mapOwn(effectIds, id => this._loadedEffects.get(id)), Boolean), { failed })
         } catch (err) {
             if (this._onLoadingEnd) {
                 this._onLoadingEnd()
@@ -5079,7 +5180,7 @@ export class CanvasRenderer {
         const namespace = bundle.namespace
         let count = 0
 
-        for (const [effectName, effectDef] of Object.entries(bundle.effects)) {
+        for (const { 0: effectName, 1: effectDef } of ownItems(Object.entries(bundle.effects))) {
             if (!effectDef || typeof effectDef !== 'object' || Array.isArray(effectDef)) continue
             const effectId = `${namespace}/${effectName}`
 
@@ -5115,9 +5216,9 @@ export class CanvasRenderer {
         if (this._pendingEnumMerges && this._pendingEnumMerges.length > 0) {
             const merges = this._pendingEnumMerges
             this._pendingEnumMerges = []
-            Promise.all(merges.map(m => mergeIntoEnums(m)))
+            Promise.all(ownItems(mapOwn(merges, m => mergeIntoEnums(m))))
                 .then(results => {
-                    for (const result of results) {
+                    for (const result of ownItems(results)) {
                         if (result) this._enums = result
                     }
                 })
@@ -5143,7 +5244,7 @@ export class CanvasRenderer {
     registerEffectsFromBundles(bundles) {
         if (!bundles || typeof bundles[Symbol.iterator] !== 'function' || typeof bundles === 'string') return 0
         let total = 0
-        for (const bundle of bundles) {
+        for (const bundle of ownItems(bundles)) {
             total += this.registerEffectsFromBundle(bundle)
         }
         return total
@@ -5174,8 +5275,7 @@ export class CanvasRenderer {
     getLoadedEffectIdsByNamespace(namespace) {
         if (typeof namespace !== 'string') return []
         const prefix = `${namespace}/`
-        return Array.from(this._loadedEffects.keys())
-            .filter(id => id.startsWith(prefix))
+        return filterOwn(this._loadedEffects.keys(), id => id.startsWith(prefix))
     }
 
     // =========================================================================
@@ -5351,7 +5451,7 @@ export class CanvasRenderer {
 
         let totalVerts = 0
         let totalIndices = 0
-        for (const geo of geometries) {
+        for (const geo of ownItems(geometries)) {
             totalVerts += geo.vertexCount
             totalIndices += geo.indices.length
         }
@@ -5365,7 +5465,7 @@ export class CanvasRenderer {
         // TEXCOORD_0, for one), so copy only each primitive's own vertices.
         let vertexBase = 0
         let indexBase = 0
-        for (const geo of geometries) {
+        for (const geo of ownItems(geometries)) {
             const count = geo.vertexCount
             positions.set(geo.positions.subarray(0, count * 3), vertexBase * 3)
             normals.set(geo.normals.subarray(0, count * 3), vertexBase * 3)
@@ -5597,11 +5697,11 @@ export class CanvasRenderer {
         if (typeof path === 'number' || typeof path === 'boolean') return path
         if (typeof path !== 'string') return null
 
-        const segments = path.split('.').filter(Boolean)
+        const segments = filterOwn(path.split('.'), Boolean)
         if (segments.length === 0) return null
         let node = this._resolveActiveEnums()
 
-        for (const segment of segments) {
+        for (const segment of ownItems(segments)) {
             if (!node || typeof node !== 'object' || !Object.hasOwn(node, segment)) {
                 return null
             }
@@ -5774,7 +5874,7 @@ export class CanvasRenderer {
         for (let i = 0; i < definitionCount; i++) {
             const uniforms = ownProp(ownProp(definitions, i), 'uniforms')
             if (!isRecord(uniforms)) continue
-            for (const [shaderName, paramRef] of Object.entries(uniforms)) {
+            for (const { 0: shaderName, 1: paramRef } of ownItems(Object.entries(uniforms))) {
                 if (shaderName === paramRef) continue
                 if (!bridges.has(paramRef)) bridges.set(paramRef, new Set())
                 bridges.get(paramRef).add(shaderName)
@@ -5787,7 +5887,7 @@ export class CanvasRenderer {
             const uniforms = ownProp(pass, 'uniforms')
             if (!isRecord(uniforms)) continue
 
-            for (const [paramName, spec] of Object.entries(globals)) {
+            for (const { 0: paramName, 1: spec } of ownItems(Object.entries(globals))) {
                 if (!spec || typeof spec !== 'object' || spec.type === 'surface') continue
                 const alias = spec.uniform
                 const uniformName = typeof alias === 'string' && alias ? alias : paramName
@@ -5807,7 +5907,7 @@ export class CanvasRenderer {
                 // Bridge match: shader uses a different variable name for this param
                 const paramBridges = bridges.get(paramName)
                 if (paramBridges) {
-                    for (const shaderName of paramBridges) {
+                    for (const shaderName of ownItems(paramBridges)) {
                         if (Object.hasOwn(uniforms, shaderName)) {
                             if (!this._uniformBindings.has(paramName)) {
                                 this._uniformBindings.set(paramName, [])
@@ -5881,7 +5981,7 @@ export class CanvasRenderer {
         // upstream-inherit semantics today.
         let scopedParamChanged = false
 
-        for (const [paramName, spec] of Object.entries(globals)) {
+        for (const { 0: paramName, 1: spec } of ownItems(Object.entries(globals))) {
             if (!spec || typeof spec !== 'object' || spec.type === 'surface') {
                 continue
             }
@@ -5899,8 +5999,9 @@ export class CanvasRenderer {
             }
 
             if (isAutomationControlled(currentValue)) {
-                for (const binding of bindings) {
-                    const pass = this._pipeline.graph.passes[binding.passIndex]
+                for (const binding of ownItems(bindings)) {
+                    const pass = Object.hasOwn(this._pipeline.graph.passes, binding.passIndex)
+                        ? this._pipeline.graph.passes[binding.passIndex] : undefined
                     writeBoundVectorComponents(pass, paramName, binding.uniformName, currentValue)
                 }
                 continue
@@ -5913,13 +6014,14 @@ export class CanvasRenderer {
             // A pass that carries the param under its own name gets a direct
             // binding and no bridge, so its renamed shader uniform is written
             // here, on this effect's passes only.
-            for (const pass of this._pipeline.graph.passes) {
+            for (const pass of ownItems(this._pipeline.graph.passes)) {
                 if (!this._isEffectPass(pass, effect) || this._sizeWriteRefused(pass, uniformAliasTarget, converted)) continue
                 writeUniformAliases(pass, paramName, uniformAliasTarget, converted)
             }
 
-            for (const binding of bindings) {
-                const pass = this._pipeline.graph.passes[binding.passIndex]
+            for (const binding of ownItems(bindings)) {
+                const pass = Object.hasOwn(this._pipeline.graph.passes, binding.passIndex)
+                    ? this._pipeline.graph.passes[binding.passIndex] : undefined
                 if (!pass || !pass.uniforms) {
                     continue
                 }
@@ -5928,7 +6030,7 @@ export class CanvasRenderer {
                 // source via the scopedParams propagation below.
                 if (this._sizeWriteRefused(pass, uniformAliasTarget, converted)) continue
                 if (binding.uniformName !== uniformAliasTarget && this._sizeWriteRefused(pass, binding.uniformName, converted)) continue
-                pass.uniforms[binding.uniformName] = Array.isArray(converted) ? converted.slice() : converted
+                pass.uniforms[binding.uniformName] = Array.isArray(converted) ? mapOwn(converted, item => item) : converted
 
                 // Propagate to chain-scoped variant so resolveDimension() sees the update,
                 // and broadcast to other chain members for consistent atlas sizing.
@@ -5968,7 +6070,7 @@ export class CanvasRenderer {
         // whose volumeSize comes from the upstream emitter.
         let scopedParamChanged = false
 
-        for (const pass of this._pipeline.graph.passes) {
+        for (const pass of ownItems(this._pipeline.graph.passes)) {
             if (!pass || pass.stepIndex === undefined) continue
 
             const stepKey = `step_${pass.stepIndex}`
@@ -5986,7 +6088,7 @@ export class CanvasRenderer {
             // Build set of uniforms controlled by colorModeUniform
             // These should not be overwritten by UI parameter values
             const colorModeControlledUniforms = new Set()
-            for (const globalSpec of Object.values(effectDef.globals)) {
+            for (const globalSpec of ownItems(Object.values(effectDef.globals))) {
                 if (globalSpec && typeof globalSpec === 'object' && globalSpec.colorModeUniform) {
                     colorModeControlledUniforms.add(globalSpec.colorModeUniform)
                 }
@@ -5997,7 +6099,7 @@ export class CanvasRenderer {
             // the spec defaults from ProgramState) would clobber the expanded values.
             let paletteExpansion = null
 
-            for (const [paramName, value] of Object.entries(stepParams)) {
+            for (const { 0: paramName, 1: value } of ownItems(Object.entries(stepParams))) {
                 // A control without a default can leave an inherited size unset.
                 if (paramName === '_skip' || value === undefined) continue
 
@@ -6024,7 +6126,7 @@ export class CanvasRenderer {
                     continue
                 }
 
-                pass.uniforms[uniformName] = Array.isArray(converted) ? converted.slice() : converted
+                pass.uniforms[uniformName] = Array.isArray(converted) ? mapOwn(converted, item => item) : converted
                 writeUniformAliases(pass, paramName, uniformName, converted)
 
                 // Propagate to chain-scoped variant so resolveDimension() sees the update,
@@ -6043,9 +6145,9 @@ export class CanvasRenderer {
             }
 
             if (paletteExpansion) {
-                for (const [uName, uValue] of Object.entries(paletteExpansion)) {
+                for (const { 0: uName, 1: uValue } of ownItems(Object.entries(paletteExpansion))) {
                     if (Object.hasOwn(pass.uniforms, uName)) {
-                        pass.uniforms[uName] = Array.isArray(uValue) ? uValue.slice() : uValue
+                        pass.uniforms[uName] = Array.isArray(uValue) ? mapOwn(uValue, item => item) : uValue
                     }
                 }
             }

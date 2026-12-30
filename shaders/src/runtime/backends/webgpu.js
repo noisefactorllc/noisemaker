@@ -62,6 +62,53 @@ function appendOwnArrayItem(target, value) {
     })
 }
 
+function* ownItems(items) {
+    if (!Array.isArray(items)) {
+        yield* items
+        return
+    }
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) yield items[i]
+    }
+}
+
+function removeOwnItem(items, index) {
+    const length = safeArrayLength(items)
+    for (let i = index + 1; i < length; i++) {
+        if (Object.hasOwn(items, i)) {
+            Object.defineProperty(items, i - 1, {
+                value: items[i], writable: true, enumerable: true, configurable: true
+            })
+        } else delete items[i - 1]
+    }
+    items.length = length - 1
+}
+
+function drainOwnItems(items) {
+    const drained = []
+    forEachOwnItem(items, item => appendOwnArrayItem(drained, item))
+    if (items) items.length = 0
+    return drained
+}
+
+function sortLayoutEntries(entries, compare) {
+    for (let i = 1; i < entries.length; i++) {
+        const item = entries[i]
+        let pos = i
+        while (pos > 0 && compare(entries[pos - 1], item) > 0) {
+            entries[pos] = entries[pos - 1]
+            pos--
+        }
+        entries[pos] = item
+    }
+}
+
+function firstOutput(outputs) {
+    const values = Object.values(outputs)
+    return values.length ? values[0] : undefined
+}
+
 function forEachOwnItem(items, visit) {
     const count = safeArrayLength(items)
     for (let i = 0; i < count; i++) {
@@ -226,7 +273,7 @@ function findWgslDirectiveInsertOffset(source) {
         i = next
 
         let matched = null
-        for (const kw of ['enable', 'requires', 'diagnostic']) {
+        for (const kw of ownItems(['enable', 'requires', 'diagnostic'])) {
             if (
                 source.startsWith(kw, i)
                 && (i + kw.length === len || !/[A-Za-z0-9_]/.test(source[i + kw.length]))
@@ -2000,7 +2047,7 @@ export class WebGPUBackend extends Backend {
 
     cancelBuilds(error) {
         this._buildLoss = error
-        for (const reject of this._building || []) reject(error)
+        for (const reject of ownItems(this._building || [])) reject(error)
         this._building?.clear()
     }
 
@@ -2053,10 +2100,10 @@ export class WebGPUBackend extends Backend {
                 }
                 appendOwnArrayItem(jobs, this.resolveMRTRenderPipeline(candidate, targetOpts, id))
             }
-            return Promise.all(jobs)
+            return Promise.all(ownItems(jobs))
         })
         return () => {
-            for (const [key, pipeline] of candidate.pipelineCache) {
+            for (const { 0: key, 1: pipeline } of candidate.pipelineCache) {
                 if (!program.pipelineCache.has(key)) program.pipelineCache.set(key, pipeline)
             }
         }
@@ -2185,7 +2232,7 @@ export class WebGPUBackend extends Backend {
     detectEntryPoints(source) {
         const result = { vertex: null, fragment: null, compute: null }
         const stripped = this.stripWGSLComments(source)
-        for (const entry of this._scanWgslEntryPoints(stripped)) {
+        for (const entry of ownItems(this._scanWgslEntryPoints(stripped))) {
             if (result[entry.stage] === null) {
                 result[entry.stage] = entry.name
             }
@@ -2239,6 +2286,7 @@ export class WebGPUBackend extends Backend {
         const analyzeBody = ({ body, parameters }) => {
             const tokens = body.match(/[A-Za-z_]\w*|\d+\w*|[{}().,:;<>]/g) || []
             const scopes = [new Set(parameters)]
+            const tokenAt = i => i >= 0 && i < tokens.length ? tokens[i] : undefined
             const used = new Set()
             const calls = new Set()
             const forBodyOpens = new Set()
@@ -2257,14 +2305,14 @@ export class WebGPUBackend extends Backend {
                     pendingDeclarations.length = 0
                     continue
                 }
-                if (token === 'for' && tokens[i + 1] === '(') {
+                if (token === 'for' && tokenAt(i + 1) === '(') {
                     let parentheses = 0
                     let end = i + 1
                     for (; end < tokens.length; end++) {
                         if (tokens[end] === '(') parentheses++
                         else if (tokens[end] === ')' && --parentheses === 0) break
                     }
-                    if (tokens[end + 1] === '{') {
+                    if (tokenAt(end + 1) === '{') {
                         appendOwnArrayItem(scopes, new Set())
                         forBodyOpens.add(end + 1)
                     }
@@ -2277,32 +2325,40 @@ export class WebGPUBackend extends Backend {
                 }
                 if (token === '}') {
                     const closingDepth = scopes.length
-                    if (closingDepth > 1) scopes.pop()
-                    if (forBodyDepths.at(-1) === closingDepth) {
-                        scopes.pop()
-                        forBodyDepths.pop()
+                    if (closingDepth > 1) scopes.length--
+                    if (forBodyDepths.length && forBodyDepths[forBodyDepths.length - 1] === closingDepth) {
+                        scopes.length--
+                        forBodyDepths.length--
                     }
                     continue
                 }
                 if (token === 'let' || token === 'var' || token === 'const') {
                     let nameIndex = i + 1
-                    if (token === 'var' && tokens[nameIndex] === '<') {
+                    if (token === 'var' && tokenAt(nameIndex) === '<') {
                         let brackets = 1
                         for (nameIndex++; nameIndex < tokens.length && brackets > 0; nameIndex++) {
-                            if (tokens[nameIndex] === '<') brackets++
-                            else if (tokens[nameIndex] === '>') brackets--
+                            if (tokenAt(nameIndex) === '<') brackets++
+                            else if (tokenAt(nameIndex) === '>') brackets--
                         }
                     }
-                    const localName = tokens[nameIndex]
+                    const localName = tokenAt(nameIndex)
                     if (localName && /^[A-Za-z_]\w*$/.test(localName)) {
                         declarations.add(nameIndex)
-                        appendOwnArrayItem(pendingDeclarations, { name: localName, scope: scopes.at(-1) })
+                        appendOwnArrayItem(pendingDeclarations, { name: localName, scope: scopes[scopes.length - 1] })
                     }
                 }
                 if (declarations.has(i)) continue
-                if (bindingByName.has(token) && tokens[i - 1] !== '.' &&
-                    !scopes.some(scope => scope.has(token))) used.add(bindingByName.get(token))
-                if (functionBodies.has(token) && tokens[i + 1] === '(' && tokens[i - 1] !== '.') {
+                if (bindingByName.has(token) && tokenAt(i - 1) !== '.') {
+                    let shadowed = false
+                    for (const scope of ownItems(scopes)) {
+                        if (scope.has(token)) {
+                            shadowed = true
+                            break
+                        }
+                    }
+                    if (!shadowed) used.add(bindingByName.get(token))
+                }
+                if (functionBodies.has(token) && tokenAt(i + 1) === '(' && tokenAt(i - 1) !== '.') {
                     calls.add(token)
                 }
             }
@@ -2432,7 +2488,7 @@ export class WebGPUBackend extends Backend {
         const pipelines = new Map()
 
         // Create default pipeline for the first/specified entry point
-        const defaultEntryPoint = ownProp(spec, 'computeEntryPoint') || entryPoints[0] || 'main'
+        const defaultEntryPoint = ownProp(spec, 'computeEntryPoint') || (entryPoints.length && entryPoints[0]) || 'main'
         //const _tBeforePipeline = performance.now()
         if (batch && !await batch.ready()) return null
         this.assertDeviceAlive()
@@ -2454,7 +2510,7 @@ export class WebGPUBackend extends Backend {
                 pipelines.set(entryPoint, pipeline)
             })())
         }
-        await Promise.all(linkJobs)
+        await Promise.all(ownItems(linkJobs))
         const defaultPipeline = pipelines.get(defaultEntryPoint) || pipelines.values().next().value
 
         const programInfo = {
@@ -2581,7 +2637,7 @@ export class WebGPUBackend extends Backend {
                     }
                 }
                 // Re-sort by group then binding
-                bindings.sort((a, b) => {
+                sortLayoutEntries(bindings, (a, b) => {
                     if (a.group !== b.group) return a.group - b.group
                     return a.binding - b.binding
                 })
@@ -2665,7 +2721,7 @@ export class WebGPUBackend extends Backend {
                 depth,
                 depthWrite,
                 formats,
-                format: formats[0]
+                format: Object.hasOwn(formats, 0) ? formats[0] : undefined
             }
             if (formats.length > 1) {
                 appendOwnArrayItem(pending, this.resolveMRTRenderPipeline(programInfo, options, id))
@@ -2675,8 +2731,8 @@ export class WebGPUBackend extends Backend {
                 appendOwnArrayItem(pending, this.resolveRenderPipeline(programInfo, options, id))
             }
         }
-        const ready = await Promise.all(pending)
-        programInfo.pipeline = ready[0] ?? null
+        const ready = await Promise.all(ownItems(pending))
+        programInfo.pipeline = ready.length ? ready[0] ?? null : null
         return programInfo
     }
 
@@ -3133,7 +3189,7 @@ export class WebGPUBackend extends Backend {
 
         // Sort by slot, then by component offset (x=0, y=1, z=2, w=3)
         const componentOrder = { x: 0, y: 1, z: 2, w: 3 }
-        layout.sort((a, b) => {
+        sortLayoutEntries(layout, (a, b) => {
             if (a.slot !== b.slot) return a.slot - b.slot
             return componentOrder[a.components[0]] - componentOrder[b.components[0]]
         })
@@ -3326,10 +3382,10 @@ export class WebGPUBackend extends Backend {
 
                 if (commentNames) {
                     // Parse comment: (name1, name2, name3, name4) or (name1, name2, _, _)
-                    const names = commentNames.split(',').map(n => n.trim())
+                    const names = commentNames.split(',')
 
                     for (let i = 0; i < Math.min(names.length, numComponents); i++) {
-                        const name = names[i]
+                        const name = names[i].trim()
                         // Skip placeholders like '_', 'pad', 'unused', 'padding', '_pad0', etc.
                         if (name && name !== '_' && !name.toLowerCase().startsWith('pad') &&
                             !name.toLowerCase().startsWith('unused') && !name.startsWith('_')) {
@@ -3397,7 +3453,7 @@ export class WebGPUBackend extends Backend {
 
         // Sort by slot, then by component offset
         const componentOrder = { x: 0, y: 1, z: 2, w: 3 }
-        layout.sort((a, b) => {
+        sortLayoutEntries(layout, (a, b) => {
             if (a.slot !== b.slot) return a.slot - b.slot
             return componentOrder[a.components[0]] - componentOrder[b.components[0]]
         })
@@ -3476,16 +3532,20 @@ export class WebGPUBackend extends Backend {
         // dropped — they're typically MRT outputs whose name only appears in
         // textureStore() calls that the regex would match anyway, but we
         // exclude them defensively to avoid corrupting compute pipelines.
-        const filtered = bindings.filter(b => {
-            if (b.type === 'storage_texture' || b.type === 'storage') return true
+        const filtered = []
+        forEachOwnItem(bindings, b => {
+            if (b.type === 'storage_texture' || b.type === 'storage') {
+                appendOwnArrayItem(filtered, b)
+                return
+            }
             // Match `name` as a whole word (so `inputTex` doesn't match `inputTex2`).
             const re = new RegExp(`\\b${b.name}\\b`, 'g')
             const count = (sourceNoComments.match(re) || []).length
-            return count > 1
+            if (count > 1) appendOwnArrayItem(filtered, b)
         })
 
         // Sort by group then binding
-        filtered.sort((a, b) => {
+        sortLayoutEntries(filtered, (a, b) => {
             if (a.group !== b.group) return a.group - b.group
             return a.binding - b.binding
         })
@@ -3538,7 +3598,7 @@ export class WebGPUBackend extends Backend {
 
         let injected = ''
 
-        for (const [key, value] of Object.entries(defines)) {
+        for (const { 0: key, 1: value } of ownItems(Object.entries(defines))) {
             validateDefineEntry(key, value, 'webgpu', { checkInt32: true })
             // WGSL uses const declarations instead of #define
             if (typeof value === 'boolean') {
@@ -3663,7 +3723,7 @@ export class WebGPUBackend extends Backend {
         }
 
         // Single output pass (original logic)
-        let outputId = pass.outputs.color || Object.values(pass.outputs)[0]
+        let outputId = pass.outputs.color || firstOutput(pass.outputs)
 
         // Resolve global output to current write buffer
         const outputSurfaceName = this.parseGlobalName(outputId)
@@ -4044,12 +4104,14 @@ export class WebGPUBackend extends Backend {
         const finish = () => {
             const pending = this._retiredDepthTextures
             if (!pending) return
-            const index = pending.indexOf(texture)
-            // destroy() drains the list on teardown; the texture is gone and
-            // the device it belonged to may be too.
-            if (index === -1) return
-            pending.splice(index, 1)
-            texture.destroy()
+            // Teardown may have drained this list before submission finished.
+            const length = safeArrayLength(pending)
+            for (let i = 0; i < length; i++) {
+                if (!Object.hasOwn(pending, i) || pending[i] !== texture) continue
+                removeOwnItem(pending, i)
+                texture.destroy()
+                break
+            }
         }
         this.device.queue.onSubmittedWorkDone().then(finish, finish)
     }
@@ -4321,12 +4383,16 @@ export class WebGPUBackend extends Backend {
 
         // Check if this compute pass writes to an output buffer and needs a buffer-to-texture copy
         // Support both naming conventions: output_buffer (snake_case) and outputBuffer (camelCase)
-        const outputBufferBinding = program.bindings?.find(b =>
-            (b.name === 'output_buffer' || b.name === 'outputBuffer') && b.type === 'storage'
-        )
+        let outputBufferBinding
+        for (const binding of ownItems(program.bindings ?? [])) {
+            if ((binding.name === 'output_buffer' || binding.name === 'outputBuffer') && binding.type === 'storage') {
+                outputBufferBinding = binding
+                break
+            }
+        }
         if (outputBufferBinding && pass.outputs) {
             // Get the output texture to copy to
-            const outputId = pass.outputs.color || pass.outputs.fragColor || Object.values(pass.outputs)[0]
+            const outputId = pass.outputs.color || pass.outputs.fragColor || firstOutput(pass.outputs)
             if (outputId) {
                 this.copyBufferToTexture(state, outputId, outputBufferBinding.name)
             }
@@ -4747,7 +4813,7 @@ export class WebGPUBackend extends Backend {
                                 else if (elemType.startsWith('vec2')) stride = 8
                                 else if (elemType.startsWith('vec3') || elemType.startsWith('vec4')) stride = 16
                                 const count = this._safeUniformArrayCount(m[2], stride)
-                                value = count !== null ? new Array((count * stride) / 4).fill(0) : 0
+                                value = count !== null ? Array.from({ length: (count * stride) / 4 }, () => 0) : 0
                             } else {
                                 value = 0
                             }
@@ -5385,7 +5451,7 @@ export class WebGPUBackend extends Backend {
             if (!Object.hasOwn(pool, i)) continue
             const buffer = pool[i]
             if (buffer.size >= requiredSize) {
-                pool.splice(i, 1)
+                removeOwnItem(pool, i)
                 return buffer
             }
         }
@@ -5696,7 +5762,7 @@ export class WebGPUBackend extends Backend {
             // A resized storage buffer may still be referenced by commands
             // encoded earlier in this frame. Release it only after submission.
             if (this.retiredStorageBuffers.length > 0) {
-                const retired = this.retiredStorageBuffers.splice(0)
+                const retired = drainOwnItems(this.retiredStorageBuffers)
                 if (!this._pendingRetiredStorageBuffers) this._pendingRetiredStorageBuffers = new Set()
                 this._pendingRetiredStorageBuffers.add(retired)
                 const releaseBatch = () => {
@@ -5761,7 +5827,7 @@ export class WebGPUBackend extends Backend {
      */
     async waitForPendingFrameWork() {
         while (this._pendingFrameWork?.size > 0) {
-            await Promise.allSettled([...this._pendingFrameWork])
+            await Promise.allSettled(this._pendingFrameWork)
         }
     }
 
@@ -5791,7 +5857,7 @@ export class WebGPUBackend extends Backend {
         this.colorOutput = colorOutput
         this.canvasConfiguration = configuration
         if (colorOutput !== DISPLAY_P3) {
-            forEachOwnItem(this._canvasCopyRequests?.splice(0), ({ reject }) => {
+            forEachOwnItem(drainOwnItems(this._canvasCopyRequests), ({ reject }) => {
                 reject(new Error('The canvas left the display-p3 path before the next present; read an srgb canvas with toBlob'))
             })
         }
@@ -5890,7 +5956,7 @@ export class WebGPUBackend extends Backend {
      * @private
      */
     _encodeCanvasCopy(commandEncoder, canvasTexture) {
-        const requests = this._canvasCopyRequests.splice(0)
+        const requests = drainOwnItems(this._canvasCopyRequests)
         const format = this.canvasFormat
         const bytesPerPixel = format === 'rgba16float' ? 8 : 4
         const width = canvasTexture.width
@@ -5959,7 +6025,7 @@ export class WebGPUBackend extends Backend {
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
         const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
         if (!skipTextures) {
-            for (const id of Array.from(this.textures.keys())) {
+            for (const id of ownItems(Array.from(this.textures.keys()))) {
                 this.destroyTexture(id)
             }
 
@@ -6053,7 +6119,7 @@ export class WebGPUBackend extends Backend {
         this._gamutQuery = null
         this._colorOutputStale = false
         this._colorOutputReleased = true
-        forEachOwnItem(this._canvasCopyRequests?.splice(0), ({ reject }) => reject(new Error(reason)))
+        forEachOwnItem(drainOwnItems(this._canvasCopyRequests), ({ reject }) => reject(new Error(reason)))
     }
 
     /**
