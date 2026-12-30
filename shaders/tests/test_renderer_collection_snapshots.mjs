@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
+import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { ProgramCamera, programCameraWrites } from '../src/scene/camera-contract.js'
+import { ViewContext } from '../src/renderer/view-context.js'
+import { getAllEffects } from '../src/runtime/registry.js'
+
+function withoutIterator(Type, run) {
+    const prior = Object.getOwnPropertyDescriptor(Type.prototype, Symbol.iterator)
+    try {
+        Object.defineProperty(Type.prototype, Symbol.iterator, {
+            ...prior, value() { throw new Error('unexpected ' + Type.name + ' iteration') }
+        })
+        return run()
+    } finally {
+        Object.defineProperty(Type.prototype, Symbol.iterator, prior)
+    }
+}
+
+test('geometry pipeline candidates stay separate until acceptance and preserve concurrent entries', async () => {
+    const backend = new WebGPUBackend({})
+    const program = { pipelineCache: new Map([['original', 1]]) }
+    backend._duringBuild = start => start()
+    backend.resolveMRTRenderPipeline = candidate => {
+        assert.equal(candidate.pipelineCache.get('original'), 1)
+        candidate.pipelineCache.set('added', 2)
+    }
+    const accept = await withoutIterator(Map, () =>
+        backend.prepareGeometryTargets('mesh', program, [{ formats: [] }]))
+    assert.equal(program.pipelineCache.has('added'), false)
+    program.pipelineCache.set('original', 3)
+    withoutIterator(Map, accept)
+    assert.deepEqual([...program.pipelineCache], [['original', 3], ['added', 2]])
+})
+
+test('entry point analysis still follows helper calls and masks local parameters', () => {
+    const backend = new WebGPUBackend({})
+    const source = `
+        @group(0) @binding(0) var<uniform> visible: f32;
+        @group(0) @binding(1) var<uniform> hidden: f32;
+        fn read(hidden: f32) -> f32 { return visible + hidden; }
+        @compute @workgroup_size(1) fn main() { let x = read(1.0); }
+    `
+    const bindings = backend.parseShaderBindings(source)
+    const selected = withoutIterator(Set, () => backend.parseEntryPointBindings(source, bindings))
+    assert.deepEqual([...selected.get('main')], [0])
+})
+
+test('nested uniform paths remain independent for sibling fields and arrays', () => {
+    const backend = new WebGPUBackend({})
+    const source = `
+        struct Pair { pos: vec4f, dir: vec4f }
+        struct Container { a: Pair, b: Pair, pairs: array<Pair, 2> }
+        @group(0) @binding(0) var<uniform> data: Container;
+    `
+    const layout = () => backend.getBindingStructLayout({ _wgslSources: [source], _bindingLayoutCache: new Map() }, 'Container')
+    const expected = layout()
+    assert.ok(expected)
+    assert.deepEqual(withoutIterator(Set, layout), expected)
+    assert.equal(withoutIterator(Set, () => backend.parseDeclaredUniformBufferSize(source)), 128)
+})
+
+test('winding acceptance merges into the live set without mutating the old snapshot', () => {
+    const renderer = Object.create(SceneRenderer.prototype)
+    const id = 'scene_mesh_gbuf'
+    const program = {}
+    const ready = new Set(['back'])
+    renderer.backend = { prepareGeometryTargets() {}, programs: new Map([[id, program]]) }
+    renderer._winding = new WeakMap([[program, ready]])
+    const batch = { specs: new Map(), extend: [], accept: [] }
+    const desired = new Set(['front'])
+    withoutIterator(Set, () => renderer._applyWinding(batch, desired, new Set()))
+    ready.add('none')
+    withoutIterator(Set, () => batch.accept[0]())
+    assert.deepEqual([...ready], ['back', 'none'])
+    assert.deepEqual([...renderer._winding.get(program)], ['back', 'none', 'front'])
+})
+
+test('canvas rollback restores camera writes without the default set iterator', () => {
+    const canvas = Object.create(CanvasRenderer.prototype)
+    const camera = canvas._camera = new ProgramCamera()
+    canvas._view = new ViewContext(camera)
+    canvas._pipeline = { writeViewGlobals() {} }
+    programCameraWrites(camera).add('fov')
+    const restore = withoutIterator(Set, () => canvas._keepPreparedView({}))
+    programCameraWrites(camera).clear()
+    withoutIterator(Set, restore)
+    assert.ok(programCameraWrites(camera).has('fov'))
+})
+
+test('canvas composition snapshots add scoped effects without changing the registry', () => {
+    const canvas = Object.create(CanvasRenderer.prototype)
+    const store = canvas._createCompositionStore()
+    const effect = {}
+    store.effects.set('demo.temp', effect)
+    const before = getAllEffects()
+    const read = () => canvas._withCompositionScope(store, () => getAllEffects().get('demo.temp'))
+    assert.equal(withoutIterator(Map, read), effect)
+    assert.equal(withoutIterator(Set, read), effect)
+    assert.equal(getAllEffects(), before)
+    assert.equal(before.has('demo.temp'), false)
+})

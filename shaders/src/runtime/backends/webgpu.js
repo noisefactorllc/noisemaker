@@ -2079,7 +2079,7 @@ export class WebGPUBackend extends Backend {
     // fragment modules are identical. Do not expose an unresolved cache
     // entry to a frame still drawing the accepted tree.
     async prepareGeometryTargets(id, program, targets) {
-        const candidate = { ...program, pipelineCache: new Map(program.pipelineCache) }
+        const candidate = { ...program, pipelineCache: new Map(Map.prototype.entries.call(program.pipelineCache)) }
         const targetLen = safeArrayLength(targets)
         await this._duringBuild(() => {
             const jobs = []
@@ -2107,7 +2107,7 @@ export class WebGPUBackend extends Backend {
             return Promise.all(ownItems(jobs))
         })
         return () => {
-            for (const { 0: key, 1: pipeline } of candidate.pipelineCache) {
+            for (const { 0: key, 1: pipeline } of Map.prototype.entries.call(candidate.pipelineCache)) {
                 if (!program.pipelineCache.has(key)) program.pipelineCache.set(key, pipeline)
             }
         }
@@ -2289,7 +2289,7 @@ export class WebGPUBackend extends Backend {
         })
         const analyzeBody = ({ body, parameters }) => {
             const tokens = body.match(/[A-Za-z_]\w*|\d+\w*|[{}().,:;<>]/g) || []
-            const scopes = [new Set(parameters)]
+            const scopes = [new Set(Set.prototype.values.call(parameters))]
             const tokenAt = i => i >= 0 && i < tokens.length ? tokens[i] : undefined
             const used = new Set()
             const calls = new Set()
@@ -2401,8 +2401,8 @@ export class WebGPUBackend extends Backend {
             const usedBindings = new Set()
             for (let index = 0; index < reachable.length; index++) {
                 const { used, calls } = analyzeBody(reachable[index])
-                for (const binding of used) usedBindings.add(binding)
-                for (const name of calls) {
+                for (const binding of Set.prototype.values.call(used)) usedBindings.add(binding)
+                for (const name of Set.prototype.values.call(calls)) {
                     if (visited.has(name)) continue
                     visited.add(name)
                     appendOwnArrayItem(reachable, functionBodies.get(name))
@@ -2858,7 +2858,7 @@ export class WebGPUBackend extends Backend {
                     ? extractWgslStructBody(source, elemType)
                     : null
                 if (elemBody !== null) {
-                    const nextVisiting = new Set(visiting)
+                    const nextVisiting = new Set(Set.prototype.values.call(visiting))
                     nextVisiting.add(elemType)
                     const elemLayout = this._layoutStructBody(elemBody, source, '', nextVisiting)
                     if (!elemLayout) return null
@@ -2924,7 +2924,7 @@ export class WebGPUBackend extends Backend {
                 ? extractWgslStructBody(source, typeExpr)
                 : null
             if (nestedBody !== null) {
-                const nextVisiting = new Set(visiting)
+                const nextVisiting = new Set(Set.prototype.values.call(visiting))
                 nextVisiting.add(typeExpr)
                 const nestedLayout = this._layoutStructBody(nestedBody, source, '', nextVisiting)
                 if (!nestedLayout) return null
@@ -3114,7 +3114,7 @@ export class WebGPUBackend extends Backend {
         if (source && /^[A-Za-z_]\w*$/.test(t) && !visiting.has(t)) {
             const nestedBody = extractWgslStructBody(source, t)
             if (nestedBody !== null) {
-                const nextVisiting = new Set(visiting)
+                const nextVisiting = new Set(Set.prototype.values.call(visiting))
                 nextVisiting.add(t)
                 const nested = this._computeWgslStructLayout(nestedBody, source, nextVisiting)
                 if (nested.size > 0) {

@@ -167,6 +167,15 @@ function appendOwnArrayItem(target, value) {
     })
 }
 
+function effectEntries(effects) {
+    // The registry also accepts iterable Map-compatible stores.
+    try {
+        return Map.prototype.entries.call(effects)
+    } catch {
+        return effects
+    }
+}
+
 function* ownItems(items) {
     if (!Array.isArray(items)) {
         yield* items
@@ -2215,7 +2224,7 @@ export class CanvasRenderer {
     _keepPreparedView(prepared) {
         const camera = this._camera
         const fields = { ...programCameraState(camera) }
-        const writes = Array.from(programCameraWrites(camera))
+        const writes = Array.from(Set.prototype.values.call(programCameraWrites(camera)))
         const literals = this._cameraLiteralPending
         const previous = (prepared.previousView ??= new ViewContext(camera))
         previous.copyFrom(this._view)
@@ -2226,7 +2235,7 @@ export class CanvasRenderer {
             // Never undo a host edit made during the draw. Overrides consumed
             // by the failed sample still belong to the next successful one.
             const recent = programCameraWrites(camera)
-            for (const key of recent) delete fields[key]
+            for (const key of Set.prototype.values.call(recent)) delete fields[key]
             try {
                 commitProgramCamera(camera, fields)
             } catch (error) {
@@ -3128,23 +3137,23 @@ export class CanvasRenderer {
         if (legacyEdition) {
             // Snapshot the edition's effect lookup (plus any user.* portable effects)
             // onto the graph so runtime resize/regen/recovery never hits 2.x globals.
-            const editionLookup = new Map(legacyEdition.effects)
-            for (const { 0: id, 1: eff } of this._loadedEffects) {
+            const editionLookup = new Map(effectEntries(legacyEdition.effects))
+            for (const { 0: id, 1: eff } of effectEntries(this._loadedEffects)) {
                 if (!id.startsWith('user/') || !eff?.instance) continue
                 const func = eff.instance.func || eff.name
                 editionLookup.set(`user.${func}`, eff.instance)
                 editionLookup.set(`user/${func}`, eff.instance)
             }
             if (scopeRecord) {
-                for (const { 0: key, 1: value } of scopeRecord.effects) editionLookup.set(key, value)
-                graph.scopedInstances = new Set(scopeRecord.instances)
+                for (const { 0: key, 1: value } of effectEntries(scopeRecord.effects)) editionLookup.set(key, value)
+                graph.scopedInstances = new Set(Set.prototype.values.call(scopeRecord.instances))
             }
             graph.effectRegistry = editionLookup
         } else if (scopeRecord) {
-            const scopedLookup = new Map(getAllEffects())
-            for (const { 0: key, 1: value } of scopeRecord.effects) scopedLookup.set(key, value)
+            const scopedLookup = new Map(effectEntries(getAllEffects()))
+            for (const { 0: key, 1: value } of effectEntries(scopeRecord.effects)) scopedLookup.set(key, value)
             graph.effectRegistry = scopedLookup
-            graph.scopedInstances = new Set(scopeRecord.instances)
+            graph.scopedInstances = new Set(Set.prototype.values.call(scopeRecord.instances))
         }
 
         return this._installGraph(dsl, graph, {
@@ -4004,13 +4013,13 @@ export class CanvasRenderer {
             error.code = 'scope-disposed'
             throw error
         }
-        const mergedEffects = new Map(getAllEffects())
-        for (const { 0: key, 1: value } of store.effects) mergedEffects.set(key, value)
+        const mergedEffects = new Map(effectEntries(getAllEffects()))
+        for (const { 0: key, 1: value } of effectEntries(store.effects)) mergedEffects.set(key, value)
         const mergedOps = Object.create(null)
         for (const key of ownItems(Reflect.ownKeys(ops))) mergedOps[key] = ops[key]
         for (const key of ownItems(Object.keys(store.ops))) mergedOps[key] = store.ops[key]
-        const mergedStarterOps = new Set(ownItems(getStarterOps()))
-        for (const op of ownItems(store.starterOps)) mergedStarterOps.add(op)
+        const mergedStarterOps = getStarterOps()
+        for (const op of Set.prototype.values.call(store.starterOps)) mergedStarterOps.add(op)
         const activeEnumStore = this._compositionEnumStore(store, globalEnums)
         const run = () => withEffectsMap(mergedEffects, () =>
             withOpsMap(mergedOps, () =>

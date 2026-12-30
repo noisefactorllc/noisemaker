@@ -2169,7 +2169,7 @@ export class SceneRenderer {
         if (!spec && !program) continue
         const ready = spec ? undefined : this._winding.get(program)
         const planned = new Set()
-        for (const mode of modes) {
+        for (const mode of Set.prototype.values.call(modes)) {
           if (!ready?.has(mode)) planned.add(mode)
         }
         if (!planned.size) continue
@@ -2191,8 +2191,9 @@ export class SceneRenderer {
         appendOwnArrayItem(batch.accept, () => {
           const target = this.backend.programs.get(id)
           if (target && (spec || target === program)) {
-            const merged = new Set(this._winding.get(target) || ready)
-            for (const mode of entry.modes) merged.add(mode)
+            const current = this._winding.get(target) || ready
+            const merged = current ? new Set(Set.prototype.values.call(current)) : new Set()
+            for (const mode of Set.prototype.values.call(entry.modes)) merged.add(mode)
             this._winding.set(target, merged)
           }
         })
@@ -2202,7 +2203,7 @@ export class SceneRenderer {
         throw new Error(`Incompatible winding targets for ${id}`)
       }
       let added = false
-      for (const mode of modes) {
+      for (const mode of Set.prototype.values.call(modes)) {
         if (!entry.ready?.has(mode) && !entry.modes.has(mode)) {
           entry.modes.add(mode)
           added = true
