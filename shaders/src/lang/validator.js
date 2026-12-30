@@ -4904,18 +4904,20 @@ export function validate(ast, options = {}) {
                                 && ownProp(resControl, 'type') === 'Number'
                                 && Number.isFinite(ownProp(resControl, 'value'))
                         })) return true
-                        if (field.type === 'Oscillator' || field.type === 'Audio') {
-                            const maxSrc = ownProp(field, 'max')
-                            const maxRes = ownProp(resField, 'max')
-                            if (maxSrc?.type === 'Ident' && ownProp(maxRes, '_varRef') === maxSrc.name
-                                && ownProp(maxRes, 'type') === 'Midi') return true
-                        }
                         const minSrc = ownProp(field, 'min')
                         const minRes = ownProp(resField, 'min')
                         const minType = ownProp(minRes, 'type')
                         if (minSrc?.type === 'Ident' && ownProp(minRes, '_varRef') === minSrc.name
                             && minType !== field.type
                             && (minType === 'Midi' || minType === 'Oscillator' || minType === 'Audio')) {
+                            return true
+                        }
+                        const maxSrc = ownProp(field, 'max')
+                        const maxRes = ownProp(resField, 'max')
+                        const maxType = ownProp(maxRes, 'type')
+                        if (maxSrc?.type === 'Ident' && ownProp(maxRes, '_varRef') === maxSrc.name
+                            && (((field.type === 'Oscillator' || field.type === 'Audio') && maxType === 'Midi')
+                                || ((field.type === 'Midi' || field.type === 'Audio') && maxType === 'Oscillator'))) {
                             return true
                         }
                         const enumFields = field.type === 'Audio'

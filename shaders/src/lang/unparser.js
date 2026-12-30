@@ -2700,7 +2700,8 @@ function isInlineAutomationAlias(ownerType, control, node) {
         return (ownerType === 'Oscillator' || ownerType === 'Midi') && isLiteralAutomationNode(node, 'Audio')
     }
     if (control === 'max') {
-        return (ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')
+        if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
+        return (ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')
     }
     return false
 }
