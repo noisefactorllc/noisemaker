@@ -2,8 +2,20 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
 
-import { Effect, groupGlobalsByCategory } from '../src/runtime/effect.js'
+import { Effect, getUniformCategory, groupGlobalsByCategory } from '../src/runtime/effect.js'
 import { formatValue, unparse } from '../src/lang/unparser.js'
+
+test('effect configuration and uniform categories ignore buffer views', () => {
+  const view = vm.runInNewContext('new Uint8Array(4)')
+  for (const key of ['name', 'ui', 'category', 'includeHidden']) {
+    Object.defineProperty(view, key, { get() { throw new Error(key) } })
+  }
+  assert.equal(new Effect(view).name, new Effect().name)
+  assert.equal(getUniformCategory(view), 'general')
+  assert.equal(getUniformCategory({ ui: view }), 'general')
+  assert.deepEqual(groupGlobalsByCategory(view), {})
+  assert.deepEqual(groupGlobalsByCategory({ tint: { ui: { hidden: true } } }, view), {})
+})
 
 test('effect.js reads spec.ui once in groupGlobalsByCategory and isolates Object.prototype hooks in Effect constructor', () => {
   let uiReads = 0

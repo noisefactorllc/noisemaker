@@ -230,7 +230,7 @@ export class GaussianRenderer {
 
     render(camera, options) {
         if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
-        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        if (!options || typeof options !== 'object' || Array.isArray(options) || ArrayBuffer.isView(options)) {
             throw new TypeError('GaussianRenderer.render requires a viewport options object')
         }
         const width = Object.hasOwn(options, 'width') ? options.width : undefined

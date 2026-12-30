@@ -25,6 +25,13 @@ function session(dsl = initial, limits) {
     return { renderer, calls, rejected, history: new EditHistory(renderer, limits) }
 }
 
+test('history ignores buffer views passed as entry limits', () => {
+    const options = new Uint8Array(1)
+    Object.defineProperty(options, 'maxEntries', { get() { throw new Error('view limit') } })
+    const { history } = session(initial, options)
+    assert.deepEqual(history.entries, [])
+})
+
 test('all edit routes retain the exact authored string, including whitespace and comments', async () => {
     for (const route of ['controls', 'dsl', 'nodes', 'host', 'mcp']) {
         const { renderer, history, calls } = session()

@@ -28,7 +28,7 @@ export class EditHistory {
 
     constructor(renderer, options = {}) {
         if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer)) throw new TypeError('Expected a renderer object')
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options) ? options : {}
         const rawMaxEntries = Object.hasOwn(opts, 'maxEntries') ? opts.maxEntries : undefined
         const rawMaxBytes = Object.hasOwn(opts, 'maxBytes') ? opts.maxBytes : undefined
         const maxEntries = rawMaxEntries === undefined ? 100 : rawMaxEntries

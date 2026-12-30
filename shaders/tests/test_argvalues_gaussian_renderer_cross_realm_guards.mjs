@@ -5,6 +5,13 @@ import vm from 'node:vm'
 import { argValueKey } from '../src/lang/argValues.js'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
 
+test('Gaussian viewport rejects buffer views before reading dimensions', () => {
+    const options = new DataView(new ArrayBuffer(8))
+    Object.defineProperty(options, 'width', { get() { throw new Error('view width') } })
+    const renderer = Object.create(GaussianRenderer.prototype)
+    assert.throws(() => renderer.render({}, options), /viewport options object/)
+})
+
 test('argValueKey handles cross-realm Map/Set/ArrayBuffer, detached/OOB views, and spoofed buffer/detached getters', () => {
     const crossMap = vm.runInNewContext('new Map([["a", 1]])')
     assert.equal(argValueKey(crossMap), argValueKey(new Map([['a', 1]])))
