@@ -2206,7 +2206,13 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const kwEntries = ownEntries(ownRecord(call.kwargs))
         for (let i = 0; i < kwEntries.length; i++) {
             const key = kwEntries[i][0]
-            add(kwEntries[i][1], `${key}: `, ownProp(edit?.carriedComments, key))
+            let value = kwEntries[i][1]
+            // Visibility is known here, after the preceding declarations have been emitted.
+            if (key === '_skip' && typeof edit?.skipFallback === 'boolean' && value?.type === 'Ident'
+                && !safeSetHas(ownProp(options, 'visibleLets'), value.name)) {
+                value = { type: '_RawDsl', text: String(edit.skipFallback), commentsBefore: commentsBefore(value, snapped) }
+            }
+            add(value, `${key}: `, ownProp(edit?.carriedComments, key))
         }
         const container = edit?.removedComments?.length
             ? { commentsAtEnd: [...edit.removedComments, ...commentsAtEnd(source, snapped)] }
@@ -2578,7 +2584,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
         }
 
-        if (changed.size === 0) return
+        const skipFallback = !step.letCall && ownProp(sourceCall.kwargs, '_skip')?.type === 'Ident'
+            ? ownProp(step.args, '_skip') : undefined
+        if (changed.size === 0 && typeof skipFallback !== 'boolean') return
 
         let nextArgs = denseArray(ownProp(sourceCall, 'args'))
         let nextKwargs = Object.assign(Object.create(null), sourceCall.kwargs)
@@ -2699,7 +2707,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 removedComments = []
             }
         }
-        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments })
+        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments, skipFallback })
     })
 
     return editsByCall

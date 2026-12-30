@@ -21,6 +21,33 @@ use(layer, _id: "first")`],
 ${body(call)}
 render(o0)`)
 
+    for (const muted of [false, true]) {
+        test(`${scope} preserves a filter skip of ${muted} without its declaration`, () => {
+            const initial = program(`search synth
+let muted = ${muted}
+${body('diagFilter(gain: 2, /* flag */ _skip: muted /* end */)')}
+render(o0)`)
+            const original = unparse(initial)
+            assert.match(original, /_skip: muted/)
+            const detached = { ...initial, vars: [] }
+            for (const edits of [{}, { _skip: muted }, { _skip: !muted }, { gain: 3 }]) {
+                const saved = unparse(detached, { 1: edits })
+                assert.doesNotMatch(saved, /\bmuted\b/)
+                assert.equal(saved.split('/* flag */').length, 2)
+                assert.equal(saved.split('/* end */').length, 2)
+                assert.ok(saved.indexOf('/* flag */') < saved.indexOf('/* end */'))
+                const reopened = program(saved)
+                const flags = []
+                visitPlanSteps(reopened.plans, null, step => {
+                    if (step.op === 'synth.diagFilter') flags.push(step.args._skip === true)
+                })
+                assert.deepEqual(flags, [edits._skip ?? muted])
+                assert.equal(unparse(reopened), saved)
+            }
+            assert.equal(unparse(initial), original)
+        })
+    }
+
     test(`${scope} saves scene filters with empty, annotated and compact arguments`, () => {
         for (const call of ['diagFilter(/* empty */)', 'diagFilter(/* keep */ _id: "look" // end\n)', 'diagFilter(gain: 2)']) {
             const saved = unparse(scene(call))
