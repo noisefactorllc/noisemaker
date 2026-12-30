@@ -17,6 +17,20 @@ function ownProp(obj, key) {
     return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function snapshotFinitePosition(position) {
+    if (!Array.isArray(position) || position.length !== 3) return null
+    const snapped = new Array(3)
+    for (let i = 0; i < 3; i++) {
+        if (!Object.hasOwn(position, i)) return null
+        const value = position[i]
+        if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+            return null
+        }
+        snapped[i] = value
+    }
+    return snapped
+}
+
 // A named, empty group supplies a local position without moving any other
 // scene objects. Keep the surrounding source intact, including comments.
 function centerSource(dsl, nodeId) {
@@ -137,7 +151,8 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
         const irNodes = ownProp(graphSceneIR, 'nodes')
         let targetGroup = null
         if (Array.isArray(irNodes)) {
-            for (let i = 0; i < irNodes.length; i++) {
+            const irNodeCount = irNodes.length
+            for (let i = 0; i < irNodeCount; i++) {
                 if (!Object.hasOwn(irNodes, i)) continue
                 const n = irNodes[i]
                 if (isPlainObject(n) && ownProp(n, 'type') === 'group' && ownProp(n, 'id') === nodeId) {
@@ -147,8 +162,9 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
             }
         }
         const targetTransform = ownProp(targetGroup, 'transform')
-        const position = ownProp(targetTransform, 'position')
-        if (!targetTransform || !Array.isArray(position)) {
+        const rawPosition = ownProp(targetTransform, 'position')
+        const position = targetTransform ? snapshotFinitePosition(rawPosition) : null
+        if (!position) {
             throw new Error('A Gaussian center edit requires a compiled target group transform')
         }
         const release = reservePipeline(pipeline, resource, resource.id)
@@ -169,17 +185,8 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
     })
 
     function moveCenter(position, route = 'host') {
-        if (
-            !Array.isArray(position) ||
-            position.length !== 3 ||
-            !Object.hasOwn(position, 0) ||
-            !Object.hasOwn(position, 1) ||
-            !Object.hasOwn(position, 2)
-        ) {
-            throw new TypeError('Expected a finite Gaussian center')
-        }
-        const snapped = [position[0], position[1], position[2]]
-        if (!snapped.every(v => typeof v === 'number' && Number.isFinite(v) && Number.isFinite(Math.fround(v)))) {
+        const snapped = snapshotFinitePosition(position)
+        if (!snapped) {
             throw new TypeError('Expected a finite Gaussian center')
         }
         return history.commit(prefix + formatValue(snapped, null, {}, 'array') + suffix, route)

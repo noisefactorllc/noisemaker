@@ -5,14 +5,17 @@
 
 /* eslint-disable no-unused-vars */
 
-import { isVectorLike } from '../scene/node.js'
-
 const BYTE_LAYOUT_ALIASES = { includeChannelCount: true }
 const SIGNED_UNIFORM = /^(?:int|i32|ivec[234]|vec[234](?:i|<i32>))$/
 const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
 const PACKED_COMPONENT_OFFSET = Object.freeze({ x: 0, y: 4, z: 8, w: 12 })
 const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
 const MAX_BYTE_LAYOUT_SIZE = Math.floor(Number.MAX_SAFE_INTEGER / 16) * 16
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TO_STRING_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const DATA_VIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -24,6 +27,37 @@ function ownProp(obj, key) {
 
 function isNonNegativeSafeInt(value) {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function readTypedArrayLength(value) {
+    if (!ArrayBuffer.isView(value) || typeof TYPED_ARRAY_TO_STRING_TAG !== 'function' || typeof TYPED_ARRAY_LENGTH !== 'function') {
+        return -1
+    }
+    let tag
+    try {
+        tag = TYPED_ARRAY_TO_STRING_TAG.call(value)
+    } catch {
+        return -1
+    }
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        return TYPED_ARRAY_LENGTH.call(value)
+    } catch {
+        return -1
+    }
+}
+
+function readDataViewByteLength(view) {
+    if (ArrayBuffer.isView(view)) {
+        try {
+            return DATA_VIEW_BYTE_LENGTH.call(view)
+        } catch {
+            return -1
+        }
+    }
+    const len = ownProp(view, 'byteLength')
+    return isNonNegativeSafeInt(len) ? len : -1
 }
 
 export class Backend {
@@ -61,7 +95,7 @@ export class Backend {
     }
 
     _isUniformArray(value) {
-        return isVectorLike(value) && (Array.isArray(value) || !value.buffer?.detached)
+        return Array.isArray(value) || readTypedArrayLength(value) >= 0
     }
 
     _isValidPackedSlot(slot) {
@@ -86,7 +120,8 @@ export class Backend {
             ? explicitSize
             : 0
         if (!size) {
-            for (let idx = 0; idx < entries.length; idx++) {
+            const entryCount = entries.length
+            for (let idx = 0; idx < entryCount; idx++) {
                 if (!Object.hasOwn(entries, idx)) continue
                 const entry = entries[idx]
                 const offset = ownProp(entry, 'offset')
@@ -102,7 +137,11 @@ export class Backend {
 
     _writeByteUniforms(view, uniforms, entries) {
         if (!Array.isArray(entries)) return
-        for (let idx = 0; idx < entries.length; idx++) {
+        const isRealDataView = ArrayBuffer.isView(view)
+        const initialByteLength = readDataViewByteLength(view)
+        if (initialByteLength < 0) return
+        const entryCount = entries.length
+        for (let idx = 0; idx < entryCount; idx++) {
             if (!Object.hasOwn(entries, idx)) continue
             const entry = entries[idx]
             const offset = ownProp(entry, 'offset')
@@ -111,7 +150,9 @@ export class Backend {
             const name = ownProp(entry, 'name')
             const type = ownProp(entry, 'type')
             const value = this._resolveUniformAlias(name, uniforms, BYTE_LAYOUT_ALIASES)
-            const vector = this._isUniformArray(value)
+            const isJsArray = Array.isArray(value)
+            const typedLen = isJsArray ? -1 : readTypedArrayLength(value)
+            const vector = isJsArray || typedLen >= 0
             if (!vector && typeof value !== 'number' && typeof value !== 'boolean') continue
 
             const capacity = Math.floor(size / 4)
@@ -121,21 +162,22 @@ export class Backend {
             const components = Number.isInteger(entryComponents) && entryComponents > 0
                 ? entryComponents
                 : width ? Number(width[1]) : capacity
-            const vecLen = vector ? value.length : 0
+            const vecLen = isJsArray ? value.length : (typedLen >= 0 ? typedLen : 0)
             const count = Math.min(components, capacity, vector ? vecLen : 1)
             const padColumns = vector && vecLen <= 9 && capacity >= 12 &&
                 (typeStr === 'mat3' || typeStr === 'mat3x3' || typeStr === 'mat3x3f' || typeStr === 'mat3x3<f32>')
             const signed = SIGNED_UNIFORM.test(typeStr)
             const unsigned = UNSIGNED_UNIFORM.test(typeStr)
-            const isJsArray = Array.isArray(value)
 
             for (let i = 0; i < count; i++) {
                 const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
-                if (!Number.isSafeInteger(at) || at < 0 || at + 4 > view.byteLength) continue
-                if (isJsArray && !Object.hasOwn(value, i)) continue
+                const currentByteLength = isRealDataView ? readDataViewByteLength(view) : initialByteLength
+                if (!Number.isSafeInteger(at) || at < 0 || at + 4 > currentByteLength) continue
+                if (vector && !Object.hasOwn(value, i)) continue
                 const raw = vector ? value[i] : value
                 if (typeof raw !== 'number' && typeof raw !== 'boolean') continue
                 const component = Number(raw)
+                if (isRealDataView && at + 4 > readDataViewByteLength(view)) continue
                 if (signed) view.setInt32(at, Math.round(component), true)
                 else if (unsigned) view.setUint32(at, Math.round(component), true)
                 else view.setFloat32(at, component, true)
@@ -211,10 +253,11 @@ export class Backend {
      */
     executePasses(passes, state) {
         if (!Array.isArray(passes)) {
-            for (const pass of passes) this.executePass(pass, state)
+            for (const pass of [...passes]) this.executePass(pass, state)
             return
         }
-        for (let i = 0; i < passes.length; i++) {
+        const count = passes.length
+        for (let i = 0; i < count; i++) {
             if (Object.hasOwn(passes, i)) this.executePass(passes[i], state)
         }
     }
