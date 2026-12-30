@@ -588,6 +588,8 @@ function blockLines(entries, container, inner, snapped) {
 function formatSceneAst(node, indent = null, searchOrder, active = new Set(), snapped = new WeakMap(), visibleLets = null) {
     if (node === null || node === undefined) return 'null'
     if (typeof node !== 'object') return String(node)
+    const rawDsl = trustedRawDslText(node)
+    if (typeof rawDsl === 'string') return rawDsl
     // A let binding that reached this arg was inlined by the validator's
     // substitute(), which tags the copy with the name it came from. Emitting
     // the literal instead dissolves the binding the user wrote; the 2D path
@@ -998,6 +1000,7 @@ function formatMidiAst(expr, options) {
         }
         const nodeType = ownProp(node, 'type')
         if (nodeType === 'Oscillator') return formatOscillatorAst(node, options)
+        if (nodeType === 'Audio') return formatAudioAst(node, options)
         if (nodeType === 'Midi') return formatMidiAst(node, options)
         const plainNode = typeof nodeVarRef === 'string' ? { ...node, _varRef: undefined } : node
         return formatLetExpr(plainNode, options, spec, child => formatField(child))
@@ -1104,9 +1107,9 @@ function formatAudioAst(expr, options, keepVisibleDefaults = false) {
             return nodeVarRef
         }
         const nodeType = ownProp(node, 'type')
-        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options)
-        if (nodeType === 'Midi') return formatMidiAst(node, options)
-        if (nodeType === 'Audio') return formatAudioAst(node, options)
+        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options, keepVisibleDefaults)
+        if (nodeType === 'Midi') return keepVisibleDefaults ? formatStructuredMidi(null, node, options, new WeakMap()) : formatMidiAst(node, options)
+        if (nodeType === 'Audio') return formatAudioAst(node, options, keepVisibleDefaults)
         if (nodeType === 'String') return JSON.stringify(decodeJsonStringLiteralContent(ownProp(node, 'value')))
         const plainNode = typeof nodeVarRef === 'string' ? { ...node, _varRef: undefined } : node
         return formatLetExpr(plainNode, options, spec, child => formatField(child))
@@ -2201,6 +2204,24 @@ const AUTOMATION_ENUM_CONTROL_FIELDS = Object.freeze({
     Midi: Object.freeze({ mode: midiModeNames, zone: ['lower', 'upper'] })
 })
 
+const TRUSTED_RAW_DSL = Symbol('trustedRawDsl')
+
+function trustedRawDslText(node) {
+    return isRecord(node) && Object.hasOwn(node, TRUSTED_RAW_DSL) ? node[TRUSTED_RAW_DSL] : null
+}
+
+function isAutomationNodeType(type) {
+    return type === 'Audio' || type === 'Oscillator' || type === 'Midi'
+}
+
+function formatResolvedAutomation(resolved, options) {
+    const resolvedType = ownProp(resolved, 'type')
+    if (resolvedType === 'Audio') return formatAudioAst(resolved, options, true)
+    if (resolvedType === 'Oscillator') return formatOscillatorAst(resolved, options, true)
+    if (resolvedType === 'Midi') return formatStructuredMidi(null, resolved, options, new WeakMap())
+    return null
+}
+
 function resolvedAutomationEnumValue(resField, names) {
     const resType = ownProp(resField, 'type')
     if (resType === 'Number') {
@@ -2223,7 +2244,7 @@ function resolvedAutomationEnumNode(resField, names, srcField) {
     return base ? { ...base, commentsBefore: commentsBefore(srcField) } : null
 }
 
-function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource) {
+function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression)) {
     const resolvedType = ownProp(resolved, 'type')
     if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
     if (!isNativeSet(visibleLets) || (hasSource && ownProp(expression, 'type') !== resolvedType)) return expression
@@ -2233,17 +2254,38 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
         const field = fields[i]
         const srcField = ownProp(expression, field)
         const resField = ownProp(resolved, field)
-        const num = ownProp(resField, 'value')
-        if (ownProp(resField, 'type') !== 'Number' || !Number.isFinite(num)) continue
+        const resFieldType = ownProp(resField, 'type')
         const detached = hasSource
             ? (ownProp(srcField, 'type') === 'Ident'
                 && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
                 && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
             : (typeof ownProp(srcField, '_varRef') === 'string'
                 && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
-        if (!detached) continue
-        if (next === expression) next = { ...expression }
-        next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+        if (resFieldType === 'Number') {
+            const num = ownProp(resField, 'value')
+            if (!Number.isFinite(num) || !detached) continue
+            if (next === expression) next = { ...expression }
+            next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+        } else if (isAutomationNodeType(resFieldType)) {
+            if (detached) {
+                if (sceneFormat) {
+                    const stripped = { ...resField, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
+                    if (next === expression) next = { ...expression }
+                    next[field] = directAutomationReturnExpression(stripped, resField, visibleLets, false, options, true)
+                } else {
+                    const text = formatResolvedAutomation(resField, options)
+                    if (typeof text !== 'string') continue
+                    if (next === expression) next = { ...expression }
+                    next[field] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(srcField) }
+                }
+            } else if (hasSource ? ownProp(srcField, 'type') === resFieldType : typeof ownProp(srcField, '_varRef') !== 'string') {
+                const updated = directAutomationReturnExpression(srcField, resField, visibleLets, hasSource, options, sceneFormat)
+                if (updated !== srcField) {
+                    if (next === expression) next = { ...expression }
+                    next[field] = updated
+                }
+            }
+        }
     }
     const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[resolvedType]
     const enumFields = Object.keys(enumSpecs)
@@ -2338,6 +2380,8 @@ function appendDeviceIdentity(parts, expr) {
  */
 function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLetExpr(node, options), preReadType = UNREAD) {
     if (!expr) return 'null'
+    const rawDsl = trustedRawDslText(expr)
+    if (typeof rawDsl === 'string') return rawDsl
     const ownVarRef = ownProp(expr, '_varRef')
     if (ownVarRef) return ownVarRef
 
@@ -2914,8 +2958,8 @@ function formatStructuredMidi(sourceNode, astNode, options, snapped) {
         const ref = isVisibleVarRef(node)
         if (ref !== null) return ref
         const nodeType = ownProp(node, 'type')
-        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options)
-        if (nodeType === 'Audio') return formatAudioAst(node, options)
+        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options, true)
+        if (nodeType === 'Audio') return formatAudioAst(node, options, true)
         if (nodeType === 'Midi') return formatStructuredMidi(null, node, options, snapped)
         const plain = typeof ownProp(node, '_varRef') === 'string' ? { ...node, _varRef: undefined } : node
         return formatLetExpr(plain, options, spec, child => formatDetachedField(child))
@@ -3703,17 +3747,12 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         } else if (detachedRef && resolvedType === 'ArrayLiteral') {
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
-            const formatted = resolvedType === 'Audio'
-                ? formatAudioAst(resolved, options, true)
-                : resolvedType === 'Oscillator'
-                    ? formatOscillatorAst(resolved, options, true)
-                    : formatStructuredMidi(null, resolved, options, new WeakMap())
-            text = `return ${formatted}`
+            text = `return ${formatResolvedAutomation(resolved, options)}`
         } else if (vector) {
             text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visibleLets)}`
         } else {
             if (!detachedRef && isResolvedAutomation && value) {
-                value = directAutomationReturnExpression(value, resolved, visibleLets, Boolean(source))
+                value = directAutomationReturnExpression(value, resolved, visibleLets, Boolean(source), options)
             }
             text = value ? `return ${formatLetBinding(value, options)}` : 'return'
         }
