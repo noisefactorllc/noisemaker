@@ -1739,8 +1739,22 @@ function unparseCall(call, options = {}) {
         appendOwnArrayItem(parts, formatArgument(snappedArgs[i], null))
     }
 
-    // Use multiline formatting only if more than 2 kwargs; 1-2 params stay inline
     const callName = safeSceneToken(name)
+    // Keep the rendered values (including edits) and attach the original call's annotations.
+    const source = ownProp(call, 'sourceCall')
+    if (source) {
+        const sourceId = elementId !== undefined ? ownProp(ownProp(source, 'kwargs'), '_id') : undefined
+        const annotations = new WeakMap()
+        if (commentsAtEnd(source, annotations).length || commentsBefore(sourceId, annotations).length) {
+            const entries = []
+            for (let i = 0; i < parts.length; i++) {
+                appendOwnArrayItem(entries, { node: i === 0 ? sourceId : undefined, text: parts[i] })
+            }
+            return `${callName}(\n${blockLines(entries, source, childIndent, annotations)}\n${parentIndent})`
+        }
+    }
+
+    // Use multiline formatting only if more than 2 kwargs; 1-2 params stay inline
     const hasKwargs = kwargEntries.length > 0 && parts.length > 0
     if (multilineKwargs && hasKwargs && parts.length > 2) {
         // Multiline format: args indented 1 level (2 spaces) below parent's indent level
@@ -3066,6 +3080,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 kwargs: Object.create(null),
                 args: []
             }
+            if (!asLetCall && !isFromOverride) call.sourceCall = ownProp(step, 'sourceCall')
             // Carry the validator's source-form sidecar through so the
             // kwarg formatter can round-trip array literals back to
             // `[…]`. Absent for steps that didn't use any source-tagged
