@@ -155,32 +155,44 @@ export const mat4 = {
     assertNumericBuffer(b, 16, 'mat4.multiply', 'b')
     const isArrA = Array.isArray(a)
     const isArrB = Array.isArray(b)
-    const aCopy = new Float64Array(16)
-    const res = new Float64Array(16)
-    for (let i = 0; i < 16; i++) aCopy[i] = readAt(a, isArrA, i)
-    for (let col = 0; col < 4; col++) {
-      const b0 = readAt(b, isArrB, col * 4)
-      const b1 = readAt(b, isArrB, col * 4 + 1)
-      const b2 = readAt(b, isArrB, col * 4 + 2)
-      const b3 = readAt(b, isArrB, col * 4 + 3)
-      for (let row = 0; row < 4; row++) {
-        res[col * 4 + row] =
-          aCopy[row] * b0 +
-          aCopy[4 + row] * b1 +
-          aCopy[8 + row] * b2 +
-          aCopy[12 + row] * b3
-      }
-    }
-    for (let i = 0; i < 16; i++) out[i] = res[i]
+    const a00 = readAt(a, isArrA, 0), a01 = readAt(a, isArrA, 1), a02 = readAt(a, isArrA, 2), a03 = readAt(a, isArrA, 3)
+    const a10 = readAt(a, isArrA, 4), a11 = readAt(a, isArrA, 5), a12 = readAt(a, isArrA, 6), a13 = readAt(a, isArrA, 7)
+    const a20 = readAt(a, isArrA, 8), a21 = readAt(a, isArrA, 9), a22 = readAt(a, isArrA, 10), a23 = readAt(a, isArrA, 11)
+    const a30 = readAt(a, isArrA, 12), a31 = readAt(a, isArrA, 13), a32 = readAt(a, isArrA, 14), a33 = readAt(a, isArrA, 15)
+    const b00 = readAt(b, isArrB, 0), b01 = readAt(b, isArrB, 1), b02 = readAt(b, isArrB, 2), b03 = readAt(b, isArrB, 3)
+    const b10 = readAt(b, isArrB, 4), b11 = readAt(b, isArrB, 5), b12 = readAt(b, isArrB, 6), b13 = readAt(b, isArrB, 7)
+    const b20 = readAt(b, isArrB, 8), b21 = readAt(b, isArrB, 9), b22 = readAt(b, isArrB, 10), b23 = readAt(b, isArrB, 11)
+    const b30 = readAt(b, isArrB, 12), b31 = readAt(b, isArrB, 13), b32 = readAt(b, isArrB, 14), b33 = readAt(b, isArrB, 15)
+    out[0] = a00 * b00 + a10 * b01 + a20 * b02 + a30 * b03
+    out[1] = a01 * b00 + a11 * b01 + a21 * b02 + a31 * b03
+    out[2] = a02 * b00 + a12 * b01 + a22 * b02 + a32 * b03
+    out[3] = a03 * b00 + a13 * b01 + a23 * b02 + a33 * b03
+    out[4] = a00 * b10 + a10 * b11 + a20 * b12 + a30 * b13
+    out[5] = a01 * b10 + a11 * b11 + a21 * b12 + a31 * b13
+    out[6] = a02 * b10 + a12 * b11 + a22 * b12 + a32 * b13
+    out[7] = a03 * b10 + a13 * b11 + a23 * b12 + a33 * b13
+    out[8] = a00 * b20 + a10 * b21 + a20 * b22 + a30 * b23
+    out[9] = a01 * b20 + a11 * b21 + a21 * b22 + a31 * b23
+    out[10] = a02 * b20 + a12 * b21 + a22 * b22 + a32 * b23
+    out[11] = a03 * b20 + a13 * b21 + a23 * b22 + a33 * b23
+    out[12] = a00 * b30 + a10 * b31 + a20 * b32 + a30 * b33
+    out[13] = a01 * b30 + a11 * b31 + a21 * b32 + a31 * b33
+    out[14] = a02 * b30 + a12 * b31 + a22 * b32 + a32 * b33
+    out[15] = a03 * b30 + a13 * b31 + a23 * b32 + a33 * b33
     return out
   },
   transpose(out, a) {
     assertNumericBuffer(out, 16, 'mat4.transpose', 'out')
     assertNumericBuffer(a, 16, 'mat4.transpose', 'a')
     const isArrA = Array.isArray(a)
-    const res = new Float64Array(16)
-    for (let col = 0; col < 4; col++) for (let row = 0; row < 4; row++) res[col * 4 + row] = readAt(a, isArrA, row * 4 + col)
-    for (let i = 0; i < 16; i++) out[i] = res[i]
+    const a00 = readAt(a, isArrA, 0), a01 = readAt(a, isArrA, 1), a02 = readAt(a, isArrA, 2), a03 = readAt(a, isArrA, 3)
+    const a10 = readAt(a, isArrA, 4), a11 = readAt(a, isArrA, 5), a12 = readAt(a, isArrA, 6), a13 = readAt(a, isArrA, 7)
+    const a20 = readAt(a, isArrA, 8), a21 = readAt(a, isArrA, 9), a22 = readAt(a, isArrA, 10), a23 = readAt(a, isArrA, 11)
+    const a30 = readAt(a, isArrA, 12), a31 = readAt(a, isArrA, 13), a32 = readAt(a, isArrA, 14), a33 = readAt(a, isArrA, 15)
+    out[0] = a00; out[1] = a10; out[2] = a20; out[3] = a30
+    out[4] = a01; out[5] = a11; out[6] = a21; out[7] = a31
+    out[8] = a02; out[9] = a12; out[10] = a22; out[11] = a32
+    out[12] = a03; out[13] = a13; out[14] = a23; out[15] = a33
     return out
   },
   invert(out, a) {

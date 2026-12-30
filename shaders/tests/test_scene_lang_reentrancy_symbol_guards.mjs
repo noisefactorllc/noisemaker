@@ -81,6 +81,26 @@ test('SceneTree.fromIR environment skips properties deleted by an earlier getter
     assert.equal(Object.hasOwn(tree.environment, 'intensity'), false)
     assert.equal(tree.environment.intensity, undefined)
     assert.equal(tree.environment.first, 1)
+
+    // Getter flipping own intensity to non-enumerable must also skip copying it (matching Object.entries)
+    const hiddenEnv = {}
+    Object.defineProperty(hiddenEnv, 'first', {
+        enumerable: true,
+        configurable: true,
+        get() {
+            Object.defineProperty(hiddenEnv, 'intensity', { enumerable: false })
+            return 1
+        },
+    })
+    Object.defineProperty(hiddenEnv, 'intensity', {
+        value: 9,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+    })
+    const tree2 = SceneTree.fromIR({ environment: hiddenEnv })
+    assert.equal(Object.hasOwn(tree2.environment, 'intensity'), false)
+    assert.equal(tree2.environment.first, 1)
 })
 
 test('randomize preserves enumerable own symbol metadata on cloned vec2 calls and ignores deleted own kwargs', () => {
@@ -122,6 +142,27 @@ test('randomize preserves enumerable own symbol metadata on cloned vec2 calls an
     })
     assert.throws(
         () => resolveRandom({ type: 'Random', fn: 'rand', args: [], kwargs }, { seed: 7, key: 'k' }),
+        (err) => err instanceof RandomCallError && err.code === 'S012',
+    )
+
+    // Getter hiding own max via enumerable: false must also skip binding it (matching Object.entries)
+    const hiddenKwargs = {}
+    Object.defineProperty(hiddenKwargs, 'min', {
+        enumerable: true,
+        configurable: true,
+        get() {
+            Object.defineProperty(hiddenKwargs, 'max', { enumerable: false })
+            return { type: 'Number', value: 2 }
+        },
+    })
+    Object.defineProperty(hiddenKwargs, 'max', {
+        value: { type: 'Number', value: 999 },
+        enumerable: true,
+        configurable: true,
+        writable: true,
+    })
+    assert.throws(
+        () => resolveRandom({ type: 'Random', fn: 'rand', args: [], kwargs: hiddenKwargs }, { seed: 7, key: 'k' }),
         (err) => err instanceof RandomCallError && err.code === 'S012',
     )
 })

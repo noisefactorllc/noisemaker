@@ -215,7 +215,7 @@ function bindArguments(node, names, fnName, rawKwargs) {
     }
     const kwargs = isPlainRecord(rawKwargs) ? rawKwargs : {}
     for (const key of Object.keys(kwargs)) {
-        if (key === 'seed' || !Object.hasOwn(kwargs, key)) continue
+        if (key === 'seed' || !Object.prototype.propertyIsEnumerable.call(kwargs, key)) continue
         const value = kwargs[key]
         if (!names.includes(key)) {
             throw new RandomCallError(node, `${fnName}() has no argument '${key}'`)

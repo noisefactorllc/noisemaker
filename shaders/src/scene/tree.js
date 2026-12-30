@@ -20,7 +20,7 @@ function cloneSafeShallowObject(source, known = null) {
     if (isUnsafeKey(k)) continue
     if (known && Object.hasOwn(known, k)) {
       out[k] = known[k]
-    } else if (Object.hasOwn(source, k)) {
+    } else if (Object.prototype.propertyIsEnumerable.call(source, k)) {
       out[k] = source[k]
     }
   }
