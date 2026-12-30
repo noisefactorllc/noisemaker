@@ -409,11 +409,12 @@ export class ProgramCamera {
      * @returns {ProgramCamera} this
      */
     set(fields) {
-        if (!isRealProgramCamera(this) || !Object.hasOwn(this, '_written') || !(this._written instanceof Set)) {
+        const written = isRealProgramCamera(this) && cameraWriteSet(this)
+        if (!written) {
             throw new TypeError('ProgramCamera.set requires a ProgramCamera instance')
         }
         applyCameraFields(this, fields)
-        for (const name of Object.keys(fields)) this._written.add(name)
+        for (const name of Object.keys(fields)) Set.prototype.add.call(written, name)
         return this
     }
 
@@ -459,6 +460,19 @@ function applyCameraFields(camera, fields) {
     camera._state = validateProgramCamera(next)
 }
 
+const setSize = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+function cameraWriteSet(camera) {
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera) || !Object.hasOwn(camera, '_written')) return null
+    const written = camera._written
+    try {
+        setSize.call(written)
+        return written
+    } catch {
+        return null
+    }
+}
+
 function isRealProgramCamera(camera) {
     return camera instanceof ProgramCamera &&
         Object.hasOwn(camera, '_state') &&
@@ -500,10 +514,11 @@ export function commitProgramCamera(camera, fields) {
  * @returns {Set<string>}
  */
 export function programCameraWrites(camera) {
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera) || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
+    const written = cameraWriteSet(camera)
+    if (!written) {
         throw new TypeError('programCameraWrites requires a ProgramCamera instance')
     }
-    return camera._written
+    return written
 }
 
 /**
@@ -511,10 +526,11 @@ export function programCameraWrites(camera) {
  * @param {ProgramCamera} camera
  */
 export function clearProgramCameraWrites(camera) {
-    if (!camera || typeof camera !== 'object' || Array.isArray(camera) || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
+    const written = cameraWriteSet(camera)
+    if (!written) {
         throw new TypeError('clearProgramCameraWrites requires a ProgramCamera instance')
     }
-    camera._written.clear()
+    Set.prototype.clear.call(written)
 }
 
 for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {

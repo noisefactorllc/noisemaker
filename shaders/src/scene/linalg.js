@@ -73,15 +73,21 @@ export function resolveViewUp(out, eye, center, up) {
   return out
 }
 
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
+
+export function numericViewLength(value) {
+  const tag = typedArrayTag.call(value)
+  if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return 0
+  return typedArrayLength.call(value)
+}
+
 function isNumericBuffer(value, minLength) {
-  return value !== null &&
-    typeof value === 'object' &&
-    !(value instanceof DataView) &&
-    !(value instanceof BigInt64Array) &&
-    !(value instanceof BigUint64Array) &&
-    !(ArrayBuffer.isView(value) && value.buffer?.detached) &&
-    typeof value.length === 'number' &&
-    value.length >= minLength
+  if (value === null || typeof value !== 'object') return false
+  if (ArrayBuffer.isView(value)) return numericViewLength(value) >= minLength
+  const length = value.length
+  return typeof length === 'number' && length >= minLength
 }
 
 function assertNumericBuffer(value, minLength, caller, argName) {
@@ -225,7 +231,7 @@ export const mat4 = {
           for (let j = 0; j < 8; j++) m[row * 8 + j] -= scale * m[col * 8 + j]
         }
       }
-      const isF32 = out instanceof Float32Array
+      const isF32 = typedArrayTag.call(out) === 'Float32Array'
       for (let row = 0; row < 4; row++) {
         for (let col = 0; col < 4; col++) {
           const val = m[row * 8 + col + 4]

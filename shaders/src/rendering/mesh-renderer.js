@@ -1,7 +1,7 @@
 // shaders/src/rendering/mesh-renderer.js
 import { createMeshGeometry, isTwoSidedMesh } from '../geometry/primitives.js'
 import { meshTextureSize, packLoadedMesh } from '../geometry/geometry.js'
-import { mat4 } from '../scene/math.js'
+import { mat4, numericViewLength } from '../scene/linalg.js'
 import {
   DEFAULT_COLOR,
   DEFAULT_INSTANCE_TEXTURE_ID,
@@ -254,14 +254,8 @@ export function boundedNumber(value, fallback, min, max) {
 }
 
 export function isFiniteClipPlane(value) {
-  const isNumericList = Array.isArray(value) || (
-    ArrayBuffer.isView(value) &&
-    !(value instanceof DataView) &&
-    !(value instanceof BigInt64Array) &&
-    !(value instanceof BigUint64Array)
-  )
-  if (!isNumericList || value.length !== 4) return false
   const isArr = Array.isArray(value)
+  if ((isArr ? value.length : numericViewLength(value)) !== 4) return false
   for (let i = 0; i < 4; i++) {
     if (isArr && !Object.hasOwn(value, i)) return false
     const component = value[i]
