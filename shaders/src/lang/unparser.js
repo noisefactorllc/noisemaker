@@ -2594,13 +2594,13 @@ function filterArgumentFallbacks(entries, source) {
         } else {
             if (key.startsWith('_')) continue
             const scalar = ownProp(value, '_varRef') === arg.name && Number.isFinite(ownProp(value, 'value'))
-            const color = Array.isArray(value) && arraySome(denseArray(ownProp(ops, step.op)?.args),
-                spec => spec?.name === key && spec.type === 'color')
-            if (!scalar && typeof value !== 'boolean' && !color) continue
+            const vector = Array.isArray(value) && value.length >= 2 && value.length <= 4 && arraySome(denseArray(ownProp(ops, step.op)?.args),
+                spec => spec?.name === key && ((spec.type === 'color' && value.length > 2) || spec.type === `vec${value.length}`))
+            if (!scalar && typeof value !== 'boolean' && !vector) continue
             const original = ownProp(step.sourceArgValues, key)
             if (!arrayEvery(entries, entry => argValueKey(ownProp(entry.step.args, key)) === original)) continue
             // A vector retains the channel count and values that hex would round.
-            text = color ? extendedColorLiteral(ownArrayEntries(value), true) : formatValue(scalar ? value.value : value)
+            text = vector && value.length !== 2 ? extendedColorLiteral(ownArrayEntries(value), true) : formatValue(scalar ? value.value : value)
             if (text === null) continue
         }
         fallbacks ??= new Map()
@@ -2783,6 +2783,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const stepOverrides = ownProp(overrides, idx) || {}
         if (filterAlias) filterAlias.override = stepOverrides
         const changed = new Map()
+        const boundVec4 = key => !step.letCall && (ownProp(schemaSpecs, key) ?? ownProp(specs, key))?.type === 'vec4'
+            && (ownProp(sourceCall.kwargs, key) ?? positionalSourceArg(step, key))?.type === 'Ident'
 
         // In-place host edits/deletions on let-call steps (e.g. deleting _skip).
         if (step.letCall && isRecord(step.letCallArgs)) {
@@ -2836,7 +2838,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 // A host echo carries the resolved number, while the source keeps its let.
                 if (!step.letCall && typeof nextVal === 'number' && ownProp(compiledVal, '_varRef')
                     && ownProp(compiledVal, 'value') === nextVal) continue
-                if (formatValue(nextVal) === formatValue(compiledVal)) continue
+                if (boundVec4(key)) {
+                    if (argValueKey(nextVal) === argValueKey(compiledVal)) continue
+                } else if (formatValue(nextVal) === formatValue(compiledVal)) continue
                 MAP_SET.call(changed, key, nextVal)
             }
         }
@@ -2936,7 +2940,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
 
             const spec = formatSpecFor(specs, schemaSpecs, key, ownProp(step.rawKwargs, key))
             const defaultSpec = spec || ownProp(schemaSpecs, key) || null
-            const sourceForm = ownProp(step.argSources, key)
+            const vector = boundVec4(key)
+            const sourceForm = vector ? 'colorVector' : ownProp(step.argSources, key)
             const formatted = formatValue(val, spec, options, sourceForm)
             const keepExplicit = step.letCall ||
                 arrayIncludes(step.authoredSeeds, key) ||
@@ -2944,7 +2949,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 ownProp(step.inheritedSeeds, key)
 
             if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
-                const formattedDefault = formatValue(defaultSpec.default, spec, options)
+                const formattedDefault = formatValue(defaultSpec.default, spec, options, vector ? sourceForm : undefined)
                 if (formatted === formattedDefault && !keepSurfaceNone(step, key, defaultSpec, formatted, effectDef)) {
                     replace(key, undefined)
                     return

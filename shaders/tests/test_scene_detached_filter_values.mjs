@@ -200,3 +200,76 @@ render(o0)`)
     assert.deepEqual(values(saved.replace('maybe(0)', 'maybe(1)')), [original, live])
     assert.equal(unparse(program(saved)), saved)
 })
+
+registerOp('synth.diagVec', {
+    name: 'diagVec',
+    args: [
+        { name: 'v2', type: 'vec2', default: [0, 0] },
+        { name: 'v3', type: 'vec3', default: [0, 0, 0] },
+        { name: 'v4', type: 'vec4', default: [0, 0, 0, 0] }
+    ]
+})
+
+function vectors(source) {
+    const result = []
+    visitPlanSteps(program(source).plans, null, step => {
+        if (step.op === 'synth.diagVec') result.push(step.args)
+    })
+    return result
+}
+
+const vectorLets = `search synth
+let a2 = vec2(0.1, 0.2)
+let a3 = vec3(1, 2, 3)
+let a4 = vec4(1, 2, 3, 4)`
+const captured = { v2: [0.1, 0.2], v3: [1, 2, 3], v4: [1, 2, 3, 4] }
+
+for (const [form, args] of [
+    ['named', 'v2: a2, v3: a3, v4: a4'],
+    ['positional', 'a2, a3, a4']
+]) {
+    const filter = `.diagVec(${args} /* vectors */)`
+    const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
+    for (const [kind, body] of [
+        ['part', part],
+        ['maybe', `read(o1) maybe(1) { ${filter} }.write(o0)`],
+        ['shared', part + '\nuse(layer, _id: "second")']
+    ]) {
+        test(`${kind} retains detached ${form} filter vectors without rounding`, () => {
+            const compiled = program(`${vectorLets}\n${body}\nrender(o0)`)
+            const expected = value => kind === 'shared' ? [value, value] : [value]
+            for (const drop of ['all', 'a2', 'a3', 'a4', 'none']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars }, { 1: captured })
+                assert.deepEqual(vectors(saved), expected(captured))
+                assert.equal(saved.split('/* vectors */').length, 2)
+                assert.equal(unparse(program(saved)), saved)
+                const edited = saved.replace('= vec2(0.1,', '= vec2(6,')
+                    .replace('= vec3(1,', '= vec3(7,').replace('= vec4(1,', '= vec4(8,')
+                const keep = name => drop === 'all' || drop === name
+                assert.deepEqual(vectors(edited), expected({
+                    v2: keep('a2') ? captured.v2 : [6, 0.2],
+                    v3: keep('a3') ? captured.v3 : [7, 2, 3],
+                    v4: keep('a4') ? captured.v4 : [8, 2, 3, 4]
+                }))
+            }
+            const detached = { ...compiled, vars: [] }
+            assert.deepEqual(vectors(unparse(detached)), expected(captured))
+            const v4 = [0.123, 0.45, 0.7, 0.8]
+            const changed = unparse(detached, { 1: { v4 } })
+            assert.deepEqual(vectors(changed), expected(kind === 'shared' ? captured : { ...captured, v4 }))
+        })
+    }
+}
+
+test('a structured vec4 edit survives even within the same hex color', () => {
+    const declarations = vectorLets.replace('vec4(1, 2, 3, 4)', 'vec4(0.1229, 0.45, 0.7, 0.8)')
+    const compiled = program(`${declarations}
+part layer { read(o1).diagVec(v2: a2, v3: a3, v4: a4).write(o0) }
+use(layer)
+render(o0)`)
+    const v4 = [0.123, 0.45, 0.7, 0.8]
+    const saved = unparse(compiled, { 1: { v4 } })
+    assert.deepEqual(vectors(saved), [{ ...captured, v4 }])
+    assert.equal(unparse(program(saved)), saved)
+})
