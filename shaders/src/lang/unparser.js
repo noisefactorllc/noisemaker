@@ -3425,22 +3425,26 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         const resolved = ownProp(plan, 'value')
         const resolvedType = ownProp(resolved, 'type')
         const isResolvedScalar = resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String'
-        if (isResolvedScalar || resolvedType === 'Color') {
-            const visibleLets = ownProp(options, 'visibleLets')
-            if (source && value?.type === 'Ident' && isNativeSet(visibleLets) && !safeSetHas(visibleLets, value.name)) {
-                value = { type: resolvedType, value: ownProp(resolved, 'value') }
-            } else if (!source && isRecord(value)) {
-                const ref = ownProp(value, '_varRef')
-                if (typeof ref === 'string' && isNativeSet(visibleLets) && !safeSetHas(visibleLets, ref)) {
-                    value = { type: resolvedType, value: ownProp(resolved, 'value') }
-                }
-            }
-        }
+        const isResolvedAutomation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
+        const visibleLets = ownProp(options, 'visibleLets')
+        const detachedRef = isNativeSet(visibleLets) && (
+            (source && value?.type === 'Ident' && !safeSetHas(visibleLets, value.name))
+            || (!source && isRecord(value) && typeof ownProp(value, '_varRef') === 'string' && !safeSetHas(visibleLets, ownProp(value, '_varRef')))
+        )
         const ref = source ? (value?.type === 'Ident' ? value.name : null) : ownProp(resolved, '_varRef')
-        const visible = ownProp(options, 'visibleLets')
-        const vector = typeof ref === 'string' && !safeSetHas(visible, ref) && resolvedReturnVector(resolved)
-        if (vector) {
-            text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visible)}`
+        const vector = typeof ref === 'string' && !safeSetHas(visibleLets, ref) && resolvedReturnVector(resolved)
+        if (detachedRef && (isResolvedScalar || resolvedType === 'Color')) {
+            value = { type: resolvedType, value: ownProp(resolved, 'value') }
+            text = `return ${formatLetBinding(value, options)}`
+        } else if (detachedRef && isResolvedAutomation) {
+            const formatted = resolvedType === 'Audio'
+                ? formatAudioAst(resolved, options, true)
+                : resolvedType === 'Oscillator'
+                    ? formatOscillatorAst(resolved, options, true)
+                    : formatStructuredMidi(null, resolved, options, new WeakMap())
+            text = `return ${formatted}`
+        } else if (vector) {
+            text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visibleLets)}`
         } else {
             text = value ? `return ${formatLetBinding(value, options)}` : 'return'
         }
