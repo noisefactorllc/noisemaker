@@ -1538,6 +1538,27 @@ function keepSurfaceNone(step, key, spec, formatted, effectDef) {
     return false
 }
 
+// Map a compiled parameter key back to its positional AST argument when present.
+// When a `seen` Set is supplied, each positional index is claimed at most once
+// so multi-key splats do not duplicate a single annotation across every alias.
+function positionalSourceArg(step, key, seen = null) {
+    if (!isNativeMap(step?.sourcePositionalParams)) return undefined
+    let source
+    let matchedIndex
+    MAP_FOR_EACH.call(step.sourcePositionalParams, (names, index) => {
+        if (matchedIndex === undefined && arrayIncludes(names, key)) {
+            matchedIndex = index
+            if (!seen || !SET_HAS.call(seen, index)) {
+                source = ownArrayItem(step.sourceCall?.args, index)
+            }
+        }
+    })
+    if (seen && matchedIndex !== undefined && source !== undefined) {
+        SET_ADD.call(seen, matchedIndex)
+    }
+    return source
+}
+
 // The host can send a copy of every parameter when editing just one.
 // Keep a color constructor only while all its original channels match.
 function authoredColorVector(step, key, value, binding) {
@@ -1552,14 +1573,7 @@ function authoredColorVector(step, key, value, binding) {
         }
     }
     if (!vec || (vec.length !== 3 && vec.length !== 4)) return false
-    let source = ownProp(step?.sourceCall?.kwargs, key)
-    if (!source && step?.sourcePositionalParams) {
-        MAP_FOR_EACH.call(step.sourcePositionalParams, (names, index) => {
-            if (!source && arrayIncludes(names, key)) {
-                source = ownArrayItem(step.sourceCall?.args, index)
-            }
-        })
-    }
+    let source = ownProp(step?.sourceCall?.kwargs, key) ?? positionalSourceArg(step, key)
     // An inline expansion inherits arguments from the let declaration.
     // Follow the bindings visible at declaration time, including partial calls.
     if (!source && binding && !arrayIncludes(step?.letCallKeys, key)) {
@@ -1679,6 +1693,7 @@ function unparseCall(call, options = {}) {
     // Handle kwargs (named arguments)
     if (kwargEntries.length > 0) {
         const schemaSpecs = ownProp(options, 'schemaSpecs')
+        const seenPositionalComments = isNativeMap(call.step?.sourcePositionalParams) ? new Set() : null
         for (let i = 0; i < kwargEntries.length; i++) {
             const key = kwargEntries[i][0]
             const value = kwargEntries[i][1]
@@ -1704,7 +1719,12 @@ function unparseCall(call, options = {}) {
             if (ownProp(call.inheritedSeeds, key)) continue
 
             // A value drawn by a random call is written as the call.
-            const comments = commentsBefore(ownProp(call.step?.rawKwargs, key) ?? value)
+            const rawSource = ownProp(call.step?.rawKwargs, key)
+            const comments = commentsBefore(
+                rawSource !== undefined
+                    ? rawSource
+                    : (positionalSourceArg(call.step, key, seenPositionalComments) ?? value)
+            )
             const labelParts = []
             for (let c = 0; c < comments.length; c++) appendOwnArrayItem(labelParts, comments[c])
             appendOwnArrayItem(labelParts, key)
