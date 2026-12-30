@@ -51,6 +51,21 @@ const STAGE_FILES = Object.freeze({
 // out the same ones.
 const JUNK = /(^|\/)\.DS_Store$|(^|\/)__MACOSX(\/|$)/
 
+const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= MAX_SAFE_ARRAY_LENGTH ? length : -1
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        __proto__: null,
+        value, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function diagnostic(code, path, message) {
     return { code, path, message }
 }
@@ -89,7 +104,7 @@ export function normalizePackagePath(path) {
         if (segment === '.') continue
         if (segment === '' || segment === '..') return null
         if (/[. ]$/.test(segment) || /[<>:"|?*]/.test(segment) || DEVICE_NAME.test(segment)) return null
-        segments.push(segment)
+        appendOwnArrayItem(segments, segment)
     }
     return segments.length > 0 ? segments.join('/') : null
 }
@@ -243,18 +258,18 @@ export function readFileMap(files, options = {}) {
     for (const [path, content] of entries) {
         const name = normalizePackagePath(path)
         if (name === null) {
-            diagnostics.push(diagnostic('invalid-path', safeString(path), `${formatPath(path)} is not a relative path inside the package`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-path', safeString(path), `${formatPath(path)} is not a relative path inside the package`))
             continue
         }
         if (JUNK.test(name)) continue
         const bytes = toBytes(content, copy)
         if (!bytes) {
-            diagnostics.push(diagnostic('invalid-file', name, `${name} must be bytes (a Uint8Array) or text`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-file', name, `${name} must be bytes (a Uint8Array) or text`))
             continue
         }
         const key = foldCase(name)
         if (folded.has(key)) {
-            diagnostics.push(diagnostic('duplicate-path', name, `${JSON.stringify(path)} and ${JSON.stringify(folded.get(key))} name the same file`))
+            appendOwnArrayItem(diagnostics, diagnostic('duplicate-path', name, `${JSON.stringify(path)} and ${JSON.stringify(folded.get(key))} name the same file`))
             continue
         }
         folded.set(key, path)
@@ -323,7 +338,8 @@ export function loadPortablePackage(files, options = {}) {
         return failed([diagnostic('unsupported-backend', '', `backend must be ${Object.keys(BACKEND_LANGUAGE).join(' or ')}`)])
     }
     const given = capabilityDescriptors ?? []
-    if (!Array.isArray(given)) {
+    const givenLength = safeArrayLength(given)
+    if (givenLength < 0) {
         return failed([diagnostic('invalid-value', 'capabilityDescriptors', 'capabilityDescriptors must be a list of capability descriptors')])
     }
     const read = readFileMap(files)
@@ -335,18 +351,18 @@ export function loadPortablePackage(files, options = {}) {
     const definitionText = decodeText(definitionBytes)
     let declared = null
     if (definitionText === null) {
-        diagnostics.push(diagnostic('invalid-encoding', DEFINITION, `${DEFINITION} must be UTF-8`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', DEFINITION, `${DEFINITION} must be UTF-8`))
     } else {
         try {
             declared = JSON.parse(definitionText)
         } catch (error) {
-            diagnostics.push(diagnostic('invalid-json', DEFINITION, `${DEFINITION} is not JSON: ${error.message}`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-json', DEFINITION, `${DEFINITION} is not JSON: ${error.message}`))
         }
     }
     let help = null
     if (read.files.has(HELP)) {
         help = decodeText(read.files.get(HELP))
-        if (help === null) diagnostics.push(diagnostic('invalid-encoding', HELP, `${HELP} must be UTF-8`))
+        if (help === null) appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', HELP, `${HELP} must be UTF-8`))
     }
 
     // A version 2 package (one with a format marker) carries its capability
@@ -362,7 +378,7 @@ export function loadPortablePackage(files, options = {}) {
         if (path === DEFINITION || path === HELP) continue
         if (versioned && path.startsWith(DESCRIPTOR_DIRECTORY)) {
             const descriptor = readDescriptorFile(path, bytes, descriptorDiagnostics)
-            if (descriptor) carried.push({ path, descriptor })
+            if (descriptor) appendOwnArrayItem(carried, { path, descriptor })
             continue
         }
         if (versioned && path.startsWith(SHARED_DIRECTORY)) {
@@ -379,21 +395,21 @@ export function loadPortablePackage(files, options = {}) {
         // A program name is a key of the shader map: one that reaches an
         // object prototype could write a stage into every object of the realm.
         if (RESERVED_KEYS.includes(program)) {
-            diagnostics.push(diagnostic('reserved-name', path, `${path}: ${program} is a reserved name and cannot name a program`))
+            appendOwnArrayItem(diagnostics, diagnostic('reserved-name', path, `${path}: ${program} is a reserved name and cannot name a program`))
             continue
         }
         const text = decodeText(bytes)
         if (text === null) {
-            diagnostics.push(diagnostic('invalid-encoding', path, `${path} must be UTF-8`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', path, `${path} must be UTF-8`))
             continue
         }
         if (text.trim().length === 0) {
-            diagnostics.push(emptyStage(path))
+            appendOwnArrayItem(diagnostics, emptyStage(path))
             continue
         }
         const bucket = stagesOf(shaders, program) ?? (shaders[program] = {})
         bucket[key] = text
-        stageEntries.push({ stagePath: path, language, program, key, source: text, rawBytes: bytes })
+        appendOwnArrayItem(stageEntries, { stagePath: path, language, program, key, source: text, rawBytes: bytes })
     }
     if (diagnostics.length > 0) return failed(diagnostics)
 
@@ -402,7 +418,8 @@ export function loadPortablePackage(files, options = {}) {
     if (descriptorDiagnostics.length > 0) return failed(descriptorDiagnostics, normalized.profile)
     const rawPasses = ownProp(normalized.definition, 'passes')
     const passes = Array.isArray(rawPasses) ? rawPasses : null
-    if (!passes || passes.length === 0) {
+    const passCount = safeArrayLength(passes)
+    if (passCount <= 0) {
         return failed([diagnostic('missing-field', 'passes', 'a package declares its passes; each names the program it runs')], normalized.profile)
     }
 
@@ -411,12 +428,11 @@ export function loadPortablePackage(files, options = {}) {
     // A declaration with no descriptor here passes the structural check only,
     // and the result says so. A legacy package declares none, and the
     // descriptors given are still read.
-    const givenLength = given.length
     const descriptorList = []
     for (let i = 0; i < givenLength; i++) {
-        descriptorList.push(Object.hasOwn(given, i) ? given[i] : undefined)
+        appendOwnArrayItem(descriptorList, Object.hasOwn(given, i) ? given[i] : undefined)
     }
-    for (const entry of carried) descriptorList.push(entry.descriptor)
+    for (const entry of carried) appendOwnArrayItem(descriptorList, entry.descriptor)
     const pathOf = index => (index < givenLength ? `capabilityDescriptors.${index}` : carried[index - givenLength].path)
     const checked = checkCapabilityDeclarations(normalized.profile === 'v2' ? normalized.definition : null, descriptorList, pathOf)
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
@@ -461,7 +477,7 @@ export function loadPortablePackage(files, options = {}) {
         for (const entry of stageEntries) {
             const expanded = resolved.expandedByStagePath.get(entry.stagePath)
             if (expanded.trim().length === 0) {
-                diagnostics.push(emptyStage(entry.stagePath))
+                appendOwnArrayItem(diagnostics, emptyStage(entry.stagePath))
                 continue
             }
             shaders[entry.program][entry.key] = expanded
@@ -480,24 +496,23 @@ export function loadPortablePackage(files, options = {}) {
         const hasVertex = Boolean(ownProp(stages, 'vertex'))
         const hasFragment = Boolean(ownProp(stages, 'fragment'))
         if (hasGlsl && (hasVertex || hasFragment)) {
-            diagnostics.push(diagnostic('duplicate-stage', `shaders/${program}`,
+            appendOwnArrayItem(diagnostics, diagnostic('duplicate-stage', `shaders/${program}`,
                 `glsl/${program}.glsl is one fragment stage; it cannot stand beside glsl/${program}.vert or glsl/${program}.frag`))
         }
         if (hasVertex && !hasFragment) {
-            diagnostics.push(diagnostic('missing-stage', `shaders/${program}`, `glsl/${program}.vert needs glsl/${program}.frag`))
+            appendOwnArrayItem(diagnostics, diagnostic('missing-stage', `shaders/${program}`, `glsl/${program}.vert needs glsl/${program}.frag`))
         }
     }
     const programSet = new Set()
-    const passCount = passes.length
     for (let index = 0; index < passCount; index++) {
         const pass = Object.hasOwn(passes, index) ? passes[index] : undefined
         if (!pass || typeof pass !== 'object' || Array.isArray(pass)) {
-            diagnostics.push(diagnostic('invalid-value', `passes.${index}`, `passes.${index} must be a pass object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `passes.${index}`, `passes.${index} must be a pass object`))
             continue
         }
         const passProgram = ownProp(pass, 'program')
         if (typeof passProgram !== 'string' || passProgram.trim().length === 0) {
-            diagnostics.push(diagnostic('missing-field', `passes.${index}.program`, `passes.${index}.program must name a shader program`))
+            appendOwnArrayItem(diagnostics, diagnostic('missing-field', `passes.${index}.program`, `passes.${index}.program must name a shader program`))
             continue
         }
         programSet.add(passProgram)
@@ -505,7 +520,7 @@ export function loadPortablePackage(files, options = {}) {
     const programs = [...programSet]
     for (const program of programs) {
         if (!stagesOf(shaders, program)) {
-            diagnostics.push(diagnostic('missing-shader', `shaders/${program}`,
+            appendOwnArrayItem(diagnostics, diagnostic('missing-shader', `shaders/${program}`,
                 `no shader file for program ${program}: add glsl/${program}.glsl (or .vert and .frag) or wgsl/${program}.wgsl`))
         }
     }
@@ -516,7 +531,7 @@ export function loadPortablePackage(files, options = {}) {
     if (covering.length === 0) {
         for (const language of languages) {
             for (const program of programs.filter(name => !complete(language, stagesOf(shaders, name)))) {
-                diagnostics.push(backend
+                appendOwnArrayItem(diagnostics, backend
                     ? diagnostic('missing-backend', `shaders/${program}`, `${backend} runs ${language}, and program ${program} has no complete ${language} source`)
                     : diagnostic('incomplete-language', `shaders/${program}`, `program ${program} has no complete ${language} source, so ${language} does not cover every program`))
             }
@@ -534,7 +549,7 @@ export function loadPortablePackage(files, options = {}) {
         })
         if (present.length === 0) continue
         for (const program of programs.filter(name => !complete(language, stagesOf(shaders, name)))) {
-            diagnostics.push(diagnostic('incomplete-language', `shaders/${program}`,
+            appendOwnArrayItem(diagnostics, diagnostic('incomplete-language', `shaders/${program}`,
                 `the package gives ${language} for some programs but not for ${program}; give it for every program or for none`))
         }
     }
@@ -554,7 +569,7 @@ export function loadPortablePackage(files, options = {}) {
 function readDescriptorFile(path, bytes, diagnostics) {
     const named = DESCRIPTOR_FILE.exec(path)
     if (!named) {
-        diagnostics.push(diagnostic('invalid-descriptor', path, `${path}: a capability descriptor file is capabilities/<owner>/<name>/v<version>.json`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-descriptor', path, `${path}: a capability descriptor file is capabilities/<owner>/<name>/v<version>.json`))
         return null
     }
     const text = decodeText(bytes)
@@ -562,19 +577,19 @@ function readDescriptorFile(path, bytes, diagnostics) {
     try {
         raw = text === null ? undefined : JSON.parse(text)
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-json', path, `${path} is not JSON: ${error.message}`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-json', path, `${path} is not JSON: ${error.message}`))
         return null
     }
     if (raw === undefined) {
-        diagnostics.push(diagnostic('invalid-encoding', path, `${path} must be UTF-8`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', path, `${path} must be UTF-8`))
         return null
     }
     const result = normalizeCapabilityDescriptor(raw)
-    for (const entry of result.diagnostics) diagnostics.push({ ...entry, path: entry.path ? `${path}#${entry.path}` : path })
+    for (const entry of result.diagnostics) appendOwnArrayItem(diagnostics, { ...entry, path: entry.path ? `${path}#${entry.path}` : path })
     if (!result.descriptor) return null
     const [, owner, name, version] = named
     if (result.descriptor.id !== `${owner}/${name}` || result.descriptor.version !== Number(version)) {
-        diagnostics.push(diagnostic('invalid-descriptor', path,
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-descriptor', path,
             `${path} describes ${result.descriptor.id} version ${result.descriptor.version}; its file is capabilities/${result.descriptor.id}/v${result.descriptor.version}.json`))
         return null
     }
@@ -622,7 +637,9 @@ export function overlappingZipEntry(records) {
     // many large files. Sorted by offset, each entry must end before the next begins.
     const entries = Array.isArray(records) ? records : [...records]
     const byOffset = []
-    for (let i = 0, count = entries.length; i < count; i++) {
+    const count = safeArrayLength(entries)
+    if (count < 0) throw new TypeError('Expected an array of archive entries')
+    for (let i = 0; i < count; i++) {
         const entry = Object.hasOwn(entries, i) ? entries[i] : null
         const localOffset = ownProp(entry, 'localOffset')
         const start = ownProp(entry, 'start')
@@ -630,7 +647,7 @@ export function overlappingZipEntry(records) {
         if (localOffset === undefined || start === undefined || compressedSize === undefined) {
             throw new TypeError('Archive entries require their own offsets and compressed size')
         }
-        byOffset.push({ entry, localOffset, end: start + compressedSize })
+        appendOwnArrayItem(byOffset, { entry, localOffset, end: start + compressedSize })
     }
     byOffset.sort((a, b) => a.localOffset - b.localOffset)
     for (let index = 1; index < byOffset.length; index++) {
@@ -695,7 +712,7 @@ async function inflate(data, size) {
                 await reader.cancel()
                 return null
             }
-            chunks.push(value)
+            appendOwnArrayItem(chunks, value)
             length += value.length
         }
     } catch {
@@ -827,7 +844,7 @@ export async function fileMapFromZip(bytes, options = {}) {
         if (method === DEFLATED && size > compressedSize * DEFLATE_MAX_RATIO) {
             return refuse('damaged-archive', name, `${name} declares more data than its compressed bytes can hold`)
         }
-        records.push({ name, method, crc, compressedSize, size, localOffset, start })
+        appendOwnArrayItem(records, { name, method, crc, compressedSize, size, localOffset, start })
     }
     if (offset !== centralEnd) return refuse('damaged-archive', '', 'the central directory size does not match its entries')
     const overlap = overlappingZipEntry(records)

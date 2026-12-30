@@ -17,10 +17,14 @@ import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import {
     computeStageIncludeDigest,
     resolvePackageIncludes,
+    resolveStageIncludes,
     scanIncludeDirectives,
+    validateDeclaredIncludes,
     sha256Hex,
 } from '../src/portable/includes.js'
-import { archiveLimits, fileMapFromZip, packageFiles } from '../src/portable/package.js'
+import {
+    archiveLimits, fileMapFromZip, loadPortablePackage, normalizePackagePath, overlappingZipEntry, packageFiles, readFileMap,
+} from '../src/portable/package.js'
 import { inferEffectTilingRestrictions } from '../src/portable/tiling-spec.js'
 import { checkComposition } from '../src/portable/workspace.js'
 
@@ -408,4 +412,74 @@ test('workspace.js checkComposition validates backend even when workspace has no
 
     const okDiag = checkComposition(emptyEffectsWorkspace, { backend: 'webgpu' })
     assert.deepEqual(okDiag, [])
+})
+
+function withInheritedArraySetter(fn, slot = 0) {
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, slot)
+    try {
+        Object.defineProperty(Array.prototype, slot, {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, slot, original)
+        else delete Array.prototype[slot]
+        Array.prototype.length = length
+    }
+}
+
+test('include paths, stage lines and diagnostics append their own entries', () => {
+    const path = 'shared/fog.glsl'
+    const errors = []
+    Object.defineProperty(errors, 'push', { value() { throw new Error('unexpected push') } })
+    const valid = withInheritedArraySetter(() => validateDeclaredIncludes([path, path], errors))
+    assert.deepEqual(valid, [path])
+    assert.equal(errors[0].code, 'duplicate-include')
+    const stage = { stagePath: 'glsl/main.glsl', language: 'glsl', source: '#include "' + path + '"' }
+    const result = withInheritedArraySetter(() => resolvePackageIncludes({ stageEntries: [stage] }))
+    assert.deepEqual(result.diagnostics, resolvePackageIncludes({ stageEntries: [stage] }).diagnostics)
+    assert.ok(result.diagnostics.length)
+})
+
+test('digest chunks preserve order and use only the initial chunk list', () => {
+    const options = { stagePath: 'glsl/main.glsl', sourceBytes: 'paint', reachableIncludes: ['shared/fog.glsl'] }
+    assert.equal(withInheritedArraySetter(() => computeStageIncludeDigest(options), 1),
+        computeStageIncludeDigest(options))
+    const bytes = new Uint8Array([1, 2])
+    let reads = 0
+    const chunks = new Proxy([bytes], {
+        get(target, key) {
+            if (key === 'length' && ++reads > 1) throw new Error('repeated length')
+            return target[key]
+        },
+    })
+    assert.equal(sha256Hex(chunks), sha256Hex([bytes]))
+})
+
+test('package paths, file diagnostics and archive offsets append own entries', () => {
+    assert.equal(withInheritedArraySetter(() => normalizePackagePath('glsl/./main.glsl')), 'glsl/main.glsl')
+    const invalid = withInheritedArraySetter(() => readFileMap({ '../outside': 'text' }))
+    assert.equal(invalid.diagnostics[0].code, 'invalid-path')
+    const records = [{ localOffset: 0, start: 10, compressedSize: 2 }]
+    assert.equal(withInheritedArraySetter(() => overlappingZipEntry(records)), null)
+})
+
+test('include and package lists reject impossible lengths before indexing', () => {
+    for (const length of [-1, 1.5, NaN, 0x100000000]) {
+        const list = new Proxy([], {
+            get(target, key) { return key === 'length' ? length : target[key] },
+            getOwnPropertyDescriptor() { assert.fail('invalid length led to an index read') },
+        })
+        const diagnostics = []
+        assert.deepEqual(validateDeclaredIncludes(list, diagnostics), [])
+        assert.equal(diagnostics[0]?.path, 'includes')
+        assert.equal(resolvePackageIncludes({ stageEntries: list }).diagnostics[0]?.path, 'stageEntries')
+        assert.equal(resolveStageIncludes({ declaredIncludes: list }).diagnostics[0]?.path, 'includes')
+        assert.equal(loadPortablePackage({}, { capabilityDescriptors: list }).diagnostics[0]?.path, 'capabilityDescriptors')
+        assert.throws(() => computeStageIncludeDigest({ reachableIncludes: list }), TypeError)
+        assert.throws(() => sha256Hex(list), TypeError)
+        assert.throws(() => overlappingZipEntry(list), TypeError)
+    }
 })

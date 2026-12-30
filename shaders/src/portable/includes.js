@@ -21,6 +21,25 @@ const DECODER = new TextDecoder('utf-8', { fatal: true })
 // Windows reserved device names (kept aligned with package.js normalizePackagePath).
 const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
 
+const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= MAX_SAFE_ARRAY_LENGTH ? length : -1
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        __proto__: null,
+        value, writable: true, enumerable: true, configurable: true
+    })
+}
+
+function appendOwnArrayItems(target, items) {
+    for (let i = 0; i < items.length; i++) appendOwnArrayItem(target, items[i])
+}
+
 function diagnostic(code, path, message) {
     return { code, path, message }
 }
@@ -44,7 +63,7 @@ function normalizePath(value) {
         if (segment === '.') continue
         if (segment === '' || segment === '..') return null
         if (/[. ]$/.test(segment) || /[<>:"|?*]/.test(segment) || DEVICE_NAME.test(segment)) return null
-        segments.push(segment)
+        appendOwnArrayItem(segments, segment)
     }
     return segments.length > 0 ? segments.join('/') : null
 }
@@ -138,46 +157,46 @@ function hasNonEmptyIncludeStem(entry, lang) {
 export function validateDeclaredIncludes(includes, diagnostics) {
     const diag = Array.isArray(diagnostics) ? diagnostics : []
     if (includes === undefined) return []
-    if (!Array.isArray(includes)) {
-        diag.push(diagnostic('invalid-value', 'includes', 'includes must be an array of normalized shared/ shader paths'))
+    const includeCount = safeArrayLength(includes)
+    if (includeCount < 0) {
+        appendOwnArrayItem(diag, diagnostic('invalid-value', 'includes', 'includes must be an array of normalized shared/ shader paths'))
         return []
     }
     const seen = new Set()
     const foldedSeen = new Map()
     const valid = []
-    const includeCount = includes.length
     for (let i = 0; i < includeCount; i++) {
         const entry = Object.hasOwn(includes, i) ? includes[i] : undefined
         const itemPath = `includes.${i}`
         if (typeof entry !== 'string' || entry.length === 0) {
-            diag.push(diagnostic('invalid-value', itemPath, `${itemPath} must be a non-empty shared/ shader path`))
+            appendOwnArrayItem(diag, diagnostic('invalid-value', itemPath, `${itemPath} must be a non-empty shared/ shader path`))
             continue
         }
         const normalized = normalizePath(entry)
         if (normalized === null || normalized !== entry || !entry.startsWith(SHARED_DIRECTORY)) {
-            diag.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must be a normalized shared/ path`))
+            appendOwnArrayItem(diag, diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must be a normalized shared/ path`))
             continue
         }
         const lang = includeLanguageOf(entry)
         if (!lang || !hasNonEmptyIncludeStem(entry, lang)) {
-            diag.push(diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
+            appendOwnArrayItem(diag, diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
             continue
         }
         if (seen.has(entry)) {
-            diag.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} is declared more than once`))
+            appendOwnArrayItem(diag, diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} is declared more than once`))
             continue
         }
         const folded = foldCase(entry)
         if (foldedSeen.has(folded)) {
-            diag.push(diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${foldedSeen.get(folded)}`))
+            appendOwnArrayItem(diag, diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${foldedSeen.get(folded)}`))
             continue
         }
         if (valid.length > 0 && compareUtf8Bytes(valid[valid.length - 1], entry) >= 0) {
-            diag.push(diagnostic('unsorted-includes', itemPath, `${itemPath}: includes must be sorted in UTF-8 lexical order (${valid[valid.length - 1]} before ${entry})`))
+            appendOwnArrayItem(diag, diagnostic('unsorted-includes', itemPath, `${itemPath}: includes must be sorted in UTF-8 lexical order (${valid[valid.length - 1]} before ${entry})`))
         }
         seen.add(entry)
         foldedSeen.set(folded, entry)
-        valid.push(entry)
+        appendOwnArrayItem(valid, entry)
     }
     return valid
 }
@@ -252,7 +271,7 @@ function scanPhysicalLines(source, options = {}) {
             i += 1
         }
 
-        lines.push({ lineNumber, body, eol, active })
+        appendOwnArrayItem(lines, { lineNumber, body, eol, active })
     }
     return { lines, unclosedLine: blockCommentDepth ? blockStart : 0 }
 }
@@ -282,13 +301,13 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
 
         if (isIncluded) {
             if (language === 'glsl' && GLSL_VERSION_RE.test(line.active)) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'forbidden-include-directive',
                     stagePath,
                     `${stagePath}:${line.lineNumber}: included GLSL files may not contain an active #version directive`,
                 ))
             } else if (language === 'wgsl' && WGSL_LEADING_DIRECTIVE_RE.test(line.active)) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'forbidden-include-directive',
                     stagePath,
                     `${stagePath}:${line.lineNumber}: included WGSL files may not contain an active enable/requires directive`,
@@ -302,7 +321,7 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
         // with NO trailing tokens or trailing comments on the physical line.
         const match = INCLUDE_LINE_RE.exec(line.body)
         if (!match) {
-            diagnostics.push(diagnostic(
+            appendOwnArrayItem(diagnostics, diagnostic(
                 'invalid-include',
                 stagePath,
                 `${stagePath}:${line.lineNumber}: malformed #include directive; expected whole-line #include "shared/<name>.${language}"`,
@@ -312,7 +331,7 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
         const target = match[1]
         const normalized = normalizePath(target)
         if (normalized === null || normalized !== target || !target.startsWith(SHARED_DIRECTORY)) {
-            diagnostics.push(diagnostic(
+            appendOwnArrayItem(diagnostics, diagnostic(
                 'invalid-include-path',
                 stagePath,
                 `${stagePath}:${line.lineNumber}: invalid include path ${JSON.stringify(target)}`,
@@ -321,7 +340,7 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
         }
         const targetLang = includeLanguageOf(target)
         if (targetLang && !hasNonEmptyIncludeStem(target, targetLang)) {
-            diagnostics.push(diagnostic(
+            appendOwnArrayItem(diagnostics, diagnostic(
                 'invalid-include-path',
                 stagePath,
                 `${stagePath}:${line.lineNumber}: invalid include path ${JSON.stringify(target)}`,
@@ -329,18 +348,18 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
             continue
         }
         if (targetLang !== language) {
-            diagnostics.push(diagnostic(
+            appendOwnArrayItem(diagnostics, diagnostic(
                 'include-language-mismatch',
                 stagePath,
                 `${stagePath}:${line.lineNumber}: ${language} stage cannot include ${target}`,
             ))
             continue
         }
-        directives.push({ lineNumber: line.lineNumber, target, eol: line.eol })
+        appendOwnArrayItem(directives, { lineNumber: line.lineNumber, target, eol: line.eol })
     }
 
     if (unclosedLine) {
-        diagnostics.push(diagnostic(
+        appendOwnArrayItem(diagnostics, diagnostic(
             'unterminated-comment',
             stagePath,
             `${stagePath}:${unclosedLine}: unterminated block comment`,
@@ -364,7 +383,12 @@ export function resolveStageIncludes(options = {}) {
     const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
     const files = includeFiles(options)
     const declaredSet = new Set()
-    const declaredCount = declaredList.length
+    const declaredCount = safeArrayLength(declaredList)
+    if (declaredCount < 0) {
+        return { expanded: '', reachable: [], diagnostics: [
+            diagnostic('invalid-value', 'includes', 'includes must be an array of normalized shared/ shader paths')
+        ] }
+    }
     for (let i = 0; i < declaredCount; i++) {
         if (Object.hasOwn(declaredList, i)) declaredSet.add(declaredList[i])
     }
@@ -373,7 +397,7 @@ export function resolveStageIncludes(options = {}) {
 
     const expand = (currentPath, currentSource, stack, isIncluded) => {
         const scanned = scanIncludeDirectives(currentSource, language, currentPath, { isIncluded })
-        diagnostics.push(...scanned.diagnostics)
+        appendOwnArrayItems(diagnostics, scanned.diagnostics)
         const byLine = new Map(scanned.directives.map((d) => [d.lineNumber, d]))
         let output = ''
 
@@ -385,7 +409,7 @@ export function resolveStageIncludes(options = {}) {
             }
             const target = directive.target
             if (!declaredSet.has(target)) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'undeclared-include',
                     currentPath,
                     `${currentPath}:${line.lineNumber}: ${target} is not declared in definition.json includes`,
@@ -393,7 +417,7 @@ export function resolveStageIncludes(options = {}) {
                 continue
             }
             if (stack.includes(target)) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'include-cycle',
                     currentPath,
                     `${currentPath}:${line.lineNumber}: include cycle detected (${[...stack, target].join(' -> ')})`,
@@ -401,7 +425,7 @@ export function resolveStageIncludes(options = {}) {
                 continue
             }
             if (includedInStage.has(target)) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'duplicate-include',
                     currentPath,
                     `${currentPath}:${line.lineNumber}: ${target} is included more than once in ${stagePath}`,
@@ -410,7 +434,7 @@ export function resolveStageIncludes(options = {}) {
             }
             // The stack starts with the stage, so its length is the depth of the next include.
             if (stack.length > MAX_INCLUDE_DEPTH) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'include-depth',
                     currentPath,
                     `${currentPath}:${line.lineNumber}: ${target} exceeds the include depth limit of ${MAX_INCLUDE_DEPTH}`,
@@ -419,7 +443,7 @@ export function resolveStageIncludes(options = {}) {
             }
             const rawBytes = Map.prototype.get.call(files, target)
             if (rawBytes === undefined) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'missing-include',
                     currentPath,
                     `${currentPath}:${line.lineNumber}: missing shared shader ${target}`,
@@ -428,7 +452,7 @@ export function resolveStageIncludes(options = {}) {
             }
             const depText = decodeUtf8(rawBytes)
             if (depText === null) {
-                diagnostics.push(diagnostic(
+                appendOwnArrayItem(diagnostics, diagnostic(
                     'invalid-encoding',
                     target,
                     `${target} must be valid UTF-8`,
@@ -476,18 +500,18 @@ export function resolvePackageIncludes(options = {}) {
     // 1. Validate every declared include exists and is valid UTF-8.
     for (const dep of declaredList) {
         if (!Map.prototype.has.call(files, dep)) {
-            diagnostics.push(diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
+            appendOwnArrayItem(diagnostics, diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
             continue
         }
         if (decodeUtf8(Map.prototype.get.call(files, dep)) === null) {
-            diagnostics.push(diagnostic('invalid-encoding', dep, `${dep} must be valid UTF-8`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', dep, `${dep} must be valid UTF-8`))
         }
     }
 
     // 2. Enforce `shared/` reservation: no undeclared file under shared/.
     for (const filePath of Map.prototype.keys.call(files)) {
         if (typeof filePath === 'string' && filePath.startsWith(SHARED_DIRECTORY) && !declaredSet.has(filePath)) {
-            diagnostics.push(diagnostic(
+            appendOwnArrayItem(diagnostics, diagnostic(
                 'undeclared-shared-file',
                 filePath,
                 `${filePath}: shared/ is reserved for declared includes; list it in definition.json includes or remove it`,
@@ -496,7 +520,10 @@ export function resolvePackageIncludes(options = {}) {
     }
 
     // 3. Expand every authored stage across all languages.
-    const entryCount = entries.length
+    const entryCount = safeArrayLength(entries)
+    if (entryCount < 0) {
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'stageEntries', 'stageEntries must be an array of shader stages'))
+    }
     for (let i = 0; i < entryCount; i++) {
         if (!Object.hasOwn(entries, i)) continue
         const entry = entries[i]
@@ -511,7 +538,7 @@ export function resolvePackageIncludes(options = {}) {
             declaredIncludes: declaredList,
             fileMap: files,
         })
-        diagnostics.push(...res.diagnostics)
+        appendOwnArrayItems(diagnostics, res.diagnostics)
         if (typeof stagePath === 'string') {
             expandedByStagePath.set(stagePath, res.expanded)
             reachableByStagePath.set(stagePath, res.reachable)
@@ -522,7 +549,7 @@ export function resolvePackageIncludes(options = {}) {
     // 4. Every declared include must be reachable from at least one authored stage.
     for (const dep of declaredList) {
         if (!reachedAny.has(dep) && Map.prototype.has.call(files, dep)) {
-            diagnostics.push(diagnostic(
+            appendOwnArrayItem(diagnostics, diagnostic(
                 'unused-include',
                 dep,
                 `declared include ${dep} is not reachable from any authored shader stage`,
@@ -547,11 +574,13 @@ const SHA256_K = new Uint32Array([
 ])
 
 export function sha256Hex(chunks) {
-    if (!Array.isArray(chunks)) {
+    const count = safeArrayLength(chunks)
+    if (count < 0) {
         throw new TypeError('sha256Hex requires an array of Uint8Array chunks')
     }
+    const parts = []
     let totalBytes = 0
-    for (let i = 0; i < chunks.length; i++) {
+    for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(chunks, i)) {
             throw new TypeError(`sha256Hex chunk at index ${i} must be an attached Uint8Array`)
         }
@@ -559,13 +588,14 @@ export function sha256Hex(chunks) {
         if (!isByteArray(c) || c.buffer?.detached) {
             throw new TypeError(`sha256Hex chunk at index ${i} must be an attached Uint8Array`)
         }
+        appendOwnArrayItem(parts, c)
         totalBytes += c.byteLength
     }
     const paddedLen = Math.ceil((totalBytes + 9) / 64) * 64
     const buf = new Uint8Array(paddedLen)
     let offset = 0
-    for (let i = 0; i < chunks.length; i++) {
-        const c = chunks[i]
+    for (let i = 0; i < count; i++) {
+        const c = parts[i]
         buf.set(c, offset)
         offset += c.byteLength
     }
@@ -654,11 +684,12 @@ export function computeStageIncludeDigest(options = {}) {
     const chunks = [ENCODER.encode(INCLUDE_DIGEST_DOMAIN)]
     const stagePathBytes = encodeUtf8(typeof stagePath === 'string' ? stagePath : '')
     const stageRaw = encodeUtf8(sourceBytes ?? new Uint8Array(0))
-    chunks.push(u64be(stagePathBytes.byteLength), stagePathBytes)
-    chunks.push(u64be(stageRaw.byteLength), stageRaw)
+    appendOwnArrayItems(chunks, [u64be(stagePathBytes.byteLength), stagePathBytes])
+    appendOwnArrayItems(chunks, [u64be(stageRaw.byteLength), stageRaw])
 
     const uniqueDeps = new Set()
-    const depCount = deps.length
+    const depCount = safeArrayLength(deps)
+    if (depCount < 0) throw new TypeError('reachableIncludes must be an array of shader paths')
     for (let i = 0; i < depCount; i++) {
         if (Object.hasOwn(deps, i)) uniqueDeps.add(deps[i])
     }
@@ -666,8 +697,8 @@ export function computeStageIncludeDigest(options = {}) {
     for (const depPath of sortedDeps) {
         const depPathBytes = encodeUtf8(depPath)
         const depRaw = encodeUtf8(Map.prototype.get.call(files, depPath) ?? new Uint8Array(0))
-        chunks.push(u64be(depPathBytes.byteLength), depPathBytes)
-        chunks.push(u64be(depRaw.byteLength), depRaw)
+        appendOwnArrayItems(chunks, [u64be(depPathBytes.byteLength), depPathBytes])
+        appendOwnArrayItems(chunks, [u64be(depRaw.byteLength), depRaw])
     }
     return sha256Hex(chunks)
 }
