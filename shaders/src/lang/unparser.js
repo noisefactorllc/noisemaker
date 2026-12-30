@@ -2118,15 +2118,26 @@ function formatSourceStatement(node, options = {}, indent = '') {
         }
         return formatLetExpr(value, options, spec)
     }
-    const callText = call => {
+    const callText = (source, lineIndent = indent, edit) => {
+        const call = edit ? { ...source, args: edit.args, kwargs: edit.kwargs } : source
         const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
         const args = denseArray(call.args)
-        const parts = []
-        for (let i = 0; i < args.length; i++) appendOwnArrayItem(parts, expr(args[i], safeMapGet(slots, args[i])))
+        const entries = []
+        const add = (value, prefix) => appendOwnArrayItem(entries, {
+            node: value, text: prefix + expr(value, safeMapGet(slots, value))
+        })
+        for (let i = 0; i < args.length; i++) add(args[i], '')
         const kwEntries = ownEntries(ownRecord(call.kwargs))
-        for (let i = 0; i < kwEntries.length; i++) {
-            appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${expr(kwEntries[i][1], safeMapGet(slots, kwEntries[i][1]))}`)
+        for (let i = 0; i < kwEntries.length; i++) add(kwEntries[i][1], `${kwEntries[i][0]}: `)
+        const snapped = new WeakMap()
+        const container = edit?.removedComments?.length
+            ? { commentsAtEnd: [...edit.removedComments, ...commentsAtEnd(source, snapped)] }
+            : source
+        if (commentsAtEnd(container, snapped).length || arraySome(entries, entry => commentsBefore(entry.node, snapped).length)) {
+            return `${call.name}(\n${blockLines(entries, container, lineIndent + '  ', snapped)}\n${lineIndent})`
         }
+        const parts = []
+        for (let i = 0; i < entries.length; i++) appendOwnArrayItem(parts, entries[i].text)
         return `${call.name}(${joinOwnStrings(parts, ', ')})`
     }
     const element = (el, lineIndent) => {
@@ -2216,7 +2227,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 // A scene is written as the scene step is, one argument per
                 // line with the comments inside it.
                 if (el.name === 'scene') return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
-                return wrapFrom(el, callText(edit ? { ...el, args: edit.args, kwargs: edit.kwargs } : el))
+                return wrapFrom(el, callText(el, lineIndent, edit))
             }
         }
     }
@@ -2526,20 +2537,24 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
         }
 
+        // Read annotations after positional promotion, before replacing a value.
+        const removedComments = []
+        const replace = (key, text) => {
+            const before = commentsBefore(nextKwargs[key])
+            if (text === undefined) {
+                for (let i = 0; i < before.length; i++) appendOwnArrayItem(removedComments, before[i])
+                delete nextKwargs[key]
+            } else {
+                nextKwargs[key] = { type: '_RawDsl', text, commentsBefore: before }
+            }
+        }
         MAP_FOR_EACH.call(changed, (val, key) => {
             if (key === '_skip') {
-                if (val === true) {
-                    nextKwargs._skip = { type: '_RawDsl', text: 'true' }
-                } else if (step.letSkips) {
-                    nextKwargs._skip = { type: '_RawDsl', text: 'false' }
-                } else {
-                    delete nextKwargs._skip
-                }
+                replace(key, val === true ? 'true' : step.letSkips ? 'false' : undefined)
                 return
             }
             if (key === '_id') {
-                if (val === null || val === undefined) delete nextKwargs._id
-                else nextKwargs._id = { type: '_RawDsl', text: formatStringLiteral(safeSceneToken(val)) }
+                replace(key, val == null ? undefined : formatStringLiteral(safeSceneToken(val)))
                 return
             }
 
@@ -2555,14 +2570,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
                 if (formatted === formattedDefault && !keepSurfaceNone(step, key, defaultSpec, formatted, effectDef)) {
-                    delete nextKwargs[key]
+                    replace(key, undefined)
                     return
                 }
             }
-            nextKwargs[key] = { type: '_RawDsl', text: formatted }
+            replace(key, formatted)
         })
 
-        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs })
+        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, removedComments })
     })
 
     return editsByCall
