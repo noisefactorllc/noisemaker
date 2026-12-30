@@ -1,3 +1,10 @@
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_HAS = WeakMap.prototype.has
+const WEAK_MAP_SET = WeakMap.prototype.set
+const WEAK_SET_ADD = WeakSet.prototype.add
+const WEAK_SET_DELETE = WeakSet.prototype.delete
+const WEAK_SET_HAS = WeakSet.prototype.has
+
 const legacyEnums = {}
 let mutableEnums = legacyEnums
 let frozenEnums = null
@@ -28,8 +35,8 @@ function isUnsafeKey(key) {
  */
 function deepMerge(target, source, seen = new WeakSet()) {
   if (!isPlainRecord(target) || !isPlainRecord(source)) return target
-  if (seen.has(source)) return target
-  seen.add(source)
+  if (WEAK_SET_HAS.call(seen, source)) return target
+  WEAK_SET_ADD.call(seen, source)
 
   try {
     const keys = Object.keys(source)
@@ -57,7 +64,7 @@ function deepMerge(target, source, seen = new WeakSet()) {
       }
     }
   } finally {
-    seen.delete(source)
+    WEAK_SET_DELETE.call(seen, source)
   }
   return target
 }
@@ -68,10 +75,10 @@ function deepMerge(target, source, seen = new WeakSet()) {
 function deepClone(obj, seen = new WeakMap()) {
   if (!obj || typeof obj !== 'object') return obj
   if (ArrayBuffer.isView(obj)) return undefined
-  if (seen.has(obj)) return seen.get(obj)
+  if (WEAK_MAP_HAS.call(seen, obj)) return WEAK_MAP_GET.call(seen, obj)
   if (Array.isArray(obj)) {
     const arr = []
-    seen.set(obj, arr)
+    WEAK_MAP_SET.call(seen, obj, arr)
     const length = obj.length
     if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) return arr
     for (let i = 0; i < length; i++) {
@@ -85,7 +92,7 @@ function deepClone(obj, seen = new WeakMap()) {
   }
 
   const clone = {}
-  seen.set(obj, clone)
+  WEAK_MAP_SET.call(seen, obj, clone)
   const keys = Object.keys(obj)
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i]
