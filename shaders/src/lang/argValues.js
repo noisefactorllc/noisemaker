@@ -317,6 +317,11 @@ export function isReturnMathCall(call, count, mathArity) {
     return !call.kwargs && typeof call.name === 'string' && Object.hasOwn(mathArity, call.name) && mathArity[call.name] === count
 }
 
+export function isReturnAutomationMath(type, field, call, count, mathArity) {
+    return type === 'Oscillator' && (field === 'speed' || field === 'offset')
+        && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
+}
+
 export function isNumericReturnSignal(call, count, parameters, mathArity) {
     if (call.kwargs) return false
     if (call.name === 'snoise') return count > 0 && count <= parameters.snoise.length

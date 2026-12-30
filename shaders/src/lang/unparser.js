@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2773,7 +2773,22 @@ function isInlineAutomationAlias(ownerType, control, node) {
     return false
 }
 
-function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true) {
+function automationMathComponents(type, field, call, resolved, prior) {
+    const count = safeArrayLength(ownProp(call, 'args'))
+    if (ownProp(resolved, '_varRef') || !isReturnAutomationMath(type, field, call, count, MATH_ARITY)) return undefined
+    return numericReturnComponents(call, resolved, count, prior, false, false)
+}
+
+function applyControlMath(expression, next, field, components, visible, options) {
+    const call = ownProp(expression, field)
+    const updated = applyReturnComponents(call, components, visible, options)
+    if (updated === call) return next
+    if (next === expression) next = { ...expression }
+    next[field] = { ...updated, commentsBefore: commentsBefore(call) }
+    return next
+}
+
+function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true, direct = false) {
     const resolvedType = ownProp(resolved, 'type')
     if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
     if (!isNativeSet(visibleLets) || (hasSource && ownProp(expression, 'type') !== resolvedType)) return expression
@@ -2795,6 +2810,9 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (!Number.isFinite(num) || !detached) continue
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+        } else if (direct && resFieldType === 'Call') {
+            const components = automationMathComponents(resolvedType, field, srcField, resField)
+            if (components) next = applyControlMath(expression, next, field, components, visibleLets, options)
         } else if (isAutomationNodeType(resFieldType) && (allowNested
             || (detached && isInlineAutomationAlias(resolvedType, field, resField)))) {
             if (detached) {
@@ -2867,6 +2885,8 @@ function applyStructuredAutomationControls(expression, controls, visible, option
                 if (next === expression) next = { ...expression }
                 next[field] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(srcField) }
             }
+        } else if (Array.isArray(entry)) {
+            next = applyControlMath(expression, next, field, entry, visible, options)
         } else if (entry && entry.kind === 'nested') {
             if (!isAutomationNodeType(ownProp(srcField, 'type'))) continue
             const updated = applyStructuredAutomationControls(srcField, entry.controls, visible, options, sceneFormat)
@@ -3879,7 +3899,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
         MAP_SET.call(editsByCall, source, { returnValue: undefined })
     }
-    const mergeAutomationReturnControls = (expr, resolved, prior) => {
+    const mergeAutomationReturnControls = (expr, resolved, prior, direct = false) => {
         const exprType = ownProp(expr, 'type')
         if (typeof exprType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, exprType)) return null
         const sameNode = ownProp(resolved, 'type') === exprType
@@ -3903,6 +3923,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 } else {
                     controls[field] = undefined
                 }
+            } else if (direct && sameNode && resFieldType === 'Call' && (!prior || Array.isArray(priorVal))) {
+                controls[field] = automationMathComponents(exprType, field, srcField, resField, priorVal)
             } else if (sameNode && isAutomationNodeType(resFieldType) && ownProp(srcField, 'type') === resFieldType) {
                 const nestedPrior = priorVal && priorVal.kind === 'nested' ? priorVal.controls : undefined
                 const nestedControls = (!prior || nestedPrior)
@@ -3931,7 +3953,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const source = ownProp(plan, 'source')
         const expr = source?.value
         const prior = MAP_GET.call(editsByCall, source)?.returnControls
-        const controls = mergeAutomationReturnControls(expr, ownProp(plan, 'value'), prior)
+        const controls = mergeAutomationReturnControls(expr, ownProp(plan, 'value'), prior, true)
         if (!controls) return false
         MAP_SET.call(editsByCall, source, { returnControls: controls })
         return true
@@ -4422,7 +4444,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
             text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visibleLets)}`
         } else {
             if (!detachedRef && isResolvedAutomation && value) {
-                value = directAutomationReturnExpression(value, resolved, visibleLets, Boolean(source), options)
+                value = directAutomationReturnExpression(value, resolved, visibleLets, Boolean(source), options, undefined, true, true)
             }
             text = value ? `return ${formatLetBinding(value, options)}` : 'return'
         }

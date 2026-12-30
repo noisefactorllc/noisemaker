@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4999,6 +4999,8 @@ export function validate(ast, options = {}) {
                         const srcField = ownProp(srcNode, field)
                         const resField = ownProp(resNode, field)
                         const resFieldType = ownProp(resField, 'type')
+                        if (srcNode === stmt.value && isReturnAutomationMath(resolvedType, field, srcField, safeArrayLength(srcField?.args), MATH_ARITY)
+                            && someOwnArray(srcField.args, arg => arg?.type === 'Ident')) return true
                         if (srcField?.type === 'Ident' && ownProp(resField, '_varRef') === srcField.name) {
                             if (resFieldType === 'Number' && Number.isFinite(ownProp(resField, 'value'))) return true
                             if (resFieldType === 'Audio' || resFieldType === 'Oscillator' || resFieldType === 'Midi') return true

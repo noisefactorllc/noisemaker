@@ -191,3 +191,80 @@ describe('detached numeric controls in direct automation returns in compiled sce
         assert.equal(unparse(scopedReopened), scopedSaved)
     })
 })
+
+describe('detached positional math in direct oscillator speed and offset', () => {
+    const read = (text, field) => {
+        const osc = findReturn(program(text.replace('maybe(0)', 'maybe(1)'))).value
+        assert.equal(osc.type, 'Oscillator')
+        const call = osc[field]
+        assert.equal(call.type, 'Call')
+        return [call.name, ...call.args.map(arg => {
+            assert.equal(arg.type, 'Number')
+            return arg.value
+        })]
+    }
+    for (const [scope, body] of [
+        ['direct', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('keeps numeric arguments in ' + scope + ' returns', () => {
+            for (const [field, expr] of [
+                ['speed', 'sin(v)'], ['speed', 'pow(v, 2)'], ['offset', 'pow(v, 2)'],
+                ['offset', '/* call */ pow(v, /* inner */ w) /* end */']
+            ]) {
+                const stmt = 'return osc(' + field + ': ' + expr + ')'
+                const source = 'search synth\nlet v = 0.4\nlet w = 2\n' + body.replace('RETURN', stmt) + '\nrender(o0)'
+                const original = program(source)
+                for (const compiled of /part|maybe/.test(body) ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('v = 0.4', 'v = 0'), field), read(source.replace('v = 0.4', 'v = 0'), field))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                    assert.deepEqual(read(partial.replace('w = 2', 'w = 3'), field), read(source.replace('w = 2', 'w = 3'), field))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved, field), read(source, field))
+                    if (compiled === original && expr.includes('/* call */')) {
+                        for (const marker of ['/* call */', '/* inner */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+                    }
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturn(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('preserves the math argument next to a MIDI alias in source-free plans', () => {
+        const compiled = program('search synth\nlet v = 0.4\nlet m = midi(channel: 3)\nreturn osc(speed: sin(v), offset: m)\nrender(o0)')
+        const noSource = { ...compiled, ast: undefined, plans: compiled.plans.map(plan => ({ ...plan, source: undefined })) }
+        const saved = unparse({ ...noSource, vars: [] })
+        assert.deepEqual(read(saved, 'speed'), ['sin', 0.4])
+        const reopened = program(saved)
+        assert.equal(findReturn(reopened).value.offset.type, 'Midi')
+        assert.equal(unparse(reopened), saved)
+    })
+
+    it('leaves local names editable and requires independent agreement across uses', () => {
+        const local = program('search synth\nlet v = 4\nif (true) { let v = 1\nreturn osc(offset: sin(v)) }\nrender(o0)')
+        const saved = unparse({ ...local, vars: [] })
+        assert.deepEqual(read(saved.replace('v = 1', 'v = 2'), 'offset'), ['sin', 2])
+        const save = n => unparse({ ...program('search synth\nlet v = 1\nlet w = 2\n' +
+            'part p { if (true) { return osc(speed: pow(v, w), offset: cos(w)) } }\nmaybe(0) { use(p, _id: "first") }\n' +
+            'let v = ' + n + '\nuse(p, _id: "last")\nrender(o0)'), vars: [] })
+        assert.match(save(1), /speed: pow\(1, 2\), offset: cos\(2\)/)
+        assert.match(save(3), /speed: pow\(v, 2\), offset: cos\(2\)/)
+    })
+
+    it('excludes deeper expressions, indirect calls, other controls and nonnumeric arguments', () => {
+        for (const expression of ['osc(speed: sin(cos(v)))', 'osc(offset: sin(x: v))', 'osc(speed: foo(v))',
+            'osc(speed: sin(v, 2))', 'osc(seed: sin(v))', 'osc(min: sin(v))', 'osc(max: sin(v))',
+            'osc(speed: sin(m))', 'osc(offset: pow(z, 2))', 'audio(band: mid, min: sin(v))', 'midi(channel: 3, max: cos(v))',
+            'audio(band: mid, max: osc(speed: sin(v)))', '{c: osc(speed: sin(v))}', 'osc(offset: s)']) {
+            const compiled = program('search synth\nlet v = 1\nlet s = sin(v)\nlet m = midi(channel: 2)\nlet z = 1 / 0\nreturn ' +
+                expression + '\nrender(o0)')
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})
