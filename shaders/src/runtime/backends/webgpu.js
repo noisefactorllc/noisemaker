@@ -16,6 +16,7 @@ import {
     DEFAULT_VERTEX_SHADER_WGSL
 } from '../default-shaders.js'
 import { injectVertexClipWGSL } from '../../scene/camera-contract.js'
+import { isFloat32View } from '../../scene/math.js'
 import { WebGPUFrameExportAdapter } from './webgpu-frame-export.js'
 import { packPointHalves, parseCanonicalStepKey } from '../point-resource.js'
 import { DISPLAY_P3, SRGB, configureWebGPUCanvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
@@ -4515,6 +4516,14 @@ export class WebGPUBackend extends Backend {
                 byteLength = 4
             }
         } else if (this._isUniformArray(value)) {
+            // A shrunken buffer reports the same length as a live empty view.
+            if (ArrayBuffer.isView(value) && value.length === 0) {
+                try {
+                    Float32Array.prototype.at.call(value, 0)
+                } catch {
+                    return null
+                }
+            }
             if (value.length >= 2 && value.length <= 4) {
                 const kind = typeof typeDecl === 'string' && wgslPrimitive(typeDecl.replace(/\s+/g, ''))?.kind
                 const integer = kind === 'i32s' || kind === 'u32s'
@@ -4550,7 +4559,7 @@ export class WebGPUBackend extends Backend {
                     if (count === null) return null
                     // Build a flat buffer of count * 4 floats. Treat the input as a
                     // flat sequence — every 4 input values become one vec4 entry.
-                    if (value instanceof Float32Array && value.length === count * 4) {
+                    if (isFloat32View(value) && value.length === count * 4) {
                         data = value
                         byteLength = value.byteLength
                     } else {
@@ -4561,7 +4570,7 @@ export class WebGPUBackend extends Backend {
                         byteLength = flat.byteLength
                     }
                 } else {
-                    data = value instanceof Float32Array ? value : new Float32Array(Array.from(value, safeUniformFloat))
+                    data = isFloat32View(value) ? value : new Float32Array(Array.from(value, safeUniformFloat))
                     byteLength = data.byteLength
                 }
             }

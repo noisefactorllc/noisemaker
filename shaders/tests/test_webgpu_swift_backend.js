@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 
 function backendWithUniformCapture() {
@@ -21,6 +22,32 @@ function backendWithUniformCapture() {
     assert.equal(uploads.length, 1)
     assert.equal(uploads[0][2], waveform.buffer, 'typed audio should upload without repacking')
     assert.equal(uploads[0][4], 512)
+}
+
+{
+    const { backend, uploads } = backendWithUniformCapture()
+    const waveform = runInNewContext('new Float32Array(10).subarray(1, 9)')
+    for (const type of ['array<vec4<f32>, 2>', 'array<f32, 8>']) {
+        backend.createSingleUniformBuffer(waveform, type)
+        const [, , buffer, offset, size] = uploads.at(-1)
+        assert.equal(buffer, waveform.buffer, 'foreign audio views must upload without repacking')
+        assert.equal(offset, waveform.byteOffset)
+        assert.equal(size, waveform.byteLength)
+    }
+}
+
+{
+    const { backend, uploads } = backendWithUniformCapture()
+    const storage = new ArrayBuffer(32, { maxByteLength: 64 })
+    const waveform = new Float32Array(storage, 0, 8)
+    storage.resize(4)
+    assert.equal(backend.createSingleUniformBuffer(waveform, 'array<vec4<f32>, 2>'), null)
+    assert.equal(uploads.length, 0)
+    storage.resize(32)
+    backend.createSingleUniformBuffer(waveform, 'array<vec4<f32>, 2>')
+    assert.equal(uploads[0][2], storage)
+    backend.createSingleUniformBuffer(new Float32Array(0), 'array<vec4<f32>, 2>')
+    assert.deepEqual(new Float32Array(uploads[1][2]), new Float32Array(8))
 }
 
 {
