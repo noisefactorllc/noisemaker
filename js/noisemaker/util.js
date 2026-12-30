@@ -143,6 +143,16 @@ function validateTensor3dShape(tensor, fnName, { requirePositive = false, maxCha
   return [h, w, c]
 }
 
+function validateTensorDataLength(data, expectedLength, fnName) {
+  const length = data?.length
+  if (!Number.isSafeInteger(length)) {
+    throw new RangeError(`${fnName} requires a safe integer tensor data length, got ${formatUtilArg(length)}`)
+  }
+  if (length < expectedLength) {
+    throw new RangeError(`${fnName} tensor data length ${length} is smaller than required ${expectedLength}`)
+  }
+}
+
 // --------------------- Canvas/Tensor helpers ---------------------
 export function tensorFromImage(image) {
   if (typeof document === 'undefined') {
@@ -185,9 +195,7 @@ export function savePNG(tensor, filename = 'image.png') {
   const [h, w, c] = validateTensor3dShape(tensor, 'savePNG', { requirePositive: true, maxChannels: 4 })
   const expectedLength = h * w * c
   const draw = (data) => {
-    if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
-      throw new RangeError(`savePNG tensor data length ${data?.length} is smaller than required ${expectedLength}`)
-    }
+    validateTensorDataLength(data, expectedLength, 'savePNG')
     const canvas = document.createElement('canvas')
     canvas.width = w
     canvas.height = h
@@ -263,9 +271,7 @@ export function fromSRGB(tensor) {
   const [h, w, c] = validateTensor3dShape(tensor, 'fromSRGB', { requirePositive: true })
   const expectedLength = h * w * c
   return withTensorData(tensor, (data) => {
-    if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
-      throw new RangeError(`fromSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
-    }
+    validateTensorDataLength(data, expectedLength, 'fromSRGB')
     const out = new Float32Array(expectedLength)
     const channels = c === 2 ? 1 : Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {
@@ -288,9 +294,7 @@ export function toSRGB(tensor) {
   const [h, w, c] = validateTensor3dShape(tensor, 'toSRGB', { requirePositive: true })
   const expectedLength = h * w * c
   return withTensorData(tensor, (data) => {
-    if (!data || typeof data.length !== 'number' || data.length < expectedLength) {
-      throw new RangeError(`toSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
-    }
+    validateTensorDataLength(data, expectedLength, 'toSRGB')
     const out = new Float32Array(expectedLength)
     const channels = c === 2 ? 1 : Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {

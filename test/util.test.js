@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { savePNG, shuffle } from '../js/noisemaker/util.js'
+import { fromSRGB, savePNG, shuffle, toSRGB } from '../js/noisemaker/util.js'
 import { yieldToMain, YieldController } from '../js/noisemaker/asyncHelpers.js'
 
 const cases = [
@@ -33,6 +33,26 @@ for (const [label, channels, source, expected] of cases) {
     assert.deepEqual(pixels, expected)
   })
 }
+
+test('pixel operations reject invalid data lengths before reading a channel', (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  globalThis.document = { createElement() { assert.fail('invalid length reached the canvas') } }
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous)
+    else delete globalThis.document
+  })
+  for (const convert of [fromSRGB, toSRGB, savePNG]) {
+    for (const length of [NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1, 0]) {
+      let reads = 0
+      const data = {
+        get length() { return ++reads === 1 ? length : 1 },
+        get 0() { return assert.fail('invalid length reached a channel') },
+      }
+      assert.throws(() => convert({ shape: [1, 1, 1], read: () => data }), RangeError)
+      assert.equal(reads, 1)
+    }
+  }
+})
 
 test('yieldToMain falls back to setTimeout when scheduler.yield rejects', async (t) => {
   const prevScheduler = Object.getOwnPropertyDescriptor(globalThis, 'scheduler')
