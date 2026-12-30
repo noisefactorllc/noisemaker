@@ -1,14 +1,18 @@
 // shaders/src/scene/math.js
 import { vec3, mat4, quat, resolveViewUp } from './linalg.js'
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
+
+export function isFloat32View(value) {
+  return typedArrayTag.call(value) === 'Float32Array'
+}
+
 function isNumericArrayLike(v) {
-  return (
-    Array.isArray(v) ||
-    (ArrayBuffer.isView(v) &&
-      !(v instanceof DataView) &&
-      !(v instanceof BigInt64Array) &&
-      !(v instanceof BigUint64Array))
-  )
+  if (Array.isArray(v)) return true
+  const tag = typedArrayTag.call(v)
+  return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
 }
 
 function assertVec(v, minLen, label) {
@@ -258,7 +262,7 @@ function assertTileRect(tile) {
 }
 
 function assertProjectionEntries(out, nonZeroEntries, finiteEntries, label) {
-  const isF32 = out instanceof Float32Array
+  const isF32 = isFloat32View(out)
   for (const value of nonZeroEntries) {
     const stored = isF32 ? Math.fround(value) : value
     if (!Number.isFinite(stored) || stored === 0) {

@@ -1,4 +1,4 @@
-import { mat4 } from './math.js'
+import { isFloat32View, mat4 } from './math.js'
 import { formatNodeId, isVectorLike } from './node.js'
 
 // Index children first: a mesh can precede its ancestors and omit its parent.
@@ -100,7 +100,7 @@ export function worldPoint(out, m, v) {
     const ox = m[0] * x + m[4] * y + m[8] * z + m[12]
     const oy = m[1] * x + m[5] * y + m[9] * z + m[13]
     const oz = m[2] * x + m[6] * y + m[10] * z + m[14]
-    const f32 = out instanceof Float32Array
+    const f32 = isFloat32View(out)
     if (!Number.isFinite(f32 ? Math.fround(ox) : ox) ||
         !Number.isFinite(f32 ? Math.fround(oy) : oy) ||
         !Number.isFinite(f32 ? Math.fround(oz) : oz)) {

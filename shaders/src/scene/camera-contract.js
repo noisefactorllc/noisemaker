@@ -1,6 +1,6 @@
 // shaders/src/scene/camera-contract.js
 import { lookAtMatrix, orthographicMatrix, perspectiveMatrix } from './math.js'
-import { ownOption } from './node.js'
+import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
 
 /**
  * The camera contract: the conventions every renderer and effect shares, the
@@ -309,17 +309,7 @@ function field(type, value, min, max) {
 }
 
 function isOwnVec3(value) {
-    if (Array.isArray(value)) {
-        return value.length === 3 &&
-            Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
-    }
-    if (ArrayBuffer.isView(value)) {
-        return !(value instanceof DataView) &&
-            !(value instanceof BigInt64Array) &&
-            !(value instanceof BigUint64Array) &&
-            value.length === 3
-    }
-    return false
+    return hasOwnVec3Elements(value) && value.length === 3
 }
 
 export function cameraPointsCoincide(pos, target) {
@@ -483,12 +473,7 @@ function cameraField(camera, name) {
 }
 
 function isNumericMatrix16(value) {
-    if (Array.isArray(value)) return value.length >= 16
-    return ArrayBuffer.isView(value) &&
-        !(value instanceof DataView) &&
-        !(value instanceof BigInt64Array) &&
-        !(value instanceof BigUint64Array) &&
-        value.length >= 16
+    return isVectorLike(value) && value.length >= 16
 }
 
 /**

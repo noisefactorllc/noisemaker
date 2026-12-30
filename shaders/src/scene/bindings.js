@@ -463,14 +463,23 @@ function bindingPlace(b) {
     return { holder: target, key: channel, node: null, value }
 }
 
-function writePlace({ holder, key, node }, value) {
+function writePlace(place, value, kept) {
+    const { holder, key, node } = place
     holder[key] = value
+    kept?.push(place)
     if (typeof node?._markDirty === 'function') node._markDirty()
 }
 
-function restorePlaces(kept) {
+function restorePlaces(kept, failures = []) {
     // Several bindings can have written the same component.
-    for (let i = kept.length - 1; i >= 0; i--) writePlace(kept[i], kept[i].value)
+    for (let i = kept.length - 1; i >= 0; i--) {
+        try {
+            writePlace(kept[i], kept[i].value)
+        } catch (error) {
+            if (!failures.length) failures.push(error)
+        }
+    }
+    if (failures.length) throw failures[0]
 }
 
 /**
@@ -528,13 +537,11 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
         for (const binding of list) {
             const place = bindingPlace(binding)
             if (!place) continue
-            writePlace(place, bindingValue(binding, normalizedTime, externalState, now, cache))
-            kept.push(place)
+            writePlace(place, bindingValue(binding, normalizedTime, externalState, now, cache), kept)
         }
         validateEvaluatedSceneBindings(null, list)
     } catch (error) {
-        restorePlaces(kept)
-        throw error
+        restorePlaces(kept, [error])
     }
 }
 

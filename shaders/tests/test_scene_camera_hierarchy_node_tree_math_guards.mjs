@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
     ProgramCamera,
@@ -10,10 +11,44 @@ import {
     toWebGPUClip,
     viewMatrix,
 } from '../src/scene/camera-contract.js'
-import { sceneAncestry } from '../src/scene/hierarchy.js'
-import { tileFrustumMatrix, tileOrthographicMatrix } from '../src/scene/math.js'
+import { sceneAncestry, worldPoint } from '../src/scene/hierarchy.js'
+import { mat4, perspectiveMatrix, tileFrustumMatrix, tileOrthographicMatrix } from '../src/scene/math.js'
 import { SceneNode } from '../src/scene/node.js'
 import { SceneTree } from '../src/scene/tree.js'
+
+test('camera checks foreign views before converting any clip column', () => {
+    for (const name of ['BigInt64Array', 'BigUint64Array']) {
+        const matrix = runInNewContext(`new ${name}(16).fill(1n)`)
+        assert.throws(() => toWebGPUClip(matrix), /16-element matrix/)
+        assert.deepEqual([...matrix], Array(16).fill(1n))
+        assert.throws(() => cameraPointsCoincide(matrix.subarray(0, 3), [1, 1, 1]), /3-element vectors/)
+    }
+    const matrix = runInNewContext('new Float32Array(16).fill(1)')
+    assert.equal(toWebGPUClip(matrix)[1], -1)
+    assert.ok(cameraPointsCoincide(matrix.subarray(0, 3), [1, -1, 1]))
+})
+
+test('projection checks foreign output types and finite storage before writing', () => {
+    const out = runInNewContext('new Float32Array(16).fill(7)')
+    assert.throws(() => perspectiveMatrix(out, 60, 1e-39, 0.1, 100), RangeError)
+    assert.deepEqual([...out], Array(16).fill(7))
+    const wide = runInNewContext('new Float64Array(16)')
+    perspectiveMatrix(wide, 60, 1e-39, 0.1, 100)
+    assert.ok(Number.isFinite(wide[0]) && wide[0] > 1e39)
+    const view = runInNewContext('Object.assign(new DataView(new ArrayBuffer(64)), { length: 16 })')
+    assert.throws(() => perspectiveMatrix(view, 60, 1, 0.1, 100), /output buffer/)
+    assert.equal(Object.hasOwn(view, 0), false)
+})
+
+test('worldPoint checks foreign float32 storage before writing any component', () => {
+    const out = runInNewContext('new Float32Array([4, 5, 6])')
+    const point = [1, 2, 1e39]
+    assert.throws(() => worldPoint(out, mat4.create(), point), /Invalid transformed point/)
+    assert.deepEqual([...out], [4, 5, 6])
+    const wide = runInNewContext('new Float64Array(3)')
+    worldPoint(wide, mat4.create(), point)
+    assert.deepEqual([...wide], point)
+})
 
 function withProto(target, entries, fn) {
     const previous = new Map()

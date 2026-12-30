@@ -6,6 +6,27 @@ import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { mat4 } from '../src/scene/math.js'
 
+test('transform binding restores every write when dirty callbacks throw during evaluation and rollback', () => {
+    const failure = new Error('dirty during write')
+    let calls = 0
+    const first = { _position: [2, 0, 0] }
+    const second = {
+        _position: [4, 0, 0],
+        _markDirty() {
+            if (++calls === 1) throw failure
+            throw new Error('dirty during restore')
+        }
+    }
+    const descriptor = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+    const bindings = [first, second].map(target => ({
+        target, channel: 'position', index: 0, kind: 'transform', descriptor, range: null
+    }))
+    assert.throws(() => evaluateBindings(bindings, 0.25), error => error === failure)
+    assert.deepEqual(first._position, [2, 0, 0])
+    assert.deepEqual(second._position, [4, 0, 0])
+    assert.equal(calls, 2)
+})
+
 test('ViewContext ignores prototype tile regions/options and does not mutate inherited global arrays', () => {
     const inheritedRegion = Object.create({
         offset: [512, 512],
