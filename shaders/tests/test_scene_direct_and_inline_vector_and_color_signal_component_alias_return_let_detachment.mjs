@@ -368,3 +368,92 @@ describe('detached positional math and snoise component aliases in vector and co
         }
     })
 })
+
+describe('detached signal aliases inside positional vector and color signals', () => {
+    const program = source => {
+        const result = compile(source)
+        assert.deepEqual(result.diagnostics, [])
+        return result
+    }
+    const defs = 'search synth\nlet v = 0.4\nlet w = sin(v)\nlet u = snoise(1, v)\n'
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const stmt = expr => 'return ' + (inline ? '{c: ' + expr + '}' : expr)
+        for (const name of ['vec3', 'rgb']) {
+            const expr = stmt(name + '(cos(w), snoise(u, v), 1)')
+            it('retains local ' + shape + ' ' + name + ' arguments without capturing outer values', () => {
+                const local = decl => {
+                    const result = program(defs + 'if (true) { ' + decl + '\n' + expr + ' }\nrender(o0)')
+                    return unparse({ ...result, vars: result.vars.filter(item => item.name === 'v') })
+                }
+                const shadow = local('let v = 0.7')
+                assert.ok(shadow.includes('cos(sin(0.4)), snoise(snoise(1, 0.4), v)'))
+                const [a, b] = readReturnCall(shadow, name, 3, inline).args
+                assert.equal(a.args[0].args[0].value, 0.4)
+                assert.equal(b.args[0].args[1].value, 0.4)
+                assert.equal(b.args[1].value, 0.7)
+                assert.ok(local('let w = cos(0.6)').includes('cos(w)'))
+            })
+
+            it('compares shared ' + shape + ' ' + name + ' signal arguments independently', () => {
+                const shared = signal => {
+                    const part = 'part p { if (true) { ' + expr + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                    const result = program(defs + part + 'let w = ' + signal + '\nuse(p, _id: "last")\nrender(o0)')
+                    return unparse({ ...result, vars: [] })
+                }
+                assert.ok(shared('sin(v)').includes('cos(sin(0.4)), snoise(snoise(1, 0.4), 0.4)'))
+                for (const signal of ['sin(0.9)', 'cos(v)']) {
+                    assert.ok(shared(signal).includes('cos(w), snoise(snoise(1, 0.4), 0.4)'))
+                }
+            })
+
+            it('excludes unsupported ' + shape + ' ' + name + ' inner aliases', () => {
+                for (const signal of ['sin(cos(v))', 'sin(v, 1)', 'snoise(x: v)', 'sin(1 / 0)']) {
+                    const source = defs + 'let t = ' + signal + '\n' + stmt(name + '(cos(t), 0, 1)') + '\nrender(o0)'
+                    assert.ok(unparse({ ...program(source), vars: [] }).includes('cos(t)'))
+                }
+            })
+        }
+
+        for (const [name, count] of [['vec2', 2], ['vec3', 3], ['vec4', 4], ['rgb', 3], ['rgba', 4], ['hsl', 3]]) {
+            const call = name + '(cos(/* keep */ w), snoise(u, v)' + ', 1'.repeat(count - 2) + ')'
+            const read = text => readReturnCall(text, name, count, inline).args
+            for (const mode of ['compiled', 'skipped']) {
+                it('restores ' + mode + ' ' + shape + ' ' + name + ' inner signal aliases', () => {
+                    const body = mode === 'compiled' ? stmt(call) : 'part p { if (true) { ' + stmt(call) + ' } }\nmaybe(0) { use(p) }'
+                    const compiled = program(defs + body + '\nrender(o0)')
+                    const save = names => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                    const check = (text, value) => {
+                        const [a, b] = read(text)
+                        assert.equal(a.name, 'cos')
+                        assert.equal(a.args[0].name, 'sin')
+                        assert.equal(a.args[0].args[0].value, value)
+                        assert.equal(b.name, 'snoise')
+                        assert.equal(b.args[0].name, 'snoise')
+                        assert.deepEqual(b.args[0].args.map(arg => arg.value), [1, value])
+                        assert.equal(b.args[1].value, value)
+                    }
+                    const live = unparse(compiled)
+                    check(live.replace('v = 0.4', 'v = 0.7'), 0.7)
+                    const detached = save([])
+                    check(detached, 0.4)
+                    assert.equal(detached.split('/* keep */').length, 2)
+                    const reopened = program(detached)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), detached)
+                    check(save(['v']).replace('v = 0.4', 'v = 0.9'), 0.9)
+                    assert.equal(unparse(compiled), live)
+                    if (mode === 'compiled') {
+                        const plan = { ...stripSources(compiled), vars: [] }
+                        check(unparse(plan), 0.4)
+                        const visible = unparse(plan, {}, { visibleLets: ['w', 'u'] })
+                        assert.match(visible, /cos\((?:\/\* keep \*\/ )?w\), snoise\(u, 0\.4\)/)
+                        const child = unparse(plan, {}, { visibleLets: ['v'] })
+                        assert.ok(child.includes('sin(v)'))
+                        assert.ok(child.includes('snoise(snoise(1, v), v)'))
+                    }
+                })
+            }
+        }
+    }
+})

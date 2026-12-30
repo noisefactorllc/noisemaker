@@ -2073,7 +2073,7 @@ function isReturnObjectLiteral(node) {
     return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
 }
 
-function inlineReturnArguments(node, visibleLets, allowMath, localLets = null) {
+function inlineReturnArguments(node, visibleLets, allowMath, localLets = null, componentSignals = false) {
     const rawArgs = ownProp(node, 'args')
     const count = safeArrayLength(rawArgs)
     const args = []
@@ -2087,7 +2087,7 @@ function inlineReturnArguments(node, visibleLets, allowMath, localLets = null) {
                 ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
         } else if (allowMath && allowMath !== 'alias' && !ref && ownProp(component, 'type') === 'Call'
             && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
+            appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, componentSignals && 'alias') })
         } else if (allowMath === 'component' || allowMath === 'alias') {
             appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets))
         } else {
@@ -2162,7 +2162,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
-            const args = inlineReturnArguments(node, visibleLets, 'component', localLets)
+            const args = inlineReturnArguments(node, visibleLets, 'component', localLets,
+                isReturnVectorCall(node, count) || isReturnColorCall(node, count))
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2245,9 +2246,10 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                         const mapNestedRange = mapRange && (resArgs[0] === null || ownProp(resArgs[0], 'type') === 'Number'
                             || (resArgs[0]?.type === 'Call'
                                 && isNumericReturnSignal(resArgs[0], safeArrayLength(ownProp(resArgs[0], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)))
+                        const componentSignal = isReturnVectorCall(node, nodeArgs.length) || isReturnColorCall(node, nodeArgs.length)
                         const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false,
                             mixColor ? 'mixColor' : mapNestedRange ? 'mapRange'
-                                : (mapInput || (ownProp(node, 'name') === 'colorMix' && j === 2)) && 'signalAlias')
+                                : (componentSignal || mapInput || (ownProp(node, 'name') === 'colorMix' && j === 2)) && 'signalAlias')
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
                         if (nested !== arg) {
                             nodeArgs[j] = { ...nested, commentsBefore: commentsBefore(arg) }
@@ -2581,7 +2583,9 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 ? isNumericReturnSignal(arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
                 : isNestedReturnSignal(call, count, arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
             if (innerAllowed && (!prior || Array.isArray(priorVal))) {
-                appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, mapInputMath && i === 0 ? 'signalAlias' : false))
+                const componentSignal = allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))
+                const aliases = (mapInputMath && i === 0) || componentSignal
+                appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, aliases && 'signalAlias'))
                 continue
             }
         }
