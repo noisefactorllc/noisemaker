@@ -172,32 +172,47 @@ function getSnappedNode(node, snapped) {
     return entry
 }
 
-function getSnappedKwargs(node, snapped) {
+function getSnappedRecord(node, key, snapped) {
     const entry = getSnappedNode(node, snapped)
-    if (!('kwargs' in entry)) {
-        const raw = ownRecord(ownProp(node, 'kwargs'))
+    if (!(key in entry)) {
+        const value = ownRecord(ownProp(node, key))
+        const raw = ArrayBuffer.isView(value) ? null : value
         const entries = raw ? Object.entries(raw) : []
         const record = raw ? Object.create(null) : null
         if (record) {
             for (const [k, v] of entries) record[k] = v
         }
-        entry.kwargs = { entries, record }
+        entry[key] = { entries, record }
     }
-    return entry.kwargs
+    return entry[key]
 }
 
-function getSnappedArgs(node, snapped) {
+// Comment discovery and emission must walk the same entries, even for getters.
+function getSnappedArray(node, key, snapped) {
+    if (!snapped || !node || typeof node !== 'object') return denseArray(ownProp(node, key))
     const entry = getSnappedNode(node, snapped)
-    if (!('args' in entry)) {
-        entry.args = denseArray(ownProp(node, 'args'))
+    if (!(key in entry)) entry[key] = denseArray(ownProp(node, key))
+    return entry[key]
+}
+
+function getSnappedBody(node, snapped, withComments) {
+    const entry = getSnappedNode(node, snapped)
+    if (!('body' in entry)) {
+        const raw = ownProp(node, 'body')
+        entry.body = { raw, items: denseArray(raw) }
     }
-    return entry.args
+    const body = entry.body
+    if (withComments && !Object.hasOwn(body, 'trailing')) {
+        body.trailing = Array.isArray(body.raw) && Object.hasOwn(body.raw, 'trailingComments')
+            ? denseArray(body.raw.trailingComments) : []
+    }
+    return body
 }
 
 // The comments the parser keeps inside a call, an array or an object
 // (keepComments in parser.js): before an entry, and after the last one.
-const commentsBefore = node => denseArray(ownProp(node, 'commentsBefore'))
-const commentsAtEnd = node => denseArray(ownProp(node, 'commentsAtEnd'))
+const commentsBefore = (node, snapped) => getSnappedArray(node, 'commentsBefore', snapped)
+const commentsAtEnd = (node, snapped) => getSnappedArray(node, 'commentsAtEnd', snapped)
 
 // The fields of the value nodes that osc(), audio() and midi() become, in the
 // parser's parameter order, with the call that writes each.
@@ -230,13 +245,13 @@ function sceneChildren(node, snapped = new WeakMap()) {
     switch (ownProp(node, 'type')) {
         case 'Random':
         case 'Call': {
-            const kw = getSnappedKwargs(node, snapped).entries.map(([, v]) => v)
-            const args = getSnappedArgs(node, snapped)
+            const kw = getSnappedRecord(node, 'kwargs', snapped).entries.map(([, v]) => v)
+            const args = getSnappedArray(node, 'args', snapped)
             return [...kw, ...args]
         }
         case 'Use': {
             const target = ownProp(node, 'target')
-            const kw = getSnappedKwargs(node, snapped).entries.map(([, v]) => v)
+            const kw = getSnappedRecord(node, 'kwargs', snapped).entries.map(([, v]) => v)
             return target !== undefined ? [target, ...kw] : kw
         }
         case 'Read':
@@ -247,16 +262,13 @@ function sceneChildren(node, snapped = new WeakMap()) {
                 .filter(value => value && typeof value === 'object')
         case 'MaybeTail': {
             const prob = ownProp(node, 'probability')
-            const body = denseArray(ownProp(node, 'body'))
+            const body = getSnappedBody(node, snapped, true).items
             return prob !== undefined ? [prob, ...body] : body
         }
-        case 'Subchain': return denseArray(ownProp(node, 'body'))
-        case 'ArrayLiteral': return denseArray(ownProp(node, 'elements'))
-        case 'Object': {
-            const props = ownRecord(ownProp(node, 'properties'))
-            return props ? Object.values(props) : []
-        }
-        case 'Chain': return denseArray(ownProp(node, 'chain'))
+        case 'Subchain': return getSnappedBody(node, snapped, true).items
+        case 'ArrayLiteral': return getSnappedArray(node, 'elements', snapped)
+        case 'Object': return getSnappedRecord(node, 'properties', snapped).entries.map(([, value]) => value)
+        case 'Chain': return getSnappedArray(node, 'chain', snapped)
         case 'Binary': return [ownProp(node, 'left'), ownProp(node, 'right')]
         case 'Unary': return [ownProp(node, 'arg')]
         case 'Oscillator':
@@ -273,17 +285,15 @@ function sceneChildren(node, snapped = new WeakMap()) {
 function hasSceneComments(node, seen = new Set(), snapped = new WeakMap()) {
     if (!node || typeof node !== 'object' || Array.isArray(node) || seen.has(node)) return false
     seen.add(node)
-    if (commentsAtEnd(node).length) return true
+    if (commentsAtEnd(node, snapped).length) return true
     const nodeType = ownProp(node, 'type')
     if (nodeType === 'MaybeTail' || nodeType === 'Subchain') {
-        const body = ownProp(node, 'body')
-        if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments') &&
-            denseArray(body.trailingComments).length > 0) return true
+        if (getSnappedBody(node, snapped, true).trailing.length) return true
     }
     const children = sceneChildren(node, snapped)
-    return children.some((child, index) => commentsBefore(child).length > 0 ||
+    return children.some((child, index) => commentsBefore(child, snapped).length > 0 ||
         ((nodeType === 'Chain' && index > 0 || nodeType === 'MaybeTail' || nodeType === 'Subchain') &&
-            denseArray(ownProp(child, 'leadingComments')).length > 0) ||
+            getSnappedArray(child, 'leadingComments', snapped).length > 0) ||
         hasSceneComments(child, seen, snapped))
 }
 
@@ -292,13 +302,13 @@ function hasSceneComments(node, seen = new Set(), snapped = new WeakMap()) {
  * container's closing comments after the last entry.
  * @param {{node: object, text: string}[]} entries
  */
-function blockLines(entries, container, inner) {
+function blockLines(entries, container, inner, snapped) {
     const lines = []
     entries.forEach(({ node, text }, index) => {
-        for (const comment of commentsBefore(node)) lines.push(`${inner}${comment}`)
+        for (const comment of commentsBefore(node, snapped)) lines.push(`${inner}${comment}`)
         lines.push(`${inner}${text}${index < entries.length - 1 ? ',' : ''}`)
     })
-    for (const comment of commentsAtEnd(container)) lines.push(`${inner}${comment}`)
+    for (const comment of commentsAtEnd(container, snapped)) lines.push(`${inner}${comment}`)
     return lines.join('\n')
 }
 
@@ -333,8 +343,8 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name'))
                     : null
                 const wrapFrom = text => fromNs ? `from(${safeSceneToken(fromNs)}, ${text})` : text
-                const positionals = getSnappedArgs(node, snapped)
-                const { entries: rawKwargEntries, record: kwargsRecord } = getSnappedKwargs(node, snapped)
+                const positionals = getSnappedArray(node, 'args', snapped)
+                const { entries: rawKwargEntries, record: kwargsRecord } = getSnappedRecord(node, 'kwargs', snapped)
                 const slots = enumArguments(
                     { type: nodeType, name: rawName, namespace: nsObj, args: positionals, kwargs: kwargsRecord },
                     searchOrder
@@ -342,7 +352,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
                     formatSceneAst(value, depth, searchOrder, active, snapped)
                 const keywords = canonicalSceneKeywords(rawName, rawKwargEntries)
-                if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
+                if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node, snapped).length > 0 &&
                     (SCENE_BLOCK_CALLS.has(rawName) || hasSceneComments(node, new Set(), snapped))) {
                     // Settings first, then children, one per line. Positional and
                     // keyword arguments are stored apart, so their interleaving in
@@ -358,7 +368,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     for (const arg of positionals) {
                         entries.push({ node: arg, text: argText(arg, inner) })
                     }
-                    return wrapFrom(`${callName}(\n${blockLines(entries, node, inner)}\n${indent})`)
+                    return wrapFrom(`${callName}(\n${blockLines(entries, node, inner, snapped)}\n${indent})`)
                 }
                 const parts = rawName === 'iterate' || rawName === 'scatter' || rawName === 'echo'
                     ? [
@@ -373,7 +383,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
             }
             case 'Use': {
                 const target = ownProp(node, 'target')
-                const kwEntries = getSnappedKwargs(node, snapped).entries
+                const kwEntries = getSnappedRecord(node, 'kwargs', snapped).entries
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
                     const entries = []
@@ -383,7 +393,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     for (const [key, value] of kwEntries) {
                         entries.push({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` })
                     }
-                    return `use(\n${blockLines(entries, node, inner)}\n${indent})`
+                    return `use(\n${blockLines(entries, node, inner, snapped)}\n${indent})`
                 }
                 const parts = []
                 if (target !== undefined) {
@@ -436,28 +446,27 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 const name = is3d ? 'read3d' : 'read'
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
-                    return `${name}(\n${blockLines(buildEntries(inner), node, inner)}\n${indent})`
+                    return `${name}(\n${blockLines(buildEntries(inner), node, inner, snapped)}\n${indent})`
                 }
                 return `${name}(${buildEntries(null).map(entry => entry.text).join(', ')})`
             }
             case 'MaybeTail': {
                 const prob = formatSceneAst(ownProp(node, 'probability'), null, searchOrder, active, snapped)
-                const rawBody = ownProp(node, 'body')
-                const body = denseArray(rawBody)
+                const { items: body, trailing } = getSnappedBody(node, snapped, indent !== null)
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
                 const lines = []
                 for (const el of body) {
                     if (indent !== null) {
-                        for (const comment of denseArray(ownProp(el, 'leadingComments'))) {
+                        for (const comment of getSnappedArray(el, 'leadingComments', snapped)) {
                             lines.push(`${bodyIndent}${comment}`)
                         }
                     }
                     const prefix = ownProp(el, 'type') === 'MaybeTail' ? '' : '.'
                     lines.push(`${bodyIndent}${prefix}${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
                 }
-                if (indent !== null && Array.isArray(rawBody) && Object.hasOwn(rawBody, 'trailingComments')) {
-                    for (const comment of denseArray(rawBody.trailingComments)) {
+                if (indent !== null) {
+                    for (const comment of trailing) {
                         lines.push(`${bodyIndent}${comment}`)
                     }
                 }
@@ -469,21 +478,20 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 const id = ownProp(node, 'id')
                 if (name != null) meta.push(`name: ${formatStringLiteral(name)}`)
                 if (id != null) meta.push(`id: ${formatStringLiteral(id)}`)
-                const rawBody = ownProp(node, 'body')
-                const body = denseArray(rawBody)
+                const { items: body, trailing } = getSnappedBody(node, snapped, indent !== null)
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
                 const lines = []
                 for (const el of body) {
                     if (indent !== null) {
-                        for (const comment of denseArray(ownProp(el, 'leadingComments'))) {
+                        for (const comment of getSnappedArray(el, 'leadingComments', snapped)) {
                             lines.push(`${bodyIndent}${comment}`)
                         }
                     }
                     lines.push(`${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
                 }
-                if (indent !== null && Array.isArray(rawBody) && Object.hasOwn(rawBody, 'trailingComments')) {
-                    for (const comment of denseArray(rawBody.trailingComments)) {
+                if (indent !== null) {
+                    for (const comment of trailing) {
                         lines.push(`${bodyIndent}${comment}`)
                     }
                 }
@@ -494,29 +502,28 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
             case 'Chain':
                 // A comment before a link of the chain goes on its own line, with
                 // the link on the next.
-                return denseArray(ownProp(node, 'chain')).map((el, index) => {
-                    const comments = index > 0 && indent !== null ? denseArray(ownProp(el, 'leadingComments')) : []
+                return getSnappedArray(node, 'chain', snapped).map((el, index) => {
+                    const comments = index > 0 && indent !== null ? getSnappedArray(el, 'leadingComments', snapped) : []
                     const inner = `${indent}  `
                     const text = formatSceneAst(el, comments.length ? inner : indent, searchOrder, active, snapped)
                     if (!comments.length) return index > 0 ? `.${text}` : text
                     return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
                 }).join('')
             case 'ArrayLiteral': {
-                const elements = denseArray(ownProp(node, 'elements'))
+                const elements = getSnappedArray(node, 'elements', snapped)
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
                     const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, searchOrder, active, snapped) }))
-                    return `[\n${blockLines(entries, node, inner)}\n${indent}]`
+                    return `[\n${blockLines(entries, node, inner, snapped)}\n${indent}]`
                 }
                 return `[${elements.map(element => formatSceneAst(element, null, searchOrder, active, snapped)).join(', ')}]`
             }
             case 'Object': {
-                const props = ownRecord(ownProp(node, 'properties'))
-                const properties = props ? Object.entries(props) : []
+                const properties = getSnappedRecord(node, 'properties', snapped).entries
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
                     const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` }))
-                    return `{\n${blockLines(entries, node, inner)}\n${indent}}`
+                    return `{\n${blockLines(entries, node, inner, snapped)}\n${indent}}`
                 }
                 const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value, null, searchOrder, active, snapped)}`)
                 return `{${entries.join(', ')}}`
@@ -533,7 +540,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
                     const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${fieldText(value, inner)}` }))
-                    return `${name}(\n${blockLines(entries, node, inner)}\n${indent})`
+                    return `${name}(\n${blockLines(entries, node, inner, snapped)}\n${indent})`
                 }
                 return `${name}(${fields.map(([key, value]) => `${key}: ${fieldText(value, null)}`).join(', ')})`
             }
@@ -2255,12 +2262,15 @@ function unparsePlans(compiled, overrides, options, cursor) {
         // The compiler flattens inline surface producers into the plan. Rebuild
         // those dependency chains as arguments, retaining each producer's edits.
         const stepsByTemp = new Map()
+        const sceneAsts = new Map()
         const stepOverrideSnaps = new Array(planChain.length)
         for (let index = 0; index < planChain.length; index++) {
             const step = planChain[index]
             if (!step || typeof step !== 'object') continue
             const snappedOverride = snapshotStepOverride(ownProp(overrides, cursor.index + index))
             stepOverrideSnaps[index] = snappedOverride
+            // A scene carries its preserved AST, not inline surface arguments.
+            if (step.scene) sceneAsts.set(step, ownProp(step.args, '_ast'))
             stepsByTemp.set(step.temp, {
                 step, override: snappedOverride || {}
             })
@@ -2273,19 +2283,21 @@ function unparsePlans(compiled, overrides, options, cursor) {
             if (entry.step.from !== null && entry.step.from !== undefined) {
                 collectDependencies(entry.step.from, collected)
             }
-            for (const value of Object.values({ ...entry.step.args, ...entry.override })) {
+            const args = sceneAsts.has(entry.step) ? null : entry.step.args
+            for (const value of Object.values({ ...args, ...entry.override })) {
                 if (value?.kind === 'temp') collectDependencies(value.index, collected)
             }
         }
         const inlineTemps = new Set()
         const tempLetNames = new Map()
         for (const { step, override } of stepsByTemp.values()) {
-            for (const value of Object.values(step.args || {})) {
+            const values = sceneAsts.has(step) ? [] : Object.values(step.args || {})
+            for (const value of values) {
                 if (value?.kind === 'temp' && visibleLets.has(value.sourceLet) && (!value.sourceLetPlain || ownProp(options, 'keepLetNames'))) {
                     tempLetNames.set(value.index, value.sourceLet)
                 }
             }
-            for (const value of [...Object.values(step.args || {}), ...Object.values(override)]) {
+            for (const value of [...values, ...Object.values(override)]) {
                 if (value?.kind === 'temp') collectDependencies(value.index, inlineTemps)
             }
         }
@@ -2405,8 +2417,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 continue
             }
             // Scene steps carry their original AST rather than validated args.
-            if (step.scene && step.args?._ast) {
-                currentChain.push(makeChainElement(formatSceneAst(step.args._ast, '', ownProp(options, 'searchNamespaces'))))
+            const sceneAst = sceneAsts.get(step)
+            if (sceneAst) {
+                currentChain.push(makeChainElement(formatSceneAst(sceneAst, '', ownProp(options, 'searchNamespaces'))))
                 cursor.index++
                 continue
             }

@@ -64,6 +64,84 @@ test('effect.js reads spec.ui once in groupGlobalsByCategory and isolates Object
   assert.equal(foreignCalls, 0)
 })
 
+test('unparser.js uses the first scene AST when a step exposes it through a getter', () => {
+  let reads = 0
+  const args = {
+    get _ast() {
+      reads++
+      return { type: 'Call', name: reads === 1 ? 'scene' : 'other', args: [] }
+    }
+  }
+  const text = unparse({ plans: [{ chain: [{ op: '_scene.scene', scene: true, args }] }] })
+  assert.equal(text.trim(), 'scene()')
+  assert.equal(reads, 1)
+})
+
+test('unparser.js scans comments and emits the same scene entries without re-reading getters', () => {
+  const reads = { chain: 0, properties: 0, elements: 0, comment: 0 }
+  const vector = {
+    type: 'ArrayLiteral',
+    get elements() {
+      const first = {
+        type: 'Number',
+        value: ++reads.elements,
+        get commentsBefore() { return ++reads.comment === 1 ? ['// position'] : [] }
+      }
+      return [first, { type: 'Number', value: 2 }, { type: 'Number', value: 3 }]
+    }
+  }
+  const settings = {
+    type: 'Object',
+    get properties() {
+      reads.properties++
+      return { pos: vector }
+    }
+  }
+  const child = {
+    type: 'Chain',
+    get chain() {
+      reads.chain++
+      return [{ type: 'Call', name: 'mesh', args: [settings] }]
+    }
+  }
+  const ast = { type: 'Call', name: 'scene', args: [child] }
+  const text = unparse({ plans: [{ chain: [{ op: '_scene.scene', scene: true, args: { _ast: ast } }] }] })
+  assert.match(text, /pos: \[\s*\/\/ position\s+1,\s+2,\s+3\s*\]/)
+  assert.deepEqual(reads, { chain: 1, properties: 1, elements: 1, comment: 1 })
+})
+
+test('unparser.js keeps scene bodies and trailing comments from the same read', () => {
+  for (const type of ['MaybeTail', 'Subchain']) {
+    let bodyReads = 0
+    let tailReads = 0
+    const child = {
+      type,
+      probability: { type: 'Number', value: 0.5 },
+      get body() {
+        const body = [{ type: 'Call', name: ++bodyReads === 1 ? 'blur' : 'other' }]
+        Object.defineProperty(body, 'trailingComments', {
+          get() { return ++tailReads === 1 ? ['// tail'] : [] }
+        })
+        return body
+      }
+    }
+    const ast = { type: 'Call', name: 'scene', args: [{ type: 'Call', name: 'mesh', args: [child] }] }
+    const text = unparse({ plans: [{ chain: [{ op: '_scene.scene', scene: true, args: { _ast: ast } }] }] })
+    assert.match(text, /\.blur\(\)\s+\/\/ tail/)
+    assert.equal(bodyReads, 1)
+    assert.equal(tailReads, 1)
+  }
+})
+
+test('unparser.js ignores buffer views masquerading as scene keyword records', () => {
+  for (const kwargs of [new Uint8Array([5]), vm.runInNewContext('new DataView(new ArrayBuffer(4))')]) {
+    kwargs.count = { type: 'Number', value: 4 }
+    const ast = { type: 'Call', name: 'scene', kwargs }
+    const text = unparse({ plans: [{ chain: [{ op: '_scene.scene', scene: true, args: { _ast: ast } }] }] })
+    assert.equal(text.trim(), 'scene()')
+  }
+})
+
 test('unparser.js bounds live array loops and avoids multi-read getters in formatValue, scene keywords, and unparse', () => {
   // 1. formatValue reads spec.type, value._varRef, value._ast, and value.type once.
   let specTypeReads = 0
