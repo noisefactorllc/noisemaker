@@ -4861,7 +4861,8 @@ export function validate(ast, options = {}) {
                 const name = resolvedType === 'Call' && ownProp(node.value, 'name')
                 const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
                     && storedSavedArgValue(name, node.value)
-                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || vector) {
+                const automation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
+                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || vector || automation) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             }

@@ -2998,13 +2998,13 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         if (type === 'Midi') return formatStructuredMidi(null, node, keyOptions, new WeakMap())
         return null
     }
-    const recordReturn = (plan, allowAutomation = true) => {
+    const recordReturn = plan => {
         const source = ownProp(plan, 'source')
         if (source?.value?.type !== 'Ident') return
         const resolved = ownProp(plan, 'value')
         const type = ownProp(resolved, 'type')
         const scalar = type === 'Number' || type === 'Boolean' || type === 'String'
-        const automation = allowAutomation && (type === 'Audio' || type === 'Oscillator' || type === 'Midi')
+        const automation = type === 'Audio' || type === 'Oscillator' || type === 'Midi'
         // A shared part has only one return expression for all its uses.
         const prior = MAP_GET.call(editsByCall, source)
         if (type === 'Call' && !ownProp(resolved, 'kwargs')) {
@@ -3040,7 +3040,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             const entry = aliases[j]
             if (!isRecord(entry)) continue
             const entryType = ownProp(entry, 'type')
-            if (entryType === 'Return') recordReturn(entry, false)
+            if (entryType === 'Return') recordReturn(entry)
             else if (entryType === 'Branch') recordCondition(entry)
             else recordStep(entry, null, true)
         }
