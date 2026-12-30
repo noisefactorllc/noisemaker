@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall } from './argValues.js'
+import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4871,7 +4871,7 @@ export function validate(ast, options = {}) {
                 && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident'
                     || (field?.type === 'Object' && someOwnArray(Object.values(field.properties || {}), leaf => leaf?.type === 'Ident'))
                     || (field?.type === 'Call'
-                        && isReturnMathCall(field, safeArrayLength(field.args), MATH_ARITY)
+                        && isInlineReturnPropertyCall(field, safeArrayLength(field.args), MATH_ARITY)
                         && someOwnArray(field.args, arg => arg?.type === 'Ident')))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
@@ -4898,9 +4898,9 @@ export function validate(ast, options = {}) {
                 && Object.hasOwn(stmt.value.args, 0) && stmt.value.args[0]?.type === 'Ident') {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
-                const { name, args } = stmt.value
+                const args = stmt.value.args
                 const count = safeArrayLength(args)
-                const vector = count >= 2 && count <= 4 && name === `vec${count}`
+                const vector = isReturnVectorCall(stmt.value, count)
                 if ((vector || isReturnColorCall(stmt.value, count) || isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                     && someOwnArray(args, arg => arg?.type === 'Ident')) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)

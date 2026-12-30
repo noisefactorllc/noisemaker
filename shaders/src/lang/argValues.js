@@ -323,6 +323,14 @@ export function isNumericReturnSignal(call, count, parameters, mathArity) {
     return isReturnMathCall(call, count, mathArity)
 }
 
+export function isReturnVectorCall(call, count) {
+    return !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
+}
+
+export function isInlineReturnPropertyCall(call, count, mathArity) {
+    return isReturnVectorCall(call, count) || isReturnMathCall(call, count, mathArity)
+}
+
 export function isReturnColorCall(call, count) {
     return !call.kwargs && ((count === 3 && (call.name === 'rgb' || call.name === 'hsl'))
         || (count === 4 && call.name === 'rgba'))

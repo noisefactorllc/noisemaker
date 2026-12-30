@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall } from './argValues.js'
+import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2112,7 +2112,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             const name = ownProp(node, 'name')
             const rawArgs = ownProp(node, 'args')
             const count = safeArrayLength(rawArgs)
-            if (ownProp(node, 'kwargs') || !isReturnMathCall({ name }, count, MATH_ARITY)) return null
+            if (ownProp(node, 'kwargs') || !isInlineReturnPropertyCall({ name }, count, MATH_ARITY)) return null
             const args = []
             for (let j = 0; j < count; j++) {
                 const component = ownArrayItem(rawArgs, j)
@@ -2285,10 +2285,6 @@ function resolvedReturnMap(resolved) {
         args[i] = range
     }
     return { type: 'Call', name: 'map', args }
-}
-
-function isReturnVectorCall(call, count) {
-    return !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
 }
 
 function numericReturnValue(arg, component, fromPlan) {

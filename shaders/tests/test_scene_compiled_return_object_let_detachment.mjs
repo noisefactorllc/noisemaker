@@ -255,3 +255,80 @@ describe('detached map properties in direct returns', () => {
         }
     })
 })
+
+describe('detached numeric components in inline call properties', () => {
+    const values = (source, name) => {
+        const { c } = returnFields(source)
+        assert.equal(c.type, 'Call')
+        assert.equal(c.name, name)
+        return c.args.map(arg => {
+            assert.equal(arg.type, 'Number')
+            return arg.value
+        })
+    }
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+        it('keeps numeric components editable in ' + body, () => {
+            for (const [expr, expected] of [
+                ['vec2(v, 0.9)', [0.4, 0.9]],
+                ['vec3(1, w, v)', [1, -2, 0.4]],
+                ['vec4(/* x */ v, w, 0, v /* end */)', [0.4, -2, 0, 0.4]]
+            ]) {
+                const name = expr.slice(0, expr.indexOf('('))
+                const statement = 'return {/* field */ c: ' + expr + ', on: true}'
+                const original = compile('search synth\nlet v = 0.4\nlet w = -2\n' +
+                    body.replace('RETURN', statement) + '\nrender(o0)')
+                assert.deepEqual(original.diagnostics, [])
+                for (const compiled of body.includes('maybe') ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(values(live.replace('v = 0.4', 'v = 0'), name), expected.map(x => x === 0.4 ? 0 : x))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                    assert.deepEqual(values(partial.replace('w = -2', 'w = 5'), name), expected.map(x => x === -2 ? 5 : x))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(values(saved, name), expected)
+                    assert.equal(returnFields(saved).on.value, true)
+                    if (compiled === original && expected.length === 4) {
+                        for (const note of ['/* field */', '/* x */', '/* end */']) assert.equal(saved.split(note).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.ok(!reopened.plans.some(plan => plan.type === 'Return'))
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('preserves local edits and handles whole-vector aliases alongside inline properties', () => {
+        const result = compile('search synth\nlet v = 1\nlet p = vec2(2, 3)\n' +
+            'if (true) { let v = 4\nreturn {c: vec2(v, 5), pos: p} }\nrender(o0)')
+        assert.deepEqual(result.diagnostics, [])
+        const saved = unparse({ ...result, vars: [] })
+        assert.match(saved, /vec2\(v, 5\)/)
+        assert.deepEqual(values(saved.replace('v = 4', 'v = 9'), 'vec2'), [9, 5])
+        const pos = returnFields(saved).pos
+        assert.equal(pos.name, 'vec2')
+        assert.deepEqual(pos.args.map(n => n.value), [2, 3])
+    })
+
+    it('requires agreement across skipped and live uses', () => {
+        const save = x => {
+            const result = compile('search synth\nlet v = 1\nlet w = 2\n' +
+                'part p { if (true) { return {c: vec2(v, w), on: w} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + x + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return unparse({ ...result, vars: [] })
+        }
+        assert.match(save(1), /c: vec2\(1, 2\), on: 2/)
+        assert.match(save(3), /c: vec2\(v, 2\), on: 2/)
+    })
+
+    it('leaves unsupported calls, nested objects and automation untouched', () => {
+        for (const expr of ['vec2(v)', 'vec2(v, 1, 2)', 'vec2(x: v, y: 2)', 'vec2(m, 0)', 'other(v, 0)', '{d: vec2(v, 0)}']) {
+            const result = compile('search synth\nlet v = 1\nlet m = midi(channel: 3)\nreturn {c: ' + expr + '}\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            assert.equal(unparse({ ...result, vars: [] }).split('return ')[1], unparse(result).split('return ')[1])
+        }
+    })
+})
