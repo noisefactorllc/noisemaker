@@ -39,6 +39,56 @@ const BEHIND = 192
 /** Below this a face stands along the light, and clears nothing. */
 const EDGE_ON = 1e-3
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function readLiveVec3(vec) {
+  if (!vec || typeof vec !== 'object') return null
+  const tag = TYPED_ARRAY_TAG.call(vec)
+  if (tag !== undefined) {
+    if (tag === 'BigInt64Array' || tag === 'BigUint64Array') return null
+    let len
+    try {
+      TYPED_ARRAY_AT.call(vec, 0)
+      len = TYPED_ARRAY_LENGTH.call(vec)
+    } catch {
+      return null
+    }
+    if (len < 3) return null
+    return [TYPED_ARRAY_AT.call(vec, 0), TYPED_ARRAY_AT.call(vec, 1), TYPED_ARRAY_AT.call(vec, 2)]
+  }
+  const v0 = Object.hasOwn(vec, 0) ? vec[0] : undefined
+  const v1 = Object.hasOwn(vec, 1) ? vec[1] : undefined
+  const v2 = Object.hasOwn(vec, 2) ? vec[2] : undefined
+  return [v0, v1, v2]
+}
+
+function readLiveMatrix16(m, out) {
+  if (!m || typeof m !== 'object') return false
+  const tag = TYPED_ARRAY_TAG.call(m)
+  if (tag !== undefined) {
+    if (tag === 'BigInt64Array' || tag === 'BigUint64Array') return false
+    let len
+    try {
+      TYPED_ARRAY_AT.call(m, 0)
+      len = TYPED_ARRAY_LENGTH.call(m)
+    } catch {
+      return false
+    }
+    if (len < 16) return false
+    for (let i = 0; i < 16; i++) out[i] = TYPED_ARRAY_AT.call(m, i)
+    return true
+  }
+  if (!Array.isArray(m) || m.length < 16) return false
+  for (let i = 0; i < 16; i++) {
+    if (!Object.hasOwn(m, i)) return false
+    out[i] = m[i]
+  }
+  return true
+}
+
 /**
  * Whether the square can leave a mesh out. Such a mesh is convex, so it does not shadow
  * itself, and its shading normals are those of its faces. On a round mesh the two
@@ -51,12 +101,9 @@ function isFlat({ meshType, meshParams, deform }) {
   const size = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) && Object.hasOwn(meshParams, 'size')
     ? meshParams.size
     : undefined
-  if (!size || typeof size !== 'object') return true
-  const isArr = Array.isArray(size)
-  const s0 = isArr ? (Object.hasOwn(size, 0) ? size[0] : undefined) : size[0]
-  const s1 = isArr ? (Object.hasOwn(size, 1) ? size[1] : undefined) : size[1]
-  const s2 = isArr ? (Object.hasOwn(size, 2) ? size[2] : undefined) : size[2]
-  return !(s0 < 0 || s1 < 0 || s2 < 0)
+  const vec = readLiveVec3(size)
+  if (!vec) return true
+  return !(vec[0] < 0 || vec[1] < 0 || vec[2] < 0)
 }
 
 /** Numbers of one box: its middle, three half axes, its longest side and its largest coordinate. */
@@ -79,13 +126,23 @@ const isPressed = scale => Boolean(scale) && (scale[0] === 0 || scale[1] === 0 |
  */
 function keepsFace(node, half) {
   let pressed = false
-  for (let at = node; at; at = at.parent) pressed ||= isPressed(at.scale)
+  const chain = []
+  const seen = new Set()
+  for (let at = node; at && typeof at === 'object' && !seen.has(at); at = at.parent) {
+    seen.add(at)
+    const scale = readLiveVec3(at.scale)
+    const nodePressed = isPressed(scale)
+    pressed ||= nodePressed
+    chain.push({ at, scale, nodePressed })
+  }
   if (!pressed) return true
   let axes = [[half[0], 0, 0], [0, half[1], 0], [0, 0, half[2]]]
   const turn = new Float64Array(16)
-  for (let at = node; at; at = at.parent) {
-    if (isPressed(at.scale)) {
-      const left = axes.map(axis => axis.map((v, i) => at.scale[i] === 0 ? 0 : v))
+  for (let c = 0; c < chain.length; c++) {
+    const { at, scale, nodePressed } = chain[c]
+    const sc = scale ?? [1, 1, 1]
+    if (nodePressed) {
+      const left = axes.map(axis => axis.map((v, i) => sc[i] === 0 ? 0 : v))
       const keeps = left.some((a, k) => {
         const next = (k + 1) % 3
         const b = left[next]
@@ -94,11 +151,12 @@ function keepsFace(node, half) {
       })
       if (!keeps) return false
     }
-    mat4.fromRotationTranslationScale(turn, quat.fromEuler(new Float64Array(4), ...at.rotation), [0, 0, 0], [1, 1, 1])
+    const rot = readLiveVec3(at.rotation) ?? [0, 0, 0]
+    mat4.fromRotationTranslationScale(turn, quat.fromEuler(new Float64Array(4), rot[0], rot[1], rot[2]), [0, 0, 0], [1, 1, 1])
     // A quarter turn is exact, so that no scale can enlarge what rounding leaves of it.
     for (let i = 0; i < 12; i++) if (Math.abs(turn[i]) < 2 ** -50) turn[i] = 0
     axes = axes.map(axis => {
-      const [x, y, z] = axis.map((v, i) => v * at.scale[i])
+      const [x, y, z] = axis.map((v, i) => v * sc[i])
       return [0, 1, 2].map(i => turn[i] * x + turn[4 + i] * y + turn[8 + i] * z)
     })
   }
@@ -119,18 +177,21 @@ function hasSurface(m, half) {
 // Fit a conservative local box before multiplying by the instance transform.
 // Height maps use the normalized red channel. Never mutate a cached mesh box.
 function casterBounds(bounds, deform) {
-  if (!bounds || !deform || !deform.strength) return bounds
-  const k = Math.abs(deform.strength)
+  if (!bounds || !deform || typeof deform !== 'object' || Array.isArray(deform)) return bounds
+  const strength = Object.hasOwn(deform, 'strength') ? deform.strength : undefined
+  if (!strength) return bounds
+  const k = Math.abs(strength)
+  const mode = Object.hasOwn(deform, 'mode') ? deform.mode : undefined
   const [x, y, z] = bounds.half.map((h, i) => h + Math.abs(bounds.middle[i]))
-  if (deform.mode === 'twist') {
+  if (mode === 'twist') {
     const radius = Math.hypot(x, z)
     return { middle: [0, bounds.middle[1], 0], half: [radius, bounds.half[1], radius] }
   }
-  if (deform.mode === 'bend') {
+  if (mode === 'bend') {
     // Both |sin(ky)/k| and |(1 - cos(ky))/k| are bounded by |y|.
     return { middle: [0, 0, bounds.middle[2]], half: [x + y, x + y, bounds.half[2]] }
   }
-  if (deform.mode === 'taper') {
+  if (mode === 'taper') {
     const factor = 1 + k * y
     return { middle: [0, bounds.middle[1], 0], half: [factor * x, bounds.half[1], factor * z] }
   }
@@ -148,7 +209,9 @@ export class CasterBoxes {
     /** The mesh or volume of each box. A mesh with copies has one box for each copy. */
     this.owners = []
     this._data = new Float64Array(STRIDE * 64)
+    this._baseWorld = mat4.create()
     this._world = mat4.create()
+    this._addMatrix = new Float64Array(16)
     this._largest = []
   }
 
@@ -169,16 +232,18 @@ export class CasterBoxes {
         const bounds = node && casterBounds(boundsOf(node), node.deform)
         if (!bounds || !keepsFace(node, bounds.half)) continue
         const matrix = node.getWorldMatrix()
-        const instances = node.instances
+        const instances = Object.hasOwn(node, 'instances') ? node.instances : undefined
         if (!Array.isArray(instances)) {
           this._add(node, bounds, matrix)
           continue
         }
+        if (!readLiveMatrix16(matrix, this._baseWorld)) continue
         const nodeId = node.id
         const instanceCount = instances.length
         for (let k = 0; k < instanceCount; k++) {
           const record = instanceRecordAt(instances, k, nodeId)
-          composeWorldMatrix(this._world, matrix, record, nodeId, record.indexPath ?? [k])
+          const indexPath = Object.hasOwn(record, 'indexPath') ? record.indexPath : undefined
+          composeWorldMatrix(this._world, this._baseWorld, record, nodeId, indexPath ?? [k])
           this._add(node, bounds, this._world)
         }
       }
@@ -196,7 +261,9 @@ export class CasterBoxes {
 
   /** Take one box. One without a surface, such as that of a mesh with a scale of 0, casts nothing. */
   _add(owner, { middle, half }, m) {
-    if (!m || !middle || !half || !hasSurface(m, half)) return
+    if (!middle || !half || !readLiveMatrix16(m, this._addMatrix)) return
+    const mat = this._addMatrix
+    if (!hasSurface(mat, half)) return
     const at = this.count * STRIDE
     if (at + STRIDE > this._data.length) {
       const grown = new Float64Array(this._data.length * 2)
@@ -206,14 +273,14 @@ export class CasterBoxes {
     const data = this._data
     let longest = 0
     for (let i = 0; i < 3; i++) {
-      const center = m[i] * middle[0] + m[4 + i] * middle[1] + m[8 + i] * middle[2] + m[12 + i]
+      const center = mat[i] * middle[0] + mat[4 + i] * middle[1] + mat[8 + i] * middle[2] + mat[12 + i]
       if (!Number.isFinite(center)) return
       data[at + i] = center
     }
     for (let k = 0; k < 3; k++) {
-      const x = m[k * 4] * half[k]
-      const y = m[k * 4 + 1] * half[k]
-      const z = m[k * 4 + 2] * half[k]
+      const x = mat[k * 4] * half[k]
+      const y = mat[k * 4 + 1] * half[k]
+      const z = mat[k * 4 + 2] * half[k]
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return
       data[at + 3 + k * 3] = x
       data[at + 4 + k * 3] = y
@@ -257,6 +324,11 @@ export class CasterBoxes {
    */
   clears(a, b, toLight, touching) {
     const data = this._data
+    const lightVec = readLiveVec3(toLight)
+    if (!lightVec) return false
+    const lx = lightVec[0]
+    const ly = lightVec[1]
+    const lz = lightVec[2]
     const allowed = touching * Math.max(data[a * STRIDE + FARTHEST], data[b * STRIDE + FARTHEST])
     for (let k = 0; k < 3; k++) {
       const u = a * STRIDE + 3 + (k + 1) % 3 * 3
@@ -266,7 +338,7 @@ export class CasterBoxes {
       let z = data[u] * data[v + 1] - data[u + 1] * data[v]
       let length = Math.sqrt(x * x + y * y + z * z)
       if (!(length > 0)) continue
-      const facing = (x * toLight[0] + y * toLight[1] + z * toLight[2]) / length
+      const facing = (x * lx + y * ly + z * lz) / length
       if (Math.abs(facing) < EDGE_ON) continue
       if (facing < 0) length = -length
       x /= length
@@ -322,11 +394,13 @@ export class CasterBoxes {
    */
   setAside(toLight, aside) {
     aside.length = 0
+    const lightVec = readLiveVec3(toLight)
+    if (!lightVec) return
     const largest = this._findLargest()
     for (let i = 0; i < largest.length; i++) {
       let clear = true
       for (let k = 0; k < aside.length && clear; k++) {
-        clear = this.clears(aside[k], largest[i], toLight, TOUCHING) && this.clears(largest[i], aside[k], toLight, TOUCHING)
+        clear = this.clears(aside[k], largest[i], lightVec, TOUCHING) && this.clears(largest[i], aside[k], lightVec, TOUCHING)
       }
       if (clear) aside.push(largest[i])
     }
@@ -334,9 +408,12 @@ export class CasterBoxes {
 
   /** Whether a mesh that was set aside shadows nothing at all. Then the map need not draw it. */
   isIdle(index, toLight) {
-    if (Array.isArray(this.owners[index].instances)) return false
+    const owner = this.owners[index]
+    if (owner && Object.hasOwn(owner, 'instances') && Array.isArray(owner.instances)) return false
+    const lightVec = readLiveVec3(toLight)
+    if (!lightVec) return false
     for (let i = 0; i < this.count; i++) {
-      if (i !== index && !this.clears(index, i, toLight, 0)) return false
+      if (i !== index && !this.clears(index, i, lightVec, 0)) return false
     }
     return true
   }
@@ -382,15 +459,19 @@ export class ShadowView {
    */
   aim(direction) {
     const { right, up, forward, _toLight: toLight } = this
-    const x = -direction[0]
-    const y = -direction[1]
-    const z = -direction[2]
+    const dir = readLiveVec3(direction)
+    const dx = dir ? dir[0] : 0
+    const dy = dir ? dir[1] : -1
+    const dz = dir ? dir[2] : 0
+    const x = -dx
+    const y = -dy
+    const z = -dz
     toLight[0] = x
     toLight[1] = y
     toLight[2] = z
-    forward[0] = direction[0]
-    forward[1] = direction[1]
-    forward[2] = direction[2]
+    forward[0] = dx
+    forward[1] = dy
+    forward[2] = dz
     // The first axis is (1 - kx², -x, -kxz), with k = 1 / (1 + y). Written with the
     // light's heading, it keeps its digits next to the pole.
     const aside = Math.hypot(x, z)

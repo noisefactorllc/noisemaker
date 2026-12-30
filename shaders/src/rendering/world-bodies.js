@@ -35,6 +35,35 @@ const ROOM = 1 + 1e-5
 
 const own = (object, name) => (Object.hasOwn(object, name) ? object[name] : undefined)
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function readLiveMatrix16(m, out) {
+  if (!m || typeof m !== 'object') return false
+  const tag = TYPED_ARRAY_TAG.call(m)
+  if (tag !== undefined) {
+    if (tag === 'BigInt64Array' || tag === 'BigUint64Array') return false
+    let len
+    try {
+      TYPED_ARRAY_AT.call(m, 0)
+      len = TYPED_ARRAY_LENGTH.call(m)
+    } catch {
+      return false
+    }
+    if (len < 16) return false
+    for (let i = 0; i < 16; i++) out[i] = TYPED_ARRAY_AT.call(m, i)
+    return true
+  }
+  if (!Array.isArray(m) || m.length < 16) return false
+  for (let i = 0; i < 16; i++) {
+    if (!Object.hasOwn(m, i)) return false
+    out[i] = m[i]
+  }
+  return true
+}
+
 /** Ten bits, with two free ones after each. */
 function spread(bits) {
   let v = (bits | (bits << 16)) & 0x030000FF
@@ -155,6 +184,7 @@ export class WorldBodies {
     this._nodes = new Float32Array(0)
     this._keys = new Float64Array(0)
     this._shape = { kind: 0, measures: [0, 0, 0], half: [0, 0, 0], depth: 0, upright: false }
+    this._baseWorld = mat4.create()
     this._world = mat4.create()
     this._inverse = mat4.create()
   }
@@ -179,27 +209,34 @@ export class WorldBodies {
   collect(meshNodes, materialOf = null, emitters = null, meanOf = null) {
     const before = this.count
     this.count = 0
-    for (let i = 0; i < meshNodes.length; i++) {
-      const node = own(meshNodes, i)
-      if (!node || node.deform || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
-      const material = materialOf && materialOf(node)
-      const baseSurface = material && meanSurfaceKey(material)
-      const mean = baseSurface ? meanOf(baseSurface) : -1
-      const matrix = node.getWorldMatrix()
-      const instances = own(node, 'instances')
-      if (!Array.isArray(instances)) {
-        mat4.copy(this._world, matrix)
-        this._add(material, null, mean, emitters !== null && emitters.has(node))
-        continue
-      }
-      const lights = emitters !== null ? emitters.copies(node) : undefined
-      for (let k = 0; k < instances.length; k++) {
-        const record = instanceRecordAt(instances, k, node.id)
-        const indexPath = record.indexPath ?? [k]
-        composeWorldMatrix(this._world, matrix, record, node.id, indexPath)
-        const surface = material && meanSurfaceKey(material, record)
-        this._add(material, record, surface === baseSurface ? mean : surface ? meanOf(surface) : -1,
-          Boolean(lights && own(lights, k)), node.id, indexPath)
+    if (Array.isArray(meshNodes)) {
+      const meshCount = meshNodes.length
+      for (let i = 0; i < meshCount; i++) {
+        const node = own(meshNodes, i)
+        if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+        if (node.deform || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
+        const material = materialOf && materialOf(node)
+        const baseSurface = material && meanSurfaceKey(material)
+        const mean = baseSurface ? meanOf(baseSurface) : -1
+        const matrix = node.getWorldMatrix()
+        if (!readLiveMatrix16(matrix, this._baseWorld)) continue
+        const instances = own(node, 'instances')
+        if (!Array.isArray(instances)) {
+          mat4.copy(this._world, this._baseWorld)
+          this._add(material, null, mean, emitters !== null && emitters.has(node))
+          continue
+        }
+        const nodeId = node.id
+        const lights = emitters !== null ? emitters.copies(node) : undefined
+        const instanceCount = instances.length
+        for (let k = 0; k < instanceCount; k++) {
+          const record = instanceRecordAt(instances, k, nodeId)
+          const indexPath = own(record, 'indexPath') ?? [k]
+          composeWorldMatrix(this._world, this._baseWorld, record, nodeId, indexPath)
+          const surface = material && meanSurfaceKey(material, record)
+          this._add(material, record, surface === baseSurface ? mean : surface ? meanOf(surface) : -1,
+            Boolean(lights && own(lights, k)), nodeId, indexPath)
+        }
       }
     }
     if (!materialOf) return this
