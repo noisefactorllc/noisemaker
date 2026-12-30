@@ -15,7 +15,6 @@
  */
 
 import { stripShaderComments } from '../runtime/preflight.js'
-import { isVectorLike } from '../scene/node.js'
 
 /** What every program can read about the picture. Compared for each surface, read or not. */
 const PICTURE = Object.freeze(['resolution', 'fullResolution', 'tileOffset', 'renderScale'])
@@ -44,6 +43,11 @@ function namesInGLSL(source) {
   return names
 }
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TO_STRING_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -52,14 +56,86 @@ function ownProp(obj, key) {
   return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readObjectProperty(obj, key) {
+  if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) return undefined
+  let current = obj
+  while (current !== null && current !== Object.prototype) {
+    if (Object.hasOwn(current, key)) return obj[key]
+    current = Object.getPrototypeOf(current)
+  }
+  return undefined
+}
+
+function readTypedArrayLength(value) {
+  if (!ArrayBuffer.isView(value) || typeof TYPED_ARRAY_TO_STRING_TAG !== 'function' || typeof TYPED_ARRAY_LENGTH !== 'function') {
+    return -1
+  }
+  let tag
+  try {
+    tag = TYPED_ARRAY_TO_STRING_TAG.call(value)
+  } catch {
+    return -1
+  }
+  if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+  try {
+    // Reject detached or shrunk-RAB views without reading user-defined .length getters.
+    TYPED_ARRAY_AT.call(value, 0)
+    return TYPED_ARRAY_LENGTH.call(value)
+  } catch {
+    return -1
+  }
+}
+
 function component(vec, index) {
-  return isVectorLike(vec) && Object.hasOwn(vec, index) ? vec[index] : undefined
+  if (Array.isArray(vec)) {
+    return Object.hasOwn(vec, index) ? vec[index] : undefined
+  }
+  const len = readTypedArrayLength(vec)
+  if (len < 0 || index < 0 || index >= len) return undefined
+  return Object.hasOwn(vec, index) ? vec[index] : undefined
+}
+
+function readWGSLUniformLayoutNames(layout) {
+  if (!layout) return { hasLayout: false, names: null }
+  if (Array.isArray(layout)) {
+    const count = layout.length
+    if (count === 0) return { hasLayout: false, names: null }
+    const names = []
+    for (let i = 0; i < count; i++) {
+      if (!Object.hasOwn(layout, i)) return { hasLayout: true, names: null }
+      const field = ownProp(layout[i], 'name')
+      if (typeof field !== 'string' || !field) return { hasLayout: true, names: null }
+      names.push(field)
+    }
+    return { hasLayout: true, names }
+  }
+  if (typeof layout !== 'object') {
+    return Object.keys(layout).length > 0 ? { hasLayout: true, names: null } : { hasLayout: false, names: null }
+  }
+  const keys = Object.keys(layout)
+  if (keys.length === 0) return { hasLayout: false, names: null }
+  const layoutType = Object.hasOwn(layout, 'type') ? layout.type : undefined
+  if (layoutType === 'byte') {
+    const entries = Object.hasOwn(layout, 'layout') ? layout.layout : undefined
+    if (!Array.isArray(entries)) return { hasLayout: true, names: null }
+    const count = entries.length
+    const names = []
+    for (let i = 0; i < count; i++) {
+      if (!Object.hasOwn(entries, i)) return { hasLayout: true, names: null }
+      const field = ownProp(entries[i], 'name')
+      if (typeof field !== 'string' || !field) return { hasLayout: true, names: null }
+      names.push(field)
+    }
+    return { hasLayout: true, names }
+  }
+  return { hasLayout: true, names: keys }
 }
 
 /** The same of a WGSL program. The values of a struct count one by one. */
 function namesInWGSL(source, layout) {
   if (/\bvar\s*<\s*storage/.test(source)) return null
   const names = []
+  let parsedLayout = null
   for (const [, uniform, name, type] of source.matchAll(/\bvar\s*(<\s*uniform\s*>)?\s*(\w+)\s*:\s*([\w<>,\s]+?)\s*;/g)) {
     if (!uniform) {
       if (type.startsWith('texture_')) names.push(name)
@@ -67,22 +143,15 @@ function namesInWGSL(source, layout) {
     } else {
       const struct = new RegExp(`\\bstruct\\s+${type}\\s*\\{([^}]*)\\}`).exec(source)
       if (!struct) names.push(name)
-      else if (layout && (Array.isArray(layout) ? layout.length > 0 : Object.keys(layout).length > 0)) {
-        if (typeof layout !== 'object') return null
-        const entries = !Array.isArray(layout) && Object.hasOwn(layout, 'type') && layout.type === 'byte'
-          ? (Object.hasOwn(layout, 'layout') ? layout.layout : undefined)
-          : layout
-        if (Array.isArray(entries)) {
-          for (let i = 0; i < entries.length; i++) {
-            if (!Object.hasOwn(entries, i)) return null
-            const entry = entries[i]
-            const field = ownProp(entry, 'name')
-            if (typeof field !== 'string' || !field) return null
-            names.push(field)
-          }
-        } else if (entries === layout) names.push(...Object.keys(layout))
-        else return null
-      } else for (const [, field] of struct[1].matchAll(/(\w+)\s*:/g)) names.push(field)
+      else {
+        if (!parsedLayout) parsedLayout = readWGSLUniformLayoutNames(layout)
+        if (parsedLayout.hasLayout) {
+          if (!parsedLayout.names) return null
+          names.push(...parsedLayout.names)
+        } else {
+          for (const [, field] of struct[1].matchAll(/(\w+)\s*:/g)) names.push(field)
+        }
+      }
     }
   }
   return names
@@ -112,16 +181,30 @@ export function programReads(program) {
 }
 
 /** Puts a plain value on a list. Returns false for one that can change by itself, such as an oscillator. */
-function putPlain(list, value) {
+function putPlain(list, value, seen = new WeakSet()) {
   if (Number.isFinite(value) || typeof value === 'boolean' || typeof value === 'string') {
     list.push(value)
     return true
   }
-  if (!isVectorLike(value)) return false
-  const length = value.length
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return false
+    const length = value.length
+    seen.add(value)
+    list.push(length)
+    try {
+      for (let i = 0; i < length; i++) {
+        if (!Object.hasOwn(value, i) || !putPlain(list, value[i], seen)) return false
+      }
+      return true
+    } finally {
+      seen.delete(value)
+    }
+  }
+  const length = readTypedArrayLength(value)
+  if (length < 0) return false
   list.push(length)
   for (let i = 0; i < length; i++) {
-    if (!Object.hasOwn(value, i) || !putPlain(list, value[i])) return false
+    if (!Object.hasOwn(value, i) || !putPlain(list, value[i], seen)) return false
   }
   return true
 }
@@ -151,17 +234,39 @@ export class StillSurfaces {
    * @returns {number} 0 for a surface that may change in every frame
    */
   version(name) {
-    const graph = this._pipeline?.graph
-    if (!Array.isArray(graph?.passes) || this._pipeline.hasSimulation) return 0
+    const pipeline = this._pipeline
+    const graph = readObjectProperty(pipeline, 'graph')
+    const graphPasses = readObjectProperty(graph, 'passes')
+    if (!Array.isArray(graphPasses) || readObjectProperty(pipeline, 'hasSimulation')) return 0
     if (graph !== this._graph) {
       this._graph = graph
       this._found.clear()
     }
     let found = this._found.get(name)
     if (!found || this._replaced(found.programs)) {
-      const passes = this._makers(`global_${name}`, this._pipeline.sceneStartIndex?.() ?? 0, new Set())
+      const sceneStart = readObjectProperty(pipeline, 'sceneStartIndex')
+      const end = typeof sceneStart === 'function' ? (sceneStart.call(pipeline) ?? 0) : 0
+      const graphPrograms = ownProp(graph, 'programs')
+      const graphTextures = readObjectProperty(graph, 'textures')
+      const graphTexturesGet = readObjectProperty(graphTextures, 'get')
+      const textureLookup = typeof graphTexturesGet === 'function'
+        ? id => graphTexturesGet.call(graphTextures, id)
+        : null
+      const passCount = graphPasses.length
+      const passEntries = []
+      for (let i = 0; i < passCount; i++) {
+        if (!Object.hasOwn(graphPasses, i)) continue
+        const pass = graphPasses[i]
+        const outputs = ownProp(pass, 'outputs')
+        passEntries.push({
+          pass,
+          index: i,
+          outputValues: isRecord(outputs) ? Object.values(outputs) : null
+        })
+      }
+      const passes = this._makers(`global_${name}`, end, new Map(), passEntries, graphPrograms, textureLookup)
       found = {
-        programs: [...passes ?? []].map(pass => ({ pass, program: graph.programs[pass.program], inputs: pass.inputs })),
+        programs: passes ? [...passes.values()] : [],
         still: passes !== null,
         values: [],
         version: 0
@@ -185,7 +290,14 @@ export class StillSurfaces {
 
   /** Whether one of the passes has another program or other textures than when it was found. */
   _replaced(programs) {
-    for (const { pass, program, inputs } of programs) if (this._graph.programs[pass.program] !== program || pass.inputs !== inputs) return true
+    const graphPrograms = ownProp(this._graph, 'programs')
+    for (const { pass, program, inputs } of programs) {
+      const programName = ownProp(pass, 'program')
+      const currentProgram = typeof programName === 'string' && isRecord(graphPrograms) && Object.hasOwn(graphPrograms, programName)
+        ? graphPrograms[programName]
+        : undefined
+      if (currentProgram !== program || ownProp(pass, 'inputs') !== inputs) return true
+    }
     return false
   }
 
@@ -193,9 +305,12 @@ export class StillSurfaces {
   _read(programs) {
     const now = this._now
     now.length = 0
-    const { globalUniforms, width, height } = this._pipeline
+    const pipeline = this._pipeline
+    const globalUniforms = readObjectProperty(pipeline, 'globalUniforms')
+    const width = readObjectProperty(pipeline, 'width')
+    const height = readObjectProperty(pipeline, 'height')
     now.push(width, height)
-    for (const name of PICTURE) if (!putPlain(now, globalUniforms?.[name])) return false
+    for (const name of PICTURE) if (!putPlain(now, readObjectProperty(globalUniforms, name))) return false
     for (const { pass } of programs) {
       const uniforms = ownProp(pass, 'uniforms')
       const keys = isRecord(uniforms) ? Object.getOwnPropertyNames(uniforms) : []
@@ -209,26 +324,26 @@ export class StillSurfaces {
   }
 
   /** The passes that make a texture before pass number `end`, or null when it is not certain that they are still. */
-  _makers(texture, end, found) {
-    const { passes } = this._graph
-    if (!Array.isArray(passes)) return null
+  _makers(texture, end, found, passEntries, graphPrograms, textureLookup) {
     const makers = []
-    for (let i = 0; i < passes.length; i++) {
-      if (!Object.hasOwn(passes, i)) continue
-      const pass = passes[i]
-      const outputs = ownProp(pass, 'outputs')
-      if (isRecord(outputs) && Object.values(outputs).includes(texture)) {
-        makers.push([pass, i])
+    for (let i = 0; i < passEntries.length; i++) {
+      const entry = passEntries[i]
+      if (entry.outputValues && entry.outputValues.includes(texture)) {
+        makers.push([entry.pass, entry.index])
       }
     }
     if (makers.length !== 1) return null
     const [[pass, index]] = makers
     if (index >= end || (ownProp(pass, 'type') ?? 'render') !== 'render') return null
-    if (Object.keys(pass).some(field => !PLAIN_FIELDS.has(field) && pass[field] !== undefined && pass[field] !== null && pass[field] !== false)) return null
-    const programs = ownProp(this._graph, 'programs')
+    for (const field of Object.keys(pass)) {
+      if (PLAIN_FIELDS.has(field)) continue
+      if (!Object.prototype.propertyIsEnumerable.call(pass, field)) continue
+      const value = pass[field]
+      if (value !== undefined && value !== null && value !== false) return null
+    }
     const programName = ownProp(pass, 'program')
-    const programObj = typeof programName === 'string' && isRecord(programs) && Object.hasOwn(programs, programName)
-      ? programs[programName]
+    const programObj = typeof programName === 'string' && isRecord(graphPrograms) && Object.hasOwn(graphPrograms, programName)
+      ? graphPrograms[programName]
       : undefined
     const reads = programReads(programObj)
     if (!reads) return null
@@ -241,9 +356,10 @@ export class StillSurfaces {
     }
     for (const input of Object.values(inputsRecord)) {
       // The smaller copies of a texture are made at the end of a frame, for the next one.
-      if (this._graph.textures?.get?.(input)?.mipmaps || !this._makers(input, index, found)) return null
+      const texInfo = textureLookup ? textureLookup(input) : undefined
+      if (readObjectProperty(texInfo, 'mipmaps') || !this._makers(input, index, found, passEntries, graphPrograms, textureLookup)) return null
     }
-    found.add(pass)
+    if (!found.has(pass)) found.set(pass, { pass, program: programObj, inputs: passInputs })
     return found
   }
 }
@@ -285,7 +401,8 @@ export class KeptMeans {
     }
     const version = this._still?.version(surface) ?? 0
     const frame = this._still?.frame
-    const extended = frameState?.globalUniforms?.u_extendedColor ?? 0
+    const frameGlobals = readObjectProperty(frameState, 'globalUniforms')
+    const extended = readObjectProperty(frameGlobals, 'u_extendedColor') ?? 0
     const held = Object.hasOwn(this._columns, column) ? this._columns[column] : (this._columns[column] = { takes: 0 })
     if (version === 0 || held.version !== version || held.extended !== extended ||
       held.width !== width || held.height !== height || held.left !== left || held.bottom !== bottom) {

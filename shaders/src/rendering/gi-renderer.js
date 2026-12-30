@@ -20,6 +20,16 @@ import { GiLightingPrograms, OwnPrograms } from './own-programs.js'
 import { KeptMeans } from './still-surfaces.js'
 import { WorldLight } from './world-light.js'
 
+function readObjectProperty(obj, key) {
+  if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) return undefined
+  let current = obj
+  while (current !== null && current !== Object.prototype) {
+    if (Object.hasOwn(current, key)) return obj[key]
+    current = Object.getPrototypeOf(current)
+  }
+  return undefined
+}
+
 /** How much wider and higher the guide is than the frame. */
 const MARGIN = 1.25
 /** The most pixels of the frame's short side that the guide keeps, without its margin. */
@@ -235,14 +245,25 @@ export class GiRenderer {
    * @param {object} [scene] - The light layout and any inputs to WorldLight.prepare()
    */
   prepare(gi, meshNodes, materials, camera, width, height, cube = false, scene = undefined) {
-    this._lighting.select(scene?.lightCount)
-    this._intensity = gi.intensity
+    const lightCount = readObjectProperty(scene, 'lightCount')
+    this._lighting.select(lightCount)
+    this._intensity = readObjectProperty(gi, 'intensity')
     this.cube = cube && this.gathers
     this._place(camera, width, height)
     this.emitters.collect(meshNodes, materials, this._origin)
-    const reach = this.world
-      ? this.world.prepare({ ...scene, meshNodes, materials, emitters: this.emitters }, gi.radius)
-      : gi.radius
+    const giRadius = readObjectProperty(gi, 'radius')
+    let reach = giRadius
+    if (this.world) {
+      const worldScene = { meshNodes, materials, emitters: this.emitters }
+      if (scene !== null && typeof scene === 'object') {
+        for (const key of Object.keys(scene)) {
+          if (key === 'lightCount') continue
+          if (Object.prototype.propertyIsEnumerable.call(scene, key)) worldScene[key] = scene[key]
+        }
+      }
+      if (lightCount !== undefined) worldScene.lightCount = lightCount
+      reach = this.world.prepare(worldScene, giRadius)
+    }
     this.gatherPass.uniforms.u_giRadius = this.cubePass.uniforms.u_giRadius = reach
   }
 
@@ -366,13 +387,19 @@ export class GiRenderer {
     return this.shadowed === shadowed && (this.width === 0 || this._guideShadowed === shadowed)
   }
 
+  _readTexture(id) {
+    const textures = readObjectProperty(this.backend, 'textures')
+    const getFn = readObjectProperty(textures, 'get')
+    return typeof getFn === 'function' ? getFn.call(textures, id) : undefined
+  }
+
   /** A failed target does not yet belong to the cube or the emitter tables. */
   _createTarget(id, spec) {
-    const previous = this.backend.textures?.get?.(id)
+    const previous = this._readTexture(id)
     try {
       this.backend.createTexture(id, spec)
     } catch (error) {
-      const current = this.backend.textures?.get?.(id)
+      const current = this._readTexture(id)
       if (current && current !== previous) {
         try { this.backend.destroyTexture(id) } catch { /* preserve the allocation error */ }
       }
@@ -452,8 +479,13 @@ export class GiRenderer {
   /** Take the mean of each emitter texture, before any lighting pass. One that cannot have changed stays. */
   drawMeans(frameState) {
     const { textures, textureCount } = this.emitters
-    for (let i = 0; i < textureCount; i++) {
-      const { surface, uvScale, uvOffset } = textures[i]
+    if (!Array.isArray(textures) || !Number.isSafeInteger(textureCount) || textureCount <= 0) return
+    const count = Math.min(textureCount, textures.length, this._meanPasses.length)
+    for (let i = 0; i < count; i++) {
+      if (!Object.hasOwn(textures, i)) continue
+      const entry = textures[i]
+      if (!entry || typeof entry !== 'object') continue
+      const { surface, uvScale, uvOffset } = entry
       if (!this._means.due(i, surface, uvScale, uvOffset, frameState)) continue
       const pass = this._meanPasses[i]
       pass.inputs.u_albedoTexture = `global_${surface}`
@@ -520,15 +552,17 @@ export class GiRenderer {
 
   _releaseGuide() {
     this.releaseCube()
-    if (this.width > 0) for (const [id] of GUIDE_TEXTURES) this.backend.destroyTexture(id)
+    const hadGuide = this.width > 0
     this.width = 0
     this.height = 0
+    if (hadGuide) for (const [id] of GUIDE_TEXTURES) this.backend.destroyTexture(id)
   }
 
   /** Release what only the faces of a cubemap export need. */
   releaseCube() {
-    if (this._cubeWidth > 0) for (const id of [CUBE_LIGHT, CUBE_NORMAL]) this.backend.destroyTexture(id)
+    const hadCube = this._cubeWidth > 0
     this._cubeWidth = 0
+    if (hadCube) for (const id of [CUBE_LIGHT, CUBE_NORMAL]) this.backend.destroyTexture(id)
   }
 
   /**
@@ -539,9 +573,9 @@ export class GiRenderer {
     this.world?.release(releaseProgram)
     this._releaseGuide()
     if (this._hasTables) {
+      this._hasTables = false
       this.backend.destroyTexture(MEAN_TEXTURE)
       this.backend.destroyTexture(EMITTER_TEXTURE)
-      this._hasTables = false
     }
     this._lighting.release(releaseProgram)
     this._programs.release(releaseProgram)
