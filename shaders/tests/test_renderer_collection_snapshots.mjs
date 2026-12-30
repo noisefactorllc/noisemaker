@@ -133,6 +133,34 @@ function withPatchedProto(proto, key, value, run) {
     }
 }
 
+test('composition validation loads manifest aliases and prefers exact effect IDs after Map changes', async () => {
+    const canvas = new CanvasRenderer()
+    canvas._manifest = {
+        'synth/clouds': { func: 'noise' },
+        'synth/flat': { func: 'solid' },
+        'synth/solid': {}
+    }
+    const workspace = {
+        format: 'noisefactor-workspace', version: 2, id: 'sample', revision: 0,
+        engine: { noisemaker: '2.0.0' }, effects: [], assets: {},
+        composition: {
+            dsl: 'search synth\nnoise().write(o0)\nsolid().write(o1)\nmissing().write(o2)\nrender(o0)',
+            effectIds: []
+        }
+    }
+    for (const key of ['set', 'get', 'has']) {
+        const original = Map.prototype[key]
+        const loaded = []
+        canvas.loadEffects = async ids => { loaded.push(...ids) }
+        const diagnostics = await withPatchedProto(Map.prototype, key, function (name, ...args) {
+            if (typeof name === 'string' && name.startsWith('synth/')) return key === 'set' ? this : undefined
+            return original.call(this, name, ...args)
+        }, () => canvas.validateComposition(workspace, { engineVersion: '2.0.0' }))
+        assert.deepEqual(loaded, ['synth/clouds', 'synth/solid'], key)
+        assert.ok(diagnostics.some(d => d.code === 'compile-error' && d.message.includes('missing')), key)
+    }
+})
+
 test('canvas composition scope retains global and scoped effects and starterOps under Map.set/entries and Set.values/add replacement', () => {
     const canvas = Object.create(CanvasRenderer.prototype)
     const store = canvas._createCompositionStore()

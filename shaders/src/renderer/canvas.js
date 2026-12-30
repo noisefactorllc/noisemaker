@@ -114,6 +114,7 @@ function loopBoxesOf(sceneIR, meshes) {
 import { writeBoundVectorComponents, writeUniformAliases } from '../runtime/uniform-aliases.js'
 
 const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
 const SET_ADD = Set.prototype.add
 const SET_FOR_EACH = Set.prototype.forEach
@@ -4110,7 +4111,7 @@ export class CanvasRenderer {
             if (slash < 0) continue
             const ns = id.slice(0, slash)
             const funcName = typeof entry?.func === 'string' && entry.func ? entry.func : id.slice(slash + 1)
-            byNsFunc.set(`${ns}/${funcName}`, id)
+            MAP_SET.call(byNsFunc, `${ns}/${funcName}`, id)
         }
         return byNsFunc
     }
@@ -4453,6 +4454,9 @@ export class CanvasRenderer {
 
         const manifest = this._manifest || {}
         const byNsFunc = this._manifestFuncMap(manifest)
+        const resolveEffectId = candidate => Object.hasOwn(manifest, candidate)
+            ? candidate
+            : MAP_GET.call(byNsFunc, candidate)
         const searchNamespaces = ast.namespace?.searchOrder || []
         const refNames = new Set()
         const visitRefs = (node) => {
@@ -4479,19 +4483,14 @@ export class CanvasRenderer {
             if (refName.startsWith('user.')) continue
             if (refName.includes('.')) {
                 const { 0: ns, 1: name } = refName.split('.')
-                const candidate = `${ns}/${name}`
-                if (Object.hasOwn(manifest, candidate)) toLoad.add(candidate)
-                else if (byNsFunc.has(candidate)) toLoad.add(byNsFunc.get(candidate))
+                const id = resolveEffectId(`${ns}/${name}`)
+                if (id !== undefined) toLoad.add(id)
                 continue
             }
             for (const ns of ownItems(searchNamespaces)) {
-                const candidate = `${ns}/${refName}`
-                if (Object.hasOwn(manifest, candidate)) {
-                    toLoad.add(candidate)
-                    break
-                }
-                if (byNsFunc.has(candidate)) {
-                    toLoad.add(byNsFunc.get(candidate))
+                const id = resolveEffectId(`${ns}/${refName}`)
+                if (id !== undefined) {
+                    toLoad.add(id)
                     break
                 }
             }
