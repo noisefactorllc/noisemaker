@@ -119,6 +119,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -137,6 +138,7 @@ function writeCoordinate(pair, index, value) {
 
 function defineOwnIndex(array, index, value) {
     Object.defineProperty(array, index, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -4138,6 +4140,7 @@ export class Pipeline {
         const oldValue = Object.hasOwn(this.globalUniforms, name) ? this.globalUniforms[name] : undefined
         if (name === '__proto__') {
             Object.defineProperty(this.globalUniforms, name, {
+                __proto__: null,
                 value,
                 writable: true,
                 enumerable: true,
@@ -4185,6 +4188,7 @@ export class Pipeline {
                     if (!this.isAutomationConfig(currentValue)) {
                         if (name === '__proto__') {
                             Object.defineProperty(pass.uniforms, name, {
+                                __proto__: null,
                                 value,
                                 writable: true,
                                 enumerable: true,
@@ -6029,9 +6033,9 @@ export class Pipeline {
         const isNumericBox = Number.isFinite(spec.x) && spec.x >= 0 && Number.isFinite(spec.y) && spec.y >= 0 &&
             Number.isFinite(spec.w) && spec.w > 0 && Number.isFinite(spec.h) && spec.h > 0
         if (cacheHolder._viewportSpecSource !== spec || isNumericBox !== (cacheHolder._viewportBox === null)) {
-            Object.defineProperty(cacheHolder, '_viewportSpecSource', { value: spec, enumerable: false, configurable: true, writable: true })
+            Object.defineProperty(cacheHolder, '_viewportSpecSource', { __proto__: null, value: spec, enumerable: false, configurable: true, writable: true })
             const box = isNumericBox ? null : { x: 0, y: 0, w: 0, h: 0 }
-            Object.defineProperty(cacheHolder, '_viewportBox', { value: box, enumerable: false, configurable: true, writable: true })
+            Object.defineProperty(cacheHolder, '_viewportBox', { __proto__: null, value: box, enumerable: false, configurable: true, writable: true })
         }
 
         if (isNumericBox) {

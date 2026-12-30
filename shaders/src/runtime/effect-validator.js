@@ -399,6 +399,7 @@ function validateUniformLayout(layout, errors, label) {
         for (const key of ownArrayItems(Object.keys(spec))) {
             if (key === 'name' || key === 'slot' || key === 'components') continue
             Object.defineProperty(entryCopy, key, {
+                __proto__: null,
                 value: undefined,
                 writable: true,
                 enumerable: true,
@@ -406,6 +407,7 @@ function validateUniformLayout(layout, errors, label) {
             })
         }
         Object.defineProperty(entryCopy, 'name', {
+            __proto__: null,
             value: name,
             writable: true,
             enumerable: true,
@@ -413,6 +415,7 @@ function validateUniformLayout(layout, errors, label) {
         })
         if (slot !== undefined) {
             Object.defineProperty(entryCopy, 'slot', {
+                __proto__: null,
                 value: slot,
                 writable: true,
                 enumerable: true,
@@ -421,6 +424,7 @@ function validateUniformLayout(layout, errors, label) {
         }
         if (components !== undefined) {
             Object.defineProperty(entryCopy, 'components', {
+                __proto__: null,
                 value: components,
                 writable: true,
                 enumerable: true,

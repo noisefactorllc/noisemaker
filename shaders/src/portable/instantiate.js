@@ -64,6 +64,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(arr, value) {
     Object.defineProperty(arr, arr.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -169,6 +170,7 @@ function checkLifecycle(lifecycle, provider, index) {
                 appendOwnArrayItem(diagnostics, { code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
             } else {
                 Object.defineProperty(hooks, hook, {
+                    __proto__: null,
                     value: fn,
                     writable: true,
                     enumerable: true,
@@ -318,6 +320,7 @@ function composeCapabilities(definition, options) {
                 const rawUniform = globalSpec ? ownProp(globalSpec, 'uniform') : undefined
                 const uniformName = rawUniform != null ? rawUniform : name
                 Object.defineProperty(uniforms, role, {
+                    __proto__: null,
                     value: uniformName,
                     writable: true,
                     enumerable: true,
@@ -382,7 +385,7 @@ function composeCapabilities(definition, options) {
             } else {
                 value = definition[key]
             }
-            Object.defineProperty(fields, key, { value, enumerable: true, writable: true, configurable: true })
+            Object.defineProperty(fields, key, { __proto__: null, value, enumerable: true, writable: true, configurable: true })
         }
         delete fields.capabilities
         delete fields.includes
@@ -403,6 +406,7 @@ function composeCapabilities(definition, options) {
                 } else {
                     added.set(name, index)
                     Object.defineProperty(methods, name, {
+                        __proto__: null,
                         value: function (...args) { return applyMethod(method, this, args) },
                         writable: true,
                         enumerable: true,
@@ -519,6 +523,7 @@ function composeHooks(lifecycles, resolved) {
                     for (let j = 0; j < keys.length; j++) {
                         const key = keys[j]
                         Object.defineProperty(uniforms, key, {
+                            __proto__: null,
                             value: returned[key],
                             writable: true,
                             enumerable: true,
