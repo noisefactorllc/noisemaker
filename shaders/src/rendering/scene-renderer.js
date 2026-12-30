@@ -2479,13 +2479,13 @@ export class SceneRenderer {
       const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
         plan.tree, plan.bindings, extended, plan.opaqueNodes, plan.split, plan.volumeNodes, plan.shadowed
       )
-      for (const { 0: id, 1: spec } of specs) {
+      MAP_FOR_EACH.call(specs, (spec, id) => {
         mergeBatchSpec(batch.specs, id, spec)
         if (!SET_HAS.call(addedBase, id)) {
           SET_ADD.call(addedBase, id)
           appendOwnArrayItem(batch.accept, () => SET_ADD.call(this._basePrograms, id))
         }
-      }
+      })
       if (plan.shadowed) {
         plan.shadowNeeds = {
           lightCount: plan.needs.direct ? plan.lightCount : 0, meshes, copies: plan.copies, volumes, nodes: plan.opaqueNodes
@@ -2537,9 +2537,9 @@ export class SceneRenderer {
           SET_FOR_EACH.call(cachedLightCounts, count => this._touchLightingProgram(count))
         })
       }
-      for (const { 0: count, 1: { id } } of plannedLighting) {
+      MAP_FOR_EACH.call(plannedLighting, ({ id }, count) => {
         appendOwnArrayItem(batch.accept, () => { this._registerLightingProgram(count, id) })
-      }
+      })
     }
 
     this._applyWinding(batch, meshWinding, copyWinding, null)

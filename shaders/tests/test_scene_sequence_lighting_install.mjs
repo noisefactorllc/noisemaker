@@ -160,3 +160,39 @@ for (const method of ['delete', 'get', 'set', 'keys']) {
         assert.equal(compiled.p3, undefined)
     })
 }
+
+for (const [label, replacement] of [
+    ['empty iterator', function* () {}],
+    ['throwing iterator', () => { throw new Error('late Map[Symbol.iterator]') }]
+]) {
+    test(`sequence planning installs base and direct lighting programs with ${label} on Map.prototype`, async () => {
+        const baseline = plan(makeRenderer(), [1, 1])
+        const expectedNonLighting = [...baseline.specs.keys()].filter(id => !id.startsWith('scene_lighting@')).sort()
+        assert.equal(baseline.accept.length, 4)
+        assert.equal(expectedNonLighting.length, 3)
+
+        const renderer = makeRenderer()
+        const original = Object.getOwnPropertyDescriptor(Map.prototype, Symbol.iterator)
+        let batch
+        try {
+            Object.defineProperty(Map.prototype, Symbol.iterator, { ...original, value: replacement })
+            batch = plan(renderer, [1, 1])
+        } finally {
+            Object.defineProperty(Map.prototype, Symbol.iterator, original)
+        }
+
+        const actualNonLighting = [...batch.specs.keys()].filter(id => !id.startsWith('scene_lighting@')).sort()
+        assert.deepEqual(actualNonLighting, expectedNonLighting)
+        assert.equal(lightingCount(batch), 1)
+        assert.equal(batch.accept.length, 4)
+
+        const staged = await renderer._stage(batch)
+        staged.install()
+        for (const id of expectedNonLighting) assert.equal(renderer._basePrograms.has(id), true)
+        assert.equal(renderer._hasLightingProgram(1), true)
+
+        const second = plan(renderer, [1, 1])
+        assert.equal(second.specs.size, 0)
+        assert.equal(second.accept.length, 0)
+    })
+}
