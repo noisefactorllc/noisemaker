@@ -36,6 +36,31 @@ test('a bare return leaves the next directive comment in place', () => {
     assert.match(unparse(program), /return\s+\/\/ display\nrender\(o0\)$/)
 })
 
+test('folded conditions keep their arithmetic comments in the correct scene arm', () => {
+    const original = compile(`search synth
+if (0 /* left */ + /* right */ 0) {
+    // empty
+} elif (2 // divide
+    / /* by */ 2) {
+    // selected
+    scene(mesh("box")).write(o0)
+}
+render(o0)`)
+    assert.deepEqual(original.diagnostics, [])
+    const saved = unparse(original)
+    const lines = saved.split('\n').map(line => line.trim()).filter(Boolean)
+    const start = lines.indexOf('if (0) {')
+    assert.deepEqual(lines.slice(start, start + 9), [
+        'if (0) {', '/* left */', '/* right */', '// empty',
+        '} elif (1) {', '// divide', '/* by */', '// selected', 'scene('
+    ])
+    const reopened = compile(saved)
+    assert.deepEqual(reopened.diagnostics, [])
+    assert.equal(reopened.plans[0].cond, false)
+    assert.equal(reopened.plans[0].elif[0].cond, true)
+    assert.equal(unparse(reopened), saved)
+})
+
 for (const branch of ['if', 'elif']) {
     test(`a scene ${branch} condition retains its signal comment across saves`, () => {
         const first = branch === 'if' ? 'sin(/* kept */ time)' : 'sin(time)'

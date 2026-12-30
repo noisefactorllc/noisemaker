@@ -1248,7 +1248,7 @@ export function parse(tokens, options = {}) {
                     collectComments(comments)
                     expect('LPAREN', "Expect '('")
                     collectComments(comments)
-                    const condition = parseAdditive()
+                    const condition = parseAdditive(comments)
                     collectComments(comments)
                     expect('RPAREN', "Expect ')'")
                     return {condition, then: parseBlock(comments)}
