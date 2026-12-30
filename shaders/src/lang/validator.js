@@ -31,6 +31,9 @@ const SET_HAS = Set.prototype.has
 const SET_DELETE = Set.prototype.delete
 const SET_VALUES = Set.prototype.values
 const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+const WEAK_MAP_DELETE = WeakMap.prototype.delete
 
 function copyMap(source) {
     const result = new Map()
@@ -1580,14 +1583,14 @@ export function validate(ast, options = {}) {
     // Private positions survive an eager copy without changing its AST fields.
     const literalSources = new WeakMap()
     function literalSource(node) {
-        return literalSources.get(node) ?? (node.position
+        return WEAK_MAP_GET.call(literalSources, node) ?? (node.position
             ? { line: node.position.line, col: node.position.column } : node.loc)
     }
 
     // A surface argument can be substituted before scene() consumes it.
     // Preserve its private use-site position when rebuilding that value.
     function withLiteralSource(node, result) {
-        const source = resolveArrays && literalSources.get(node)
+        const source = resolveArrays && WEAK_MAP_GET.call(literalSources, node)
         if (source) literalSources.set(result, source)
         return carrySourceInfo(node, result)
     }
@@ -1608,7 +1611,7 @@ export function validate(ast, options = {}) {
             if (copies.has(value)) return copies.get(value)
             const out = Array.isArray(value) ? [] : {}
             copies.set(value, out)
-            const source = value.type === 'Ident' ? literalSource(value) : literalSources.get(value)
+            const source = value.type === 'Ident' ? literalSource(value) : WEAK_MAP_GET.call(literalSources, value)
             if (source) literalSources.set(out, source)
             if (Array.isArray(value)) {
                 const valueLen = safeArrayLength(value)
@@ -1970,7 +1973,7 @@ export function validate(ast, options = {}) {
     // arguments whose surface chain is being processed right now.
     const argumentOrigins = new WeakMap()
     const openArguments = new Set()
-    const argumentOrigin = node => argumentOrigins.get(node) ?? node
+    const argumentOrigin = node => WEAK_MAP_GET.call(argumentOrigins, node) ?? node
 
     function hasZeroDivisor(node) {
         return node.type === 'Binary' && (node.op === '/' || node.op === '%') &&
@@ -1994,7 +1997,7 @@ export function validate(ast, options = {}) {
     // result that is a new object remembers the argument it was written as.
     function substitute(node, resolving) {
         const result = substituteNode(node, resolving)
-        if (result && typeof result === 'object' && result !== node) argumentOrigins.set(result, argumentOrigin(node))
+        if (result && typeof result === 'object' && result !== node) WEAK_MAP_SET.call(argumentOrigins, result, argumentOrigin(node))
         return result
     }
 
@@ -2284,7 +2287,7 @@ export function validate(ast, options = {}) {
     // that holds a literal keeps the values its names had at that `let`.
     function useResolvedElements(node, source) {
         if (!node || typeof node !== 'object') return node
-        source ??= literalSources.get(node)
+        source ??= WEAK_MAP_GET.call(literalSources, node)
         if (Array.isArray(node)) return carrySourceInfo(node, mapOwnArray(node, value => useResolvedElements(value, source)))
         const mapped = {}
         for (const key of ownArrayItems(Object.keys(node))) {
@@ -3350,7 +3353,7 @@ export function validate(ast, options = {}) {
                             const resolved = substitute(clone(original))
                             // An alias of the whole scene does not relocate
                             // the written arguments inside that scene.
-                            literalSources.delete(resolved)
+                            WEAK_MAP_DELETE.call(literalSources, resolved)
                             sceneAst = useResolvedElements(resolved)
                         } finally {
                             inScene = false
