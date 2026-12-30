@@ -1,13 +1,39 @@
 // shaders/src/rendering/own-programs.js
 
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+  if (proto === Object.prototype) return true
+  if (proto === null || Object.getPrototypeOf(proto) !== null) return false
+  const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+  if (!ctorDesc || !('value' in ctorDesc) || typeof ctorDesc.value !== 'function' || ctorDesc.value.prototype !== proto) {
+    return false
+  }
+  const hasOwnDesc = Object.getOwnPropertyDescriptor(proto, 'hasOwnProperty')
+  const toStrDesc = Object.getOwnPropertyDescriptor(proto, 'toString')
+  return Boolean(
+    hasOwnDesc && 'value' in hasOwnDesc && typeof hasOwnDesc.value === 'function' &&
+    toStrDesc && 'value' in toStrDesc && typeof toStrDesc.value === 'function'
+  )
+}
+
 function readObjectProperty(target, key) {
-  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
     return undefined
   }
   let current = target
-  while (current !== null && current !== Object.prototype) {
+  let seen = null
+  for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
+    if (isObjectPrototype(current)) return undefined
     if (Object.hasOwn(current, key)) return target[key]
-    current = Object.getPrototypeOf(current)
+    const next = Object.getPrototypeOf(current)
+    if (next === null || next === current) return undefined
+    if (depth > 0) {
+      if (!seen) seen = new Set([target, current])
+      if (seen.has(next)) return undefined
+      seen.add(next)
+    }
+    current = next
   }
   return undefined
 }

@@ -1,4 +1,99 @@
+import { numericViewLength } from '../scene/linalg.js'
 import { gaussianPasses } from './gaussian-shaders.js'
+
+const MAX_PROTO_DEPTH = 64
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength').get
+const DATAVIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get
+const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (proto === null || Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    if (!ctorDesc || !('value' in ctorDesc) || typeof ctorDesc.value !== 'function' || ctorDesc.value.prototype !== proto) {
+        return false
+    }
+    const hasOwnDesc = Object.getOwnPropertyDescriptor(proto, 'hasOwnProperty')
+    const toStrDesc = Object.getOwnPropertyDescriptor(proto, 'toString')
+    return Boolean(
+        hasOwnDesc && 'value' in hasOwnDesc && typeof hasOwnDesc.value === 'function' &&
+        toStrDesc && 'value' in toStrDesc && typeof toStrDesc.value === 'function'
+    )
+}
+
+function readObjectProperty(target, key) {
+    if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
+        return undefined
+    }
+    let current = target
+    let seen = null
+    for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
+        if (isObjectPrototype(current)) return undefined
+        if (Object.hasOwn(current, key)) return target[key]
+        const next = Object.getPrototypeOf(current)
+        if (next === null || next === current) return undefined
+        if (depth > 0) {
+            if (!seen) seen = new Set([target, current])
+            if (seen.has(next)) return undefined
+            seen.add(next)
+        }
+        current = next
+    }
+    return undefined
+}
+
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
+        ? obj[key]
+        : undefined
+}
+
+function safeArrayLength(arr) {
+    const length = arr.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function readFirstNumericElement(value) {
+    if (Array.isArray(value)) {
+        const length = safeArrayLength(value)
+        return length >= 1 && Object.hasOwn(value, 0) ? value[0] : undefined
+    }
+    if (numericViewLength(value) >= 1) {
+        return TYPED_ARRAY_AT.call(value, 0)
+    }
+    return undefined
+}
+
+function liveByteLength(value) {
+    if (value === null || typeof value !== 'object') return -1
+    if (ArrayBuffer.isView(value)) {
+        const tag = TYPED_ARRAY_TAG.call(value)
+        if (tag !== undefined) {
+            try {
+                TYPED_ARRAY_AT.call(value, 0)
+                return TYPED_ARRAY_BYTE_LENGTH.call(value)
+            } catch {
+                return -1
+            }
+        }
+        try {
+            return DATAVIEW_BYTE_LENGTH.call(value)
+        } catch {
+            return -1
+        }
+    }
+    try {
+        const len = ARRAY_BUFFER_BYTE_LENGTH.call(value)
+        if (ARRAY_BUFFER_DETACHED && ARRAY_BUFFER_DETACHED.call(value)) return -1
+        return len
+    } catch {
+        return -1
+    }
+}
 
 const vertexGLSL = `#version 300 es
 void main() {
@@ -76,15 +171,14 @@ function readPassIO(table, name, inputs, outputs, camera, maxOutputs) {
     if (!Array.isArray(inputs)) {
         throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
     }
-    const inputCount = inputs.length
+    const inputCount = safeArrayLength(inputs)
+    if (inputCount < 0) {
+        throw new RangeError(`Gaussian pass '${name}' requires a valid inputs array length`)
+    }
     let row = 0
     if (camera) {
-        const firstRow = typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'firstRow')
-            ? camera.firstRow
-            : null
-        row = (Array.isArray(firstRow) || ArrayBuffer.isView(firstRow)) && Object.hasOwn(firstRow, 0)
-            ? firstRow[0]
-            : undefined
+        const firstRow = ownProp(camera, 'firstRow')
+        row = readFirstNumericElement(firstRow)
         if (!Number.isFinite(row)) {
             throw new TypeError(`Gaussian pass '${name}' requires camera.firstRow with a finite numeric first element`)
         }
@@ -93,8 +187,8 @@ function readPassIO(table, name, inputs, outputs, camera, maxOutputs) {
         }
     }
     const sources = passTextures(inputs, inputCount, name, 'input')
-    const outputCount = Array.isArray(outputs) ? outputs.length : 0
-    if (outputCount === 0 || (maxOutputs !== undefined && outputCount > maxOutputs)) {
+    const outputCount = Array.isArray(outputs) ? safeArrayLength(outputs) : -1
+    if (outputCount <= 0 || (maxOutputs !== undefined && outputCount > maxOutputs)) {
         throw new RangeError(`Gaussian pass '${name}' requires a non-empty outputs array`)
     }
     return { row, inputs: sources, outputs: passTextures(outputs, outputCount, name, 'output') }
@@ -106,16 +200,16 @@ export function createGaussianGL(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('createGaussianGL requires a backend object')
     }
-    const gl = backend.gl
+    const gl = readObjectProperty(backend, 'gl')
     if (!gl || typeof gl !== 'object' || Array.isArray(gl)) {
         throw new TypeError('createGaussianGL requires backend.gl')
     }
-    const compileShader = backend.compileShader
+    const compileShader = readObjectProperty(backend, 'compileShader')
     if (typeof compileShader !== 'function') {
         throw new TypeError('createGaussianGL requires backend.compileShader')
     }
     const compile = Function.prototype.bind.call(compileShader, backend)
-    const programs = {}
+    const programs = Object.create(null)
     const vao = gl.createVertexArray()
     const fbo = gl.createFramebuffer()
     const flags = [gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.RASTERIZER_DISCARD]
@@ -134,11 +228,24 @@ export function createGaussianGL(backend) {
     }
     function draw(name, sources, targets, camera) {
         const { row, inputs, outputs } = readPassIO(programs, name, sources, targets, camera, 2)
+        let cameraState = null
+        if (camera) {
+            const capacity = readFirstNumericElement(ownProp(camera, 'capacity'))
+            if (!Number.isFinite(capacity)) {
+                throw new TypeError(`Gaussian pass '${name}' requires camera.capacity with a finite numeric first element`)
+            }
+            cameraState = {
+                view: ownProp(camera, 'view'),
+                projection: ownProp(camera, 'projection'),
+                viewport: ownProp(camera, 'viewport'),
+                capacity,
+            }
+        }
         const pass = programs[name]
         gl.useProgram(pass.program)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo)
         const { width, height } = outputs[0]
-        if (camera) gl.viewport(0, row, width, inputs[0].height)
+        if (cameraState) gl.viewport(0, row, width, inputs[0].height)
         else gl.viewport(0, 0, width, height)
         for (const i of [0, 1]) {
             const handle = Object.hasOwn(outputs, i) ? outputs[i]?.handle : null
@@ -156,11 +263,11 @@ export function createGaussianGL(backend) {
             gl.bindTexture(gl.TEXTURE_2D, tex.handle)
             gl.uniform1i(pass.inputs[i], i)
         })
-        if (camera) {
-            gl.uniformMatrix4fv(pass.view, false, camera.view)
-            gl.uniformMatrix4fv(pass.projection, false, camera.projection)
-            gl.uniform4fv(pass.viewport, camera.viewport)
-            gl.uniform1i(pass.capacity, camera.capacity[0])
+        if (cameraState) {
+            gl.uniformMatrix4fv(pass.view, false, cameraState.view)
+            gl.uniformMatrix4fv(pass.projection, false, cameraState.projection)
+            gl.uniform4fv(pass.viewport, cameraState.viewport)
+            gl.uniform1i(pass.capacity, cameraState.capacity)
             gl.uniform1i(pass.firstRow, row)
         }
         if (name === 'over') {
@@ -228,15 +335,15 @@ export function createGaussianGPU(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('createGaussianGPU requires a backend object')
     }
-    const device = backend.device
+    const device = readObjectProperty(backend, 'device')
     if (!device || typeof device !== 'object' || Array.isArray(device)) {
         throw new TypeError('createGaussianGPU requires backend.device')
     }
-    const queue = backend.queue
+    const queue = readObjectProperty(backend, 'queue')
     if (!queue || typeof queue !== 'object' || Array.isArray(queue)) {
         throw new TypeError('createGaussianGPU requires backend.queue')
     }
-    const pipelines = {}
+    const pipelines = Object.create(null)
     for (const [name, spec] of Object.entries(gaussianPasses)) {
         const module = device.createShaderModule({ label: name, code: vertexWGSL + spec.wgsl })
         const entries = spec.inputs.map((_, binding) => ({
@@ -266,16 +373,29 @@ export function createGaussianGPU(backend) {
             throw new TypeError('Gaussian pass runner requires a render callback function')
         }
         // Scene lighting and depth are still in the open frame's command encoder.
-        const frameEncoder = backend.commandEncoder
+        const frameEncoder = readObjectProperty(backend, 'commandEncoder')
         const encoder = frameEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
         const output = render((name, sources, targets, camera, buffer) => {
             const { row, inputs, outputs } = readPassIO(pipelines, name, sources, targets, camera)
+            let cameraState = null
+            if (camera) {
+                const offset = ownProp(camera, 'offset')
+                const bytes = ownProp(camera, 'bytes')
+                const byteSize = liveByteLength(bytes)
+                if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
+                    throw new TypeError(`Gaussian pass '${name}' requires a non-negative integer camera.offset`)
+                }
+                if (byteSize < 0) {
+                    throw new TypeError(`Gaussian pass '${name}' requires a valid live camera.bytes buffer`)
+                }
+                cameraState = { offset, bytes, byteSize }
+            }
             const { pipeline, layout } = pipelines[name]
             const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
-            if (camera) {
-                const { offset, bytes } = camera
+            if (cameraState) {
+                const { offset, bytes, byteSize } = cameraState
                 if (name === 'project') queue.writeBuffer(buffer, offset, bytes)
-                entries.push({ binding: entries.length, resource: { buffer, offset, size: bytes.byteLength } })
+                entries.push({ binding: entries.length, resource: { buffer, offset, size: byteSize } })
             }
             const pass = encoder.beginRenderPass({
                 label: name,
@@ -285,7 +405,7 @@ export function createGaussianGPU(backend) {
                 })),
             })
             try {
-                if (camera) pass.setViewport(0, row, outputs[0].width, inputs[0].height, 0, 1)
+                if (cameraState) pass.setViewport(0, row, outputs[0].width, inputs[0].height, 0, 1)
                 pass.setPipeline(pipeline)
                 pass.setBindGroup(0, device.createBindGroup({ layout, entries }))
                 pass.draw(3)
