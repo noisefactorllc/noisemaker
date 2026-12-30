@@ -36,6 +36,15 @@ import { validateTilingDeclaration } from './tiling-spec.js'
 
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
+const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
+const SET_HAS = Set.prototype.has
+
+function createStringSet(values) {
+    const set = new Set()
+    for (const value of ownArrayItems(values)) SET_ADD.call(set, value)
+    return set
+}
 
 function safeArrayLength(array) {
     if (!Array.isArray(array)) return -1
@@ -175,7 +184,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
         return value
     }
     if (!value || typeof value !== 'object') return value
-    if (state.open.has(value)) {
+    if (SET_HAS.call(state.open, value)) {
         appendOwnArrayItem(diagnostics, diagnostic('cyclic-value', path, `${path || 'the package'} refers to itself`))
         return undefined
     }
@@ -183,7 +192,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
         appendOwnArrayItem(diagnostics, diagnostic('too-deep', path, `${path || 'the package'} nests deeper than ${MAX_DEPTH} levels`))
         return undefined
     }
-    state.open.add(value)
+    SET_ADD.call(state.open, value)
     try {
         if (ArrayBuffer.isView(value)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} cannot contain a buffer view`))
@@ -213,7 +222,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
         }
         const copy = {}
         for (const key of ownArrayItems(Object.keys(value))) {
-            if (depth === 0 && skipTopLevelKeys && skipTopLevelKeys.has(key)) continue
+            if (depth === 0 && skipTopLevelKeys && SET_HAS.call(skipTopLevelKeys, key)) continue
             const childPath = join(path, key)
             if (arrayIncludes(RESERVED_KEYS, key)) {
                 appendOwnArrayItem(diagnostics, diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
@@ -235,7 +244,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the package'} could not be read: ${formatDiagnosticError(error)}`))
         return undefined
     } finally {
-        state.open.delete(value)
+        SET_DELETE.call(state.open, value)
     }
 }
 
@@ -382,10 +391,10 @@ function checkCooperatingGroups(groups, diagnostics) {
         const resources = ownProp(entry, 'resources')
         if (typeof group !== 'string' || !IDENTIFIER.test(group)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.group`, `${path}.group must be a DSL identifier`))
-        } else if (seenGroups.has(group)) {
+        } else if (SET_HAS.call(seenGroups, group)) {
             appendOwnArrayItem(diagnostics, diagnostic('duplicate-group', `${path}.group`, `${path}.group declares '${group}' more than once`))
         } else {
-            seenGroups.add(group)
+            SET_ADD.call(seenGroups, group)
         }
         if (!arrayIncludes(COOPERATING_GROUP_ROLES, role)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${joinOwnStrings(COOPERATING_GROUP_ROLES, ', ')}`))
@@ -419,12 +428,12 @@ function checkCapabilities(capabilities, declared, diagnostics) {
     const declaredGlobals = ownProp(declared, 'globals')
     const textureNames = new Set()
     if (isRecord(declaredTextures)) {
-        for (const key of ownArrayItems(Object.keys(declaredTextures))) textureNames.add(key)
+        for (const key of ownArrayItems(Object.keys(declaredTextures))) SET_ADD.call(textureNames, key)
     }
     if (isRecord(declaredTextures3d)) {
-        for (const key of ownArrayItems(Object.keys(declaredTextures3d))) textureNames.add(key)
+        for (const key of ownArrayItems(Object.keys(declaredTextures3d))) SET_ADD.call(textureNames, key)
     }
-    const globalNames = new Set(ownArrayItems(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : []))
+    const globalNames = createStringSet(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : [])
     for (let index = 0; index < count; index++) {
         const entry = Object.hasOwn(capabilities, index) ? capabilities[index] : undefined
         const path = `capabilities.${index}`
@@ -442,10 +451,10 @@ function checkCapabilities(capabilities, declared, diagnostics) {
         } else if (typeof id !== 'string' || !CAPABILITY_ID.test(id)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.id`,
                 `${path}.id must be <owner>/<name>, in lower case letters, digits and hyphens`))
-        } else if (ids.has(id)) {
+        } else if (SET_HAS.call(ids, id)) {
             appendOwnArrayItem(diagnostics, diagnostic('duplicate-capability', `${path}.id`, `${path}.id: ${id} is declared more than once`))
         } else {
-            ids.add(id)
+            SET_ADD.call(ids, id)
         }
         if (version === undefined) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-field', `${path}.version`, `${path}.version is required: the capability's contract version`))
@@ -475,7 +484,7 @@ function checkCapabilities(capabilities, declared, diagnostics) {
                 if (!IDENTIFIER.test(role)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', rolePath, `${rolePath}: a role name is an identifier (${IDENTIFIER_RULE})`))
                 if (typeof name !== 'string' || name.length === 0) {
                     appendOwnArrayItem(diagnostics, diagnostic('invalid-value', rolePath, `${rolePath} must name a ${kind === 'parameters' ? 'global' : 'texture'} of the package`))
-                } else if (!names.has(name)) {
+                } else if (!SET_HAS.call(names, name)) {
                     appendOwnArrayItem(diagnostics, diagnostic('unknown-binding', rolePath,
                         `${rolePath}: the package declares no ${kind === 'parameters' ? 'global' : 'texture'} named ${name}`))
                 }
@@ -510,12 +519,14 @@ function checkHandedOn(declared, passes, diagnostics) {
         const value = ownProp(declared, table)
         return isRecord(value) ? Object.keys(value) : []
     }
-    const textures3d = new Set(ownArrayItems(names('textures3d')))
-    const pipeline = new Set(ownArrayItems(PIPELINE_INPUTS))
-    for (const name of ownArrayItems(PIPELINE_OUTPUTS)) pipeline.add(name)
+    const textures3d = createStringSet(names('textures3d'))
+    const pipeline = createStringSet(PIPELINE_INPUTS)
+    for (const name of ownArrayItems(PIPELINE_OUTPUTS)) SET_ADD.call(pipeline, name)
     const declared2d = new Set()
     for (const name of ownArrayItems(names('textures'))) {
-        if (!textures3d.has(name) && !pipeline.has(name) && !name.startsWith(FEEDBACK_PREFIX)) declared2d.add(name)
+        if (!SET_HAS.call(textures3d, name) && !SET_HAS.call(pipeline, name) && !name.startsWith(FEEDBACK_PREFIX)) {
+            SET_ADD.call(declared2d, name)
+        }
     }
     let writesOut3d = false
     for (const pass of ownArrayItems(passes)) {
@@ -536,11 +547,11 @@ function checkHandedOn(declared, passes, diagnostics) {
         }
         if (value === passthrough) continue
         const global = value.startsWith('global_')
-        if (field === 'outputTex3d' && global && value.length > 'global_'.length && !textures3d.has(value)) continue
-        if (!global && declared2d.has(value)) continue
-        const reason = pipeline.has(value) ? 'a pipeline name'
+        if (field === 'outputTex3d' && global && value.length > 'global_'.length && !SET_HAS.call(textures3d, value)) continue
+        if (!global && SET_HAS.call(declared2d, value)) continue
+        const reason = SET_HAS.call(pipeline, value) ? 'a pipeline name'
             : value.startsWith(FEEDBACK_PREFIX) ? 'a feedback_ texture'
-                : textures3d.has(value) ? 'declared in textures3d, a 3D texture'
+                : SET_HAS.call(textures3d, value) ? 'declared in textures3d, a 3D texture'
                     : global && field === 'outputGeo' ? 'a global_ texture, and outputGeo is node-local'
                         : global ? 'the global_ prefix alone'
                             : 'not a texture the effect declares in textures'
@@ -723,8 +734,10 @@ export function normalizePortableDefinition(pkg, options = {}) {
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'shaders', `shaders could not be read: ${formatDiagnosticError(error)}`))
     }
 
+    const skipTopLevelKeys = new Set()
+    SET_ADD.call(skipTopLevelKeys, 'shaders')
     const declared = readPackageValue(pkg, '', diagnostics, { open: new Set() }, 0, {
-        skipTopLevelKeys: new Set().add('shaders'),
+        skipTopLevelKeys,
     }) || {}
     for (const key of ownArrayItems(Object.keys(declared))) {
         if (arrayIncludes(PACKAGE_KEYS, key) || arrayIncludes(RESERVED_KEYS, key)) continue

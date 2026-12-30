@@ -56,10 +56,33 @@ const JUNK = /(^|\/)\.DS_Store$|(^|\/)__MACOSX(\/|$)/
 
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_FOR_EACH = Set.prototype.forEach
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+function isNativeMap(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        MAP_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isNativeSet(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        SET_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
 
 function safeArrayLength(value) {
     if (!Array.isArray(value)) return -1
@@ -296,12 +319,12 @@ export function readFileMap(files, options = {}) {
             continue
         }
         const key = foldCase(name)
-        if (folded.has(key)) {
-            appendOwnArrayItem(diagnostics, diagnostic('duplicate-path', name, `${JSON.stringify(path)} and ${JSON.stringify(folded.get(key))} name the same file`))
+        if (MAP_HAS.call(folded, key)) {
+            appendOwnArrayItem(diagnostics, diagnostic('duplicate-path', name, `${JSON.stringify(path)} and ${JSON.stringify(MAP_GET.call(folded, key))} name the same file`))
             continue
         }
-        folded.set(key, path)
-        normal.set(name, bytes)
+        MAP_SET.call(folded, key, path)
+        MAP_SET.call(normal, name, bytes)
     }
     return diagnostics.length > 0 ? { files: null, diagnostics } : { files: normal, diagnostics }
 }
@@ -374,7 +397,7 @@ export function loadPortablePackage(files, options = {}) {
     if (!read.files) return failed(read.diagnostics)
 
     const diagnostics = []
-    const definitionBytes = read.files.get(DEFINITION)
+    const definitionBytes = MAP_GET.call(read.files, DEFINITION)
     if (!definitionBytes) return failed([diagnostic('missing-file', DEFINITION, `a package holds ${DEFINITION} at its root`)])
     const definitionText = decodeText(definitionBytes)
     let declared = null
@@ -388,8 +411,8 @@ export function loadPortablePackage(files, options = {}) {
         }
     }
     let help = null
-    if (read.files.has(HELP)) {
-        help = decodeText(read.files.get(HELP))
+    if (MAP_HAS.call(read.files, HELP)) {
+        help = decodeText(MAP_GET.call(read.files, HELP))
         if (help === null) appendOwnArrayItem(diagnostics, diagnostic('invalid-encoding', HELP, `${HELP} must be UTF-8`))
     }
 
@@ -506,7 +529,7 @@ export function loadPortablePackage(files, options = {}) {
         })
         if (resolved.diagnostics.length > 0) return failed(resolved.diagnostics, normalized.profile)
         for (const entry of ownArrayItems(stageEntries)) {
-            const expanded = resolved.expandedByStagePath.get(entry.stagePath)
+            const expanded = MAP_GET.call(resolved.expandedByStagePath, entry.stagePath)
             if (expanded.trim().length === 0) {
                 appendOwnArrayItem(diagnostics, emptyStage(entry.stagePath))
                 continue
@@ -515,7 +538,7 @@ export function loadPortablePackage(files, options = {}) {
             includeDigests[entry.stagePath] = computeStageIncludeDigest({
                 stagePath: entry.stagePath,
                 sourceBytes: entry.rawBytes,
-                reachableIncludes: resolved.reachableByStagePath.get(entry.stagePath) || [],
+                reachableIncludes: MAP_GET.call(resolved.reachableByStagePath, entry.stagePath) || [],
                 fileMap: read.files,
             })
         }
@@ -659,7 +682,7 @@ export function packageFiles(loaded) {
         if (typeof path !== 'string' || !slice) {
             throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
         }
-        out.set(path, new Uint8Array(new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)))
+        MAP_SET.call(out, path, new Uint8Array(new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)))
     }
     return out
 }
@@ -685,6 +708,12 @@ export function overlappingZipEntry(records) {
     let entries
     if (Array.isArray(records)) {
         entries = records
+    } else if (isNativeSet(records)) {
+        entries = []
+        SET_FOR_EACH.call(records, entry => appendOwnArrayItem(entries, entry))
+    } else if (isNativeMap(records)) {
+        entries = []
+        MAP_FOR_EACH.call(records, (value, key) => appendOwnArrayItem(entries, [key, value]))
     } else {
         entries = []
         for (const entry of records) appendOwnArrayItem(entries, entry)

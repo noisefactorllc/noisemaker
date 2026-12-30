@@ -45,6 +45,9 @@ const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 const TYPED_ARRAY_SLICE = Object.getPrototypeOf(Uint8Array.prototype).slice
 
 function safeArrayLength(array) {
@@ -402,8 +405,8 @@ function fileMap(files, label, snapshot = false) {
         const path = paths[i]
         const file = files[path]
         const folded = foldCase(safeFilePath(path, label))
-        fail(!seen.has(folded), `${label} has a duplicate path: ${path}`)
-        seen.add(folded)
+        fail(!SET_HAS.call(seen, folded), `${label} has a duplicate path: ${path}`)
+        SET_ADD.call(seen, folded)
         shape(file, ['encoding', 'data'], `${label}/${path}`)
         // Binary files, images included, stay raw bytes.
         const encoding = ownProp(file, 'encoding')
@@ -537,9 +540,9 @@ export function effectFileMap(effect) {
         const path = paths[i]
         const file = checked[path]
         if (file.encoding === 'utf8') {
-            out.set(path, file.data)
+            MAP_SET.call(out, path, file.data)
         } else {
-            out.set(path, copyBytes(file.data))
+            MAP_SET.call(out, path, copyBytes(file.data))
         }
     }
     return out
@@ -607,8 +610,8 @@ function validateMedia(media, assets) {
         const id = ownProp(entry, 'id')
         fail(typeof id === 'string' && id.trim().length > 0 && !id.includes('\0'),
             `composition.media[${i}].id must be a nonempty string`)
-        fail(!seenIds.has(id), `duplicate composition.media id: ${id}`)
-        seenIds.add(id)
+        fail(!SET_HAS.call(seenIds, id), `duplicate composition.media id: ${id}`)
+        SET_ADD.call(seenIds, id)
         const asset = ownProp(entry, 'asset')
         fail(typeof asset === 'string' && Object.hasOwn(assets, asset),
             `composition.media[${i}].asset references missing asset: ${formatLabel(asset)}`)
@@ -650,14 +653,14 @@ function validate(workspace, checkedEffects = null) {
         const effectId = ownProp(effect, 'id')
         const effectFiles = ownProp(effect, 'files')
         validId(effectId, 'effect.id')
-        fail(!ids.has(effectId), 'duplicate effect.id')
-        ids.add(effectId)
+        fail(!SET_HAS.call(ids, effectId), 'duplicate effect.id')
+        SET_ADD.call(ids, effectId)
         const files = fileMap(effectFiles, `effect ${effectId}`, true)
         const func = version === 1
             ? functionNameV1(files)
             : functionNameV2(files, `effects/${effectId}`)
-        fail(!functions.has(func), 'duplicate effect function identity')
-        functions.add(func)
+        fail(!SET_HAS.call(functions, func), 'duplicate effect function identity')
+        SET_ADD.call(functions, func)
         appendOwnArrayItem(snapEffects, version === 1 ? pickInOrder(effect, { id: effectId, files }) : { id: effectId, files })
         if (checkedEffects) appendOwnArrayItem(checkedEffects, { id: effectId, files, func })
     }
@@ -685,8 +688,8 @@ function validate(workspace, checkedEffects = null) {
     for (let i = 0; i < depCount; i++) {
         fail(Object.hasOwn(dependencies, i), 'composition.effectIds must reference unique existing effects')
         const dep = dependencies[i]
-        fail(ids.has(dep) && !seenDeps.has(dep), 'composition.effectIds must reference unique existing effects')
-        seenDeps.add(dep)
+        fail(SET_HAS.call(ids, dep) && !SET_HAS.call(seenDeps, dep), 'composition.effectIds must reference unique existing effects')
+        SET_ADD.call(seenDeps, dep)
         appendOwnArrayItem(snapEffectIds, dep)
     }
     if (version === 1) {
@@ -1155,7 +1158,7 @@ export function unpackWorkspace(packed, options = {}) {
         fill(effect.files, `effects/${effect.id}/`, `effect ${effect.id}`)
     }
     fill(workspace.assets, 'assets/', 'assets')
-    if (entries.size !== 0) {
+    if (MAP_SIZE.call(entries) !== 0) {
         const unlisted = []
         MAP_FOR_EACH.call(entries, (_, key) => appendOwnArrayItem(unlisted, key))
         fail(false, `packed workspace has unlisted entries: ${joinOwnStrings(unlisted, ', ')}`)
@@ -1202,7 +1205,7 @@ function listZipRootEntries(bytes) {
             const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
             // Match fileMapFromZip's root paths, including ./definition.json.
             const path = name.endsWith('/') ? null : normalizePackagePath(name)
-            if (path === MANIFEST || path === EFFECT_MANIFEST) names.add(path)
+            if (path === MANIFEST || path === EFFECT_MANIFEST) SET_ADD.call(names, path)
         } catch {
             return { ok: false }
         }
@@ -1223,8 +1226,8 @@ export async function readPortable(packed, options = {}) {
         // Defer to unpackWorkspace so its diagnostic message matches existing behavior.
         unpackWorkspace(bytes, options)
     }
-    const hasWorkspace = root.names.has(MANIFEST)
-    const hasEffect = root.names.has(EFFECT_MANIFEST)
+    const hasWorkspace = SET_HAS.call(root.names, MANIFEST)
+    const hasEffect = SET_HAS.call(root.names, EFFECT_MANIFEST)
     if (hasWorkspace && hasEffect) {
         const error = new TypeError('archive contains both workspace.json and definition.json')
         error.code = 'ambiguous-package'
