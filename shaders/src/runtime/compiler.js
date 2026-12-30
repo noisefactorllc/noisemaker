@@ -17,9 +17,34 @@ const MAX_PROTO_DEPTH = 64
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_CLEAR = Map.prototype.clear
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_FOR_EACH = Set.prototype.forEach
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+function isNativeMap(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        MAP_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isNativeSet(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        SET_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
 
 function safeArrayLength(value) {
     if (!Array.isArray(value)) return -1
@@ -89,8 +114,8 @@ function readObjectProperty(target, key) {
     let current = target
     let depth = 0
     const seen = new Set()
-    while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
-        seen.add(current)
+    while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current)) {
+        SET_ADD.call(seen, current)
         if (Object.hasOwn(current, key)) return Reflect.get(current, key, target)
         try {
             current = Object.getPrototypeOf(current)
@@ -825,12 +850,10 @@ export function swapGraph(pipeline, newGraph) {
     const previousStepStateKeys = readObjectProperty(pipeline, 'previousStepStateKeys')
     const backend = readObjectProperty(pipeline, 'backend')
     const backendTextures = readObjectProperty(backend, 'textures')
-    const textureIdsBefore = backendTextures instanceof Map ? new Set() : null
+    const hasBackendTexturesMap = isNativeMap(backendTextures)
+    const textureIdsBefore = hasBackendTexturesMap ? new Set() : null
     if (textureIdsBefore) {
-        const keyIter = Map.prototype.keys.call(backendTextures)
-        for (let step = keyIter.next(); !step.done; step = keyIter.next()) {
-            textureIdsBefore.add(step.value)
-        }
+        MAP_FOR_EACH.call(backendTextures, (_record, id) => SET_ADD.call(textureIdsBefore, id))
     }
 
     // While the candidate rebuilds, the accepted graph's textures must not
@@ -840,13 +863,13 @@ export function swapGraph(pipeline, newGraph) {
     // framebuffers aside instead. The parked keys never contain the original
     // id, so the destroy-time MRT scan cannot reach them.
     const origDestroyTextureFn = readObjectProperty(backend, 'destroyTexture')
-    const parked = backendTextures instanceof Map && previousTextureIds instanceof Set && typeof origDestroyTextureFn === 'function'
+    const parked = hasBackendTexturesMap && isNativeSet(previousTextureIds) && typeof origDestroyTextureFn === 'function'
         ? new Map()
         : null
     const rawFbos = parked ? readObjectProperty(backend, 'fbos') : null
-    const fbos = rawFbos instanceof Map ? rawFbos : null
+    const fbos = isNativeMap(rawFbos) ? rawFbos : null
     const rawMrtAttachments = parked ? readObjectProperty(backend, 'mrtAttachments') : null
-    const mrtAttachments = rawMrtAttachments instanceof Map ? rawMrtAttachments : null
+    const mrtAttachments = isNativeMap(rawMrtAttachments) ? rawMrtAttachments : null
     const hasOwnDestroyTexture = parked ? Object.hasOwn(backend, 'destroyTexture') : false
     const ownDestroyTextureDesc = hasOwnDestroyTexture
         ? Object.getOwnPropertyDescriptor(backend, 'destroyTexture')
@@ -889,149 +912,142 @@ export function swapGraph(pipeline, newGraph) {
         // Textures and framebuffers share the backend's destroy-by-id path.
         let key
         const newGraphTextures = ownProp(newGraph, 'textures')
+        const hasNewGraphTexturesMap = isNativeMap(newGraphTextures)
         do {
             key = `__swapped_out_${parkSeq++}`
-        } while (backendTextures.has(key) || fbos?.has(key) ||
-            (newGraphTextures instanceof Map && newGraphTextures.has(key)))
+        } while (MAP_HAS.call(backendTextures, key) || (fbos && MAP_HAS.call(fbos, key)) ||
+            (hasNewGraphTexturesMap && MAP_HAS.call(newGraphTextures, key)))
         return key
     }
     const parkedMrtAttachments = parked ? new Map() : null
     if (parked) {
         parkingDestroyTexture = (texId) => {
-            if (!previousTextureIds.has(texId) || parked.has(texId)) {
+            if (!SET_HAS.call(previousTextureIds, texId) || MAP_HAS.call(parked, texId)) {
                 return realDestroyTexture(texId)
             }
-            const record = backendTextures.get(texId)
+            const record = MAP_GET.call(backendTextures, texId)
             if (!record) return realDestroyTexture(texId)
             const textureKey = nextParkKey()
             const fboKeys = new Map()
             if (fbos) {
-                if (fbos.has(texId)) fboKeys.set(texId, nextParkKey())
+                if (MAP_HAS.call(fbos, texId)) MAP_SET.call(fboKeys, texId, nextParkKey())
                 const fboKeySnapshot = []
-                const fboIter = Map.prototype.keys.call(fbos)
-                for (let step = fboIter.next(); !step.done; step = fboIter.next()) {
-                    appendOwnArrayItem(fboKeySnapshot, step.value)
-                }
+                MAP_FOR_EACH.call(fbos, (_val, fboId) => appendOwnArrayItem(fboKeySnapshot, fboId))
                 for (let i = 0; i < fboKeySnapshot.length; i++) {
                     const fboId = fboKeySnapshot[i]
                     if (fboId !== texId && matchesMrtFbo(fboId, texId)) {
-                        fboKeys.set(fboId, nextParkKey())
+                        MAP_SET.call(fboKeys, fboId, nextParkKey())
                     }
                 }
-                const fboEntryIter = Map.prototype.entries.call(fboKeys)
-                for (let step = fboEntryIter.next(); !step.done; step = fboEntryIter.next()) {
-                    const originalKey = step.value[0]
-                    const parkedKey = step.value[1]
-                    fbos.set(parkedKey, fbos.get(originalKey))
-                    fbos.delete(originalKey)
-                    if (mrtAttachments?.has(originalKey)) {
-                        parkedMrtAttachments.set(originalKey, mrtAttachments.get(originalKey))
-                        mrtAttachments.delete(originalKey)
+                const fboEntries = []
+                MAP_FOR_EACH.call(fboKeys, (parkedKey, originalKey) => appendOwnArrayItem(fboEntries, [originalKey, parkedKey]))
+                for (let i = 0; i < fboEntries.length; i++) {
+                    const originalKey = fboEntries[i][0]
+                    const parkedKey = fboEntries[i][1]
+                    MAP_SET.call(fbos, parkedKey, MAP_GET.call(fbos, originalKey))
+                    MAP_DELETE.call(fbos, originalKey)
+                    if (mrtAttachments && MAP_HAS.call(mrtAttachments, originalKey)) {
+                        MAP_SET.call(parkedMrtAttachments, originalKey, MAP_GET.call(mrtAttachments, originalKey))
+                        MAP_DELETE.call(mrtAttachments, originalKey)
                     }
                 }
             }
-            backendTextures.set(textureKey, record)
-            backendTextures.delete(texId)
-            parked.set(texId, { record, textureKey, fboKeys })
+            MAP_SET.call(backendTextures, textureKey, record)
+            MAP_DELETE.call(backendTextures, texId)
+            MAP_SET.call(parked, texId, { record, textureKey, fboKeys })
         }
         backend.destroyTexture = parkingDestroyTexture
     }
     const restoreParked = () => {
         if (!parked) return
         const parkedSnapshot = []
-        const parkedIter = Map.prototype.entries.call(parked)
-        for (let step = parkedIter.next(); !step.done; step = parkedIter.next()) {
-            appendOwnArrayItem(parkedSnapshot, step.value)
-        }
+        MAP_FOR_EACH.call(parked, (entry, texId) => appendOwnArrayItem(parkedSnapshot, [texId, entry]))
         for (let i = 0; i < parkedSnapshot.length; i++) {
             const texId = parkedSnapshot[i][0]
             const entry = parkedSnapshot[i][1]
-            const current = backendTextures.get(texId)
+            const current = MAP_GET.call(backendTextures, texId)
             if (current && current !== entry.record) {
                 // The candidate replaced the accepted texture: destroy its
                 // replacement (and its framebuffers) before handing back.
                 realDestroyTexture(texId)
             }
+            const fboEntries = []
+            MAP_FOR_EACH.call(entry.fboKeys, (parkedKey, originalKey) => appendOwnArrayItem(fboEntries, [originalKey, parkedKey]))
             if (fbos) {
-                const fkIter = Map.prototype.entries.call(entry.fboKeys)
-                for (let step = fkIter.next(); !step.done; step = fkIter.next()) {
-                    const originalKey = step.value[0]
-                    const parkedKey = step.value[1]
-                    const fbo = fbos.get(parkedKey)
-                    const currentFbo = fbos.get(originalKey)
+                for (let j = 0; j < fboEntries.length; j++) {
+                    const originalKey = fboEntries[j][0]
+                    const parkedKey = fboEntries[j][1]
+                    const fbo = MAP_GET.call(fbos, parkedKey)
+                    const currentFbo = MAP_GET.call(fbos, originalKey)
                     if (fbo !== undefined && currentFbo !== undefined && currentFbo !== fbo) {
                         realDestroyTexture(originalKey)
                     }
                 }
             }
-            backendTextures.set(texId, entry.record)
-            backendTextures.delete(entry.textureKey)
-            const fkIter2 = Map.prototype.entries.call(entry.fboKeys)
-            for (let step = fkIter2.next(); !step.done; step = fkIter2.next()) {
-                const originalKey = step.value[0]
-                const parkedKey = step.value[1]
-                const fbo = fbos.get(parkedKey)
-                fbos.delete(parkedKey)
-                if (fbo !== undefined) fbos.set(originalKey, fbo)
-                if (mrtAttachments && parkedMrtAttachments.has(originalKey)) {
-                    mrtAttachments.set(originalKey, parkedMrtAttachments.get(originalKey))
-                    parkedMrtAttachments.delete(originalKey)
+            MAP_SET.call(backendTextures, texId, entry.record)
+            MAP_DELETE.call(backendTextures, entry.textureKey)
+            for (let j = 0; j < fboEntries.length; j++) {
+                const originalKey = fboEntries[j][0]
+                const parkedKey = fboEntries[j][1]
+                const fbo = MAP_GET.call(fbos, parkedKey)
+                MAP_DELETE.call(fbos, parkedKey)
+                if (fbo !== undefined) MAP_SET.call(fbos, originalKey, fbo)
+                if (mrtAttachments && MAP_HAS.call(parkedMrtAttachments, originalKey)) {
+                    MAP_SET.call(mrtAttachments, originalKey, MAP_GET.call(parkedMrtAttachments, originalKey))
+                    MAP_DELETE.call(parkedMrtAttachments, originalKey)
                 }
             }
-            parked.delete(texId)
+            MAP_DELETE.call(parked, texId)
         }
-        parkedMrtAttachments.clear()
-        parked.clear()
+        MAP_CLEAR.call(parkedMrtAttachments)
+        MAP_CLEAR.call(parked)
     }
     const destroyParked = ({ tolerateErrors = false } = {}) => {
         if (!parked || parked.size === 0) return
         const destroyedRecords = new Set()
         const parkedKeys = new Set()
-        const pValIter1 = Map.prototype.values.call(parked)
-        for (let step = pValIter1.next(); !step.done; step = pValIter1.next()) {
-            parkedKeys.add(step.value.textureKey)
-        }
-        const pValIter2 = Map.prototype.values.call(parked)
-        for (let step = pValIter2.next(); !step.done; step = pValIter2.next()) {
-            const entry = step.value
+        const parkedEntries = []
+        MAP_FOR_EACH.call(parked, entry => {
+            SET_ADD.call(parkedKeys, entry.textureKey)
+            appendOwnArrayItem(parkedEntries, entry)
+        })
+        for (let i = 0; i < parkedEntries.length; i++) {
+            const entry = parkedEntries[i]
             // A pooled alias may keep the parked record alive under another
             // id; only retire storage nothing live references any more, and
             // destroy each shared physical record at most once. The scan skips
             // the parked keys themselves.
             let live = false
-            const btIter = Map.prototype.entries.call(backendTextures)
-            for (let btStep = btIter.next(); !btStep.done; btStep = btIter.next()) {
-                const otherKey = btStep.value[0]
-                const other = btStep.value[1]
-                if (other === entry.record && !parkedKeys.has(otherKey)) {
+            MAP_FOR_EACH.call(backendTextures, (other, otherKey) => {
+                if (!live && other === entry.record && !SET_HAS.call(parkedKeys, otherKey)) {
                     live = true
-                    break
                 }
-            }
-            if (live || destroyedRecords.has(entry.record)) {
-                backendTextures.delete(entry.textureKey)
+            })
+            if (live || SET_HAS.call(destroyedRecords, entry.record)) {
+                MAP_DELETE.call(backendTextures, entry.textureKey)
             } else {
-                destroyedRecords.add(entry.record)
+                SET_ADD.call(destroyedRecords, entry.record)
                 try {
                     realDestroyTexture(entry.textureKey)
                 } catch (destroyError) {
-                    backendTextures.delete(entry.textureKey)
+                    MAP_DELETE.call(backendTextures, entry.textureKey)
                     if (!tolerateErrors) throw destroyError
                 }
             }
-            const fboValIter = Map.prototype.values.call(entry.fboKeys)
-            for (let fStep = fboValIter.next(); !fStep.done; fStep = fboValIter.next()) {
-                const parkedKey = fStep.value
+            const fboParkedKeys = []
+            MAP_FOR_EACH.call(entry.fboKeys, parkedKey => appendOwnArrayItem(fboParkedKeys, parkedKey))
+            for (let j = 0; j < fboParkedKeys.length; j++) {
+                const parkedKey = fboParkedKeys[j]
                 try {
                     realDestroyTexture(parkedKey)
                 } catch (destroyError) {
-                    fbos?.delete(parkedKey)
+                    if (fbos) MAP_DELETE.call(fbos, parkedKey)
                     if (!tolerateErrors) throw destroyError
                 }
             }
         }
-        parkedMrtAttachments.clear()
-        parked.clear()
+        MAP_CLEAR.call(parkedMrtAttachments)
+        MAP_CLEAR.call(parked)
     }
 
     try {
@@ -1093,12 +1109,11 @@ export function swapGraph(pipeline, newGraph) {
             pipeline.createSurfaces()
             pipeline.recreateTextures(pipeline.collectDefaultUniforms())
             let addedTextureIds = null
-            if (backendTextures instanceof Map && textureIdsBefore) {
+            if (hasBackendTexturesMap && textureIdsBefore) {
                 addedTextureIds = new Set()
-                const btKeyIter = Map.prototype.keys.call(backendTextures)
-                for (let step = btKeyIter.next(); !step.done; step = btKeyIter.next()) {
-                    if (!textureIdsBefore.has(step.value)) addedTextureIds.add(step.value)
-                }
+                MAP_FOR_EACH.call(backendTextures, (_rec, id) => {
+                    if (!SET_HAS.call(textureIdsBefore, id)) SET_ADD.call(addedTextureIds, id)
+                })
             }
             callOptional(pipeline, 'pruneReplacedResources', [
                 addedTextureIds && addedTextureIds.size > 0 ? addedTextureIds : null,

@@ -149,8 +149,16 @@ function joinNames(array, separator) {
     return result
 }
 
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+
 function nameSet(names) {
-    return new Set(ownArrayItems(names))
+    const out = new Set()
+    const count = safeArrayLength(names)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(names, i)) SET_ADD.call(out, names[i])
+    }
+    return out
 }
 
 function callKeywords(call) {
@@ -429,7 +437,7 @@ export function parse(tokens, options = {}) {
 
         // Validate kwargs - reject unknown parameters
         for (const key of ownArrayItems(Object.keys(kwargs))) {
-            if (!validParams.has(key)) {
+            if (!SET_HAS.call(validParams, key)) {
                 throw parserError('P003', `osc() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${joinNames(paramOrder, ', ')}`, nameToken)
             }
         }
@@ -500,7 +508,7 @@ export function parse(tokens, options = {}) {
             throw parserError('P003', `midi() name, id, cc, nrpn, zone and members are keyword-only at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
         for (const key of ownArrayItems(Object.keys(kwargs))) {
-            if (!allowedParams.has(key)) {
+            if (!SET_HAS.call(allowedParams, key)) {
                 throw parserError('P003', `midi() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${joinNames(validParams, ', ')}`, nameToken)
             }
         }
@@ -606,7 +614,7 @@ export function parse(tokens, options = {}) {
             throw parserError('P003', `audio() channel, name and id are keyword-only at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
         for (const key of ownArrayItems(Object.keys(kwargs))) {
-            if (!allowedParams.has(key)) {
+            if (!SET_HAS.call(allowedParams, key)) {
                 throw parserError('P003', `audio() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${joinNames(validParams, ', ')}`, nameToken)
             }
         }
@@ -748,7 +756,7 @@ export function parse(tokens, options = {}) {
         while (tokens[i]?.type === 'DOT') {
             if (isPartLetTailDot(i)) { return false }
             const segToken = tokens[i + 1]
-            if (!segToken || !memberTokenTypes.has(segToken.type)) { return false }
+            if (!segToken || !SET_HAS.call(memberTokenTypes, segToken.type)) { return false }
             i += 2
         }
         return afterComments(i)?.type === 'LPAREN'
@@ -1028,7 +1036,7 @@ export function parse(tokens, options = {}) {
             // Expect at least one namespace identifier (allow keywords as namespace names)
             collectComments(comments)
             const firstToken = peek()
-            if (!namespaceTokenTypes.has(firstToken.type)) {
+            if (!SET_HAS.call(namespaceTokenTypes, firstToken.type)) {
                 throw parserError('P004', `Expected namespace identifier after search at line ${firstToken.line} col ${firstToken.col}`, firstToken)
             }
             advance()
@@ -1040,7 +1048,7 @@ export function parse(tokens, options = {}) {
                 advance() // consume ','
                 collectComments(comments)
                 const nsToken = peek()
-                if (!namespaceTokenTypes.has(nsToken.type)) {
+                if (!SET_HAS.call(namespaceTokenTypes, nsToken.type)) {
                     throw parserError('P004', `Expected namespace identifier after comma at line ${nsToken.line} col ${nsToken.col}`, nsToken)
                 }
                 advance()
@@ -1202,7 +1210,7 @@ export function parse(tokens, options = {}) {
             collectComments()
             expect('EQUAL', "Expect '='")
             collectComments()
-            if (!exprStartTokens.has(expressionTokenType())) {
+            if (!SET_HAS.call(exprStartTokens, expressionTokenType())) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
             }
@@ -1266,7 +1274,7 @@ export function parse(tokens, options = {}) {
                 advance()
                 const savedPos = current
                 collectComments()
-                if (exprStartTokens.has(expressionTokenType())) {
+                if (SET_HAS.call(exprStartTokens, expressionTokenType())) {
                     const value = parseAdditive()
                     return {type: 'Return', value}
                 }
@@ -1677,7 +1685,7 @@ export function parse(tokens, options = {}) {
                     // If a line comment swallowed the close, report the
                     // missing ')' at that comment, as before.
                     if (afterComments(current)?.type !== 'EOF') collectComments(header)
-                    if (!SUBCHAIN_KEYS.has(key)) {
+                    if (!SET_HAS.call(SUBCHAIN_KEYS, key)) {
                         reportArgIssue('P008', `Unknown subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. Valid keys: name, id. The value is discarded.`, keyToken)
                     } else if (Object.hasOwn(kwargs, key)) {
                         reportArgIssue('P009', `Duplicate subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. The last value wins.`, keyToken)
@@ -1779,7 +1787,7 @@ export function parse(tokens, options = {}) {
         // and expression validation unchanged.
         function parseFromNamespaceKeyword() {
             const token = peek()
-            if (!token || token.type === 'IDENT' || !namespaceTokenTypes.has(token.type) || !isValidNamespace(token.lexeme)) {
+            if (!token || token.type === 'IDENT' || !SET_HAS.call(namespaceTokenTypes, token.type) || !isValidNamespace(token.lexeme)) {
                 return null
             }
             let nextIndex = current + 1
@@ -1900,7 +1908,7 @@ export function parse(tokens, options = {}) {
             // Check if all kwargs are valid oscillator parameters
             let hasOnlyOscKwargs = keys.length > 0
             for (const key of ownArrayItems(keys)) {
-                if (!oscKwargs.has(key)) {
+                if (!SET_HAS.call(oscKwargs, key)) {
                     hasOnlyOscKwargs = false
                     break
                 }
@@ -2171,7 +2179,7 @@ export function parse(tokens, options = {}) {
                     advance()
                     return {type: 'Number', value: Math.PI, loc: locOf(token)}
                 }
-                if (RANDOM_FUNCTIONS.has(token.lexeme) && afterComments(current + 1)?.type === 'LPAREN') {
+                if (SET_HAS.call(RANDOM_FUNCTIONS, token.lexeme) && afterComments(current + 1)?.type === 'LPAREN') {
                     const call = parseCall()
                     const node = {type: 'Random', fn: call.name, args: call.args, loc: call.loc}
                     const kwargs = callKeywords(call)
@@ -2196,7 +2204,7 @@ export function parse(tokens, options = {}) {
                     const next = tokens[current + 1]
                     if (!next) break
                     if (afterComments(current + 2)?.type === 'LPAREN') break
-                    if (!memberTokenTypes.has(next.type)) {
+                    if (!SET_HAS.call(memberTokenTypes, next.type)) {
                         throw parserError('P001', `Expected identifier after '.' at line ${next.line} col ${next.col}`, next)
                     }
                     advance() // consume '.'
@@ -2306,7 +2314,7 @@ export function parse(tokens, options = {}) {
         const comments = collectComments(copyItems(before))
         expect('COLON', "Expect ':'")
         collectComments(comments)
-        if (!exprStartTokens.has(expressionTokenType())) {
+        if (!SET_HAS.call(exprStartTokens, expressionTokenType())) {
             const t = peek()
             throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
         }

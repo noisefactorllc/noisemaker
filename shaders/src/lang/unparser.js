@@ -31,11 +31,48 @@ const midiModeNames = ['noteChange', 'gateNote', 'gateVelocity', 'triggerNote', 
 const audioBandNames = ['low', 'mid', 'high', 'vol', 'raw']
 
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
 const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_DELETE = Set.prototype.delete
 const SET_FOR_EACH = Set.prototype.forEach
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+
+function isNativeMap(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        MAP_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isNativeSet(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        SET_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function safeMapGet(map, key) {
+    if (!map) return undefined
+    return isNativeMap(map) ? MAP_GET.call(map, key) : map.get?.(key)
+}
+
+function safeSetHas(set, key) {
+    if (!set) return false
+    return isNativeSet(set) ? SET_HAS.call(set, key) : Boolean(set.has?.(key))
+}
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -228,7 +265,7 @@ function keyRanks(keys) {
     const ranks = new Map()
     const count = safeArrayLength(keys)
     for (let i = 0; i < count; i++) {
-        if (Object.hasOwn(keys, i)) ranks.set(keys[i], i)
+        if (Object.hasOwn(keys, i)) MAP_SET.call(ranks, keys[i], i)
     }
     return ranks
 }
@@ -245,7 +282,7 @@ const signalParameters = { ...SIGNAL_PARAMETERS, ...STATEFUL_PARAMETERS }
 const signalNames = Object.keys(signalParameters)
 for (let i = 0; i < signalNames.length; i++) {
     const name = signalNames[i]
-    SIGNAL_KEY_RANK.set(name, keyRanks(signalParameters[name]))
+    MAP_SET.call(SIGNAL_KEY_RANK, name, keyRanks(signalParameters[name]))
 }
 function denseArray(value) {
     const count = safeArrayLength(value)
@@ -283,16 +320,16 @@ function canonicalSceneKeywords(callName, kwargsOrEntries) {
         : callName === 'replicate' ? REPLICATE_KEY_RANK
         : callName === 'echo' ? ECHO_KEY_RANK
         : callName === 'deform' ? DEFORM_KEY_RANK
-        : hasProjection ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
+        : hasProjection ? CAMERA_KEY_RANK : MAP_GET.call(SIGNAL_KEY_RANK, callName)
     if (!ranks || entries.length <= 1) return entries
-    return sortOwnArray(entries, (a, b) => (ranks.get(a[0]) ?? Infinity) - (ranks.get(b[0]) ?? Infinity))
+    return sortOwnArray(entries, (a, b) => (MAP_GET.call(ranks, a[0]) ?? Infinity) - (MAP_GET.call(ranks, b[0]) ?? Infinity))
 }
 
 function getSnappedNode(node, snapped) {
-    let entry = snapped.get(node)
+    let entry = WEAK_MAP_GET.call(snapped, node)
     if (!entry) {
         entry = Object.create(null)
-        snapped.set(node, entry)
+        WEAK_MAP_SET.call(snapped, node, entry)
     }
     return entry
 }
@@ -516,7 +553,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     { type: nodeType, name: rawName, namespace: nsObj, args: positionals, kwargs: kwargsRecord },
                     searchOrder
                 )
-                const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
+                const argText = (value, depth) => bareMemberName(value, safeMapGet(slots, value)) ??
                     formatSceneAst(value, depth, searchOrder, active, snapped)
                 const keywords = canonicalSceneKeywords(rawName, rawKwargEntries)
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node, snapped).length > 0 &&
@@ -748,7 +785,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 // out one field per line, each after its comments.
                 const { name, fields } = valueNodeFields(node)
                 const slots = enumArguments(node)
-                const fieldText = (value, depth) => bareMemberName(value, slots.get(value)) ?? formatSceneAst(value, depth, searchOrder, active, snapped)
+                const fieldText = (value, depth) => bareMemberName(value, safeMapGet(slots, value)) ?? formatSceneAst(value, depth, searchOrder, active, snapped)
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
                     const entries = []
@@ -1498,13 +1535,13 @@ function authoredColorVector(step, key, value, binding) {
         for (let current = binding; current; current = current.parent) {
             const keyword = ownProp(current.expr.kwargs, key)
             if (keyword) {
-                source = current.vectors?.get(keyword) ?? keyword
+                source = safeMapGet(current.vectors, keyword) ?? keyword
                 break
             }
             const index = position - (current.parent?.arity ?? 0)
             const argument = ownArrayItem(current.expr.args, index)
             if (argument !== undefined) {
-                source = current.vectors?.get(argument) ?? argument
+                source = safeMapGet(current.vectors, argument) ?? argument
             }
         }
     }
@@ -1563,12 +1600,12 @@ function unparseCall(call, options = {}) {
         // A hex colour written as a positional argument in a let's call.
         if (valueType === 'Color' && Array.isArray(valueData)) return formatColorLiteral(valueData)
         if (valueType === 'Member') {
-            const bare = bareMemberName(value, spec ?? slots.get(value))
+            const bare = bareMemberName(value, spec ?? safeMapGet(slots, value))
             if (bare !== undefined) return bare
         }
         if (ownProp(options, 'letArguments') && valueType) {
             if (valueType === 'Color') return formatColorLiteral(valueData)
-            return formatLetExpr(value, options, spec ?? slots.get(value))
+            return formatLetExpr(value, options, spec ?? safeMapGet(slots, value))
         }
         return formatValue(value, spec, options, sourceForm)
     }
@@ -1643,7 +1680,7 @@ function unparseCall(call, options = {}) {
             const keepAuthoredSeed = arrayIncludes(call.authoredSeeds, key)
             // A call of a let's name keeps each argument it writes: the let
             // would supply its own value otherwise.
-            if (!comments.length && defaultSpec && defaultSpec.default !== undefined && !keepAuthoredSeed && !call.keepKeys?.has(key)) {
+            if (!comments.length && defaultSpec && defaultSpec.default !== undefined && !keepAuthoredSeed && !safeSetHas(call.keepKeys, key)) {
                 const formattedValue = formatArgument(value, spec, sourceForm)
                 const formattedDefault = formatValue(defaultSpec.default, spec, options, preserveVector ? sourceForm : undefined)
 
@@ -2024,10 +2061,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
         const args = denseArray(call.args)
         const parts = []
-        for (let i = 0; i < args.length; i++) appendOwnArrayItem(parts, expr(args[i], slots.get(args[i])))
+        for (let i = 0; i < args.length; i++) appendOwnArrayItem(parts, expr(args[i], safeMapGet(slots, args[i])))
         const kwEntries = ownEntries(ownRecord(call.kwargs))
         for (let i = 0; i < kwEntries.length; i++) {
-            appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${expr(kwEntries[i][1], slots.get(kwEntries[i][1]))}`)
+            appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${expr(kwEntries[i][1], safeMapGet(slots, kwEntries[i][1]))}`)
         }
         return `${call.name}(${joinOwnStrings(parts, ', ')})`
     }
@@ -2099,7 +2136,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 // A scene is written as the scene step is, one argument per
                 // line with the comments inside it.
                 if (el.name === 'scene') return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
-                const edit = ownProp(options, 'sourceCallEdits')?.get(el)
+                const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), el)
                 return wrapFrom(el, callText(edit ? { ...el, args: edit.args, kwargs: edit.kwargs } : el))
             }
         }
@@ -2199,10 +2236,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     const entriesByCall = new Map()
     const recordStep = (step, stepIndex, inStructured) => {
         if (!step?.sourceCall) return
-        let list = entriesByCall.get(step.sourceCall)
+        let list = MAP_GET.call(entriesByCall, step.sourceCall)
         if (!list) {
             list = []
-            entriesByCall.set(step.sourceCall, list)
+            MAP_SET.call(entriesByCall, step.sourceCall, list)
         }
         appendOwnArrayItem(list, { step, stepIndex, inStructured })
     }
@@ -2213,12 +2250,12 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         visitPlans = []
         for (let i = 0; i < plans.length; i++) {
             const plan = plans[i]
-            appendOwnArrayItem(visitPlans, planChains.has(plan) ? { chain: planChains.get(plan) } : plan)
+            appendOwnArrayItem(visitPlans, MAP_HAS.call(planChains, plan) ? { chain: MAP_GET.call(planChains, plan) } : plan)
         }
     }
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
-        const hasChain = planChains ? planChains.has(plan) : Array.isArray(ownProp(plan, 'chain'))
+        const hasChain = planChains ? MAP_HAS.call(planChains, plan) : Array.isArray(ownProp(plan, 'chain'))
         recordStep(step, stepIndex++, !hasChain || hasStructure(ownProp(plan, 'source')))
     })
 
@@ -2260,13 +2297,13 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 const compiledKey = step.letCallArgs[key]
                 if (!isRecord(step.args) || !Object.hasOwn(step.args, key)) {
                     if (key === '_skip') {
-                        if (step.letSkips) changed.set('_skip', false)
+                        if (step.letSkips) MAP_SET.call(changed, '_skip', false)
                     } else {
                         const defSpec = ownProp(specs, key) ?? ownProp(schemaSpecs, key)
-                        if (defSpec?.default !== undefined) changed.set(key, defSpec.default)
+                        if (defSpec?.default !== undefined) MAP_SET.call(changed, key, defSpec.default)
                     }
                 } else if (argValueKey(step.args[key]) !== compiledKey) {
-                    changed.set(key, normalizeSurface(step.args[key]))
+                    MAP_SET.call(changed, key, normalizeSurface(step.args[key]))
                 }
             }
         }
@@ -2291,7 +2328,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                     const compiledSkip = compiledVal === true
                     const nextSkip = nextVal === true
                     if (compiledSkip === nextSkip) continue
-                    changed.set('_skip', nextSkip)
+                    MAP_SET.call(changed, '_skip', nextSkip)
                     continue
                 }
 
@@ -2302,15 +2339,15 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 }
 
                 if (formatValue(nextVal) === formatValue(compiledVal)) continue
-                changed.set(key, nextVal)
+                MAP_SET.call(changed, key, nextVal)
             }
         }
 
         const pinnedSeeds = denseArray(step.pinnedSeeds)
         for (let i = 0; i < pinnedSeeds.length; i++) {
             const key = pinnedSeeds[i]
-            if (!changed.has(key) && ownProp(sourceCall.kwargs, key) === undefined && ownProp(step.args, key) !== undefined) {
-                changed.set(key, step.args[key])
+            if (!MAP_HAS.call(changed, key) && ownProp(sourceCall.kwargs, key) === undefined && ownProp(step.args, key) !== undefined) {
+                MAP_SET.call(changed, key, step.args[key])
             }
         }
 
@@ -2329,7 +2366,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                     if (collidesPositional) return
                     const denseNames = denseArray(names)
                     for (let i = 0; i < denseNames.length; i++) {
-                        if (changed.has(denseNames[i])) {
+                        if (MAP_HAS.call(changed, denseNames[i])) {
                             collidesPositional = true
                             break
                         }
@@ -2346,7 +2383,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
             if (collidesPositional) {
                 for (let i = 0; i < nextArgs.length; i++) {
-                    const bound = positionalMap?.get(i)
+                    const bound = safeMapGet(positionalMap, i)
                     const name = bound ? null : ownArrayItem(opSpec?.args, i)?.name
                     const names = denseArray(bound || (name ? [name] : []))
                     if (names.length === 1) {
@@ -2358,7 +2395,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                         for (let n = 0; n < names.length; n++) {
                             const paramName = names[n]
                             const paramVal = ownProp(step.args, paramName)
-                            if (!Object.hasOwn(nextKwargs, paramName) && !changed.has(paramName) && paramVal !== undefined) {
+                            if (!Object.hasOwn(nextKwargs, paramName) && !MAP_HAS.call(changed, paramName) && paramVal !== undefined) {
                                 const spec = formatSpecFor(specs, schemaSpecs, paramName, ownProp(step.rawKwargs, paramName))
                                 nextKwargs[paramName] = { type: '_RawDsl', text: formatValue(paramVal, spec, options, ownProp(step.argSources, paramName)) }
                             }
@@ -2405,7 +2442,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             nextKwargs[key] = { type: '_RawDsl', text: formatted }
         })
 
-        editsByCall.set(sourceCall, { args: nextArgs, kwargs: nextKwargs })
+        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs })
     })
 
     return editsByCall
@@ -2501,7 +2538,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
     // Ensure enum definitions are available for formatting
     const visibleLets = new Set()
     const rawVisibleLets = ownProp(rawOptions, 'visibleLets')
-    if (rawVisibleLets instanceof Set) {
+    if (isNativeSet(rawVisibleLets)) {
         SET_FOR_EACH.call(rawVisibleLets, (name) => SET_ADD.call(visibleLets, name))
     } else if (Array.isArray(rawVisibleLets)) {
         const vList = denseArray(rawVisibleLets)
@@ -2521,9 +2558,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
     const planChains = new Map()
     for (let i = 0; i < plans.length; i++) {
         const plan = plans[i]
-        if (isRecord(plan) && !planChains.has(plan)) {
+        if (isRecord(plan) && !MAP_HAS.call(planChains, plan)) {
             const rawChain = ownProp(plan, 'chain')
-            if (Array.isArray(rawChain)) planChains.set(plan, ownArrayEntries(rawChain))
+            if (Array.isArray(rawChain)) MAP_SET.call(planChains, plan, ownArrayEntries(rawChain))
         }
     }
     const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options, cursor.index, plans, planChains)
@@ -2584,10 +2621,10 @@ function unparsePlans(compiled, overrides, options, cursor) {
     for (let i = 0; i < declarations.length; i++) {
         const v = declarations[i]
         const at = placeAt(v.planIndex)
-        let group = varsBefore.get(at)
+        let group = MAP_GET.call(varsBefore, at)
         if (!group) {
             group = []
-            varsBefore.set(at, group)
+            MAP_SET.call(varsBefore, at, group)
         }
         appendOwnArrayItem(group, v)
     }
@@ -2603,7 +2640,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
 
     const letBindings = new Map()
     const emitVars = (at) => {
-        const group = varsBefore.get(at) || []
+        const group = MAP_GET.call(varsBefore, at) || []
         let cameraPending = cameraStatement !== undefined && cameraAt === at
         if (group.length === 0 && !cameraPending) return
         if (lines.length > 0 && lines[lines.length - 1] !== '') appendOwnArrayItem(lines, '')
@@ -2623,7 +2660,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             }
             const exprStr = formatLetBinding(v.expr, options)
             SET_ADD.call(visibleLets, v.name)
-            const parent = letBindings.get(v.expr?.name)
+            const parent = MAP_GET.call(letBindings, v.expr?.name)
             if (v.expr?.type === 'Call' && Array.isArray(v.expr.args)) {
                 // Capture a referenced vector now, before a later let can
                 // rebind its name. Keep the declaration itself unchanged.
@@ -2631,10 +2668,10 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 const exprArgs = denseArray(v.expr.args)
                 const checkArg = (argument) => {
                     if (argument?.type !== 'Ident') return
-                    const vector = letBindings.get(argument.name)?.expr
+                    const vector = MAP_GET.call(letBindings, argument.name)?.expr
                     if (vector?.name === 'vec3' || vector?.name === 'vec4') {
                         vectors ??= new Map()
-                        vectors.set(argument, vector)
+                        MAP_SET.call(vectors, argument, vector)
                     }
                 }
                 for (let a = 0; a < exprArgs.length; a++) checkArg(exprArgs[a])
@@ -2642,9 +2679,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     const kwKeys = Object.keys(v.expr.kwargs)
                     for (let k = 0; k < kwKeys.length; k++) checkArg(v.expr.kwargs[kwKeys[k]])
                 }
-                letBindings.set(v.name, { expr: v.expr, parent, vectors, arity: (parent?.arity ?? 0) + exprArgs.length })
+                MAP_SET.call(letBindings, v.name, { expr: v.expr, parent, vectors, arity: (parent?.arity ?? 0) + exprArgs.length })
             } else {
-                letBindings.set(v.name, v.expr?.type === 'Ident' ? parent : undefined)
+                MAP_SET.call(letBindings, v.name, v.expr?.type === 'Ident' ? parent : undefined)
             }
             appendOwnArrayItem(lines, `let ${v.name} = ${exprStr}`)
         }
@@ -2664,10 +2701,10 @@ function unparsePlans(compiled, overrides, options, cursor) {
         if (hasStructure(plan.source)) {
             appendOwnArrayItem(lines, formatSourceStatement(plan.source, options))
             if (planIndex < plans.length - 1) appendOwnArrayItem(lines, '')
-            visitPlanSteps([planChains.has(plan) ? { chain: planChains.get(plan) } : plan], null, () => { cursor.index++ })
+            visitPlanSteps([MAP_HAS.call(planChains, plan) ? { chain: MAP_GET.call(planChains, plan) } : plan], null, () => { cursor.index++ })
             continue
         }
-        if (!planChains.has(plan)) {
+        if (!MAP_HAS.call(planChains, plan)) {
             if (plan.type === 'VarAssign') SET_ADD.call(visibleLets, plan.name)
             const statement = unparseControlFlow(plan, searchNamespaces, options, overrides, cursor)
             if (statement !== null) {
@@ -2676,7 +2713,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             }
             continue
         }
-        const planChain = planChains.get(plan)
+        const planChain = MAP_GET.call(planChains, plan)
         if (planChain.length === 0) continue
 
         // The compiler flattens inline surface producers into the plan. Rebuild
@@ -2693,20 +2730,20 @@ function unparsePlans(compiled, overrides, options, cursor) {
             const snappedOverride = snapshotStepOverride(ownProp(overrides, cursor.index + index))
             appendOwnArrayItem(stepOverrideSnaps, snappedOverride)
             // A scene carries its preserved AST, not inline surface arguments.
-            if (step.scene) sceneAsts.set(step, ownProp(step.args, '_ast'))
-            stepsByTemp.set(step.temp, {
+            if (step.scene) MAP_SET.call(sceneAsts, step, ownProp(step.args, '_ast'))
+            MAP_SET.call(stepsByTemp, step.temp, {
                 step, override: snappedOverride || {}
             })
         }
         const collectDependencies = (index, collected) => {
             if (SET_HAS.call(collected, index)) return
-            const entry = stepsByTemp.get(index)
+            const entry = MAP_GET.call(stepsByTemp, index)
             if (!entry) return
             SET_ADD.call(collected, index)
             if (entry.step.from !== null && entry.step.from !== undefined) {
                 collectDependencies(entry.step.from, collected)
             }
-            const merged = Object.assign(Object.create(null), sceneAsts.has(entry.step) ? null : entry.step.args, entry.override)
+            const merged = Object.assign(Object.create(null), MAP_HAS.call(sceneAsts, entry.step) ? null : entry.step.args, entry.override)
             const keys = Object.keys(merged)
             for (let k = 0; k < keys.length; k++) {
                 const value = merged[keys[k]]
@@ -2716,13 +2753,13 @@ function unparsePlans(compiled, overrides, options, cursor) {
         const inlineTemps = new Set()
         const tempLetNames = new Map()
         MAP_FOR_EACH.call(stepsByTemp, ({ step, override }) => {
-            if (!sceneAsts.has(step) && isRecord(step.args)) {
+            if (!MAP_HAS.call(sceneAsts, step) && isRecord(step.args)) {
                 const argKeys = Object.keys(step.args)
                 for (let k = 0; k < argKeys.length; k++) {
                     const value = step.args[argKeys[k]]
                     if (value?.kind === 'temp') {
                         if (SET_HAS.call(visibleLets, value.sourceLet) && (!value.sourceLetPlain || ownProp(options, 'keepLetNames'))) {
-                            tempLetNames.set(value.index, value.sourceLet)
+                            MAP_SET.call(tempLetNames, value.index, value.sourceLet)
                         }
                         collectDependencies(value.index, inlineTemps)
                     }
@@ -2736,7 +2773,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
         })
         const inlineCode = new Map()
         const planOptions = { ...options, formatTemp: index => {
-            if (!inlineCode.has(index)) {
+            if (!MAP_HAS.call(inlineCode, index)) {
                 const dependencies = new Set()
                 collectDependencies(index, dependencies)
                 const chain = []
@@ -2746,7 +2783,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     nestedOverrides[chain.length] = entry.override
                     appendOwnArrayItem(chain, entry.step)
                 })
-                const letName = tempLetNames.get(index)
+                const letName = MAP_GET.call(tempLetNames, index)
                 const nestedProgram = { searchNamespaces, plans: [{ chain }] }
                 const nestedOptions = { ...options, multilineKwargs: false, omitSearchDirective: true }
                 let hasOverrides = false
@@ -2757,16 +2794,16 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     }
                 }
                 if (letName && !hasOverrides) {
-                    inlineCode.set(index, letName)
+                    MAP_SET.call(inlineCode, index, letName)
                 } else {
                     const text = unparse(nestedProgram, nestedOverrides, nestedOptions)
                     // ProgramState supplies every parameter. Keep an unchanged use
                     // named, and inline only when edits change this producer.
                     const unchanged = letName && text === unparse(nestedProgram, {}, nestedOptions)
-                    inlineCode.set(index, unchanged ? letName : text)
+                    MAP_SET.call(inlineCode, index, unchanged ? letName : text)
                 }
             }
-            return inlineCode.get(index)
+            return MAP_GET.call(inlineCode, index)
         } }
 
         // Emit plan-level leading comments
@@ -2856,7 +2893,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 continue
             }
             // Scene steps carry their original AST rather than validated args.
-            const sceneAst = sceneAsts.get(step)
+            const sceneAst = MAP_GET.call(sceneAsts, step)
             if (sceneAst) {
                 appendOwnArrayItem(currentChain, makeChainElement(formatSceneAst(sceneAst, '', ownProp(options, 'searchNamespaces'))))
                 cursor.index++
@@ -2938,7 +2975,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             }
             // A call of a let's name is written by that name. An `_id:` the
             // let holds stays in the let.
-            const asLetCall = step.letCall && step.op === step.letCallOp && ownProp(options, 'keepLetNames') && ownProp(options, 'visibleLets')?.has(step.letCall)
+            const asLetCall = step.letCall && step.op === step.letCallOp && ownProp(options, 'keepLetNames') && safeSetHas(ownProp(options, 'visibleLets'), step.letCall)
             if (asLetCall) callName = step.letCall
             // What a call of a let's name writes: the parameters written where
             // it is called, and a seed pinned on it. A seed written in the let
@@ -2984,7 +3021,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             // input form, so existing programs see no behavior change.
             if (step.argSources) call.argSources = step.argSources
             if (step.letCall && !asLetCall && step.op === step.letCallOp) {
-                call.letBinding = letBindings.get(step.letCall)
+                call.letBinding = MAP_GET.call(letBindings, step.letCall)
             }
             if (step.randomSources) call.randomSources = { ...step.randomSources }
             if (step.inheritedSeeds) call.inheritedSeeds = step.inheritedSeeds
@@ -3021,7 +3058,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                         call.kwargs[key] = value.name
                     } else if (value?.kind !== 'temp'
                         && sourceKwarg?.type === 'Ident'
-                        && ownProp(options, 'visibleLets')?.has(sourceKwarg.name)
+                        && safeSetHas(ownProp(options, 'visibleLets'), sourceKwarg.name)
                         && ownProp(step.sourceArgValues, key) === argValueKey(value)) {
                         call.kwargs[key] = { _varRef: sourceKwarg.name }
                     } else {
