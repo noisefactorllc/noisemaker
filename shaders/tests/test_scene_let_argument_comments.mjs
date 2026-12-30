@@ -64,6 +64,31 @@ scene(mesh("box", pos: offset)).write(o0)
 render(o0)`), /Expected number/)
 })
 
+for (const [scope, open, close] of [
+    ['program', '', ''],
+    ['part', 'part layer {', '}\nuse(layer)'],
+    ['branch', 'if (true) {', '}']
+]) {
+    test(`a scalar scene let in a ${scope} retains its declaration and arithmetic comments`, () => {
+        const { text } = roundTrip(`search synth
+${open}
+// anchor
+let /* name */ amount /* equals */ = // value
+    (1 /* left */ + /* right */ 2)
+// mesh
+scene(mesh("box", pos: [amount, 0, 0])).write(o0)
+${close}
+render(o0)`)
+        const lines = text.split('\n').map(line => line.trim()).filter(Boolean)
+        const start = lines.indexOf('// anchor')
+        assert.deepEqual(lines.slice(start, start + 8), [
+            '// anchor', '/* name */', '/* equals */', '// value',
+            '/* left */', '/* right */', 'let amount = 3', '// mesh'
+        ])
+        assert.match(text, /mesh\("box", pos: \[amount, 0, 0\]\)/)
+    })
+}
+
 test('scene let preserves positional, keyword, trailing, and nested comments once across bound calls and arrays', () => {
     const stateful = roundTrip(`search synth
 let amount = smooth(

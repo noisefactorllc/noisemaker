@@ -1126,7 +1126,7 @@ export function parse(tokens, options = {}) {
                 collectComments(trailingComments)
                 break
             }
-            const stmt = parseStatement()
+            const stmt = parseStatement(leadingComments)
             // Attach leading comments to the statement
             if (leadingComments.length > 0 && stmt) {
                 stmt.leadingComments = leadingComments
@@ -1187,7 +1187,7 @@ export function parse(tokens, options = {}) {
                 }
                 break
             }
-            const stmt = parseStatement()
+            const stmt = parseStatement(leadingComments)
             if (leadingComments.length > 0) {
                 stmt.leadingComments = leadingComments
             }
@@ -1198,18 +1198,20 @@ export function parse(tokens, options = {}) {
         return body
     }
 
-    function parseStatement(inPartBody = false) {
+    function parseStatement(leadingComments, inPartBody = false) {
         if (peek().type === 'SEARCH') {
             const t = peek()
             throw parserError('P004', `'search' directive is only allowed at the start of the program at line ${t.line} col ${t.col}`, t)
         }
         if (peek().type === 'LET') {
             advance()
-            collectComments()
+            // A folded scalar has no argument list to carry its annotations.
+            // Keep them in source order with the declaration.
+            collectComments(leadingComments)
             const name = expect('IDENT', 'Expected identifier').lexeme
-            collectComments()
+            collectComments(leadingComments)
             expect('EQUAL', "Expect '='")
-            collectComments()
+            collectComments(leadingComments)
             if (!SET_HAS.call(exprStartTokens, expressionTokenType())) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
@@ -1218,7 +1220,7 @@ export function parse(tokens, options = {}) {
             letContext = { inPartBody, depth: 0 }
             let expr
             try {
-                expr = parseAdditive()
+                expr = parseAdditive(leadingComments)
             } finally {
                 letContext = previousLet
             }
@@ -1418,7 +1420,7 @@ export function parse(tokens, options = {}) {
             if (peek().type === 'DOT' || (isMaybeStart(current) && maybeBodyIsTail(current))) {
                 stmt = {type: 'ChainTail', chain: parseChainTail()}
             } else {
-                stmt = parseStatement(true)
+                stmt = parseStatement(leadingComments, true)
             }
             if (leadingComments.length > 0) stmt.leadingComments = leadingComments
             appendOwnArrayItem(body, stmt)
