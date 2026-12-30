@@ -2240,7 +2240,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                                 || isReturnColorCall(node, nodeArgs.length))
                                 && isNestedReturnSignal(node, nodeArgs.length, arg, count, SIGNAL_PARAMETERS, MATH_ARITY)))) {
                         const mapNestedRange = mapRange && (resArgs[0] === null || ownProp(resArgs[0], 'type') === 'Number'
-                            || (resArgs[0]?.type === 'Call' && !ownProp(resArgs[0], '_varRef')
+                            || (resArgs[0]?.type === 'Call'
                                 && isNumericReturnSignal(resArgs[0], safeArrayLength(ownProp(resArgs[0], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)))
                         const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, mixColor ? 'mixColor' : mapNestedRange)
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
@@ -2431,8 +2431,8 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         if (allowMissing && allowWholeRange && args[i] === null) continue
         if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
-            if (aliasInput && !hasNumericMapArguments(args[i], allowMissing)) return null
             const rawRange = denseArray(ownProp(args[i], 'args'))
+            if (rawRange.length !== 2) return null
             const rangeArgs = []
             for (let j = 0; j < rawRange.length; j++) {
                 const component = rawRange[j]
@@ -2447,7 +2447,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
                 } else if ((inlineRanges || ((scalarInput || signalInput) && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                    if (!inlineRanges && !hasNumericMapArguments(component, allowMissing)) return null
+                    if ((!inlineRanges || aliasInput) && !hasNumericMapArguments(component, allowMissing)) return null
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
                 } else {
                     return null
@@ -2544,7 +2544,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
             if (range && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && !ownProp(component, '_varRef')
                 && safeArrayLength(arg.args) === 2 && (!prior || Array.isArray(priorVal))) {
                 const nestedRange = ownProp(args[0], 'type') === 'Number'
-                    || (args[0]?.type === 'Call' && !ownProp(args[0], '_varRef')
+                    || (args[0]?.type === 'Call'
                         && isNumericReturnSignal(args[0], safeArrayLength(ownProp(args[0], 'args')), SIGNAL_PARAMETERS, MATH_ARITY))
                 appendOwnArrayItem(components, numericReturnComponents(arg, component, 2, priorVal, false, nestedRange))
                 continue
