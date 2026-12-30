@@ -4863,7 +4863,8 @@ export function validate(ast, options = {}) {
                     && storedSavedArgValue(name, node.value)
                 const automation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
                 const numericArray = resolvedType === 'ArrayLiteral' && Boolean(storedSavedArgValue(null, node.value))
-                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || resolvedType === 'Color' || vector || automation || numericArray) {
+                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || resolvedType === 'Color'
+                    || vector || automation || numericArray || resolvedType === 'Object') {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {

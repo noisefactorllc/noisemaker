@@ -2075,7 +2075,8 @@ function resolvedReturnObject(resolved, visibleLets) {
             && !(type === 'String' && typeof value === 'string')
             && !(type === 'Boolean' && typeof value === 'boolean')) return null
         const ref = ownProp(node, '_varRef')
-        properties[key] = typeof ref === 'string' && safeSetHas(visibleLets, ref)
+        // Structured returns decide which names remain visible when the block is printed.
+        properties[key] = typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
             ? { type, value, _varRef: ref } : { type, value }
     }
     return { type: 'Object', properties }
@@ -2696,7 +2697,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
             const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.returnValue
             if (fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)) {
                 const fallbackType = ownProp(fallback, 'type')
-                if (fallbackType === 'Call') {
+                if (fallbackType === 'Call' || fallbackType === 'Object') {
                     const text = formatSceneAst(fallback, null, ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))
                     return `${comments}${indent}return ${text}`
                 }
@@ -3087,10 +3088,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
             return
         }
-        const arrayValue = resolvedReturnArray(resolved)
-        if (arrayValue) {
-            const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(arrayValue))
-            MAP_SET.call(editsByCall, source, { returnValue: common ? arrayValue : undefined })
+        const literal = resolvedReturnArray(resolved) || resolvedReturnObject(resolved, null)
+        if (literal) {
+            const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(literal))
+            MAP_SET.call(editsByCall, source, { returnValue: common ? literal : undefined })
             return
         }
         if (scalar) {

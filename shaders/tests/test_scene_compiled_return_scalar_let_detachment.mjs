@@ -389,3 +389,78 @@ render(o0)`)
         assert.equal(findReturnPlan(detached).value.args[0].value, 0.2)
     })
 })
+
+describe('flat object returns in structured scenes', () => {
+    for (const [scope, body] of [
+        ['statement', 'maybe(1) { return /* result */ v }'],
+        ['part', 'part p { if (true) { return /* result */ v } }\nuse(p)'],
+        ['skipped statement', 'maybe(0) { return /* result */ v }'],
+        ['skipped part', 'part p { if (true) { return /* result */ v } }\nmaybe(0) { use(p) }']
+    ]) {
+        it(`preserves a detached ${scope} object and keeps visible fields editable`, () => {
+            const compiled = compile(`search synth
+let x = 0.125
+let v = {a: 1, b: true, label: "sky", value: x}
+${body}
+render(o0)`)
+            assert.deepEqual(compiled.diagnostics, [])
+            const read = source => {
+                const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(active.diagnostics, [])
+                const { value } = findReturnPlan(active)
+                assert.equal(value.type, 'Object')
+                const { a, b, label, value: field } = value.properties
+                return [a.value, b.value, label.value, field.value]
+            }
+            const live = unparse(compiled)
+            assert.match(live, /return v\b/)
+            assert.deepEqual(read(live.replace('b: true', 'b: false')), [1, false, 'sky', 0.125])
+            const detached = { ...compiled, vars: [] }
+            const saved = unparse(detached)
+            assert.deepEqual(read(saved), [1, true, 'sky', 0.125])
+            assert.equal(saved.split('/* result */').length, 2)
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+            assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+            assert.equal(unparse(reopened), saved)
+            const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'x') })
+            assert.deepEqual(read(partial.replace('x = 0.125', 'x = 0.875')), [1, true, 'sky', 0.875])
+            assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /return v\b/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+
+    it('respects a local object and leaves nested values alone', () => {
+        const compiled = compile(`search synth
+let v = {a: 0}
+let nested = {inner: {a: 1}}
+maybe(0) { let v = {a: 2}
+return v }
+maybe(1) { return nested }
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /return v\b/)
+        assert.match(saved, /return nested\b/)
+        const edited = compile(saved.replace('maybe(0)', 'maybe(1)').replace('a: 2', 'a: 3'))
+        assert.deepEqual(edited.diagnostics, [])
+        assert.equal(findReturnPlan(edited).value.properties.a.value, 3)
+    })
+
+    it('requires agreement across skipped and active uses of a part', () => {
+        const save = extra => {
+            const compiled = compile(`search synth
+let v = {a: 0, b: false}
+part p { if (true) { return v } }
+maybe(0) { use(p, _id: "skipped") }
+${extra}
+use(p, _id: "active")
+render(o0)`)
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(''), /return \{a: 0, b: false\}/)
+        assert.match(save('let v = {a: 1, b: false}'), /return v\b/)
+    })
+})
