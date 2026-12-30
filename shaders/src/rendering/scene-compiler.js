@@ -103,12 +103,20 @@ const NON_SOLID_NODES = new Set(sceneCallsOfKind('node').filter(name => SURFACE.
 
 /** The node kinds a group() nests, named in the diagnostic. */
 const NODE_CHILDREN = [...sceneCallsOfKind('node'), ...sceneCallsOfKind('placement')]
+const NODE_CHILDREN_EXPECTED = NODE_CHILDREN.map(n => `${n}()`).join(', ')
 const COPY_CHILDREN = new Set(sceneCallsOfKind('node').filter(name => name !== 'volume'))
 const COPY_EXPECTED = `accepts only ${[...COPY_CHILDREN].map(name => name + '()').join(', ')} children`
 
 /** Scene children that are legal at scene() level but never inside a group(). */
 const SCENE_LEVEL_ONLY = new Set(sceneCallsOfKind('sceneLevel'))
 const LEAF_CALLS = new Set([...SCENE_LEVEL_ONLY, ...sceneCallsOfKind('placement')])
+const PROJECTION_MODES = new Set(['perspective', 'orthographic'])
+const SURFACE_ALLOWED_KEYS = new Set(['tint', 'uvScale', 'uvOffset'])
+const SEED_KEYS = new Set(['seed', 'appearanceSeed', 'rotationSeed'])
+const EMPTY_KEY_SET = new Set()
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_ADD = Set.prototype.add
+let replicateAllowedKeys = null
 
 /**
  * How a positional that is not a node chain is named back to the author.
@@ -134,7 +142,7 @@ function describePositional(node) {
         case 'Audio': return 'audio()'
         case 'Member': {
             const path = memberPath(node)
-            return path.length ? path.map(formatValueSafely).join('.') : 'member'
+            return path.length ? joinOwnArray(path, '.', formatValueSafely) : 'member'
         }
         case 'Color': return 'a hex colour'
         default: return formatValueSafely(node.name ?? node.type)
@@ -180,6 +188,7 @@ const VOLUME_KEYS = new Set(['id', 'pos', 'rot', 'scale', 'threshold', 'mode'])
  * "blocky"` fell through to the default and rendered smooth without a word.
  */
 const VOLUME_MODES = ['smooth', 'voxel']
+const VOLUME_MODES_LIST = VOLUME_MODES.join(', ')
 const DEFAULT_VOLUME_MODE = 'smooth'
 const SCENE_SETTING_KEYS = new Set([
     'ambient', 'background', 'exposure', 'ground', 'sky',
@@ -262,7 +271,7 @@ const MESH_TYPES = new Set(Object.keys(MESH_PARAM_KEYS))
  * these fire on, and the set is what the author needs.
  */
 function expected(values) {
-    return ` (expected: ${Array.from(values).join(', ')})`
+    return ` (expected: ${joinOwnArray(values, ', ')})`
 }
 
 function locOf(node) {
@@ -351,7 +360,8 @@ function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
         const keys = isPlainRecord(rawKwargs) ? Object.keys(rawKwargs) : []
         if (keys.length > 0) out.add(keys[0])
     }
-    for (const value of Object.values(node)) collectDeclaredBinders(value, out, seen)
+    const values = Object.values(node)
+    for (let i = 0; i < values.length; i++) collectDeclaredBinders(values[i], out, seen)
     return out
 }
 
@@ -549,7 +559,7 @@ function litValue(node, anchor) {
                 }
                 if (path.length !== 2 || !BINDER_PROPERTIES.has(prop)) {
                     throw sceneError(
-                        `Unknown binder property '${path.join('.')}' on iterate() binder '${root}' (expected: index, pos, count)`,
+                        `Unknown binder property '${joinOwnArray(path, '.')}' on iterate() binder '${root}' (expected: index, pos, count)`,
                         here
                     )
                 }
@@ -562,7 +572,7 @@ function litValue(node, anchor) {
                 )
             }
             throw sceneError(
-                `Unknown iterate() binder '${root}' in '${path.join('.')}'`,
+                `Unknown iterate() binder '${root}' in '${joinOwnArray(path, '.')}'`,
                 here
             )
         }
@@ -780,7 +790,7 @@ function bindableScalarKw(call, name, fallback, { min = -Infinity, max = Infinit
 
 function bindableVectorKw(call, name, fallback, length, { nonNegative = false, rawNode: nodeOverride } = {}) {
     const rawNode = nodeOverride !== undefined ? nodeOverride : keywordNode(call, name)
-    if (rawNode === undefined) return [...fallback]
+    if (rawNode === undefined) return copyOwnArray(fallback)
     const anchor = located(rawNode, call)
     const source = unwrapVecCall(rawNode, length)
     const value = litValue(source, call)
@@ -832,7 +842,9 @@ function validateMeshParam(name, value, node) {
     if (!spec) return value
     if (spec.kind === 'vec3') {
         if (!Array.isArray(value) || value.length !== 3 ||
-            ![0, 1, 2].every(i => Object.hasOwn(value, i) && Number.isFinite(value[i]))) {
+            !Object.hasOwn(value, 0) || !Number.isFinite(value[0]) ||
+            !Object.hasOwn(value, 1) || !Number.isFinite(value[1]) ||
+            !Object.hasOwn(value, 2) || !Number.isFinite(value[2])) {
             throw sceneError(`${name} must be ${spec.label}`, node)
         }
         return value
@@ -886,8 +898,8 @@ function defaultCamera() {
         fov: DEFAULT_CAMERA.fov,
         near: DEFAULT_CAMERA.near,
         far: DEFAULT_CAMERA.far,
-        position: [...DEFAULT_CAMERA.position],
-        target: [...DEFAULT_CAMERA.target]
+        position: copyOwnArray(DEFAULT_CAMERA.position),
+        target: copyOwnArray(DEFAULT_CAMERA.target)
     }
 }
 
@@ -908,17 +920,20 @@ function compileCameraCall(call, { allowProjection = false } = {}) {
         if (projNode !== undefined) {
             const projType = ownProperty(projNode, 'type')
             const projVal = ownProperty(projNode, 'value')
-            if (projType !== 'String' || !['perspective', 'orthographic'].includes(projVal)) {
+            if (projType !== 'String' || !PROJECTION_MODES.has(projVal)) {
                 throw sceneError('camera() projection must be "perspective" or "orthographic"', located(projNode, call))
             }
             projection = projVal
         }
     }
-    for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
+    const cameraFieldNames = Object.keys(CAMERA_FIELDS)
+    for (let fi = 0; fi < cameraFieldNames.length; fi++) {
+        const name = cameraFieldNames[fi]
+        const spec = CAMERA_FIELDS[name]
         const node = ownProperty(kwargs, name)
         nodes[name] = node
         if (node === undefined) {
-            fields[name] = spec.type === 'vec3' ? [...spec.default] : spec.default
+            fields[name] = spec.type === 'vec3' ? copyOwnArray(spec.default) : spec.default
             continue
         }
         if (spec.type === 'vec3') {
@@ -955,7 +970,7 @@ function compileCameraCall(call, { allowProjection = false } = {}) {
             fields[name] = value
         }
     }
-    const literal = (name) => !bound.includes(name)
+    const literal = (name) => !arrayContains(bound, name)
     if (literal('fov') && !(fields.fov > 0 && fields.fov <= 179)) {
         throw sceneError('fov must be between 0 and 179 degrees', at('fov'))
     }
@@ -967,7 +982,9 @@ function compileCameraCall(call, { allowProjection = false } = {}) {
     }
     // Compared at float32, as validateProgramCamera() and lookAtMatrix() do.
     if (literal('pos') && literal('target') &&
-        [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
+        Math.fround(fields.pos[0]) === Math.fround(fields.target[0]) &&
+        Math.fround(fields.pos[1]) === Math.fround(fields.target[1]) &&
+        Math.fround(fields.pos[2]) === Math.fround(fields.target[2])) {
         throw sceneError('camera() pos must not equal its target', at(nodes.pos !== undefined ? 'pos' : 'target'))
     }
     return {
@@ -1015,6 +1032,88 @@ function safeArrayLength(arr) {
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, { value, writable: true, enumerable: true, configurable: true })
+}
+
+function copyOwnArray(source) {
+    const out = []
+    if (!Array.isArray(source)) return out
+    const len = safeArrayLength(source)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(source, i)) appendOwnArrayItem(out, source[i])
+    }
+    return out
+}
+
+function joinOwnArray(items, separator, transform = null) {
+    let text = ''
+    let first = true
+    if (Array.isArray(items)) {
+        const len = safeArrayLength(items)
+        for (let i = 0; i < len; i++) {
+            if (!Object.hasOwn(items, i)) continue
+            if (!first) text += separator
+            first = false
+            const raw = items[i]
+            const val = transform ? transform(raw) : raw
+            if (val != null) text += String(val)
+        }
+        return text
+    }
+    if (items instanceof Set) {
+        SET_FOR_EACH.call(items, raw => {
+            if (!first) text += separator
+            first = false
+            const val = transform ? transform(raw) : raw
+            if (val != null) text += String(val)
+        })
+    }
+    return text
+}
+
+function arrayContains(items, target) {
+    if (!Array.isArray(items)) return false
+    const len = safeArrayLength(items)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(items, i) && items[i] === target) return true
+    }
+    return false
+}
+
+function someOwnArray(items, predicate) {
+    if (!Array.isArray(items)) return false
+    const len = safeArrayLength(items)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(items, i) && predicate(items[i], i)) return true
+    }
+    return false
+}
+
+function filterOwnArray(items, predicate) {
+    const out = []
+    if (!Array.isArray(items)) return out
+    const len = safeArrayLength(items)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(items, i) && predicate(items[i], i)) appendOwnArrayItem(out, items[i])
+    }
+    return out
+}
+
+function buildKeySet(...sources) {
+    const set = new Set()
+    for (let i = 0; i < sources.length; i++) {
+        const src = sources[i]
+        if (typeof src === 'string') {
+            SET_ADD.call(set, src)
+        } else if (Array.isArray(src)) {
+            const len = safeArrayLength(src)
+            for (let j = 0; j < len; j++) {
+                if (Object.hasOwn(src, j)) SET_ADD.call(set, src[j])
+            }
+        } else if (src instanceof Set) {
+            SET_FOR_EACH.call(src, item => SET_ADD.call(set, item))
+        }
+    }
+    return set
 }
 
 function memberPath(node) {
@@ -1093,7 +1192,13 @@ function compiledSceneStepEntries(plans, planOrder = null) {
 
 function compiledSceneSteps(result) {
     const plans = ownProperty(result, 'plans')
-    return Array.isArray(plans) ? compiledSceneStepEntries(plans).map(entry => entry.step) : []
+    if (!Array.isArray(plans)) return []
+    const entries = compiledSceneStepEntries(plans)
+    const steps = []
+    for (let i = 0; i < entries.length; i++) {
+        appendOwnArrayItem(steps, entries[i].step)
+    }
+    return steps
 }
 
 /**
@@ -1105,8 +1210,9 @@ function compiledSceneSteps(result) {
 export function compileProgramCamera(compilationResult) {
     const statement = ownProperty(compilationResult, 'cameraStatement')
     if (isPlainRecord(statement)) return { source: 'statement', ...compileProgramCameraCall(ownProperty(statement, 'call')) }
-    for (const step of compiledSceneSteps(compilationResult)) {
-        for (const call of sceneCameras(ownProperty(ownProperty(step, 'args'), '_ast'))) {
+    const steps = compiledSceneSteps(compilationResult)
+    for (let i = 0; i < steps.length; i++) {
+        for (const call of sceneCameras(ownProperty(ownProperty(steps[i], 'args'), '_ast'))) {
             const { fields, bound } = compileCameraCall(call, { allowProjection: true })
             return { source: 'scene', fields, bound }
         }
@@ -1123,9 +1229,9 @@ export function compileProgramCamera(compilationResult) {
 function buildCamera(call) {
     const { fields, bound, hasUp, hasHeight, projection } = compileCameraCall(call, { allowProjection: true })
     const value = (name) => {
-        if (!bound.includes(name)) return fields[name]
+        if (!arrayContains(bound, name)) return fields[name]
         const fallback = CAMERA_FIELDS[name].default
-        return Array.isArray(fallback) ? [...fallback] : fallback
+        return Array.isArray(fallback) ? copyOwnArray(fallback) : fallback
     }
     const camera = {
         fov: value('fov'),
@@ -1210,7 +1316,7 @@ function buildLight(call) {
     if (type === 'directional') {
         const dirNode = keywordNode(call, 'dir')
         light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3, { rawNode: dirNode })
-        if (light.direction.every(c => typeof c === 'number')) {
+        if (typeof light.direction[0] === 'number' && typeof light.direction[1] === 'number' && typeof light.direction[2] === 'number') {
             assertNonZeroLightDir(light.direction, call, dirNode)
         }
         const shadow = lightShadow(call)
@@ -1227,7 +1333,7 @@ function buildLight(call) {
         if (type === 'spot') {
             const dirNode = keywordNode(call, 'dir')
             light.direction = bindableVectorKw(call, 'dir', [0, -1, 0], 3, { rawNode: dirNode })
-            if (light.direction.every(c => typeof c === 'number')) {
+            if (typeof light.direction[0] === 'number' && typeof light.direction[1] === 'number' && typeof light.direction[2] === 'number') {
                 assertNonZeroLightDir(light.direction, call, dirNode)
             }
             light.angle = numberKw(call, 'angle', 45, { min: 0, max: 180, rangeLabel: 'between 0 and 180 degrees' })
@@ -1366,9 +1472,9 @@ function volumeReference(call) {
 function volumeMode(call) {
     const { node: modeNode, value } = kwWithNode(call, 'mode')
     if (value === undefined) return DEFAULT_VOLUME_MODE
-    if (typeof value !== 'string' || !VOLUME_MODES.includes(value)) {
+    if (typeof value !== 'string' || !arrayContains(VOLUME_MODES, value)) {
         throw sceneError(
-            `Unknown volume mode '${formatValueSafely(value)}' (expected: ${VOLUME_MODES.join(', ')})`,
+            `Unknown volume mode '${formatValueSafely(value)}' (expected: ${VOLUME_MODES_LIST})`,
             located(modeNode, call)
         )
     }
@@ -1418,7 +1524,12 @@ function resolveMaterialSpec(materialCall) {
     }
     let sourceSeen = null
 
-    for (const link of [spec.head, ...spec.links]) {
+    const specChain = [spec.head]
+    for (let i = 0; i < spec.links.length; i++) {
+        appendOwnArrayItem(specChain, spec.links[i])
+    }
+    for (let li = 0; li < specChain.length; li++) {
+        const link = specChain[li]
         if (link.name === 'solid' || link.name === 'surface') {
             if (sourceSeen) {
                 throw sceneError(
@@ -1434,7 +1545,7 @@ function resolveMaterialSpec(materialCall) {
                     nonNegative: true
                 })
             } else {
-                assertKnownKeywords(link, new Set(['tint', 'uvScale', 'uvOffset']))
+                assertKnownKeywords(link, SURFACE_ALLOWED_KEYS)
                 Object.assign(material, surfaceInput(link, 'albedoSurface'))
                 material.baseColor = bindableVectorKw(link, 'tint', material.baseColor, 3, {
                     nonNegative: true
@@ -1513,7 +1624,8 @@ function buildTransform(call) {
         if (!Array.isArray(value) || value.length !== 3) {
             throw sceneError(`${name} must contain exactly 3 values`, located(node, call))
         }
-        for (const component of value) {
+        for (let i = 0; i < 3; i++) {
+            const component = Object.hasOwn(value, i) ? value[i] : undefined
             const number = typeof component === 'number' && Number.isFinite(component)
             if (!number && !isAnimationDescriptor(component)) {
                 throw sceneError(
@@ -1534,7 +1646,8 @@ function buildTransform(call) {
 }
 
 function buildReplicate(call) {
-    assertKnownKeywords(call, new Set(['id', 'copies', ...REPLICATE_VECTORS, 'curve', 'mode']))
+    replicateAllowedKeys ??= buildKeySet('id', 'copies', REPLICATE_VECTORS, 'curve', 'mode')
+    assertKnownKeywords(call, replicateAllowedKeys)
     const { copies, curve, mode } = withForbidBinders('replicate() copies, curve, or mode', () => ({
         copies: kw(call, 'copies') ?? 1,
         curve: kw(call, 'curve') ?? 'linear',
@@ -1546,11 +1659,12 @@ function buildReplicate(call) {
     if (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve)) {
         throw sceneError(`Unknown replicate() curve${expected(Object.keys(REPLICATE_CURVES))}`, call)
     }
-    if (!REPLICATE_MODES.includes(mode)) throw sceneError('replicate() mode must be "lerp" or "step"', call)
+    if (!arrayContains(REPLICATE_MODES, mode)) throw sceneError('replicate() mode must be "lerp" or "step"', call)
     const repArgs = ownProperty(call, 'args')
     if (!Array.isArray(repArgs) || safeArrayLength(repArgs) === 0) throw sceneError('replicate() requires a mesh, group, replicate or iterate child', call)
     const result = { copies, curve, mode }
-    for (const key of REPLICATE_VECTORS) {
+    for (let i = 0; i < REPLICATE_VECTORS.length; i++) {
+        const key = REPLICATE_VECTORS[i]
         const scale = key === 'scale'
         const rawNode = keywordNode(call, key)
         const maybeScalar = scale && rawNode !== undefined &&
@@ -1575,7 +1689,7 @@ function addPlacement(ir, call, parent) {
     const item = camera ? buildCamera(call) : built.light
     if (parent !== null) {
         for (let index = parent; index !== null; index = ir.nodes[index].parent) {
-            if (ir.nodes[index].transform.scale?.some(s => typeof s === 'number' && Math.fround(s) === 0)) {
+            if (someOwnArray(ir.nodes[index].transform.scale, s => typeof s === 'number' && Math.fround(s) === 0)) {
                 throw sceneError('Singular camera or light parent transform', call)
             }
         }
@@ -1585,11 +1699,17 @@ function addPlacement(ir, call, parent) {
         ir.camera = item
         return
     }
-    if (item.shadow && ir.lights.filter(light => light.shadow).length === MAX_SHADOWED_LIGHTS) {
-        throw sceneError(
-            `At most ${MAX_SHADOWED_LIGHTS} lights of a scene can cast shadows`,
-            located(built.shadowNode, call)
-        )
+    if (item.shadow) {
+        let shadowedCount = 0
+        for (let i = 0; i < ir.lights.length; i++) {
+            if (ir.lights[i].shadow) shadowedCount++
+        }
+        if (shadowedCount === MAX_SHADOWED_LIGHTS) {
+            throw sceneError(
+                `At most ${MAX_SHADOWED_LIGHTS} lights of a scene can cast shadows`,
+                located(built.shadowNode, call)
+            )
+        }
     }
     appendOwnArrayItem(ir.lights, item)
 }
@@ -1625,8 +1745,9 @@ function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
                 return node
             }
         }
-        for (const value of Object.values(node)) {
-            const hit = walkAst(value)
+        const values = Object.values(node)
+        for (let i = 0; i < values.length; i++) {
+            const hit = walkAst(values[i])
             if (hit) return hit
         }
         return null
@@ -1660,21 +1781,23 @@ function parseIterateHeader(head, links, scopeBinders) {
         )
     }
     const rawKwargs = ownProperty(head, 'kwargs')
-    const kwEntries = isPlainRecord(rawKwargs) ? Object.entries(rawKwargs) : []
-    if (kwEntries.length === 0) {
+    const kwKeys = isPlainRecord(rawKwargs) ? Object.keys(rawKwargs) : []
+    if (kwKeys.length === 0) {
         throw sceneError(
             'iterate() requires a binder keyword as its first argument (e.g. iterate(i: 4, ...))',
             head
         )
     }
-    if (kwEntries.length > 1) {
-        const [extraKey, extraVal] = kwEntries[1]
+    if (kwKeys.length > 1) {
+        const extraKey = kwKeys[1]
+        const extraVal = rawKwargs[extraKey]
         throw sceneError(
             `iterate() accepts only one binder keyword; unexpected keyword '${extraKey}'`,
             located(extraVal, head)
         )
     }
-    const [binderName, countAst] = kwEntries[0]
+    const binderName = kwKeys[0]
+    const countAst = rawKwargs[binderName]
     const countAnchor = located(countAst, head)
     if (RESERVED_BINDER_NAMES.has(binderName)) {
         throw sceneError(`Invalid iterate() binder name '${binderName}'`, countAnchor)
@@ -1732,7 +1855,7 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
         )
     }
     const meshParams = { ...GEOMETRY_DEFAULTS[meshType] }
-    const shapeKeys = loaded ? new Set() : MESH_PARAM_KEYS[meshType]
+    const shapeKeys = loaded ? EMPTY_KEY_SET : MESH_PARAM_KEYS[meshType]
     const rawMeshKwargs = ownProperty(head, 'kwargs')
     let heightNode
     if (isPlainRecord(rawMeshKwargs)) {
@@ -1747,7 +1870,7 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
             if (!shapeKeys.has(key)) {
                 throw sceneError(
                     `Unknown keyword '${key}' for mesh(${loaded ? meshRef : JSON.stringify(meshType)})` +
-                    expected([...TRANSFORM_KEYS, ...shapeKeys]),
+                    expected(buildKeySet(TRANSFORM_KEYS, shapeKeys)),
                     anchor
                 )
             }
@@ -1790,14 +1913,30 @@ function parseNonSolid(head) {
     const pointsAnchor = located(pointsNode, head)
     const pointElements = ownProperty(pointsNode, 'elements')
     if (!Array.isArray(points) || points.length < 2) throw sceneError(`${head.name}() requires at least two points`, pointsAnchor)
-    for (const [i, point] of points.entries()) {
+    const pointCount = safeArrayLength(points)
+    if (pointCount < 2) throw sceneError(`${head.name}() requires at least two points`, pointsAnchor)
+    for (let i = 0; i < pointCount; i++) {
+        const point = Object.hasOwn(points, i) ? points[i] : undefined
         if (!Array.isArray(point) || point.length !== 3 ||
-            !point.every(v => typeof v === 'number' && Number.isFinite(Math.fround(v)))) {
+            !Object.hasOwn(point, 0) || typeof point[0] !== 'number' || !Number.isFinite(Math.fround(point[0])) ||
+            !Object.hasOwn(point, 1) || typeof point[1] !== 'number' || !Number.isFinite(Math.fround(point[1])) ||
+            !Object.hasOwn(point, 2) || typeof point[2] !== 'number' || !Number.isFinite(Math.fround(point[2]))) {
             const elemAnchor = Array.isArray(pointElements) && Object.hasOwn(pointElements, i) ? pointElements[i] : undefined
             throw sceneError('Each point must be a finite [x, y, z] triple', located(elemAnchor, pointsAnchor))
         }
     }
-    if (!points.some(p => p.some((v, i) => Math.fround(v) !== Math.fround(points[0][i])))) {
+    const p0x = Math.fround(points[0][0])
+    const p0y = Math.fround(points[0][1])
+    const p0z = Math.fround(points[0][2])
+    let hasDistinct = false
+    for (let i = 1; i < pointCount; i++) {
+        const p = points[i]
+        if (Math.fround(p[0]) !== p0x || Math.fround(p[1]) !== p0y || Math.fround(p[2]) !== p0z) {
+            hasDistinct = true
+            break
+        }
+    }
+    if (!hasDistinct) {
         throw sceneError('A path needs distinct points', pointsAnchor)
     }
     const { node: closedNode, value: rawClosed } = kwWithNode(head, 'closed')
@@ -1809,13 +1948,16 @@ function parseNonSolid(head) {
         const widthsAnchor = located(widthsNode, head)
         const widthElements = ownProperty(widthsNode, 'elements')
         if (widths !== undefined) {
-            if (!Array.isArray(widths) || widths.length !== points.length) {
+            if (!Array.isArray(widths) || safeArrayLength(widths) !== pointCount) {
                 throw sceneError('widths must have one value per point', widthsAnchor)
             }
-            params.widths = widths.map((v, i) => {
+            const parsedWidths = []
+            for (let i = 0; i < pointCount; i++) {
+                const v = Object.hasOwn(widths, i) ? widths[i] : undefined
                 const elemAnchor = Array.isArray(widthElements) && Object.hasOwn(widthElements, i) ? widthElements[i] : undefined
-                return nonSolidDimension(v, 'width', located(elemAnchor, widthsAnchor))
-            })
+                appendOwnArrayItem(parsedWidths, nonSolidDimension(v, 'width', located(elemAnchor, widthsAnchor)))
+            }
+            params.widths = parsedWidths
         }
         const { node: twistNode, value: rawTwist } = kwWithNode(head, 'twist')
         const twist = rawTwist ?? 0
@@ -1830,11 +1972,17 @@ function buildDeform(call) {
     if (typeof mode !== 'string' || !Object.hasOwn(DEFORM_MODES, mode)) {
         throw sceneError(`Unknown deform() mode${expected(Object.keys(DEFORM_MODES))}`, located(modeNode, call))
     }
-    const allowed = new Set(['mode', 'strength', ...DEFORM_MODES[mode]])
+    const modeParams = DEFORM_MODES[mode]
+    const allowed = buildKeySet('mode', 'strength', modeParams)
     assertKeywordsOnly(call, allowed)
     assertKnownKeywords(call, allowed)
     const deform = { mode }
-    for (const name of ['strength', ...DEFORM_MODES[mode]]) {
+    const paramNames = ['strength']
+    for (let i = 0; i < modeParams.length; i++) {
+        appendOwnArrayItem(paramNames, modeParams[i])
+    }
+    for (let i = 0; i < paramNames.length; i++) {
+        const name = paramNames[i]
         const arg = keywordNode(call, name)
         const anchor = located(arg, call)
         if (name === 'heightMap') {
@@ -1866,11 +2014,11 @@ function buildEcho(call) {
     const settings = {}
     const echoKwargs = ownProperty(call, 'kwargs')
     if (isPlainRecord(echoKwargs)) {
-        for (const key of ECHO_KEYS) {
+        SET_FOR_EACH.call(ECHO_KEYS, key => {
             if (key !== 'id' && Object.prototype.propertyIsEnumerable.call(echoKwargs, key)) {
                 settings[key] = litValue(echoKwargs[key], call)
             }
-        }
+        })
     }
     try {
         echoParameters(settings)
@@ -1888,7 +2036,7 @@ function externalBinding(value, seen = new Set()) {
         throw sceneError('echo() cannot seek a stateful signal', value)
     }
     if (value.type === 'Midi' || value.type === 'Audio') return true
-    return Object.values(value).some(item => externalBinding(item, seen))
+    return someOwnArray(Object.values(value), item => externalBinding(item, seen))
 }
 
 const SCATTER_KEYS = [
@@ -1903,22 +2051,24 @@ const SOURCE_LAYOUTS = {
     volume: WEIGHT_KEYS,
     points: ['source', 'space', 'extent', 'pivot', 'boundary']
 }
+const SCATTER_LAYOUT_LIST = [...Object.keys(SCATTER_LAYOUTS), ...Object.keys(SOURCE_LAYOUTS)].join(', ')
 
 function buildScatter(call) {
     const { node: layoutNode, value: rawLayout } = kwWithNode(call, 'layout')
     const layout = rawLayout ?? 'grid'
     const dynamic = typeof layout === 'string' && Object.hasOwn(SOURCE_LAYOUTS, layout)
     if (!dynamic && (typeof layout !== 'string' || !Object.hasOwn(SCATTER_LAYOUTS, layout))) {
-        throw sceneError(`Unknown scatter() layout${expected([...Object.keys(SCATTER_LAYOUTS), ...Object.keys(SOURCE_LAYOUTS)])}`, located(layoutNode, call))
+        throw sceneError(`Unknown scatter() layout (expected: ${SCATTER_LAYOUT_LIST})`, located(layoutNode, call))
     }
-    const common = dynamic ? SCATTER_KEYS.filter(k => k !== 'center' && (layout !== 'points' || k !== 'rotation')) : SCATTER_KEYS
-    assertKnownKeywords(call, new Set([...common, ...(dynamic ? SOURCE_LAYOUTS[layout] : SCATTER_LAYOUTS[layout].keys)]))
+    const common = dynamic ? filterOwnArray(SCATTER_KEYS, k => k !== 'center' && (layout !== 'points' || k !== 'rotation')) : SCATTER_KEYS
+    assertKnownKeywords(call, buildKeySet(common, dynamic ? SOURCE_LAYOUTS[layout] : SCATTER_LAYOUTS[layout].keys))
     let source
     if (dynamic) {
         const ref = keywordNode(call, 'source')
-        const [type, pattern, names] = layout === 'volume' ? ['VolRef', VOLUME_REF, 'vol0..vol7']
-            : layout === 'points' ? ['XyzRef', /^xyz[0-7]$/, 'xyz0..xyz7'] : ['OutputRef', /^o[0-7]$/, 'o0..o7']
-        source = referenceName(ref, type, pattern)
+        const refType = layout === 'volume' ? 'VolRef' : layout === 'points' ? 'XyzRef' : 'OutputRef'
+        const pattern = layout === 'volume' ? VOLUME_REF : layout === 'points' ? /^xyz[0-7]$/ : /^o[0-7]$/
+        const names = layout === 'volume' ? 'vol0..vol7' : layout === 'points' ? 'xyz0..xyz7' : 'o0..o7'
+        source = referenceName(ref, refType, pattern)
         if (!source) {
             throw sceneError(`scatter() ${layout} requires source: ${names}`, located(ref, call))
         }
@@ -1943,7 +2093,7 @@ function buildScatter(call) {
             if (key === 'points') pointsNode = rawNode
             const value = litValue(rawNode, call)
             const anchor = located(rawNode, call)
-            if (['seed', 'appearanceSeed', 'rotationSeed'].includes(key) &&
+            if (SEED_KEYS.has(key) &&
                 (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
                 throw sceneError(`scatter() ${key} must be an unsigned 32-bit integer`, anchor)
             }
@@ -2006,7 +2156,7 @@ function walkNode(
     if (!resolved) {
         throw sceneError(
             `Unknown group() child '${describePositional(child)}'; ` +
-            `group() accepts only ${NODE_CHILDREN.map(n => `${n}()`).join(', ')} children`,
+            `group() accepts only ${NODE_CHILDREN_EXPECTED} children`,
             located(child, parentCall)
         )
     }
@@ -2043,7 +2193,7 @@ function walkNode(
             : ''
         throw sceneError(
             `Unknown group() child '${head.name}()'; ` +
-            `group() accepts only ${NODE_CHILDREN.map(n => `${n}()`).join(', ')} children${placement}`,
+            `group() accepts only ${NODE_CHILDREN_EXPECTED} children${placement}`,
             head
         )
     }
@@ -2060,7 +2210,8 @@ function walkNode(
 
     // Catch misplaced transforms. Previously, `mesh("sphere")
     // .pos([0, 0, -4])` compiled clean and left the mesh at the origin.
-    for (const link of links) {
+    for (let li = 0; li < links.length; li++) {
+        const link = links[li]
         if (!NODE_LINKS.has(link.name)) {
             throw sceneError(
                 `Unknown link '${link.name}()' on ${head.name}(); ` +
@@ -2070,7 +2221,7 @@ function walkNode(
         }
     }
 
-    const materialLinks = links.filter(link => link.name === 'material')
+    const materialLinks = filterOwnArray(links, link => link.name === 'material')
     if (materialLinks.length > 1) {
         throw sceneError('A node accepts only one material()', materialLinks[1])
     }
@@ -2078,7 +2229,7 @@ function walkNode(
         ? internMaterial(materialLinks[0], materials)
         : undefined
     const material = ownMaterial ?? inheritedMaterial
-    const reflectorLinks = links.filter(link => link.name === 'reflector')
+    const reflectorLinks = filterOwnArray(links, link => link.name === 'reflector')
     if (material && materials[material].blend && (head.name === 'volume' || reflectorLinks.length)) {
         throw sceneError('blend() requires a mesh without a reflector()', reflectorLinks[0] ?? head)
     }
@@ -2086,7 +2237,7 @@ function walkNode(
         throw sceneError(`reflector() is not allowed inside ${head.name === 'scatter' ? 'scatter()' : container}`, located(reflectorLinks[0], head))
     }
     if (reflectorLinks.length > 1 || (reflectorLinks.length === 1 && reflectorState.seen)) {
-        throw sceneError('Only one reflector() is supported per scene', reflectorLinks.at(-1))
+        throw sceneError('Only one reflector() is supported per scene', reflectorLinks[reflectorLinks.length - 1])
     }
 
     const isContainer = isInstanceContainer(head.name)
@@ -2120,7 +2271,7 @@ function walkNode(
         node.meshType = head.name
         node.meshParams = withForbidBinders(`${head.name}() geometry`, () => parseNonSolid(head))
     }
-    const deformation = links.filter(link => link.name === 'deform')
+    const deformation = filterOwnArray(links, link => link.name === 'deform')
     if (deformation.length) {
         if (deformation.length > 1) throw sceneError('A mesh accepts only one deform()', deformation[1])
         if (head.name !== 'mesh' || reflectorLinks.length) {
@@ -2128,7 +2279,7 @@ function walkNode(
         }
         node.deform = withForbidBinders('deform()', () => buildDeform(deformation[0]))
     }
-    const wire = links.filter(link => link.name === 'wireframe')
+    const wire = filterOwnArray(links, link => link.name === 'wireframe')
     if (wire.length) {
         if (wire.length > 1) throw sceneError('A mesh accepts only one wireframe()', wire[1])
         const link = wire[0]
@@ -2160,7 +2311,7 @@ function walkNode(
         const reflector = reflectorLinks[0]
         const reflectorArgs = ownProperty(reflector, 'args')
         const reflectorKwargs = ownProperty(reflector, 'kwargs')
-        if ((Array.isArray(reflectorArgs) && reflectorArgs.length > 0) ||
+        if ((Array.isArray(reflectorArgs) && safeArrayLength(reflectorArgs) > 0) ||
             (isPlainRecord(reflectorKwargs) && Object.keys(reflectorKwargs).length > 0)) {
             throw sceneError('reflector() takes no arguments', reflector)
         }
@@ -2187,7 +2338,7 @@ function walkNode(
         if (externalBinding(node) || externalBinding(mat)) {
             throw sceneError('echo() requires deterministic bindings without audio() or midi()', head)
         }
-        if (node.type === 'mesh' && echo.options.opacity?.some(v => v !== 1) && !mat?.blend) {
+        if (node.type === 'mesh' && someOwnArray(echo.options.opacity, v => v !== 1) && !mat?.blend) {
             throw sceneError('echo() opacity decay requires a blend() material', head)
         }
     }
@@ -2197,7 +2348,7 @@ function walkNode(
 
     if (head.name === 'group' || isContainer) {
         const childBinders = head.name === 'iterate'
-            ? new Set([...scopeBinders, iterSpec.binderName])
+            ? buildKeySet(scopeBinders, iterSpec.binderName)
             : scopeBinders
         const prevScopeBinders = activeEvalContext?.scopeBinders
         if (activeEvalContext) activeEvalContext.scopeBinders = childBinders
@@ -2232,6 +2383,7 @@ function walkNode(
 }
 
 const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES, 'scatter', 'echo']
+const SCENE_CHILDREN_LIST = SCENE_CHILDREN.join(', ')
 
 function buildPartsMap(compilationResult) {
     const partsMap = new Map()
@@ -2289,7 +2441,8 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                     if (Object.hasOwn(node, i)) checkLiteralLimit(node[i])
                 }
             } else {
-                for (const value of Object.values(node)) checkLiteralLimit(value)
+                const values = Object.values(node)
+                for (let i = 0; i < values.length; i++) checkLiteralLimit(values[i])
             }
         } finally {
             visited.delete(node)
@@ -2403,7 +2556,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                 throw sceneError(
                     `Unknown scene child '${describePositional(child)}'; ` +
                     `scene() takes node chains as positional arguments ` +
-                    `(${SCENE_CHILDREN.join(', ')}) and settings as keyword arguments`,
+                    `(${SCENE_CHILDREN_LIST}) and settings as keyword arguments`,
                     located(child, sceneAst)
                 )
             }
@@ -2471,7 +2624,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                     break
                 default:
                     throw sceneError(
-                        `Unknown scene child '${formatValueSafely(resolved.head.name)}' (allowed: ${SCENE_CHILDREN.join(', ')})`,
+                        `Unknown scene child '${formatValueSafely(resolved.head.name)}' (allowed: ${SCENE_CHILDREN_LIST})`,
                         resolved.head
                     )
             }
@@ -2483,7 +2636,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
         // null made mesh-renderer dereference it once per frame, which surfaced as
         // a black canvas and a console.error inside the render loop.
         if (!ir.camera) ir.camera = defaultCamera()
-        if (ir.nodes.some(node => isInstanceContainer(node.type))) {
+        if (someOwnArray(ir.nodes, node => isInstanceContainer(node.type))) {
             try {
                 createReplicationPlan(ir)
             } catch (error) {
@@ -2498,10 +2651,10 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                     giCall
                 )
             }
-            const unseen = ir.nodes.filter(node => node.type === 'volume' ||
+            const unseen = filterOwnArray(ir.nodes, node => node.type === 'volume' ||
                 (node.type === 'mesh' && (Object.hasOwn(node.meshParams, 'wireframe') || !hasRayShape(node.meshType))))
             if (unseen.length) {
-                const subjects = unseen.some(n => NON_SOLID_NODES.has(n.meshType) || n.meshParams?.wireframe)
+                const subjects = someOwnArray(unseen, n => NON_SOLID_NODES.has(n.meshType) || n.meshParams?.wireframe)
                     ? 'volumes, loaded meshes and non-solid geometry'
                     : 'volumes and loaded meshes'
                 const { line, col } = locOf(giCall)
@@ -2566,7 +2719,8 @@ export function compileScenes(compilationResult, options = {}) {
 
     const sink = resolveDiagnosticsSink(compilationResult, opts)
     if (sink) {
-        for (const entry of compiled) {
+        for (let i = 0; i < compiled.length; i++) {
+            const entry = compiled[i]
             if (entry.diagnostics.length > 0) appendDiagnostics(sink, entry.diagnostics)
         }
     }
