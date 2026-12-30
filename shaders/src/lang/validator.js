@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -540,7 +540,7 @@ function hasColorMixSignalReference(call) {
         const color = Object.hasOwn(call.args, i) && call.args[i]
         if (color?.type === 'Call' && isReturnColorCall(color, safeArrayLength(color.args))
             && someOwnArray(color.args, arg => arg?.type === 'Ident'
-                || (arg?.type === 'Call' && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
+                || (arg?.type === 'Call' && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                     && someOwnArray(arg.args, inner => inner?.type === 'Ident')))) return true
     }
     const amount = Object.hasOwn(call.args, 2) && call.args[2]

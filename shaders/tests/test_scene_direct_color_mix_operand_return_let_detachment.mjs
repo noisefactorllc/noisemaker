@@ -424,3 +424,84 @@ describe('scalar inputs to returned colorMix operands', () => {
         })
     }
 })
+
+describe('detached snoise inputs in colorMix operands', () => {
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => inline ? '{ /* prop */ c: ' + expr + ' }' : expr
+        const readMix = text => {
+            const node = findReturn(program(text.replace('maybe(0)', 'maybe(1)'))).value
+            return inline ? node.properties.c : node
+        }
+        const values = text => {
+            const args = readMix(text).args
+            return [args[2].value, ...args[0].args[0].args.map(arg => arg.value),
+                ...args[1].args[3].args.map(arg => arg.value)]
+        }
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores both operands of ' + shape + ' ' + name + ' returns', () => {
+                const statement = 'return /* root */ ' + wrap(
+                    'colorMix(rgb(/* red */ snoise(/* base */ v), 0, 1), rgba(0, 1, 0, /* alpha */ snoise(u, v, 3, 4)), 0.5)')
+                const compiled = program('search synth\nlet v = 0.4\nlet u = 2\n' +
+                    body.replace('RETURN', statement) + '\nrender(o0)')
+                const live = unparse(compiled)
+                assert.deepEqual(values(live.replace('v = 0.4', 'v = 0.7')), [0.5, 0.7, 2, 0.7, 3, 4])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                assert.deepEqual(values(partial.replace('u = 2', 'u = 3')), [0.5, 0.4, 3, 0.4, 3, 4])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(values(saved), [0.5, 0.4, 2, 0.4, 3, 4])
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+
+        const statement = component => 'return ' + wrap('colorMix(#ffffff, hsl(0, ' + component + ', 1), 0.5)')
+
+        it('matches ' + shape + ' operand agreement across skipped and active uses', () => {
+            const save = value => {
+                const compiled = program('search synth\nlet v = 0.4\npart p { if (true) { ' +
+                    statement('snoise(v)') + ' } }\nmaybe(0) { use(p, _id: "first") }\nlet v = ' +
+                    value + '\nuse(p, _id: "last")\nrender(o0)')
+                return unparse({ ...compiled, vars: [] })
+            }
+            assert.match(save(0.4), /snoise\(0\.4\)/)
+            assert.match(save(0.7), /snoise\(v\)/)
+        })
+
+        it('keeps only conflicting operand arguments attached in ' + shape + ' parts', () => {
+            for (const value of ['3', '1 / 0']) {
+                const compiled = program('search synth\nlet v = 0.4\nlet u = 2\npart p { if (true) { ' +
+                    statement('snoise(v, u)') + ' } }\nmaybe(0) { use(p, _id: "first") }\nlet u = ' +
+                    value + '\nuse(p, _id: "last")\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /snoise\(0\.4, u\)/)
+            }
+        })
+
+        it('keeps ' + shape + ' source-free operands and honors visible lets', () => {
+            const compiled = program('search synth\nlet v = 0.4\n' + statement('snoise(1, v)') + '\nrender(o0)')
+            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+            const saved = unparse({ ...compiled, plans, vars: [], ast: undefined })
+            assert.equal(readMix(saved).args[1].args[1].args[1].value, 0.4)
+            assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(1, v\)/)
+        })
+
+        it('preserves ' + shape + ' local names, non-finite inputs and unsupported operand calls', () => {
+            for (const body of [
+                'if (true) { let v = 0.7\n' + statement('snoise(v)') + ' }',
+                'let v = 1 / 0\n' + statement('snoise(v)'),
+                statement('snoise(x: v)'), statement('snoise(v, 1, 2, 3, 4)'),
+                statement('sin(snoise(v))'), statement('snoise(sin(v))'), statement('snoise(snoise(v))')
+            ]) {
+                const compiled = program('search synth\nlet v = 0.4\n' + body + '\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /(?:snoise|sin)\((?:x: )?v\b/)
+            }
+        })
+    }
+})

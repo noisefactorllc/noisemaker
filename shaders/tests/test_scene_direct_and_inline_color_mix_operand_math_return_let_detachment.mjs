@@ -309,10 +309,10 @@ describe('detached math arguments within positional colorMix color components in
         }
     })
 
-    it('excludes snoise, deeper/named/malformed calls, 4-arg/named colorMix, nested objects, automation, and aliases', () => {
+    it('excludes named snoise, deeper/named/malformed calls, 4-arg/named colorMix, nested objects, automation, and aliases', () => {
         const excluded = [
-            ['snoise in op1 rgb direct', 'let v = 0.4\nreturn colorMix(rgb(snoise(v), 0, 1), #ffffff, 0.5)', /snoise\(v\)/],
-            ['snoise in op2 hsl inline', 'let v = 0.4\nreturn { c: colorMix(#000000, hsl(snoise(v), 0.2, 0.5), 0.5) }', /snoise\(v\)/],
+            ['named snoise in op1 rgb direct', 'let v = 0.4\nreturn colorMix(rgb(snoise(x: v), 0, 1), #ffffff, 0.5)', /snoise\(x: v\)/],
+            ['named snoise in op2 hsl inline', 'let v = 0.4\nreturn { c: colorMix(#000000, hsl(snoise(x: v), 0.2, 0.5), 0.5) }', /snoise\(x: v\)/],
             ['deeper math in rgb direct', 'let v = 0.4\nreturn colorMix(rgb(abs(sin(v)), 0, 1), #ffffff, 0.5)', /sin\(v\)/],
             ['deeper math in hsl inline', 'let v = 0.4\nreturn { c: colorMix(#000000, hsl(sin(cos(v)), 0.2, 0.5), 0.5) }', /cos\(v\)/],
             ['named math in rgb direct', 'let v = 0.4\nreturn colorMix(rgb(sin(x: v), 0, 1), #ffffff, 0.5)', /sin\(x: v\)/],

@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2085,9 +2085,7 @@ function inlineReturnArguments(node, visibleLets, allowMath) {
             appendOwnArrayItem(args, typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
                 ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
         } else if (allowMath && !ref && ownProp(component, 'type') === 'Call'
-            && (allowMath === 'math'
-                ? isReturnMathCall(component, safeArrayLength(ownProp(component, 'args')), MATH_ARITY)
-                : isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY))) {
+            && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
             appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
         } else {
             appendOwnArrayItem(args, null)
@@ -2241,7 +2239,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             || ((isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
                                 || isReturnColorCall(node, nodeArgs.length))
                                 && isNestedReturnSignal(node, nodeArgs.length, arg, count, SIGNAL_PARAMETERS, MATH_ARITY)))) {
-                        const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, mapRange ? true : (mixColor ? 'math' : false))
+                        const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, mixColor ? 'mixColor' : mapRange)
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
                         if (nested !== arg) {
                             nodeArgs[j] = { ...nested, commentsBefore: commentsBefore(arg) }
@@ -2338,7 +2336,7 @@ function resolvedReturnVector(resolved) {
 function resolvedMixColorCall(node) {
     if (ownProp(node, 'type') !== 'Call' || ownProp(node, '_varRef')
         || !isReturnColorCall(node, safeArrayLength(ownProp(node, 'args')))) return null
-    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, null, 'math') }
+    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, null, true) }
 }
 
 function resolvedReturnColorMix(resolved, inline = false) {
@@ -2457,7 +2455,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         && (allowKwargs ? isRecord(ownProp(resolved, 'kwargs')) : !ownProp(resolved, 'kwargs'))
         && safeArrayLength(args) === count
     const components = []
-    const allowAutomation = allowNestedMath !== 'math' && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))
+    const allowAutomation = allowNestedMath !== 'mixColor' && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))
     const nestedMath = sameCall && allowNestedMath
         && (isReturnVectorCall(call, count) || isNumericReturnSignal(call, count, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnColorCall(call, count))
     const mapInputMath = sameCall && allowNestedMath && call.name === 'map' && count === 3 && !call.kwargs
@@ -2485,9 +2483,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
             const innerCount = safeArrayLength(arg.args)
             const innerAllowed = mapInputMath && i === 0
                 ? isNumericReturnSignal(arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
-                : allowNestedMath === 'math'
-                    ? isReturnMathCall(arg, innerCount, MATH_ARITY)
-                    : isNestedReturnSignal(call, count, arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
+                : isNestedReturnSignal(call, count, arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
             if (innerAllowed && (!prior || Array.isArray(priorVal))) {
                 appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, false))
                 continue
@@ -2559,7 +2555,7 @@ function colorMixReturnOperands(call, resolved, prior) {
             && (!prior || Array.isArray(priorColor))) {
             const nested = resolvedMixColorCall(component)
             if (nested && arg.name === nested.name) {
-                appendOwnArrayItem(positional, numericReturnComponents(fromPlan ? nested : arg, nested, nested.args.length, priorColor, false, 'math'))
+                appendOwnArrayItem(positional, numericReturnComponents(fromPlan ? nested : arg, nested, nested.args.length, priorColor, false, 'mixColor'))
                 continue
             }
         }
