@@ -522,15 +522,17 @@ function blockLines(entries, container, inner, snapped) {
  *   a block (one argument per line); null emits everything inline, which is
  *   what array and object literals outside a scene want.
  */
-function formatSceneAst(node, indent = null, searchOrder, active = new Set(), snapped = new WeakMap()) {
+function formatSceneAst(node, indent = null, searchOrder, active = new Set(), snapped = new WeakMap(), visibleLets = null) {
     if (node === null || node === undefined) return 'null'
     if (typeof node !== 'object') return String(node)
     // A let binding that reached this arg was inlined by the validator's
     // substitute(), which tags the copy with the name it came from. Emitting
     // the literal instead dissolves the binding the user wrote; the 2D path
-    // has honoured this tag all along.
+    // has honoured this tag all along. When declarations are detached from
+    // `visibleLets`, fall through to emit the resolved value instead of an
+    // unavailable identifier.
     const varRef = ownProp(node, '_varRef')
-    if (typeof varRef === 'string') return varRef
+    if (typeof varRef === 'string' && (visibleLets === null || safeSetHas(visibleLets, varRef))) return varRef
     if (SET_HAS.call(active, node)) {
         throw new Error('unparse: cyclic scene AST detected')
     }
@@ -554,7 +556,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     searchOrder
                 )
                 const argText = (value, depth) => bareMemberName(value, safeMapGet(slots, value)) ??
-                    formatSceneAst(value, depth, searchOrder, active, snapped)
+                    formatSceneAst(value, depth, searchOrder, active, snapped, visibleLets)
                 const keywords = canonicalSceneKeywords(rawName, rawKwargEntries)
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node, snapped).length > 0 &&
                     (SET_HAS.call(SCENE_BLOCK_CALLS, rawName) || hasSceneComments(node, new Set(), snapped))) {
@@ -603,21 +605,21 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     const inner = `${indent}  `
                     const entries = []
                     if (target !== undefined) {
-                        appendOwnArrayItem(entries, { node: target, text: formatSceneAst(target, inner, searchOrder, active, snapped) })
+                        appendOwnArrayItem(entries, { node: target, text: formatSceneAst(target, inner, searchOrder, active, snapped, visibleLets) })
                     }
                     for (let i = 0; i < kwEntries.length; i++) {
                         const key = kwEntries[i][0]
                         const value = kwEntries[i][1]
-                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` })
+                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped, visibleLets)}` })
                     }
                     return `use(\n${blockLines(entries, node, inner, snapped)}\n${indent})`
                 }
                 const parts = []
                 if (target !== undefined) {
-                    appendOwnArrayItem(parts, formatSceneAst(target, null, searchOrder, active, snapped))
+                    appendOwnArrayItem(parts, formatSceneAst(target, null, searchOrder, active, snapped, visibleLets))
                 }
                 for (let i = 0; i < kwEntries.length; i++) {
-                    appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${formatSceneAst(kwEntries[i][1], null, searchOrder, active, snapped)}`)
+                    appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${formatSceneAst(kwEntries[i][1], null, searchOrder, active, snapped, visibleLets)}`)
                 }
                 return `use(${joinOwnStrings(parts, ', ')})`
             }
@@ -631,11 +633,11 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     const id = elementIdValue(rawId)
                     return id !== undefined
                         ? `_id: ${formatStringLiteral(id)}`
-                        : `_id: ${formatSceneAst(rawId, depth, searchOrder, active, snapped)}`
+                        : `_id: ${formatSceneAst(rawId, depth, searchOrder, active, snapped, visibleLets)}`
                 }
                 const formatSkip = (depth) => rawSkip === true
                     ? '_skip: true'
-                    : `_skip: ${formatSceneAst(rawSkip, depth, searchOrder, active, snapped)}`
+                    : `_skip: ${formatSceneAst(rawSkip, depth, searchOrder, active, snapped, visibleLets)}`
                 const buildEntries = (depth) => {
                     const entries = []
                     if (rawId !== undefined) appendOwnArrayItem(entries, { node: rawId, text: formatId(depth) })
@@ -643,17 +645,17 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                         const tex3d = ownProp(node, 'tex3d')
                         const geo = ownProp(node, 'geo')
                         if (tex3d !== undefined) {
-                            const text = formatSceneAst(tex3d, depth, searchOrder, active, snapped)
+                            const text = formatSceneAst(tex3d, depth, searchOrder, active, snapped, visibleLets)
                             appendOwnArrayItem(entries, { node: tex3d, text: named ? `tex3d: ${text}` : text })
                         }
                         if (geo !== undefined && geo !== null) {
-                            const text = formatSceneAst(geo, depth, searchOrder, active, snapped)
+                            const text = formatSceneAst(geo, depth, searchOrder, active, snapped, visibleLets)
                             appendOwnArrayItem(entries, { node: geo, text: named ? `geo: ${text}` : text })
                         }
                     } else {
                         const surface = ownProp(node, 'surface')
                         if (surface !== undefined) {
-                            const text = formatSceneAst(surface, depth, searchOrder, active, snapped)
+                            const text = formatSceneAst(surface, depth, searchOrder, active, snapped, visibleLets)
                             appendOwnArrayItem(entries, { node: surface, text: named ? `surface: ${text}` : text })
                         }
                     }
@@ -671,7 +673,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 return `${name}(${joinOwnStrings(texts, ', ')})`
             }
             case 'MaybeTail': {
-                const prob = formatSceneAst(ownProp(node, 'probability'), indent, searchOrder, active, snapped)
+                const prob = formatSceneAst(ownProp(node, 'probability'), indent, searchOrder, active, snapped, visibleLets)
                 const { items: body, trailing } = getSnappedBody(node, snapped, indent !== null)
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
@@ -685,7 +687,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                         }
                     }
                     const prefix = ownProp(el, 'type') === 'MaybeTail' ? '' : '.'
-                    appendOwnArrayItem(lines, `${bodyIndent}${prefix}${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
+                    appendOwnArrayItem(lines, `${bodyIndent}${prefix}${formatSceneAst(el, bodyIndent, searchOrder, active, snapped, visibleLets)}`)
                 }
                 if (indent !== null) {
                     for (let c = 0; c < trailing.length; c++) {
@@ -712,7 +714,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                             appendOwnArrayItem(lines, `${bodyIndent}${leading[c]}`)
                         }
                     }
-                    appendOwnArrayItem(lines, `${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
+                    appendOwnArrayItem(lines, `${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active, snapped, visibleLets)}`)
                 }
                 if (indent !== null) {
                     for (let c = 0; c < trailing.length; c++) {
@@ -732,7 +734,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     const el = items[index]
                     const comments = index > 0 && indent !== null ? getSnappedArray(el, 'leadingComments', snapped) : []
                     const inner = `${indent}  `
-                    const text = formatSceneAst(el, comments.length ? inner : indent, searchOrder, active, snapped)
+                    const text = formatSceneAst(el, comments.length ? inner : indent, searchOrder, active, snapped, visibleLets)
                     if (!comments.length) {
                         out += index > 0 ? `.${text}` : text
                     } else {
@@ -749,13 +751,13 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     const inner = `${indent}  `
                     const entries = []
                     for (let i = 0; i < elements.length; i++) {
-                        appendOwnArrayItem(entries, { node: elements[i], text: formatSceneAst(elements[i], inner, searchOrder, active, snapped) })
+                        appendOwnArrayItem(entries, { node: elements[i], text: formatSceneAst(elements[i], inner, searchOrder, active, snapped, visibleLets) })
                     }
                     return `[\n${blockLines(entries, node, inner, snapped)}\n${indent}]`
                 }
                 const texts = []
                 for (let i = 0; i < elements.length; i++) {
-                    appendOwnArrayItem(texts, formatSceneAst(elements[i], null, searchOrder, active, snapped))
+                    appendOwnArrayItem(texts, formatSceneAst(elements[i], null, searchOrder, active, snapped, visibleLets))
                 }
                 return `[${joinOwnStrings(texts, ', ')}]`
             }
@@ -767,13 +769,13 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     for (let i = 0; i < properties.length; i++) {
                         const key = properties[i][0]
                         const value = properties[i][1]
-                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` })
+                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped, visibleLets)}` })
                     }
                     return `{\n${blockLines(entries, node, inner, snapped)}\n${indent}}`
                 }
                 const entries = []
                 for (let i = 0; i < properties.length; i++) {
-                    appendOwnArrayItem(entries, `${properties[i][0]}: ${formatSceneAst(properties[i][1], null, searchOrder, active, snapped)}`)
+                    appendOwnArrayItem(entries, `${properties[i][0]}: ${formatSceneAst(properties[i][1], null, searchOrder, active, snapped, visibleLets)}`)
                 }
                 return `{${joinOwnStrings(entries, ', ')}}`
             }
@@ -785,7 +787,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 // out one field per line, each after its comments.
                 const { name, fields } = valueNodeFields(node)
                 const slots = enumArguments(node)
-                const fieldText = (value, depth) => bareMemberName(value, safeMapGet(slots, value)) ?? formatSceneAst(value, depth, searchOrder, active, snapped)
+                const fieldText = (value, depth) => bareMemberName(value, safeMapGet(slots, value)) ?? formatSceneAst(value, depth, searchOrder, active, snapped, visibleLets)
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
                     const entries = []
@@ -801,8 +803,10 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 return `${name}(${joinOwnStrings(texts, ', ')})`
             }
             case 'Binary':
-            case 'Unary':
-                return formatLetExpr(node, {}, undefined, child => formatSceneAst(child, indent, searchOrder, active, snapped))
+            case 'Unary': {
+                const exprNode = typeof varRef === 'string' ? { ...node, _varRef: undefined } : node
+                return formatLetExpr(exprNode, {}, undefined, child => formatSceneAst(child, indent, searchOrder, active, snapped, visibleLets))
+            }
             case 'Member': {
                 const segs = denseArray(ownProp(node, 'path'))
                 const tokens = []
@@ -827,7 +831,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
             case 'Number': {
                 const sourceExpr = ownProp(node, '_sourceExpr')
                 if (isRecord(sourceExpr)) {
-                    return formatSceneAst(sourceExpr, null, searchOrder, active, snapped)
+                    return formatSceneAst(sourceExpr, null, searchOrder, active, snapped, visibleLets)
                 }
                 return formatNumber(ownProp(node, 'value'))
             }
@@ -3183,7 +3187,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             // Scene steps carry their original AST rather than validated args.
             const sceneAst = MAP_GET.call(sceneAsts, step)
             if (sceneAst) {
-                appendOwnArrayItem(currentChain, makeChainElement(formatSceneAst(sceneAst, '', ownProp(options, 'searchNamespaces'))))
+                appendOwnArrayItem(currentChain, makeChainElement(formatSceneAst(sceneAst, '', ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))))
                 cursor.index++
                 continue
             }
