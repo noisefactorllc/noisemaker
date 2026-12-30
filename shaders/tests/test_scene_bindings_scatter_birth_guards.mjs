@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bindScatterSources, collectBindings, evaluateBindings, keepBindingValues } from '../src/scene/bindings.js'
+import { bindScatterSources, collectBindings, evaluateBindings, keepBindingValues, sampleScatter } from '../src/scene/bindings.js'
 import { scatterBirth, seedScatterField } from '../src/scene/scatter-birth.js'
 
 const time = { type: 'SceneSignal', op: 'time', args: [] }
@@ -185,4 +185,61 @@ test('birth retains emitter matrix precision before combining translation and sc
   Object.defineProperty(emitterMatrix, 'length', { get() { throw Error('shadow length') } })
   const state = scatterBirth({ space: 'object', boundary: 'open', emitterMatrix, source: [{ position: [1, 0, 0] }] })
   assert.equal(state.position[0], 2 ** -25)
+})
+
+function withInheritedArraySetter(fn) {
+  const length = Array.prototype.length
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+  try {
+    Object.defineProperty(Array.prototype, '0', {
+      configurable: true,
+      set() { throw new Error('inherited slot') },
+    })
+    return fn()
+  } finally {
+    if (original) Object.defineProperty(Array.prototype, '0', original)
+    else delete Array.prototype[0]
+    Array.prototype.length = length
+  }
+}
+
+test('binding snapshots and saved values own their slots despite inherited setters', () => {
+  const target = { _position: [41, 0, 0] }
+  const binding = { target, descriptor: time, channel: 'position', kind: 'transform', index: 0 }
+  const bindings = [binding]
+  bindings[Symbol.iterator] = () => { throw new Error('binding iterator') }
+  const restore = withInheritedArraySetter(() => keepBindingValues(bindings))
+  withInheritedArraySetter(() => evaluateBindings(bindings, 0.5))
+  assert.equal(target._position[0], 0.5)
+  restore()
+  assert.equal(target._position[0], 41)
+})
+
+test('scatter appends a missing source warning to an owned slot', () => {
+  const diagnostics = []
+  const spec = { layout: 'points', count: 1, source: 'points' }
+  withInheritedArraySetter(() => sampleScatter(spec, null, diagnostics))
+  assert.deepEqual(diagnostics[0], { severity: 'warning', code: 'missing-source', source: 'points' })
+})
+
+test('binding collection retains a vector slot removed by its own getter', () => {
+  const position = [time, 0, 0]
+  const proto = Object.create(Array.prototype)
+  Object.defineProperty(proto, 0, { set() { throw new Error('inherited vector slot') } })
+  Object.setPrototypeOf(position, proto)
+  Object.defineProperty(position, 0, {
+    configurable: true,
+    get() { delete position[0]; return time },
+  })
+  const root = { _position: position }
+  const bindings = collectBindings({ root })
+  assert.equal(bindings.length, 1)
+  assert.equal(Object.hasOwn(position, 0), true)
+  assert.equal(position[0], 0)
+})
+
+test('binding collection installs scalar and vector descriptors in order', () => {
+  const root = { threshold: time, _position: [time, 0, 0] }
+  const bindings = withInheritedArraySetter(() => collectBindings({ root }))
+  assert.deepEqual(bindings.map(binding => binding.channel), ['position', 'threshold'])
 })

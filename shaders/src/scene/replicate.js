@@ -4,7 +4,7 @@ import { bindScatterSources, collectBindings, evaluateBindings, sampleScatter } 
 import { expandEcho } from './echo.js'
 import { SCATTER_LAYOUTS } from './scatter.js'
 import { GiNode } from './gi.js'
-import { isVectorLike, SceneNode } from './node.js'
+import { isVectorLike, SceneNode, vectorLength } from './node.js'
 import { sceneAncestry } from './hierarchy.js'
 import { bindSignal, evaluateSignal, hasBinderSignal, isSceneSignal } from './signals.js'
 import { createMeshGeometry } from '../geometry/primitives.js'
@@ -41,6 +41,25 @@ function ownProp(obj, key) {
   return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function defineOwnProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    __proto__: null,
+    value, writable: true, enumerable: true, configurable: true
+  })
+}
+
+function appendOwnArrayItem(list, item) {
+  defineOwnProperty(list, list.length, item)
+}
+
+function copyRepeatVector(values) {
+  const length = vectorLength(values)
+  if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) {
+    throw new TypeError('Expected a replication vector')
+  }
+  return Array.from({ length }, (_, i) => Object.hasOwn(values, i) ? values[i] : undefined)
+}
+
 function materialHasBinderSignal(mat) {
   if (!isPlainRecord(mat)) return false
   const pbr = ownProp(mat, 'pbr')
@@ -67,7 +86,7 @@ function resolveLeafSignal(signal, env, context, field, compiling, phase, signal
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(context.nodeId)}'${formatIndexPath(context.indexPath)} field '${field}': ${error.message}`,
-      { field, nodeId: context.nodeId, indexPath: [...context.indexPath], location: signal.loc }
+      { field, nodeId: context.nodeId, indexPath: context.indexPath.slice(), location: signal.loc }
     )
   }
   if (isSceneSignal(value)) {
@@ -79,7 +98,7 @@ function resolveLeafSignal(signal, env, context, field, compiling, phase, signal
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(context.nodeId)}'${formatIndexPath(context.indexPath)} field '${field}' evaluated to a non-finite value`,
-      { field, nodeId: context.nodeId, indexPath: [...context.indexPath], location: signal.loc }
+      { field, nodeId: context.nodeId, indexPath: context.indexPath.slice(), location: signal.loc }
     )
   }
   return { bound: false, value }
@@ -113,11 +132,11 @@ function echoTargets(chain, material) {
     if (part.transform) {
       const { position, rotation, scale } = part.transform
       part.transform = new SceneNode({ position, rotation, scale })
-      children.push(part.transform)
+      appendOwnArrayItem(children, part.transform)
     } else if (part.repeat) {
       part.repeat = { ...part.repeat }
-      for (const field of REPLICATE_VECTORS) part.repeat[field] = [...part.repeat[field]]
-      children.push({ replication: part.repeat })
+      for (const field of REPLICATE_VECTORS) part.repeat[field] = copyRepeatVector(part.repeat[field])
+      appendOwnArrayItem(children, { replication: part.repeat })
     } else continue
     part.hasBinder = true
   }
@@ -289,7 +308,7 @@ function collectLeaves(ir, nodes, materials = null) {
       material = structuredClone(material)
       bindings = echoTargets(chain.slice(start + 1), material)
     }
-    leaves.push({
+    appendOwnArrayItem(leaves, {
       bindings,
       nodeId: ownProp(desc, 'id'), chain, mesh, multipliers,
       material, hasMaterialExpr: bindings !== null || materialHasBinderSignal(material),
@@ -308,7 +327,7 @@ function invalid(context, field, reason, location = undefined) {
   const { nodeId, indexPath } = context
   throw new SceneInstancingError('ERR_SCENE_INSTANCE_TRANSFORM',
     `replicate() '${formatNodeId(nodeId)}'[${indexPath.join(',')}] ${field} ${reason}`,
-    { nodeId, field, indexPath: [...indexPath], ...(location && { location }) })
+    { nodeId, field, indexPath: indexPath.slice(), ...(location && { location }) })
 }
 
 function checkVector(context, field, values, compiling, env = null, length = 3, phase = 0, signalCache = null) {
@@ -317,7 +336,7 @@ function checkVector(context, field, values, compiling, env = null, length = 3, 
     invalid(context, field, `must be a ${length}-component vector`)
   }
   // Array slots may be accessors. Consumers must use the checked values.
-  const result = isArray ? new Array(length) : values
+  const result = isArray ? (length === 2 ? [0, 0] : [0, 0, 0]) : values
   for (let i = 0; i < length; i++) {
     if (isArray && !Object.hasOwn(values, i)) {
       invalid(context, field, `component ${i} is not finite in float32`)
@@ -601,7 +620,12 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
     if (negativeDeterminant) negative = true
     else positive = true
     if (records) {
-      const record = records[written++] ??= { indexPath: [...indexPath], worldMatrix: mat4.create() }
+      let record = Object.hasOwn(records, written) ? records[written] : null
+      if (!record) {
+        record = { indexPath: indexPath.slice(), worldMatrix: mat4.create() }
+        defineOwnProperty(records, written, record)
+      }
+      written++
       // A previously dead slot can change the path of a reused record.
       for (let i = 0, end = indexPath.length; i < end; i++) record.indexPath[i] = indexPath[i]
       record.worldMatrix.set(world)
@@ -685,14 +709,14 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
             }
             sources.set(spec, [])
           }
-          sources.get(spec).push(part)
+          appendOwnArrayItem(sources.get(spec), part)
         } else {
           if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, part.count, scratch.q))
           part.matrices = placements.get(spec)
         }
       } else if (part.echo) {
         if (!echoes.has(part.echo)) echoes.set(part.echo, [])
-        echoes.get(part.echo).push(part)
+        appendOwnArrayItem(echoes.get(part.echo), part)
       } else if (!part.iterate) part.matrix = mat4.create()
     }
   }

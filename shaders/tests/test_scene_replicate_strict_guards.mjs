@@ -369,3 +369,38 @@ test('createReplicationPlan formats unformattable iterate() fields, handles null
     })
     assert.equal(protoPlan.budget.totalInstances, 1)
 })
+
+test('echo copies the original repeat vector without consulting its iterator', () => {
+    const ir = validReplicateIR()
+    const [repeat, desc] = ir.nodes
+    const echo = { type: 'echo', copies: 2, options: {}, children: [1] }
+    repeat.parent = 0
+    repeat.children = [2]
+    desc.parent = 1
+    repeat.translation[Symbol.iterator] = () => { throw new Error('repeat iterator') }
+    const mesh = {}
+    const plan = createReplicationPlan({ nodes: [echo, repeat, desc] }, [{}, { replication: repeat }, mesh])
+    plan.expand()
+    assert.equal(mesh.instances.length, 6)
+    assert.deepEqual(mesh.instances.map(row => row.worldMatrix[12]), [0, 0.5, 1, 0, 0.5, 1])
+})
+
+test('replication snapshots own instance records and independent index paths', () => {
+    const ir = validReplicateIR()
+    const mesh = {}
+    const plan = createReplicationPlan(ir, [{ replication: ir.nodes[0] }, mesh])
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited expansion slot') }
+        })
+        plan.expand()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, '0', original)
+        else delete Array.prototype[0]
+        Array.prototype.length = length
+    }
+    assert.deepEqual(mesh.instances.map(row => row.indexPath), [[0], [1], [2]])
+})

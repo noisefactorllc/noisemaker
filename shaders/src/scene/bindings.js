@@ -26,6 +26,24 @@ const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'b
 const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset').get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 
+function defineOwnProperty(target, key, value) {
+    Object.defineProperty(target, key, {
+        __proto__: null,
+        value, writable: true, enumerable: true, configurable: true
+    })
+}
+
+function writeBindingSlot(target, key, value) {
+    if (Object.hasOwn(target, key)) target[key] = value
+    else defineOwnProperty(target, key, value)
+}
+
+function appendDiagnostics(diagnostics, messages, source) {
+    for (let i = 0, count = messages.length; i < count; i++) {
+        if (Object.hasOwn(messages, i)) defineOwnProperty(diagnostics, diagnostics.length, { ...messages[i], source })
+    }
+}
+
 function pointSlots(data, count) {
     if (!isFloat32View(data)) throw new TypeError('Expected packed particle positions')
     // Validate the view before reading its bounds. Even intrinsic subarray invokes species.
@@ -44,13 +62,13 @@ function sampleSurface(spec, source, field, diagnostics) {
     const options = ownBindingProp(spec, 'options')
     const count = ownBindingProp(spec, 'count')
     if (layout === 'points') {
-        if (!field) diagnostics.push({ severity: 'warning', code: 'missing-source', source })
+        if (!field) defineOwnProperty(diagnostics, diagnostics.length, { severity: 'warning', code: 'missing-source', source })
         const xyz0 = field ? pointSlots(ownBindingProp(field, 'data'), count) : new Float32Array(0)
         const result = scatterStream({
             space: 'image', boundary: 'open', ...options, owner: 'stream', velocityMode: 'controls',
             source: { xyz0 }
         })
-        for (const item of result.diagnostics) diagnostics.push({ ...item, source })
+        appendDiagnostics(diagnostics, result.diagnostics, source)
         return result.instances
     }
     let grid
@@ -66,7 +84,7 @@ function sampleSurface(spec, source, field, diagnostics) {
     }
     const messages = []
     const rows = scatterWeighted({ ...options, mode: layout, count, source: grid, diagnostics: messages })
-    for (const item of messages) diagnostics.push({ ...item, source })
+    appendDiagnostics(diagnostics, messages, source)
     return rows
 }
 
@@ -183,7 +201,7 @@ function snapshotList(items) {
     const result = []
     const count = items.length
     for (let i = 0; i < count; i++) {
-        if (Object.hasOwn(items, i)) result.push(items[i])
+        if (Object.hasOwn(items, i)) defineOwnProperty(result, result.length, items[i])
     }
     return result
 }
@@ -200,8 +218,8 @@ function hoistScalar(bindings, target, channel, range, meta, now) {
         range,
         ...meta
     }
-    bindings.push(binding)
-    target[channel] = bindingValue(binding, 0, null, now)
+    defineOwnProperty(bindings, bindings.length, binding)
+    writeBindingSlot(target, channel, bindingValue(binding, 0, null, now))
 }
 
 function hoistVector(bindings, target, channel, arr, range, meta, now) {
@@ -219,8 +237,8 @@ function hoistVector(bindings, target, channel, arr, range, meta, now) {
             range,
             ...meta
         }
-        bindings.push(binding)
-        arr[i] = bindingValue(binding, 0, null, now)
+        defineOwnProperty(bindings, bindings.length, binding)
+        writeBindingSlot(arr, i, bindingValue(binding, 0, null, now))
     }
 }
 
@@ -486,8 +504,8 @@ function bindingPlace(b) {
 
 function writePlace(place, value, kept) {
     const { holder, key, node } = place
-    holder[key] = value
-    kept?.push(place)
+    writeBindingSlot(holder, key, value)
+    if (kept) defineOwnProperty(kept, kept.length, place)
     const markDirty = node?._markDirty
     if (typeof markDirty === 'function') markDirty.call(node)
 }
@@ -498,7 +516,7 @@ function restorePlaces(kept, failures = []) {
         try {
             writePlace(kept[i], kept[i].value)
         } catch (error) {
-            if (!failures.length) failures.push(error)
+            if (!failures.length) defineOwnProperty(failures, failures.length, error)
         }
     }
     if (failures.length) throw failures[0]
@@ -516,7 +534,7 @@ export function keepBindingValues(bindings) {
         for (let i = 0; i < count; i++) {
             if (!Object.hasOwn(bindings, i)) continue
             const place = bindingPlace(bindings[i])
-            if (place) kept.push(place)
+            if (place) defineOwnProperty(kept, kept.length, place)
         }
     }
     const restoreClock = bindings && Object.hasOwn(bindings, 'signalClock') ? bindings.signalClock?.keep() : undefined
