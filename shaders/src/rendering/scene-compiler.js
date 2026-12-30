@@ -55,6 +55,16 @@ const GEOMETRY_DEFAULTS = {
 
 const SET_FOR_EACH = Set.prototype.forEach
 const SET_ADD = Set.prototype.add
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_HAS = Map.prototype.has
+const SET_HAS = Set.prototype.has
+const SET_DELETE = Set.prototype.delete
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+function hasBinder(binders, name) {
+    return binders != null && SET_HAS.call(binders, name)
+}
 
 /** Light types the deferred lighting pass understands. */
 const LIGHT_TYPES = buildKeySet(['directional', 'point', 'spot'])
@@ -352,8 +362,8 @@ function withForbidBinders(reason, fn) {
 }
 
 function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
-    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || seen.has(node)) return out
-    seen.add(node)
+    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || SET_HAS.call(seen, node)) return out
+    SET_ADD.call(seen, node)
     if (Array.isArray(node)) {
         const len = safeArrayLength(node)
         for (let i = 0; i < len; i++) {
@@ -364,7 +374,7 @@ function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
     if (ownProperty(node, 'type') === 'Call' && ownProperty(node, 'name') === 'iterate') {
         const rawKwargs = ownProperty(node, 'kwargs')
         const keys = isPlainRecord(rawKwargs) ? Object.keys(rawKwargs) : []
-        if (keys.length > 0) out.add(keys[0])
+        if (keys.length > 0) SET_ADD.call(out, keys[0])
     }
     const values = Object.values(node)
     for (let i = 0; i < values.length; i++) collectDeclaredBinders(values[i], out, seen)
@@ -550,20 +560,20 @@ function litValue(node, anchor) {
             const root = path.length > 0 ? path[0] : undefined
             const prop = path.length > 1 ? path[1] : undefined
             const ctx = activeEvalContext
-            if (ownProperty(node, '_outerBinderNames')?.has(root)) {
+            if (hasBinder(ownProperty(node, '_outerBinderNames'), root)) {
                 throw sceneError(
                     `Iterate binder '${root}' is not in lexical scope (cannot escape through let binding)`,
                     here
                 )
             }
-            if (ctx?.scopeBinders?.has(root)) {
+            if (hasBinder(ctx?.scopeBinders, root)) {
                 if (ctx.forbidBindersReason) {
                     throw sceneError(
                         `${ctx.forbidBindersReason} cannot reference iterate() binder '${root}'`,
                         here
                     )
                 }
-                if (path.length !== 2 || !BINDER_PROPERTIES.has(prop)) {
+                if (path.length !== 2 || !SET_HAS.call(BINDER_PROPERTIES, prop)) {
                     throw sceneError(
                         `Unknown binder property '${joinOwnArray(path, '.')}' on iterate() binder '${root}' (expected: index, pos, count)`,
                         here
@@ -571,7 +581,7 @@ function litValue(node, anchor) {
                 }
                 return binderSignal(root, prop, locOf(here))
             }
-            if (ctx?.declaredBinders?.has(root)) {
+            if (hasBinder(ctx?.declaredBinders, root)) {
                 throw sceneError(
                     `Iterate binder '${root}' escaped its iterate() scope`,
                     here
@@ -584,13 +594,13 @@ function litValue(node, anchor) {
         }
         case 'Ident': {
             const ctx = activeEvalContext
-            if (ownProperty(node, '_outerBinderNames')?.has(node.name)) {
+            if (hasBinder(ownProperty(node, '_outerBinderNames'), node.name)) {
                 throw sceneError(
                     `Iterate binder '${node.name}' is not in lexical scope (cannot escape through let binding)`,
                     here
                 )
             }
-            if (ctx?.scopeBinders?.has(node.name)) {
+            if (hasBinder(ctx?.scopeBinders, node.name)) {
                 if (ctx.forbidBindersReason) {
                     throw sceneError(
                         `${ctx.forbidBindersReason} cannot reference iterate() binder '${node.name}'`,
@@ -602,7 +612,7 @@ function litValue(node, anchor) {
                     here
                 )
             }
-            if (ctx?.declaredBinders?.has(node.name)) {
+            if (hasBinder(ctx?.declaredBinders, node.name)) {
                 throw sceneError(
                     `Iterate binder '${node.name}' escaped its iterate() scope`,
                     here
@@ -689,7 +699,7 @@ function assertKnownKeywords(call, allowed, extraAllowed = null) {
     for (let i = 0; i < keys.length; i++) {
         const name = keys[i]
         if (!Object.prototype.propertyIsEnumerable.call(kwargs, name)) continue
-        if (!allowed.has(name) && name !== extraAllowed) {
+        if (!SET_HAS.call(allowed, name) && name !== extraAllowed) {
             throw sceneError(
                 `Unknown keyword '${name}' for ${call.name}()${expected(allowed)}`,
                 located(kwargs[name], call)
@@ -926,7 +936,7 @@ function compileCameraCall(call, { allowProjection = false } = {}) {
         if (projNode !== undefined) {
             const projType = ownProperty(projNode, 'type')
             const projVal = ownProperty(projNode, 'value')
-            if (projType !== 'String' || !PROJECTION_MODES.has(projVal)) {
+            if (projType !== 'String' || !SET_HAS.call(PROJECTION_MODES, projVal)) {
                 throw sceneError('camera() projection must be "perspective" or "orthographic"', located(projNode, call))
             }
             projection = projVal
@@ -1200,14 +1210,14 @@ function compiledSceneStepEntries(plans, planOrder = null) {
         if (!Number.isInteger(planIndex) || planIndex < 0 || planIndex >= planCount) {
             throw new RangeError(`compileScenes: plan index ${formatValueSafely(planIndex)} out of range`)
         }
-        if (seenOrder.has(planIndex)) {
+        if (SET_HAS.call(seenOrder, planIndex)) {
             throw new RangeError(`compileScenes: duplicate plan index ${planIndex}`)
         }
-        seenOrder.add(planIndex)
+        SET_ADD.call(seenOrder, planIndex)
         if (!Object.hasOwn(plans, planIndex)) continue
         visitPlanSteps([plans[planIndex]], planIndex, (step, idx) => {
-            if (isActiveSceneStep(step) && !seenSteps.has(step)) {
-                seenSteps.add(step)
+            if (isActiveSceneStep(step) && !SET_HAS.call(seenSteps, step)) {
+                SET_ADD.call(seenSteps, step)
                 appendOwnArrayItem(entries, { step, planIndex: idx })
             }
         })
@@ -1320,7 +1330,7 @@ function lightShadow(call) {
 function buildLight(call) {
     const { node: typeNode, value: rawType } = kwWithNode(call, 'type')
     const type = rawType ?? 'directional'
-    if (!LIGHT_TYPES.has(type)) {
+    if (!SET_HAS.call(LIGHT_TYPES, type)) {
         throw sceneError(
             `Unknown light type '${formatValueSafely(type)}'${expected(LIGHT_TYPES)}`,
             located(typeNode, call)
@@ -1373,7 +1383,7 @@ function buildFog(call) {
     assertKnownKeywords(call, FOG_KEYS)
     const { node: modeNode, value: rawMode } = kwWithNode(call, 'mode')
     const mode = rawMode === undefined ? FOG_DEFAULTS.mode : rawMode
-    if (typeof mode !== 'string' || !FOG_MODE_SET.has(mode)) {
+    if (typeof mode !== 'string' || !SET_HAS.call(FOG_MODE_SET, mode)) {
         throw sceneError(
             `Unknown fog mode '${formatValueSafely(mode)}'${expected(FOG_MODE_SET)}`,
             located(modeNode, call)
@@ -1381,7 +1391,7 @@ function buildFog(call) {
     }
     const { node: distanceNode, value: rawDistance } = kwWithNode(call, 'distance')
     const distance = rawDistance === undefined ? FOG_DEFAULTS.distance : rawDistance
-    if (typeof distance !== 'string' || !FOG_DISTANCE_SET.has(distance)) {
+    if (typeof distance !== 'string' || !SET_HAS.call(FOG_DISTANCE_SET, distance)) {
         throw sceneError(
             `Unknown fog distance '${formatValueSafely(distance)}'${expected(FOG_DISTANCE_SET)}`,
             located(distanceNode, call)
@@ -1410,7 +1420,7 @@ function buildGi(call) {
     assertKnownKeywords(call, GI_KEYS)
     const { node: modeNode, value: rawMode } = kwWithNode(call, 'mode')
     const mode = rawMode ?? GI_DEFAULTS.mode
-    if (typeof mode !== 'string' || !GI_MODE_SET.has(mode)) {
+    if (typeof mode !== 'string' || !SET_HAS.call(GI_MODE_SET, mode)) {
         throw sceneError(
             `Unknown gi mode '${formatValueSafely(mode)}'${expected(GI_MODE_SET)}`,
             located(modeNode, call)
@@ -1740,12 +1750,12 @@ function addPlacement(ir, call, parent) {
 }
 
 function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
-    if (!partDecl || typeof partDecl !== 'object' || seen.has(partDecl)) return null
-    seen.add(partDecl)
+    if (!partDecl || typeof partDecl !== 'object' || SET_HAS.call(seen, partDecl)) return null
+    SET_ADD.call(seen, partDecl)
     const walkSeen = new Set()
     const walkAst = (node) => {
-        if (!node || typeof node !== 'object' || walkSeen.has(node)) return null
-        walkSeen.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(walkSeen, node)) return null
+        SET_ADD.call(walkSeen, node)
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
@@ -1759,14 +1769,14 @@ function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
         if (nodeType === 'Use') {
             const target = ownProperty(node, 'target')
             const targetName = ownProperty(target, 'type') === 'Ident' ? ownProperty(target, 'name') : null
-            if (targetName && partsMap?.has(targetName)) {
-                return findForbiddenInPart(partsMap.get(targetName), partsMap, seen)
+            if (targetName && partsMap != null && MAP_HAS.call(partsMap, targetName)) {
+                return findForbiddenInPart(MAP_GET.call(partsMap, targetName), partsMap, seen)
             }
             return null
         }
         if (nodeType === 'Call') {
             const callName = ownProperty(node, 'name')
-            if (ITERATE_FORBIDDEN_CALLS.has(callName) || callName === 'reflector') {
+            if (SET_HAS.call(ITERATE_FORBIDDEN_CALLS, callName) || callName === 'reflector') {
                 return node
             }
         }
@@ -1824,10 +1834,10 @@ function parseIterateHeader(head, links, scopeBinders) {
     const binderName = kwKeys[0]
     const countAst = rawKwargs[binderName]
     const countAnchor = located(countAst, head)
-    if (RESERVED_BINDER_NAMES.has(binderName)) {
+    if (SET_HAS.call(RESERVED_BINDER_NAMES, binderName)) {
         throw sceneError(`Invalid iterate() binder name '${binderName}'`, countAnchor)
     }
-    if (scopeBinders.has(binderName)) {
+    if (SET_HAS.call(scopeBinders, binderName)) {
         throw sceneError(
             `Iterate binder '${binderName}' shadows outer binder '${binderName}'`,
             countAnchor
@@ -1873,7 +1883,7 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
         if (!meshRef) {
             throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(firstArg, head))
         }
-    } else if (!MESH_TYPES.has(meshType)) {
+    } else if (!SET_HAS.call(MESH_TYPES, meshType)) {
         throw sceneError(
             `Unknown mesh type '${formatValueSafely(meshType)}'${expected(MESH_TYPES)}`,
             located(firstArg, head)
@@ -1888,11 +1898,11 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
         for (let i = 0; i < meshKeys.length; i++) {
             const key = meshKeys[i]
             if (!Object.prototype.propertyIsEnumerable.call(rawMeshKwargs, key)) continue
-            if (TRANSFORM_KEYS.has(key)) continue
+            if (SET_HAS.call(TRANSFORM_KEYS, key)) continue
             const val = rawMeshKwargs[key]
             if (key === 'height') heightNode = val
             const anchor = located(val, head)
-            if (!shapeKeys.has(key)) {
+            if (!SET_HAS.call(shapeKeys, key)) {
                 throw sceneError(
                     `Unknown keyword '${key}' for mesh(${loaded ? meshRef : JSON.stringify(meshType)})` +
                     expected(buildKeySet(TRANSFORM_KEYS, shapeKeys)),
@@ -2055,8 +2065,8 @@ function buildEcho(call) {
 }
 
 function externalBinding(value, seen = new Set()) {
-    if (!value || typeof value !== 'object' || seen.has(value)) return false
-    seen.add(value)
+    if (!value || typeof value !== 'object' || SET_HAS.call(seen, value)) return false
+    SET_ADD.call(seen, value)
     if (isSceneSignal(value) && value.op === 'stateful') {
         throw sceneError('echo() cannot seek a stateful signal', value)
     }
@@ -2118,7 +2128,7 @@ function buildScatter(call) {
             if (key === 'points') pointsNode = rawNode
             const value = litValue(rawNode, call)
             const anchor = located(rawNode, call)
-            if (SEED_KEYS.has(key) &&
+            if (SET_HAS.call(SEED_KEYS, key) &&
                 (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
                 throw sceneError(`scatter() ${key} must be an unsigned 32-bit integer`, anchor)
             }
@@ -2161,7 +2171,7 @@ function walkNode(
     const container = echo ? 'echo()' : inScatter ? 'scatter()' : 'replicate()/iterate()'
     if (replicationDepth > 0 && child?.type === 'Use') {
         const targetName = child.target?.type === 'Ident' ? child.target.name : null
-        const partDecl = targetName ? partsMap?.get(targetName) : null
+        const partDecl = targetName && partsMap != null ? MAP_GET.call(partsMap, targetName) : null
         const forbidden = findForbiddenInPart(partDecl, partsMap)
         if (forbidden) {
             throw sceneError(
@@ -2194,8 +2204,8 @@ function walkNode(
         if (head.name === 'volume') {
             throw sceneError(inScatter ? 'scatter() does not support volume()' : 'replicate()/iterate() does not support volume() in Phase 1', head)
         }
-        if (!COPY_CHILDREN.has(head.name)) {
-            const detail = ITERATE_FORBIDDEN_CALLS.has(head.name)
+        if (!SET_HAS.call(COPY_CHILDREN, head.name)) {
+            const detail = SET_HAS.call(ITERATE_FORBIDDEN_CALLS, head.name)
                 ? `${head.name}() is not allowed inside ${container}; ${container} ${COPY_EXPECTED}`
                 : `${container} ${COPY_EXPECTED}`
             throw sceneError(detail, head)
@@ -2213,7 +2223,7 @@ function walkNode(
         return null
     }
     if (SCENE_CALL_KINDS[head.name] !== 'node') {
-        const placement = SCENE_LEVEL_ONLY.has(head.name)
+        const placement = SET_HAS.call(SCENE_LEVEL_ONLY, head.name)
             ? `; ${head.name}() belongs at scene() level`
             : ''
         throw sceneError(
@@ -2237,7 +2247,7 @@ function walkNode(
     // .pos([0, 0, -4])` compiled clean and left the mesh at the origin.
     for (let li = 0; li < links.length; li++) {
         const link = links[li]
-        if (!NODE_LINKS.has(link.name)) {
+        if (!SET_HAS.call(NODE_LINKS, link.name)) {
             throw sceneError(
                 `Unknown link '${link.name}()' on ${head.name}(); ` +
                 `a scene node accepts .material(), .reflector(), .wireframe() or .deform()`,
@@ -2268,7 +2278,7 @@ function walkNode(
     const isContainer = isInstanceContainer(head.name)
     const node = {
         id: head.name === 'iterate' ? undefined : nodeId(head),
-        type: NON_SOLID_NODES.has(head.name) ? 'mesh' : head.name,
+        type: SET_HAS.call(NON_SOLID_NODES, head.name) ? 'mesh' : head.name,
         transform: isContainer ? {} : buildTransform(head),
         children: [],
         parent: parentIndex
@@ -2288,11 +2298,11 @@ function walkNode(
         node.count = iterSpec.count
     }
     if (head.name === 'mesh') {
-        const meshHeader = parseMeshHeader(head, { forbidBinders: scopeBinders.size > 0 })
+        const meshHeader = parseMeshHeader(head, { forbidBinders: SET_SIZE.call(scopeBinders) > 0 })
         node.meshType = meshHeader.meshType
         node.meshParams = meshHeader.meshParams
         if (meshHeader.meshRef !== undefined) node.meshRef = meshHeader.meshRef
-    } else if (NON_SOLID_NODES.has(head.name)) {
+    } else if (SET_HAS.call(NON_SOLID_NODES, head.name)) {
         node.meshType = head.name
         node.meshParams = withForbidBinders(`${head.name}() geometry`, () => parseNonSolid(head))
     }
@@ -2420,7 +2430,7 @@ function buildPartsMap(compilationResult) {
         const p = rawParts[i]
         const name = ownProperty(p, 'name')
         if (typeof name === 'string') {
-            partsMap.set(name, p)
+            MAP_SET.call(partsMap, name, p)
         }
     }
     return partsMap
@@ -2447,10 +2457,10 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
     const visited = new Set()
     function checkLiteralLimit(node) {
         if (!node || typeof node !== 'object' || ArrayBuffer.isView(node)) return
-        if (visited.has(node)) {
+        if (SET_HAS.call(visited, node)) {
             throw sceneError('Cyclic AST node encountered in scene()', node)
         }
-        visited.add(node)
+        SET_ADD.call(visited, node)
         try {
             const nodeType = ownProperty(node, 'type')
             const limitLoc = ownProperty(node, '_sceneLiteralLimit')
@@ -2470,7 +2480,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                 for (let i = 0; i < values.length; i++) checkLiteralLimit(values[i])
             }
         } finally {
-            visited.delete(node)
+            SET_DELETE.call(visited, node)
         }
     }
     checkLiteralLimit(sceneAst)
@@ -2497,7 +2507,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                 if (!Object.prototype.propertyIsEnumerable.call(sceneKwargs, key)) continue
                 const val = sceneKwargs[key]
                 sceneKwargNodes[key] = val
-                if (!SCENE_SETTING_KEYS.has(key)) {
+                if (!SET_HAS.call(SCENE_SETTING_KEYS, key)) {
                     throw sceneError(
                         `Unknown keyword '${key}' for scene()${expected(SCENE_SETTING_KEYS)}`,
                         located(val, sceneAst)
@@ -2589,7 +2599,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
             // camera(), light() and environment() take no link. One written
             // there was dropped with its arguments, so
             // `light(type: "point").emit(strength: 5)` compiled clean.
-            if (LEAF_CALLS.has(resolved.head.name) && resolved.links.length > 0) {
+            if (SET_HAS.call(LEAF_CALLS, resolved.head.name) && resolved.links.length > 0) {
                 const link = resolved.links[0]
                 throw sceneError(
                     `Unknown link '${link.name}()' on ${resolved.head.name}(); ` +
@@ -2679,7 +2689,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
             const unseen = filterOwnArray(ir.nodes, node => node.type === 'volume' ||
                 (node.type === 'mesh' && (Object.hasOwn(node.meshParams, 'wireframe') || !hasRayShape(node.meshType))))
             if (unseen.length) {
-                const subjects = someOwnArray(unseen, n => NON_SOLID_NODES.has(n.meshType) || n.meshParams?.wireframe)
+                const subjects = someOwnArray(unseen, n => SET_HAS.call(NON_SOLID_NODES, n.meshType) || n.meshParams?.wireframe)
                     ? 'volumes, loaded meshes and non-solid geometry'
                     : 'volumes and loaded meshes'
                 const { line, col } = locOf(giCall)

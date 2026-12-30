@@ -52,10 +52,14 @@ export const DEFAULT_COLOR = Object.freeze([1, 1, 1])
 export const DEFAULT_UV_SCALE = Object.freeze([1, 1])
 export const DEFAULT_UV_OFFSET = Object.freeze([0, 0])
 
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 const VALID_CULL_MODES = new Set()
-VALID_CULL_MODES.add('back')
-VALID_CULL_MODES.add('front')
-VALID_CULL_MODES.add('none')
+SET_ADD.call(VALID_CULL_MODES, 'back')
+SET_ADD.call(VALID_CULL_MODES, 'front')
+SET_ADD.call(VALID_CULL_MODES, 'none')
 const DEFAULT_POSITION = Object.freeze([0, 0, 0])
 const DEFAULT_ROTATION = Object.freeze([0, 0, 0])
 const DEFAULT_SCALE = Object.freeze([1, 1, 1])
@@ -224,10 +228,10 @@ function inspectTypedArray(value, allowedTags = null) {
 }
 
 const FLOAT_TYPED_ARRAY_TAGS = new Set()
-FLOAT_TYPED_ARRAY_TAGS.add('Float32Array')
-FLOAT_TYPED_ARRAY_TAGS.add('Float64Array')
+SET_ADD.call(FLOAT_TYPED_ARRAY_TAGS, 'Float32Array')
+SET_ADD.call(FLOAT_TYPED_ARRAY_TAGS, 'Float64Array')
 const FLOAT32_TYPED_ARRAY_TAGS = new Set()
-FLOAT32_TYPED_ARRAY_TAGS.add('Float32Array')
+SET_ADD.call(FLOAT32_TYPED_ARRAY_TAGS, 'Float32Array')
 
 function assertBudgetInteger(value, field, minValue) {
   if (!Number.isSafeInteger(value) || value < minValue) {
@@ -302,7 +306,7 @@ export function checkedMultiply(a, b, label = 'count') {
 
 export function normalizeCullMode(cullMode, fallback = 'back') {
   const value = cullMode === undefined || cullMode === null ? fallback : cullMode
-  if (!VALID_CULL_MODES.has(value)) {
+  if (!SET_HAS.call(VALID_CULL_MODES, value)) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
       `Invalid cullMode '${formatValue(value)}'; expected 'back', 'front', or 'none'`,
@@ -576,12 +580,12 @@ export function validateSceneInstancingBudget(spec) {
 
     const leafBatchKey = ownProp(leaf, 'batchKey')
     if (leafCopies > 0 && leafBatchKey !== undefined) {
-      batchKeys.add(formatValue(leafBatchKey))
-      if (batchKeys.size > maxBatchKeys) {
+      SET_ADD.call(batchKeys, formatValue(leafBatchKey))
+      if (SET_SIZE.call(batchKeys) > maxBatchKeys) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_BATCH_KEYS',
-          `Scene instanced batch key count ${batchKeys.size} exceeds the maximum of ${maxBatchKeys}`,
-          { field: 'batchKeys', nodeId: leafNodeId, limit: maxBatchKeys, actual: batchKeys.size }
+          `Scene instanced batch key count ${SET_SIZE.call(batchKeys)} exceeds the maximum of ${maxBatchKeys}`,
+          { field: 'batchKeys', nodeId: leafNodeId, limit: maxBatchKeys, actual: SET_SIZE.call(batchKeys) }
         )
       }
     }
@@ -621,7 +625,7 @@ export function validateSceneInstancingBudget(spec) {
 
   return {
     totalInstances,
-    batchKeyCount: batchKeys.size,
+    batchKeyCount: SET_SIZE.call(batchKeys),
     totalVerticesPerView,
     totalSubmittedVertices,
     requiredBytes
@@ -1169,9 +1173,9 @@ export function planInstancedBatches(entries, options = {}) {
         previousRun = run
         groupKey += `\0forward:${e}:${runStart}`
       }
-      activeBatchKeys.add(blend ? groupKey : activeBatchKey)
-      strictCullBatchKeys.add(strictBatchKey)
-      const effectiveKeyCount = Math.max(activeBatchKeys.size, strictCullBatchKeys.size)
+      SET_ADD.call(activeBatchKeys, blend ? groupKey : activeBatchKey)
+      SET_ADD.call(strictCullBatchKeys, strictBatchKey)
+      const effectiveKeyCount = Math.max(SET_SIZE.call(activeBatchKeys), SET_SIZE.call(strictCullBatchKeys))
       if (effectiveKeyCount > MAX_INSTANCED_BATCH_KEYS) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_BATCH_KEYS',
@@ -1180,7 +1184,7 @@ export function planInstancedBatches(entries, options = {}) {
         )
       }
 
-      let group = groups.get(groupKey)
+      let group = MAP_GET.call(groups, groupKey)
       if (!group) {
         group = {
           groupKey,
@@ -1198,7 +1202,7 @@ export function planInstancedBatches(entries, options = {}) {
           positive: [],
           negative: []
         }
-        groups.set(groupKey, group)
+        MAP_SET.call(groups, groupKey, group)
       }
 
       // Copy validated 48-float record payload so packing needs no second matrix invert.
@@ -1304,7 +1308,7 @@ export function planInstancedBatches(entries, options = {}) {
     draws: instancedDraws(packedGroups, baseCullMode, clipEnabled),
     groups: packedGroups,
     totalInstances,
-    batchKeyCount: activeBatchKeys.size,
+    batchKeyCount: SET_SIZE.call(activeBatchKeys),
     layout,
     packedData,
     dirty,

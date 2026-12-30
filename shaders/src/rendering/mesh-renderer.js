@@ -17,6 +17,15 @@ import {
   surfaceBindingKey
 } from './mesh-instancing.js'
 
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_HAS = Map.prototype.has
+const MAP_DELETE = Map.prototype.delete
+const MAP_CLEAR = Map.prototype.clear
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const MAP_FOR_EACH = Map.prototype.forEach
 const ARRAY_SORT = Array.prototype.sort
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
@@ -45,8 +54,8 @@ function readObjectProperty(target, key) {
   let current = target
   let depth = 0
   const seen = new Set()
-  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
-    seen.add(current)
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current)) {
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return target[key]
     try {
       current = Object.getPrototypeOf(current)
@@ -482,20 +491,20 @@ export class MeshRenderer {
    */
   dispose() {
     if (this.backend) {
-      for (const handle of this._geometryCache.values()) {
+      MAP_FOR_EACH.call(this._geometryCache, handle => {
         destroyMeshTextures(this.backend, handle.meshId)
-      }
+      })
       if (this._forwardStream?._instanceTextureUploaded) destroySafe(this.backend, this._forwardStream._instanceTextureId)
       if (this._instanceTextureUploaded) {
         destroySafe(this.backend, this._instanceTextureId)
       }
     }
-    this._geometryCache.clear()
-    this._packed.clear()
+    MAP_CLEAR.call(this._geometryCache)
+    MAP_CLEAR.call(this._packed)
     this._framePlan = null
-    this._passStates.clear()
-    this._instancedPassStates.clear()
-    this._variantStates.clear()
+    MAP_CLEAR.call(this._passStates)
+    MAP_CLEAR.call(this._instancedPassStates)
+    MAP_CLEAR.call(this._variantStates)
     this._forwardStream = null
     this._instanceCapacity = 0
     this._instanceBuffer = null
@@ -525,10 +534,10 @@ export class MeshRenderer {
    * @returns {{passes: object[], viewMatrix: Float32Array, projMatrix: Float32Array}}
    */
   _variantState(passId) {
-    let state = this._variantStates.get(passId)
+    let state = MAP_GET.call(this._variantStates, passId)
     if (!state) {
       state = { passes: [], viewMatrix: mat4.create(), projMatrix: mat4.create() }
-      this._variantStates.set(passId, state)
+      MAP_SET.call(this._variantStates, passId, state)
     }
     return state
   }
@@ -546,10 +555,10 @@ export class MeshRenderer {
    * @returns {object} Reusable { pass, uniforms, inputs, normalMatrix, baseColorRgba }
    */
   _passState(passId, node, handle) {
-    let byNode = this._passStates.get(passId)
+    let byNode = MAP_GET.call(this._passStates, passId)
     if (!byNode) {
       byNode = new WeakMap()
-      this._passStates.set(passId, byNode)
+      MAP_SET.call(this._passStates, passId, byNode)
     }
     let state = byNode.get(node)
     // The geometry handle changes if mesh params change, and the texture names
@@ -601,10 +610,10 @@ export class MeshRenderer {
   }
 
   _instancedPassState(passId, drawIndex) {
-    let list = this._instancedPassStates.get(passId)
+    let list = MAP_GET.call(this._instancedPassStates, passId)
     if (!list) {
       list = []
-      this._instancedPassStates.set(passId, list)
+      MAP_SET.call(this._instancedPassStates, passId, list)
     }
     let state = Object.hasOwn(list, drawIndex) ? list[drawIndex] : undefined
     if (state) return state
@@ -675,7 +684,7 @@ export class MeshRenderer {
   _prepareGeometry(meshType, meshParams) {
     const resolved = this._geometryKey(meshType, meshParams)
     if (!resolved) return null
-    const cached = this._geometryCache.get(resolved.key)
+    const cached = MAP_GET.call(this._geometryCache, resolved.key)
     if (cached) {
       return { key: resolved.key, handle: cached, cached: true, meshType, params: resolved.params, geo: null }
     }
@@ -698,8 +707,8 @@ export class MeshRenderer {
    * uniforms. The next frame builds them again.
    */
   forgetPasses() {
-    this._passStates.clear()
-    this._instancedPassStates.clear()
+    MAP_CLEAR.call(this._passStates)
+    MAP_CLEAR.call(this._instancedPassStates)
   }
 
   /** How many vertices the copies of these nodes have. Every view of a frame draws them. */
@@ -722,14 +731,14 @@ export class MeshRenderer {
 
   /** Pack a geometry and take the box around its vertices. Nothing is uploaded yet. */
   _packGeometry(prepared) {
-    let ready = this._packed.get(prepared.key)
+    let ready = MAP_GET.call(this._packed, prepared.key)
     if (!ready) {
       const { texWidth, texHeight, vertexCount } = prepared.handle
       const packed = prepared.meshType === 'loaded'
         ? packLoadedMesh(prepared.geo, vertexCount, texWidth, texHeight)
         : prepared.geo.toPackedTextures(texWidth, texHeight)
       ready = { packed, bounds: vertexBounds(packed) }
-      this._packed.set(prepared.key, ready)
+      MAP_SET.call(this._packed, prepared.key, ready)
     }
     return ready
   }
@@ -747,11 +756,11 @@ export class MeshRenderer {
 
   _materializeGeometry(prepared) {
     if (prepared.cached) return prepared.handle
-    const existing = this._geometryCache.get(prepared.key)
+    const existing = MAP_GET.call(this._geometryCache, prepared.key)
     if (existing) return existing
     const { texWidth, texHeight } = prepared.handle
     const { packed, bounds } = this._packGeometry(prepared)
-    this._packed.delete(prepared.key)
+    MAP_DELETE.call(this._packed, prepared.key)
     const vertexCount = packed.vertexCount
     const meshId = `scene_mesh_${this._meshIdCounter++}`
     if (this.backend) {
@@ -766,7 +775,7 @@ export class MeshRenderer {
       }
     }
     const handle = { meshId, texWidth, texHeight, vertexCount, bounds }
-    this._geometryCache.set(prepared.key, handle)
+    MAP_SET.call(this._geometryCache, prepared.key, handle)
     return handle
   }
 
@@ -904,7 +913,7 @@ export class MeshRenderer {
       this.lastInstancingStats = null
       for (let i = 0; i < nodeCount; i++) {
         const node = nodes[i]
-        if (!node || node === excludeNode || leaveOut?.has(node)) continue
+        if (!node || node === excludeNode || (leaveOut !== null && SET_HAS.call(leaveOut, node))) continue
         const meshType = ownProp(node, 'meshType')
         const meshParams = ownProp(node, 'meshParams') || EMPTY_MESH_PARAMS
         const handle = this.getGeometry(meshType, meshParams)
@@ -983,7 +992,7 @@ export class MeshRenderer {
       order = new Map()
       for (let i = 0; i < nodeCount; i++) {
         const node = nodes[i]
-        if (node) order.set(node, i)
+        if (node) MAP_SET.call(order, node, i)
       }
     }
     const last = this._framePlan
@@ -1004,8 +1013,8 @@ export class MeshRenderer {
         const meshParams = ownProp(node, 'meshParams') || EMPTY_MESH_PARAMS
         const prepared = this._prepareGeometry(meshType, meshParams)
         if (!prepared) continue
-        if (!preparedByKey.has(prepared.key)) preparedByKey.set(prepared.key, prepared)
-        const canonicalPrepared = preparedByKey.get(prepared.key)
+        if (!MAP_HAS.call(preparedByKey, prepared.key)) MAP_SET.call(preparedByKey, prepared.key, prepared)
+        const canonicalPrepared = MAP_GET.call(preparedByKey, prepared.key)
         appendOwnArrayItem(instancedEntries, {
           node,
           handle: canonicalPrepared.handle,
@@ -1016,7 +1025,7 @@ export class MeshRenderer {
           instances,
           areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
-      } else if (!leaveOut?.has(node)) {
+      } else if (leaveOut === null || !SET_HAS.call(leaveOut, node)) {
         appendOwnArrayItem(ordinaryNodes, node)
       }
     }
@@ -1026,9 +1035,9 @@ export class MeshRenderer {
       const draws = instancedDraws(last.plan.groups, cullMode, clipEnabled)
       const batchKeys = new Set()
       for (let i = 0, count = safeArrayLength(draws); i < count; i++) {
-        if (Object.hasOwn(draws, i)) batchKeys.add(draws[i].batchKey)
+        if (Object.hasOwn(draws, i)) SET_ADD.call(batchKeys, draws[i].batchKey)
       }
-      instancedPlan = { ...last.plan, draws, batchKeyCount: batchKeys.size, dirty: false }
+      instancedPlan = { ...last.plan, draws, batchKeyCount: SET_SIZE.call(batchKeys), dirty: false }
     } else if (instancedEntries.length > 0) {
       instancedPlan = planInstancedBatches(instancedEntries, {
         cullMode,
@@ -1113,16 +1122,16 @@ export class MeshRenderer {
 
       pass.program = 'scene_mesh_gbuf'
       setDeformation(pass, deform)
-      if (forward) pass.forwardIndex = order.get(node)
+      if (forward) pass.forwardIndex = MAP_GET.call(order, node)
       appendOwnArrayItem(passes, pass)
     }
 
     if (instancedPlan && instancedPlan.draws.length > 0) {
       // Materialize validated geometries now that validation succeeded.
       const realHandleByKey = new Map()
-      for (const { 0: key, 1: prepared } of preparedByKey) {
-        realHandleByKey.set(key, this._materializeGeometry(prepared))
-      }
+      MAP_FOR_EACH.call(preparedByKey, (prepared, key) => {
+        MAP_SET.call(realHandleByKey, key, this._materializeGeometry(prepared))
+      })
 
       stream._instanceBuffer = instancedPlan.packedData
       stream._instanceCapacity = instancedPlan.layout.capacity
@@ -1143,7 +1152,7 @@ export class MeshRenderer {
 
       for (let d = 0; d < instancedPlan.draws.length; d++) {
         const draw = instancedPlan.draws[d]
-        const handle = realHandleByKey.get(draw.handle.meshId) || draw.handle
+        const handle = MAP_GET.call(realHandleByKey, draw.handle.meshId) || draw.handle
         const state = this._instancedPassState(passId, d)
         const { pass, uniforms, inputs } = state
 
@@ -1164,7 +1173,7 @@ export class MeshRenderer {
         }
 
         if (forward) {
-          pass.forwardIndex = order.get(draw.forward.node)
+          pass.forwardIndex = MAP_GET.call(order, draw.forward.node)
           uniforms.u_opacity = draw.forward.opacity
         }
         pass.program = draw.program
