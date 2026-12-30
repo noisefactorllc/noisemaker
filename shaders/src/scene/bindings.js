@@ -19,6 +19,20 @@ import { evaluateSignal, hasBinderSignal, isSceneSignal, sampleStateful, statefu
 import { SceneSignalClock } from './stateful-signals.js'
 import { MAX_WEIGHT_CELLS, scatterWeighted } from './scatter-weighted.js'
 import { scatterStream } from './scatter-stream.js'
+import { isFloat32View } from './math.js'
+
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset').get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+
+function pointSlots(data, count) {
+    if (!isFloat32View(data)) throw new TypeError('Expected packed particle positions')
+    // Validate the view before reading its bounds. Even intrinsic subarray invokes species.
+    TYPED_ARRAY_PROTO.at.call(data, 0)
+    const length = Math.min(TYPED_ARRAY_LENGTH.call(data), count * 4)
+    return new Float32Array(TYPED_ARRAY_BUFFER.call(data), TYPED_ARRAY_BYTE_OFFSET.call(data), length)
+}
 
 /** A point count bounds the slot range, not the number of survivors. */
 export function sampleScatter(spec, field, diagnostics) {
@@ -31,7 +45,7 @@ function sampleSurface(spec, source, field, diagnostics) {
     const count = ownBindingProp(spec, 'count')
     if (layout === 'points') {
         if (!field) diagnostics.push({ severity: 'warning', code: 'missing-source', source })
-        const xyz0 = field ? Float32Array.prototype.subarray.call(ownBindingProp(field, 'data'), 0, count * 4) : new Float32Array(0)
+        const xyz0 = field ? pointSlots(ownBindingProp(field, 'data'), count) : new Float32Array(0)
         const result = scatterStream({
             space: 'image', boundary: 'open', ...options, owner: 'stream', velocityMode: 'controls',
             source: { xyz0 }

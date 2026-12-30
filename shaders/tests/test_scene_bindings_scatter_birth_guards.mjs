@@ -5,6 +5,25 @@ import { scatterBirth, seedScatterField } from '../src/scene/scatter-birth.js'
 
 const time = { type: 'SceneSignal', op: 'time', args: [] }
 
+test('point sampling bounds the original float view without calling subclass constructors', async () => {
+  class Stream extends Float32Array {
+    static get [Symbol.species]() { throw new Error('unexpected species lookup') }
+  }
+  const data = new Stream([9, 9, 9, 9, 0.25, 0.5, 0, 1, 0.75, 0.5, 0, 1])
+  const view = new Stream(data.buffer, 16, 8)
+  for (const key of ['length', 'buffer', 'byteOffset']) {
+    Object.defineProperty(view, key, { get() { throw new Error('unexpected ' + key) } })
+  }
+  const spec = { layout: 'points', count: 1, source: 'points' }
+  const sample = data => bindScatterSources([spec], { readScatterSurface: () => ({ data }) })
+  const expected = await sample(new Float32Array([0.25, 0.5, 0, 1]))
+  const result = await sample(view)
+  assert.equal(result.samples.get(spec).length, 1)
+  assert.deepEqual(result.samples.get(spec), expected.samples.get(spec))
+  await assert.rejects(sample(new DataView(data.buffer)), TypeError)
+  await assert.rejects(sample(new Uint32Array(data.buffer)), TypeError)
+})
+
 test('collection hoists the checked descriptor once per original slot', () => {
   let ids = 0, slots = 0, thresholds = 0
   const root = {

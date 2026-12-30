@@ -15,6 +15,36 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const REPLICATE_URL = pathToFileURL(path.join(REPO_ROOT, 'shaders/src/scene/replicate.js')).href
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+test('live scatter composes the checked matrix and rejects short views with a forged length', () => {
+    const spec = { type: 'scatter', layout: 'points', source: 'field', count: 1, options: { space: 'world' } }
+    const desc = { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, transform: {} }
+    const mesh = {}
+    const plan = createReplicationPlan({ nodes: [spec, desc] }, [{}, mesh])
+    const draw = worldMatrix => plan.expand(0, { samples: new Map([[spec, [{ worldMatrix, ordinal: 0 }]]]) })
+    const values = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1]
+    const short = new Float32Array(values.slice(0, 12))
+    Object.defineProperty(short, 'length', { value: 16 })
+    assert.throws(() => draw(short), SceneInstancingError)
+    const full = new Float32Array(values)
+    Object.defineProperty(full, 'length', { get() { throw new Error('shadow length') } })
+    draw(full)
+    assert.equal(mesh.instances[0].worldMatrix[12], 2)
+    let reads = 0
+    Object.defineProperty(values, 12, { get() { return ++reads === 1 ? 2 : 19 } })
+    draw(values)
+    assert.equal(reads, 1)
+    assert.equal(mesh.instances[0].worldMatrix[12], 2)
+})
+
+test('replication reads intrinsic vector lengths for live transforms', () => {
+    const ir = validReplicateIR()
+    const position = new Float32Array([5, 0, 0])
+    Object.defineProperty(position, 'length', { get() { throw new Error('shadow length') } })
+    const mesh = { position }
+    createReplicationPlan(ir, [{ replication: ir.nodes[0] }, mesh]).expand()
+    assert.equal(mesh.instances[0].worldMatrix[12], 5)
+})
+
 test('replication composes a frame from the vector components it validated', () => {
     const ir = validReplicateIR()
     let positions = 0, translations = 0

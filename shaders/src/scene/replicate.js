@@ -1,4 +1,5 @@
-import { mat4, quat } from './linalg.js'
+import { mat4, numericViewLength, quat } from './linalg.js'
+import { isFloat32View } from './math.js'
 import { bindScatterSources, collectBindings, evaluateBindings, sampleScatter } from './bindings.js'
 import { expandEcho } from './echo.js'
 import { SCATTER_LAYOUTS } from './scatter.js'
@@ -9,7 +10,7 @@ import { bindSignal, evaluateSignal, hasBinderSignal, isSceneSignal } from './si
 import { createMeshGeometry } from '../geometry/primitives.js'
 import {
   MAX_INSTANCED_BATCH_KEYS, SceneInstancingError,
-  determinant3x3, surfaceBindingKey, validateInstanceTransform, validateSceneInstancingBudget
+  composeWorldMatrix, determinant3x3, surfaceBindingKey, validateInstanceTransform, validateSceneInstancingBudget
 } from '../rendering/mesh-instancing.js'
 
 export const REPLICATE_VECTORS = Object.freeze(['origin', 'translation', 'rotation', 'orientation', 'scale'])
@@ -311,10 +312,10 @@ function invalid(context, field, reason, location = undefined) {
 }
 
 function checkVector(context, field, values, compiling, env = null, length = 3, phase = 0, signalCache = null) {
-  if (!isVectorLike(values) || values.length < length) {
+  const isArray = Array.isArray(values)
+  if (!isVectorLike(values) || (isArray ? values.length : numericViewLength(values)) < length) {
     invalid(context, field, `must be a ${length}-component vector`)
   }
-  const isArray = Array.isArray(values)
   // Array slots may be accessors. Consumers must use the checked values.
   const result = isArray ? new Array(length) : values
   for (let i = 0; i < length; i++) {
@@ -526,10 +527,13 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
         const i = indexPath[depth]
         if (part.rows) {
           const row = Object.hasOwn(part.rows, i) ? part.rows[i] : null
-          const matrix = ownProp(row, 'worldMatrix')
+          let matrix = ownProp(row, 'worldMatrix')
           // Generated matrices are dense Float32 buffers validated after composition.
-          // Check other inputs before a partial copy can retain the prior transform.
-          if (!(matrix instanceof Float32Array) || matrix.length !== 16) {
+          if (!isFloat32View(matrix) || numericViewLength(matrix) !== 16) {
+            // Snapshot accessor-backed slots before validation and composition.
+            if (Array.isArray(matrix)) {
+              matrix = composeWorldMatrix(scratch.local, null, { worldMatrix: matrix }, nodeId, indexPath)
+            }
             validateInstanceTransform(matrix, scratch.normal, context)
           }
           indexPath[depth] = ownProp(row, 'ordinal')
