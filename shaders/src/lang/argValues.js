@@ -7,32 +7,72 @@
  * unparser compares it to find a value a host changed in place.
  */
 const MAX_TO_JSON_DEPTH = 32
-const bufferDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const DATAVIEW_BUFFER = Object.getOwnPropertyDescriptor(DataView.prototype, 'buffer')?.get
+const DATAVIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size')?.get
 
-function argumentKind(value) {
-    if (value instanceof Map) return 'map'
-    if (value instanceof Set) return 'set'
-    if (ArrayBuffer.isView(value)) return value.buffer?.detached ? 'detached' : undefined
-    if (value instanceof ArrayBuffer) return value.detached ? 'detached' : undefined
-    // Foreign collections have different prototypes. Check their internal slots
-    // without invoking a user-defined tag getter or probing ordinary records.
-    if (value instanceof Object) return undefined
-    try {
-        if (!(Symbol.toStringTag in value)) return undefined
-    } catch {
-        return undefined
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
+    }
+    return Boolean(buffer.detached)
+}
+
+function isViewDetachedOrOob(value) {
+    if (TYPED_ARRAY_TAG && TYPED_ARRAY_AT) {
+        let isTyped = false
+        try {
+            isTyped = typeof TYPED_ARRAY_TAG.call(value) === 'string'
+        } catch {
+            isTyped = false
+        }
+        if (isTyped) {
+            try {
+                TYPED_ARRAY_AT.call(value, 0)
+                return isBufferDetached(TYPED_ARRAY_BUFFER.call(value))
+            } catch {
+                return true
+            }
+        }
     }
     try {
-        Map.prototype.has.call(value, undefined)
-        return 'map'
-    } catch { /* not a Map */ }
-    try {
-        Set.prototype.has.call(value, undefined)
-        return 'set'
-    } catch { /* not a Set */ }
-    try {
-        if (bufferDetached?.call(value)) return 'detached'
-    } catch { /* not an ArrayBuffer */ }
+        DATAVIEW_BYTE_LENGTH.call(value)
+        return isBufferDetached(DATAVIEW_BUFFER.call(value))
+    } catch {
+        return true
+    }
+}
+
+function argumentKind(value) {
+    if (ArrayBuffer.isView(value)) return isViewDetachedOrOob(value) ? 'detached' : undefined
+    if (MAP_SIZE) {
+        try {
+            MAP_SIZE.call(value)
+            return 'map'
+        } catch { /* not a Map */ }
+    }
+    if (SET_SIZE) {
+        try {
+            SET_SIZE.call(value)
+            return 'set'
+        } catch { /* not a Set */ }
+    }
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return ARRAY_BUFFER_DETACHED.call(value) ? 'detached' : undefined
+        } catch { /* not an ArrayBuffer */ }
+    }
     return undefined
 }
 

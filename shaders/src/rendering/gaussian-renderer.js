@@ -6,20 +6,62 @@ import { createGaussianGL, createGaussianGPU } from './gaussian-passes.js'
 
 let nextView = 0
 
-function isFiniteMat4(value) {
-    const isArray = Array.isArray(value)
-    const isNumericList = isArray || (
-        ArrayBuffer.isView(value) &&
-        !(value instanceof DataView) &&
-        !(value instanceof BigInt64Array) &&
-        !(value instanceof BigUint64Array)
-    )
-    if (!isNumericList || value.length !== 16) return false
-    for (let i = 0; i < 16; i++) {
-        const component = isArray ? Object.getOwnPropertyDescriptor(value, i)?.value : value[i]
-        if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
     }
-    return true
+    return Boolean(buffer.detached)
+}
+
+function snapshotFiniteMat4(value) {
+    if (Array.isArray(value)) {
+        if (value.length !== 16) return null
+        const out = new Float32Array(16)
+        for (let i = 0; i < 16; i++) {
+            const desc = Object.getOwnPropertyDescriptor(value, i)
+            if (!desc || !Object.hasOwn(desc, 'value')) return null
+            const component = desc.value
+            if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return null
+            out[i] = component
+        }
+        return out
+    }
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return null
+    let tag
+    try {
+        tag = TYPED_ARRAY_TAG.call(value)
+    } catch {
+        return null
+    }
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return null
+    let length
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        if (isBufferDetached(TYPED_ARRAY_BUFFER.call(value))) return null
+        length = TYPED_ARRAY_LENGTH.call(value)
+    } catch {
+        return null
+    }
+    if (length !== 16) return null
+    const out = new Float32Array(16)
+    for (let i = 0; i < 16; i++) {
+        const component = TYPED_ARRAY_AT.call(value, i)
+        if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return null
+        out[i] = component
+    }
+    return out
 }
 
 function assertBackend(backend) {
@@ -220,9 +262,9 @@ export class GaussianRenderer {
         const color = backend.textures.get('scene_lit_color')
         if (!depth || !color || depth.width !== width || depth.height !== height ||
             color.width !== width || color.height !== height) throw new Error('Missing Gaussian scene targets')
-        const view = camera.getViewMatrix()
-        const proj = camera.getProjectionMatrix(width / height)
-        if (!isFiniteMat4(view) || !isFiniteMat4(proj)) {
+        const view = snapshotFiniteMat4(camera.getViewMatrix())
+        const proj = snapshotFiniteMat4(camera.getProjectionMatrix(width / height))
+        if (!view || !proj) {
             throw new TypeError('GaussianRenderer.renderScene requires 16-element finite view and projection matrices')
         }
         this.view.set(view)
