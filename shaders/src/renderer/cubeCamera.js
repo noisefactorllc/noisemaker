@@ -6,6 +6,8 @@
 //     dir = normalize(forward + u*right + v*up)        // 90-degree frustum
 // Adjacent faces share identical edge directions — the source of cube seamlessness.
 
+import { numericViewLength } from '../scene/linalg.js'
+
 export const FACE_PX = 0, FACE_NX = 1, FACE_PY = 2, FACE_NY = 3, FACE_PZ = 4, FACE_NZ = 5
 
 // forward = view direction; up = face "up". Order: +X,-X,+Y,-Y,+Z,-Z (GL cubemap order).
@@ -76,28 +78,14 @@ export function faceDirection(face, u, v) {
   ])
 }
 
-const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype),
-  Symbol.toStringTag,
-)?.get
-
-function isNumericVectorLike(value) {
-  if (Array.isArray(value)) return true
-  if (!ArrayBuffer.isView(value) || !typedArrayToStringTag) return false
-  const tag = typedArrayToStringTag.call(value)
-  return tag !== undefined
-    && tag !== 'BigInt64Array'
-    && tag !== 'BigUint64Array'
-    && !value.buffer?.detached
-}
-
 // Inverse, correct by construction: choose the face whose forward axis is most
 // aligned with dir, then recover (u, v) by projecting onto that face's basis.
 export function directionToFaceUV(dir) {
-  if (!isNumericVectorLike(dir) || dir.length < 3) {
+  const array = Array.isArray(dir)
+  if ((array ? dir.length : numericViewLength(dir)) < 3) {
     throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
   }
-  if (Array.isArray(dir) && !(Object.hasOwn(dir, 0) && Object.hasOwn(dir, 1) && Object.hasOwn(dir, 2))) {
+  if (array && !(Object.hasOwn(dir, 0) && Object.hasOwn(dir, 1) && Object.hasOwn(dir, 2))) {
     throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
   }
   const dx = dir[0], dy = dir[1], dz = dir[2]

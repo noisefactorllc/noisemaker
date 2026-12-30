@@ -1,5 +1,6 @@
 // shaders/src/rendering/volume-renderer.js
-import { degToRad, mat4 } from '../scene/math.js'
+import { degToRad } from '../scene/math.js'
+import { mat4, numericViewLength } from '../scene/linalg.js'
 import {
   SCENE_GBUFFER_PASS_ID,
   boundedNumber,
@@ -70,8 +71,7 @@ function ownProp(obj, key) {
 
 function isMatrix16(value) {
   const isArray = Array.isArray(value)
-  if (!isArray && !ArrayBuffer.isView(value)) return false
-  if (typeof value.length !== 'number' || value.length < 16) return false
+  if ((isArray ? value.length : numericViewLength(value)) < 16) return false
   for (let i = 0; i < 16; i++) {
     const component = isArray ? Object.getOwnPropertyDescriptor(value, i)?.value : value[i]
     if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false

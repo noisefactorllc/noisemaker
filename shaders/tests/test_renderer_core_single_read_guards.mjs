@@ -34,6 +34,35 @@ test('cubeCamera.directionToFaceUV rejects cross-realm DataView, cross-realm Big
     assert.equal(uv.v, 0)
 })
 
+function shadowViewProperties(view) {
+    for (const name of ['buffer', 'length']) {
+        Object.defineProperty(view, name, { get() { throw new Error('read own ' + name) } })
+    }
+    return view
+}
+
+test('cube directions use the intrinsic view length even with shadowed properties', () => {
+    const dir = shadowViewProperties(vm.runInNewContext('new Float32Array([1, 0, 0])'))
+    assert.deepEqual(directionToFaceUV(dir), directionToFaceUV([1, 0, 0]))
+    const buffer = new ArrayBuffer(12, { maxByteLength: 24 })
+    const short = shadowViewProperties(new Float32Array(buffer, 0, 3))
+    buffer.resize(0)
+    assert.throws(() => directionToFaceUV(short), RangeError)
+})
+
+test('ViewContext copies valid views with shadowed properties and rejects detached ones atomically', () => {
+    const src = new ViewContext().latch(320, 240)
+    const dst = new ViewContext()
+    const values = new Float32Array([1, 2, 3])
+    const buffer = values.buffer
+    src.position = shadowViewProperties(values)
+    dst.copyFrom(src)
+    assert.deepEqual(Array.from(dst.position), [1, 2, 3])
+    structuredClone(buffer, { transfer: [buffer] })
+    assert.throws(() => dst.copyFrom(src), TypeError)
+    assert.deepEqual(Array.from(dst.position), [1, 2, 3])
+})
+
 test('ViewContext.copyFrom snapshots vectors once, writeGlobals reads target slots once, and resolveTile avoids Symbol.iterator', () => {
     const src = new ViewContext()
     src.latch(320, 240)

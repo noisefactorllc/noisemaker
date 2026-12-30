@@ -2,7 +2,7 @@
 import { ProgramCamera, programCameraState, toWebGPUClip } from '../scene/camera-contract.js'
 import { degToRad, lookAtMatrix, orthographicMatrix, perspectiveMatrix,
     tileFrustumMatrix, tileOrthographicMatrix } from '../scene/math.js'
-import { mat4 } from '../scene/linalg.js'
+import { mat4, numericViewLength } from '../scene/linalg.js'
 
 /**
  * The view globals every effect pass receives beside `resolution` and
@@ -83,22 +83,10 @@ function copyInto(out, values, length) {
     return out
 }
 
-const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(Uint8Array.prototype),
-    Symbol.toStringTag,
-)?.get
-
 function snapshotFiniteVector(value, length, float32 = false) {
     if (value == null || typeof value !== 'object') return null
     const array = Array.isArray(value)
-    if (!array) {
-        if (!ArrayBuffer.isView(value) || !typedArrayToStringTag) return null
-        const tag = typedArrayToStringTag.call(value)
-        if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array' || value.buffer?.detached) {
-            return null
-        }
-    }
-    if (value.length < length) return null
+    if ((array ? value.length : numericViewLength(value)) < length) return null
     const out = new Array(length)
     for (let i = 0; i < length; i++) {
         if (array && !Object.hasOwn(value, i)) return null

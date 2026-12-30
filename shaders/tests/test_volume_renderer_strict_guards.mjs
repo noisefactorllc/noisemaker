@@ -50,6 +50,19 @@ test('volume camera and material uniforms stay finite in float32 across reused p
     assert.equal(overflow.u_roughness, 0.045)
 })
 
+test('volume camera matrices use intrinsic lengths and reject indexed DataViews before projection', () => {
+    const vr = new VolumeRenderer(stubMeshRenderer())
+    const node = new VolumeNode({ surface: 'vol0' })
+    const matrix = stubCamera().getViewMatrix()
+    const disguised = Object.assign(new DataView(new ArrayBuffer(64)), matrix, { length: 16 })
+    const camera = stubCamera({ getViewMatrix: () => matrix })
+    Object.defineProperty(matrix, 'length', { get() { throw new Error('read own length') } })
+    assert.equal(vr.buildVolumePasses([node], {}, camera, 64, 64).length, 1)
+    camera.getViewMatrix = () => disguised
+    camera.getProjectionMatrix = () => assert.fail('projection read after invalid view')
+    assert.throws(() => vr.buildVolumePasses([node], {}, camera, 64, 64), /getViewMatrix/)
+})
+
 test('volume camera matrices must remain finite in float32 uniforms', () => {
     const vr = new VolumeRenderer(stubMeshRenderer())
     const node = new VolumeNode({ surface: 'vol0' })
