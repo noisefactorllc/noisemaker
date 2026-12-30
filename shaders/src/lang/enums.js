@@ -29,16 +29,10 @@ function deepMerge(target, source, seen = new WeakSet()) {
       const targetVal = Object.hasOwn(target, key) ? target[key] : undefined
 
       // A string type marks a leaf. A parameter named type holds another choice table.
-      const sourceType = sourceVal && typeof sourceVal === 'object' && !Array.isArray(sourceVal) && Object.hasOwn(sourceVal, 'type')
-        ? sourceVal.type
-        : undefined
-      const targetType = targetVal && typeof targetVal === 'object' && !Array.isArray(targetVal) && Object.hasOwn(targetVal, 'type')
-        ? targetVal.type
-        : undefined
-      if (sourceVal && typeof sourceVal === 'object' && !Array.isArray(sourceVal) &&
-          targetVal && typeof targetVal === 'object' && !Array.isArray(targetVal) &&
-          typeof sourceType !== 'string' &&
-          typeof targetType !== 'string') {
+      if (isPlainRecord(sourceVal) &&
+          isPlainRecord(targetVal) &&
+          !(Object.hasOwn(sourceVal, 'type') && typeof sourceVal.type === 'string') &&
+          !(Object.hasOwn(targetVal, 'type') && typeof targetVal.type === 'string')) {
         // Create a new object if target is frozen
         if (Object.isFrozen(targetVal)) {
           target[key] = deepMerge(deepClone(targetVal), sourceVal, seen)
@@ -92,18 +86,6 @@ function cloneEnumTree(source, mergeEnumsFn) {
 function deepFreezeEnumTree(node) {
   if (!node || typeof node !== 'object' || Object.isFrozen(node)) { return node }
   Object.freeze(node)
-  if (Array.isArray(node)) {
-    const length = node.length
-    if (Number.isSafeInteger(length) && length > 0 && length <= 0xffffffff) {
-      for (let i = 0; i < length; i++) {
-        const desc = Object.getOwnPropertyDescriptor(node, i)
-        if (desc && 'value' in desc && desc.value && typeof desc.value === 'object') {
-          deepFreezeEnumTree(desc.value)
-        }
-      }
-    }
-    return node
-  }
   for (const key of Object.keys(node)) {
     const desc = Object.getOwnPropertyDescriptor(node, key)
     if (desc && 'value' in desc && desc.value && typeof desc.value === 'object') {

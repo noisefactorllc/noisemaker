@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { argValueKey } from '../src/lang/argValues.js'
-import { createIsolatedEnumStore, mergeIntoEnums, withEnumsStore } from '../src/lang/enums.js'
+import { createIsolatedEnumStore, mergeIntoEnums, mergeIntoIsolatedEnumStore, withEnumsStore } from '../src/lang/enums.js'
 
 test('enums.js guards deepFreezeEnumTree getters, mergeIntoEnums staged enumerability, and withEnumsStore restore', async () => {
-  // 1. mergeIntoEnums with custom mergeEnumsFn skips getters in deepFreezeEnumTree without invoking them.
+  // 1. mergeIntoEnums with custom mergeEnumsFn skips getters in deepFreezeEnumTree without invoking them,
+  //    and freezes named data children attached to array nodes.
   const store = createIsolatedEnumStore({})
   let getterCalls = 0
+  let frozenResult = null
   await withEnumsStore(store, async () => {
-    await mergeIntoEnums({ a: { x: 1 } }, (target) => {
+    frozenResult = await mergeIntoEnums({ a: { x: 1 } }, (target) => {
       target.custom = {}
       Object.defineProperty(target.custom, 'lazy', {
         enumerable: true,
@@ -19,11 +21,24 @@ test('enums.js guards deepFreezeEnumTree getters, mergeIntoEnums staged enumerab
           return { nested: 1 }
         }
       })
+      target.arr = []
+      target.arr.right = { value: 1 }
     })
   })
   assert.equal(getterCalls, 0)
+  assert.equal(Object.isFrozen(frozenResult.arr.right), true)
 
-  // 2. withEnumsStore restores previous frozen snapshot safely even if outer store.frozen was deleted.
+  // 2. deepMerge preserves short-circuiting so replacing with a leaf does not read previous targetVal.type getter.
+  const replaceStore = createIsolatedEnumStore()
+  replaceStore.mutable.x = {
+    get type() {
+      throw new Error('previous type read')
+    }
+  }
+  const replaced = mergeIntoIsolatedEnumStore(replaceStore, { x: { type: 'Number', value: 3 } })
+  assert.deepEqual(replaced.x, { type: 'Number', value: 3 })
+
+  // 3. withEnumsStore restores previous frozen snapshot safely even if outer store.frozen was deleted.
   const outer = createIsolatedEnumStore({ outerEnum: { a: 1 } })
   const inner = createIsolatedEnumStore({ innerEnum: { b: 2 } })
   withEnumsStore(outer, () => {
