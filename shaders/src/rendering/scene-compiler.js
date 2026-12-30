@@ -707,8 +707,8 @@ function assertKeywordsOnly(call, allowed) {
  * environment(), surface() and material() read their first positional and
  * nothing after it, so `surface(o2, 5)` compiled clean and dropped the 5.
  */
-function assertOnePositional(call, what, args = ownProperty(call, 'args')) {
-    if (Array.isArray(args) && args.length === 1 && Object.hasOwn(args, 0)) return
+function assertOnePositional(call, what, args = ownProperty(call, 'args'), argLen = Array.isArray(args) ? args.length : 0) {
+    if (Array.isArray(args) && argLen === 1 && Object.hasOwn(args, 0)) return
     const extra = Array.isArray(args) && Object.hasOwn(args, 1) ? args[1] : undefined
     throw sceneError(`${call.name}() takes one positional argument, ${what}`, located(extra, call))
 }
@@ -1288,7 +1288,12 @@ function volumeMode(call) {
  */
 function resolveMaterialSpec(materialCall) {
     const matArgs = ownProperty(materialCall, 'args')
-    const hasFirstArg = Array.isArray(matArgs) && Object.hasOwn(matArgs, 0)
+    const isArr = Array.isArray(matArgs)
+    const matArgLen = isArr ? matArgs.length : 0
+    const hasFirstArg = isArr && Object.hasOwn(matArgs, 0)
+    if (isArr && matArgLen === 1 && !hasFirstArg) {
+        assertOnePositional(materialCall, 'the material source', matArgs, matArgLen)
+    }
     const firstArg = hasFirstArg ? matArgs[0] : undefined
     const spec = asCallChain(firstArg)
     if (!spec) {
@@ -1297,7 +1302,9 @@ function resolveMaterialSpec(materialCall) {
             located(firstArg, materialCall)
         )
     }
-    assertOnePositional(materialCall, 'the material source', matArgs)
+    if (matArgLen !== 1) {
+        assertOnePositional(materialCall, 'the material source', matArgs, matArgLen)
+    }
     // material() has no keyword of its own: every value belongs to a term.
     const matKwargs = ownProperty(materialCall, 'kwargs')
     if (isPlainRecord(matKwargs)) {

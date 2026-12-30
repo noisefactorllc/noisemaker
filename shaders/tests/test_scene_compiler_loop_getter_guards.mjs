@@ -266,4 +266,44 @@ test('scene-compiler.js caches parts length, reads part.name once, and guards no
     assert.equal(chainPropReads, 3)
     assert.equal(ir4.nodes.length, 1)
     assert.equal(ir4.nodes[0].planarReflection, true)
+
+    // 5. Sparse 1-element material.args with inherited index 0 reports missing positional argument
+    //    without reading the inherited slot, while empty material() still reports missing source.
+    let inheritedSlotReads = 0
+    const sparseProto = Object.create(Array.prototype)
+    Object.defineProperty(sparseProto, 0, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            inheritedSlotReads++
+            return { type: 'Call', name: 'solid', args: [], kwargs: {} }
+        },
+    })
+    const sparseMatArgs = Object.setPrototypeOf(new Array(1), sparseProto)
+    assert.throws(() => compileScene(makeSceneProgram({
+        type: 'Call',
+        name: 'scene',
+        kwargs: {},
+        args: [{
+            type: 'Chain',
+            chain: [
+                makeBoxCall('sparse_mat'),
+                { type: 'Call', name: 'material', args: sparseMatArgs, kwargs: {} },
+            ],
+        }],
+    })), /material\(\) takes one positional argument/)
+    assert.equal(inheritedSlotReads, 0)
+
+    assert.throws(() => compileScene(makeSceneProgram({
+        type: 'Call',
+        name: 'scene',
+        kwargs: {},
+        args: [{
+            type: 'Chain',
+            chain: [
+                makeBoxCall('empty_mat'),
+                { type: 'Call', name: 'material', args: [], kwargs: {} },
+            ],
+        }],
+    })), /material\(\) expects one material source/)
 })
