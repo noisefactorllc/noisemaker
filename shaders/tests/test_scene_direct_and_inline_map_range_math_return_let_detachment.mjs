@@ -306,8 +306,8 @@ describe('detached math arguments in positional vec2 ranges of direct and inline
 
     it('excludes snoise, deeper/named/malformed calls, non-vec2/non-3-arg/named map, nested objects, automation, and aliases', () => {
         const excluded = [
-            ['snoise in from range direct', 'let v = 0.4\nreturn map(0.5, vec2(snoise(v), 1), vec2(0, 1))', /snoise\(v\)/],
-            ['snoise in to range inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(v))) }', /snoise\(v\)/],
+            ['named snoise in from range direct', 'let v = 0.4\nreturn map(0.5, vec2(snoise(x: v), 1), vec2(0, 1))', /snoise\(x: v\)/],
+            ['named snoise in to range inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(x: v))) }', /snoise\(x: v\)/],
             ['deeper math in from direct', 'let v = 0.4\nreturn map(0.5, vec2(abs(sin(v)), 1), vec2(0, 1))', /sin\(v\)/],
             ['deeper math in to inline', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, sin(cos(v)))) }', /cos\(v\)/],
             ['named math in from direct', 'let v = 0.4\nreturn map(0.5, vec2(sin(x: v), 1), vec2(0, 1))', /sin\(x: v\)/],

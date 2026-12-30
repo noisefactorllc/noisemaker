@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -546,7 +546,7 @@ function hasMapRangeReference(args) {
     return someOwnArray(args, arg => arg?.type === 'Ident'
         || (literalInput && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2
             && someOwnArray(arg.args, field => field?.type === 'Ident'
-                || (field?.type === 'Call' && isReturnMathCall(field, safeArrayLength(field.args), MATH_ARITY)
+                || (field?.type === 'Call' && isNumericReturnSignal(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
                     && someOwnArray(field.args, inner => inner?.type === 'Ident')))))
 }
 

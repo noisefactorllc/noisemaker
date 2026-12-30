@@ -307,8 +307,8 @@ describe('detached numeric arguments in snoise inputs to direct and inline map r
             ['snoise inside nested vector input', 'let v = 0.4\nreturn map(vec2(snoise(v), 1), vec2(0, 1), vec2(0, 10))', /snoise\(v\)/],
             ['snoise inside named rgb', 'let v = 0.4\nreturn rgb(r: snoise(v), g: 0.2, b: 0.3)', /snoise\(v\)/],
             ['snoise inside named math', 'let v = 0.4\nreturn sin(x: snoise(v))', /snoise\(v\)/],
-            ['snoise inside map from range', 'let v = 0.4\nreturn map(0.5, vec2(snoise(v), 1), vec2(0, 1))', /snoise\(v\)/],
-            ['snoise inside map to range', 'let v = 0.4\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(v))) }', /snoise\(v\)/],
+            ['non-finite snoise inside map from range', 'let v = 1 / 0\nreturn map(0.5, vec2(snoise(v), 1), vec2(0, 1))', /snoise\(v\)/],
+            ['non-finite snoise inside map to range', 'let v = 1 / 0\nreturn { c: map(0.5, vec2(0, 1), vec2(0, snoise(v))) }', /snoise\(v\)/],
             ['2-arg map direct', 'let v = 0.4\nreturn map(snoise(v), vec2(0, 1))', /snoise\(v\)/],
             ['4-arg map inline', 'let v = 0.4\nreturn { c: map(snoise(v), vec2(0, 1), vec2(0, 10), true) }', /snoise\(v\)/],
             ['named map direct', 'let v = 0.4\nreturn map(x: snoise(v), from: vec2(0, 1), to: vec2(0, 10))', /x: snoise\(v\)/],
@@ -328,4 +328,80 @@ describe('detached numeric arguments in snoise inputs to direct and inline map r
             assert.match(saved, pattern, `expected exclusion for ${label}, got:\n${saved}`)
         }
     })
+})
+
+describe('detached snoise inputs in map ranges', () => {
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => inline ? '{ /* prop */ c: ' + expr + ' }' : expr
+        const values = text => {
+            const args = readMap(text, inline).args
+            return [args[0].value, ...args[1].args[0].args.map(arg => arg.value),
+                ...args[2].args[1].args.map(arg => arg.value)]
+        }
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores both ranges of ' + shape + ' ' + name + ' returns', () => {
+                const statement = 'return /* root */ ' + wrap(
+                    'map(0.5, vec2(/* from */ snoise(/* base */ v), 1), vec2(0, /* to */ snoise(u, v, 3, 4)))')
+                const compiled = program('search synth\nlet v = 0.4\nlet u = 2\n' +
+                    body.replace('RETURN', statement) + '\nrender(o0)')
+                const live = unparse(compiled)
+                assert.deepEqual(values(live.replace('v = 0.4', 'v = 0.7')), [0.5, 0.7, 2, 0.7, 3, 4])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                assert.deepEqual(values(partial.replace('u = 2', 'u = 3')), [0.5, 0.4, 3, 0.4, 3, 4])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(values(saved), [0.5, 0.4, 2, 0.4, 3, 4])
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+
+        const statement = component => 'return ' + wrap('map(0.5, vec2(0, 1), vec2(0, ' + component + '))')
+
+        it('matches ' + shape + ' range agreement across skipped and active uses', () => {
+            const save = value => {
+                const compiled = program('search synth\nlet v = 0.4\npart p { if (true) { ' +
+                    statement('snoise(v)') + ' } }\nmaybe(0) { use(p, _id: "first") }\nlet v = ' +
+                    value + '\nuse(p, _id: "last")\nrender(o0)')
+                return unparse({ ...compiled, vars: [] })
+            }
+            assert.match(save(0.4), /snoise\(0\.4\)/)
+            assert.match(save(0.7), /snoise\(v\)/)
+        })
+
+        it('keeps only conflicting range arguments attached in ' + shape + ' parts', () => {
+            for (const value of ['3', '1 / 0']) {
+                const compiled = program('search synth\nlet v = 0.4\nlet u = 2\npart p { if (true) { ' +
+                    statement('snoise(v, u)') + ' } }\nmaybe(0) { use(p, _id: "first") }\nlet u = ' +
+                    value + '\nuse(p, _id: "last")\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /snoise\(0\.4, u\)/)
+            }
+        })
+
+        it('keeps ' + shape + ' source-free ranges and honors visible lets', () => {
+            const compiled = program('search synth\nlet v = 0.4\n' + statement('snoise(1, v)') + '\nrender(o0)')
+            const saved = unparse({ ...stripSources(compiled), vars: [], ast: undefined })
+            assert.equal(readMap(saved, inline).args[2].args[1].args[1].value, 0.4)
+            assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(1, v\)/)
+        })
+
+        it('preserves ' + shape + ' local names, non-finite inputs and unsupported range calls', () => {
+            for (const body of [
+                'if (true) { let v = 0.7\n' + statement('snoise(v)') + ' }',
+                'let v = 1 / 0\n' + statement('snoise(v)'),
+                statement('snoise(x: v)'), statement('snoise(v, 1, 2, 3, 4)'),
+                statement('sin(snoise(v))'), statement('snoise(sin(v))'), statement('snoise(snoise(v))')
+            ]) {
+                const compiled = program('search synth\nlet v = 0.4\n' + body + '\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /(?:snoise|sin)\((?:x: )?v\b/)
+            }
+        })
+    }
 })
