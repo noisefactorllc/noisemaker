@@ -7,6 +7,7 @@
  * unparser compares it to find a value a host changed in place.
  */
 const MAX_TO_JSON_DEPTH = 32
+const ARRAY_SORT = Array.prototype.sort
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
 const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
@@ -76,6 +77,17 @@ function argumentKind(value) {
     return undefined
 }
 
+function safeArrayLength(value) {
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function serializeArgValue(raw, key, active, toJsonDepth = 0) {
     if (raw === null) return 'null'
     if (raw && typeof raw === 'object') {
@@ -103,35 +115,35 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
             if (Array.isArray(v)) {
                 let length
                 try {
-                    length = v.length
+                    length = safeArrayLength(v)
                 } catch {
                     return JSON.stringify('\u0000error:length')
                 }
-                if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) {
+                if (length < 0) {
                     return JSON.stringify('\u0000error:length')
                 }
-                const items = new Array(length)
+                const items = []
                 for (let index = 0; index < length; index++) {
                     let hasOwn
                     try {
                         hasOwn = Object.hasOwn(v, index)
                     } catch {
-                        items[index] = JSON.stringify('\u0000error:getter')
+                        appendOwnArrayItem(items, JSON.stringify('\u0000error:getter'))
                         continue
                     }
                     if (!hasOwn) {
-                        items[index] = 'null'
+                        appendOwnArrayItem(items, 'null')
                         continue
                     }
                     let item
                     try {
                         item = v[index]
                     } catch {
-                        items[index] = JSON.stringify('\u0000error:getter')
+                        appendOwnArrayItem(items, JSON.stringify('\u0000error:getter'))
                         continue
                     }
                     const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
-                    items[index] = encoded === undefined ? 'null' : encoded
+                    appendOwnArrayItem(items, encoded === undefined ? 'null' : encoded)
                 }
                 return `[${items.join(',')}]`
             }
@@ -151,11 +163,11 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                         if (!Array.isArray(pair)) {
                             return JSON.stringify('\u0000error:iterator')
                         }
-                        pairLen = pair.length
+                        pairLen = safeArrayLength(pair)
                     } catch {
                         return JSON.stringify('\u0000error:iterator')
                     }
-                    if (!Number.isSafeInteger(pairLen) || pairLen < 2) {
+                    if (pairLen < 2) {
                         return JSON.stringify('\u0000error:iterator')
                     }
                     let k
@@ -210,7 +222,7 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                             }
                         }
                     }
-                    entries.push(`[${k},${val}]`)
+                    appendOwnArrayItem(entries, `[${k},${val}]`)
                 }
                 return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
             }
@@ -221,15 +233,16 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 } catch {
                     return JSON.stringify('\u0000error:iterator')
                 }
-                const items = values.map((item, index) => {
-                    const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
-                    return encoded === undefined ? 'null' : encoded
-                })
+                const items = []
+                for (const item of values) {
+                    const encoded = serializeArgValue(item, String(items.length), active, toJsonDepth)
+                    appendOwnArrayItem(items, encoded === undefined ? 'null' : encoded)
+                }
                 return `{${JSON.stringify('\u0000set')}:[${items.join(',')}]}`
             }
             let keys
             try {
-                keys = Object.keys(v).sort()
+                keys = ARRAY_SORT.call(Object.keys(v))
             } catch {
                 return JSON.stringify('\u0000error:keys')
             }
@@ -240,11 +253,11 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                     if (!Object.prototype.propertyIsEnumerable.call(v, k)) continue
                     propVal = v[k]
                 } catch {
-                    parts.push(`${JSON.stringify(k)}:${JSON.stringify('\u0000error:getter')}`)
+                    appendOwnArrayItem(parts, `${JSON.stringify(k)}:${JSON.stringify('\u0000error:getter')}`)
                     continue
                 }
                 const encoded = serializeArgValue(propVal, k, active, toJsonDepth)
-                if (encoded !== undefined) parts.push(`${JSON.stringify(k)}:${encoded}`)
+                if (encoded !== undefined) appendOwnArrayItem(parts, `${JSON.stringify(k)}:${encoded}`)
             }
             return `{${parts.join(',')}}`
         } finally {

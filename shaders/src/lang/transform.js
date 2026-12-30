@@ -125,8 +125,30 @@ function isBuiltinOp(op) {
     return typeof op === 'string' && op.startsWith('_')
 }
 
+const ARRAY_MAP = Array.prototype.map
+
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function copyOwnArray(value) {
+    const length = safeArrayLength(value)
+    if (length < 0) return []
+    const copy = new Array(length)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(value, i)) defineOwnDataProp(copy, i, value[i])
+    }
+    return copy
+}
+
+function appendOwnArrayItem(list, item) {
+    defineOwnDataProp(list, list.length, item)
 }
 
 function ownProp(obj, key) {
@@ -150,10 +172,10 @@ function normalizeSearchOrder(optionsOrder, compiledOrder) {
         : (Array.isArray(compiledOrder) ? compiledOrder : null)
     if (!raw) return []
     const out = []
-    for (let i = 0, count = raw.length; i < count; i++) {
+    for (let i = 0, count = safeArrayLength(raw); i < count; i++) {
         if (!Object.hasOwn(raw, i)) continue
         const namespace = raw[i]
-        if (typeof namespace === 'string') out.push(namespace)
+        if (typeof namespace === 'string') appendOwnArrayItem(out, namespace)
     }
     return out
 }
@@ -212,8 +234,8 @@ function checkIsStarter(effectName, searchOrder = []) {
     if (isStarterOp(effectName)) return true
 
     // Check with each namespace prefix if bare name
-    if (!effectName.includes('.') && Array.isArray(searchOrder) && searchOrder.length > 0) {
-        for (let i = 0; i < searchOrder.length; i++) {
+    if (!effectName.includes('.')) {
+        for (let i = 0, count = safeArrayLength(searchOrder); i < count; i++) {
             if (!Object.hasOwn(searchOrder, i)) continue
             const ns = searchOrder[i]
             if (typeof ns === 'string' && isStarterOp(`${ns}.${effectName}`)) return true
@@ -236,8 +258,8 @@ function getEffectSpec(effectName, searchOrder = []) {
     if (Object.hasOwn(ops, effectName)) return ops[effectName]
 
     // Try with namespace prefixes
-    if (!effectName.includes('.') && Array.isArray(searchOrder) && searchOrder.length > 0) {
-        for (let i = 0; i < searchOrder.length; i++) {
+    if (!effectName.includes('.')) {
+        for (let i = 0, count = safeArrayLength(searchOrder); i < count; i++) {
             if (!Object.hasOwn(searchOrder, i)) continue
             const ns = searchOrder[i]
             if (typeof ns !== 'string') continue
@@ -261,7 +283,8 @@ function getEffectSpec(effectName, searchOrder = []) {
  * @returns {object|null} Effect instance or null
  */
 function getEffectInstance(resolvedName) {
-    return typeof resolvedName === 'string' ? (getEffect(resolvedName) || null) : null
+    const instance = typeof resolvedName === 'string' ? getEffect(resolvedName) : null
+    return isRecord(instance) ? instance : null
 }
 
 /**
@@ -284,17 +307,10 @@ function runtimeRegistryPopulated() {
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 
 function isFiniteNumberArray(value, minLength, maxLength = minLength) {
-    if (!Array.isArray(value) || value.length < minLength || value.length > maxLength) return false
-    for (let i = 0; i < value.length; i++) {
-        if (!Object.hasOwn(value, i) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
-    }
-    return true
-}
-
-function isDenseNumberArray(value) {
-    if (!Array.isArray(value)) return false
-    for (let i = 0; i < value.length; i++) {
-        if (!Object.hasOwn(value, i) || typeof value[i] !== 'number') return false
+    const length = safeArrayLength(value)
+    if (length < minLength || length > maxLength) return false
+    for (let i = 0; i < length; i++) {
+        if (!Object.hasOwn(value, i) || !Number.isFinite(value[i])) return false
     }
     return true
 }
@@ -337,9 +353,8 @@ function typeMatches(value, type) {
  */
 function collectAcceptedArgNames(spec, instance, aliases) {
     const accepted = new Set()
-    const rawSpecArgs = ownProp(spec, 'args')
-    const specArgs = Array.isArray(rawSpecArgs) ? rawSpecArgs : []
-    for (let i = 0; i < specArgs.length; i++) {
+    const specArgs = ownProp(spec, 'args')
+    for (let i = 0, count = safeArrayLength(specArgs); i < count; i++) {
         if (!Object.hasOwn(specArgs, i)) continue
         const def = specArgs[i]
         const defName = ownProp(def, 'name')
@@ -371,7 +386,10 @@ function aliasMapFor(resolvedName) {
  * @returns {object|undefined} { webgl2, webgpu } booleans, or undefined when unknown
  */
 function predictBackendSupport(instance, resolvedName, manifest) {
-    if (!isRecord(manifest) || !isRecord(instance) || !Array.isArray(instance.passes)) return undefined
+    if (!isRecord(manifest) || !isRecord(instance)) return undefined
+    const passes = instance.passes
+    const count = safeArrayLength(passes)
+    if (count < 0) return undefined
     const resolvedStr = typeof resolvedName === 'string' ? resolvedName : ''
     const namespace = typeof instance.namespace === 'string' && instance.namespace
         ? instance.namespace
@@ -388,16 +406,19 @@ function predictBackendSupport(instance, resolvedName, manifest) {
     }
     if (!entry) return { webgl2: false, webgpu: false }
     const programs = []
-    for (let i = 0; i < instance.passes.length; i++) {
-        if (!Object.hasOwn(instance.passes, i)) continue
-        const pass = instance.passes[i]
+    for (let i = 0; i < count; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
         const prog = ownProp(pass, 'program')
-        if (typeof prog === 'string' && prog.length > 0) programs.push(prog)
+        if (typeof prog === 'string' && prog.length > 0) appendOwnArrayItem(programs, prog)
     }
     const cover = (table) => {
         if (!isRecord(table)) return false
         if (programs.length === 0) return undefined
-        const hits = programs.filter(p => Object.hasOwn(table, p)).length
+        let hits = 0
+        for (const program of programs) {
+            if (Object.hasOwn(table, program)) hits++
+        }
         if (hits === 0) return false
         return hits === programs.length ? true : 'partial'
     }
@@ -413,15 +434,15 @@ function predictSamplerTopology(instance) {
     if (!isRecord(instance)) return undefined
     const internalTextures = isRecord(instance.textures) ? Object.keys(instance.textures) : []
     const passInputs = []
-    const passes = Array.isArray(instance.passes) ? instance.passes : []
-    for (let i = 0; i < passes.length; i++) {
+    const passes = instance.passes
+    for (let i = 0, count = safeArrayLength(passes); i < count; i++) {
         if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
         const inputs = ownProp(pass, 'inputs')
         if (!isRecord(inputs)) continue
         for (const value of Object.values(inputs)) {
             if (typeof value === 'string' && !passInputs.includes(value)) {
-                passInputs.push(value)
+                appendOwnArrayItem(passInputs, value)
             }
         }
     }
@@ -435,14 +456,14 @@ function predictSamplerTopology(instance) {
  */
 function predictPassesAndOutputs(instance) {
     if (!isRecord(instance)) return undefined
-    const rawPasses = Array.isArray(instance.passes) ? instance.passes : []
+    const rawPasses = instance.passes
     const passes = []
-    for (let i = 0; i < rawPasses.length; i++) {
+    for (let i = 0, count = safeArrayLength(rawPasses); i < count; i++) {
         if (!Object.hasOwn(rawPasses, i)) continue
         const pass = rawPasses[i]
         const inputs = ownProp(pass, 'inputs')
         const outputs = ownProp(pass, 'outputs')
-        passes.push({
+        appendOwnArrayItem(passes, {
             name: ownProp(pass, 'name'),
             program: ownProp(pass, 'program'),
             inputs: isRecord(inputs) ? { ...inputs } : {},
@@ -494,7 +515,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         prediction.available = true
     } else if (runtimeRegistryPopulated()) {
         prediction.available = false
-        prediction.issues.push({
+        appendOwnArrayItem(prediction.issues, {
             dimension: 'shader-availability',
             message: `No registered effect definition for '${effectLabel}'`
         })
@@ -505,18 +526,18 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
 
     const provided = isRecord(newArgs) ? newArgs : {}
     const resolveAlias = (key) => (Object.hasOwn(aliases, key) ? aliases[key] : key)
-    const providedCanonical = new Set(Object.keys(provided).map(resolveAlias))
+    const providedCanonical = new Set()
     for (const key of Object.keys(provided)) {
-        if (META_KWARG_NAMES.has(key)) continue
         const canonical = resolveAlias(key)
+        providedCanonical.add(canonical)
+        if (META_KWARG_NAMES.has(key)) continue
         if (!accepted.has(canonical)) {
-            prediction.arguments.unknown.push(key)
+            appendOwnArrayItem(prediction.arguments.unknown, key)
         }
     }
     const knownDefs = new Map()
-    const rawSpecArgs = ownProp(spec, 'args')
-    const specArgs = Array.isArray(rawSpecArgs) ? rawSpecArgs : []
-    for (let i = 0; i < specArgs.length; i++) {
+    const specArgs = ownProp(spec, 'args')
+    for (let i = 0, count = safeArrayLength(specArgs); i < count; i++) {
         if (!Object.hasOwn(specArgs, i)) continue
         const def = specArgs[i]
         const defName = ownProp(def, 'name')
@@ -531,11 +552,11 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     }
     for (const [key, def] of knownDefs) {
         if (ownProp(def, 'default') === undefined && !providedCanonical.has(key)) {
-            prediction.arguments.missing.push(key)
+            appendOwnArrayItem(prediction.arguments.missing, key)
         }
     }
     if (prediction.arguments.unknown.length > 0) {
-        prediction.issues.push({
+        appendOwnArrayItem(prediction.issues, {
             dimension: 'arguments',
             message: `Unknown argument(s) for '${effectLabel}': ${prediction.arguments.unknown.join(', ')}`
         })
@@ -550,38 +571,41 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         const rawType = ownProp(def, 'type')
         const declaredType = rawType === 'color' ? 'color' : rawType
         if (!typeMatches(value, declaredType)) {
-            prediction.types.push({ arg: key, expected: declaredType, actual: typeof value })
+            appendOwnArrayItem(prediction.types, { arg: key, expected: declaredType, actual: typeof value })
         }
         const defMin = ownProp(def, 'min')
         const defMax = ownProp(def, 'max')
         if (typeof value === 'number' && Number.isFinite(value)) {
             if (typeof defMin === 'number' && Number.isFinite(defMin) && value < defMin) {
-                prediction.ranges.push({ arg: canonical, value, min: defMin, max: defMax })
+                appendOwnArrayItem(prediction.ranges, { arg: canonical, value, min: defMin, max: defMax })
             }
             if (typeof defMax === 'number' && Number.isFinite(defMax) && value > defMax) {
-                prediction.ranges.push({ arg: canonical, value, min: defMin, max: defMax })
+                appendOwnArrayItem(prediction.ranges, { arg: canonical, value, min: defMin, max: defMax })
             }
         }
         const defChoices = ownProp(def, 'choices')
         if (isRecord(defChoices) && typeof value === 'number' && Number.isFinite(value)) {
-            const allowed = Object.values(defChoices).filter(choice => choice !== null)
+            const allowed = []
+            for (const choice of Object.values(defChoices)) {
+                if (choice !== null) appendOwnArrayItem(allowed, choice)
+            }
             if (!allowed.includes(value)) {
-                prediction.ranges.push({ arg: canonical, value, choices: allowed })
+                appendOwnArrayItem(prediction.ranges, { arg: canonical, value, choices: allowed })
             }
         }
     }
     if (prediction.types.length > 0) {
-        prediction.issues.push({
+        appendOwnArrayItem(prediction.issues, {
             dimension: 'types',
-            message: prediction.types.map(t => `Argument '${t.arg}' for '${effectLabel}' expects ${formatValue(t.expected)}, got ${t.actual}`).join('; ')
+            message: ARRAY_MAP.call(prediction.types, t => `Argument '${t.arg}' for '${effectLabel}' expects ${formatValue(t.expected)}, got ${t.actual}`).join('; ')
         })
     }
     if (prediction.ranges.length > 0) {
-        prediction.issues.push({
+        appendOwnArrayItem(prediction.issues, {
             dimension: 'ranges',
-            message: prediction.ranges.map(r => {
+            message: ARRAY_MAP.call(prediction.ranges, r => {
                 if (r.choices) {
-                    return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} is not one of ${r.choices.map(formatValue).join(', ')}`
+                    return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} is not one of ${ARRAY_MAP.call(r.choices, formatValue).join(', ')}`
                 }
                 return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} outside range [${formatValue(r.min)}, ${formatValue(r.max)}]`
             }).join('; ')
@@ -614,7 +638,7 @@ function readStepField(obj, key) {
 function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set(), read = readStepField) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
-    for (let planIndex = 0, count = plans.length; planIndex < count; planIndex++) {
+    for (let planIndex = 0, count = safeArrayLength(plans); planIndex < count; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
         const plan = read(plans, planIndex)
         if (!isRecord(plan) || seen.has(plan)) continue
@@ -622,7 +646,7 @@ function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set
         const topIdx = topPlanIndex === null ? planIndex : topPlanIndex
         const chain = read(plan, 'chain')
         if (Array.isArray(chain)) {
-            for (let chainIndex = 0, chainLength = chain.length; chainIndex < chainLength; chainIndex++) {
+            for (let chainIndex = 0, chainLength = safeArrayLength(chain); chainIndex < chainLength; chainIndex++) {
                 if (!Object.hasOwn(chain, chainIndex)) continue
                 const step = read(chain, chainIndex)
                 if (isRecord(step)) {
@@ -633,7 +657,7 @@ function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set
         visitCompiledSteps(read(plan, 'then'), callback, topIdx, seen, read)
         const branches = read(plan, 'elif')
         if (Array.isArray(branches)) {
-            for (let i = 0, branchCount = branches.length; i < branchCount; i++) {
+            for (let i = 0, branchCount = safeArrayLength(branches); i < branchCount; i++) {
                 if (!Object.hasOwn(branches, i)) continue
                 visitCompiledSteps(read(read(branches, i), 'then'), callback, topIdx, seen, read)
             }
@@ -1109,16 +1133,24 @@ function valueToAstNode(value, def) {
         return { type: 'String', value }
     }
     if (Array.isArray(value)) {
-        if (def?.type === 'color' && (value.length === 3 || value.length === 4) && isDenseNumberArray(value)) {
-            return { type: 'Color', value: value.slice() }
+        const elements = copyOwnArray(value)
+        const length = elements.length
+        let numeric = true
+        for (let i = 0; i < length; i++) {
+            if (!Object.hasOwn(elements, i) || typeof elements[i] !== 'number') {
+                numeric = false
+                break
+            }
         }
-        if ((def?.type === 'vec2' || def?.type === 'vec3' || def?.type === 'vec4') && isDenseNumberArray(value)) {
-            return value.slice()
+        if (numeric && def?.type === 'color' && (length === 3 || length === 4)) {
+            return { type: 'Color', value: elements }
         }
-        if (isDenseNumberArray(value) && value.length >= 2 && value.length <= 4) {
-            return value.slice()
+        if (numeric && (def?.type === 'vec2' || def?.type === 'vec3' || def?.type === 'vec4' ||
+            (length >= 2 && length <= 4))) return elements
+        for (let i = 0; i < length; i++) {
+            if (Object.hasOwn(elements, i)) elements[i] = valueToAstNode(elements[i], null)
         }
-        return { type: 'ArrayLiteral', elements: value.map(el => valueToAstNode(el, null)) }
+        return { type: 'ArrayLiteral', elements }
     }
     return deepClone(value)
 }
@@ -1430,15 +1462,15 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     }
 
     // Build canonicalized providedArgs and full finalArgs (defaults + providedArgs)
-    const specArgs = Array.isArray(newSpec.args) ? newSpec.args : []
+    const specArgs = copyOwnArray(newSpec.args)
     const aliases = aliasMapFor(resolvedNewName)
-    const providedArgs = (newArgs && typeof newArgs === 'object') ? newArgs : {}
+    const providedArgs = isRecord(newArgs) ? newArgs : {}
     const roundArgValue = (value) => {
         if (typeof value === 'number' && !Number.isInteger(value)) {
             return Math.round(value * 1000) / 1000
         }
         if (Array.isArray(value)) {
-            return value.slice()
+            return copyOwnArray(value)
         }
         return value
     }
@@ -1457,11 +1489,11 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     const finalArgs = {}
     for (const def of specArgs) {
         if (def && typeof def.name === 'string' && def.default !== undefined) {
-            defineOwnDataProp(finalArgs, def.name, Array.isArray(def.default) ? def.default.slice() : def.default)
+            defineOwnDataProp(finalArgs, def.name, Array.isArray(def.default) ? copyOwnArray(def.default) : def.default)
         }
     }
     for (const [key, value] of Object.entries(canonicalProvided)) {
-        defineOwnDataProp(finalArgs, key, Array.isArray(value) ? value.slice() : value)
+        defineOwnDataProp(finalArgs, key, Array.isArray(value) ? copyOwnArray(value) : value)
     }
 
     const bareNewName = effectNamespace ? resolvedNewName.slice(effectNamespace.length + 1) : resolvedNewName
@@ -2079,7 +2111,7 @@ export function listSteps(compiled, options = {}) {
         const builtin = isBuiltinOp(effectName)
         const isStarterPosition = chainIndex === 0 || (isStarter && ownProp(step, 'from') == null)
 
-        steps.push({
+        appendOwnArrayItem(steps, {
             stepIndex: ownProp(step, 'temp'),
             planIndex,
             chainIndex,
