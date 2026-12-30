@@ -425,7 +425,7 @@ const VALUE_NODE_FIELDS = Object.freeze({
     Midi: { name: 'midi', keys: ['channel', 'mode', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'zone', 'members', 'name', 'id'] }
 })
 
-const OSCILLATOR_FILTER_FIELDS = ['min', 'max', 'speed']
+const OSCILLATOR_FILTER_FIELDS = ['min', 'max', 'speed', 'offset', 'seed']
 
 /** A value node's call name and its written fields, as [keyword, node] pairs. */
 function valueNodeFields(node) {
