@@ -187,3 +187,32 @@ render(o0)
     assert.equal(args.octaves.type, 'Audio')
     assert.equal(polluted.plans[0].chain[1].args.text, 'ok')
 })
+
+test('validation retains hidden result and step metadata with an inherited get', () => {
+    registerTestOps()
+    const program = parse(lex('search synth\nlet base = protoNoise()\nbase(freq: 4).write(o0)\nrender(o0)'))
+    const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+    let invalid, result
+    try {
+        Object.defineProperty(Object.prototype, 'get', {
+            __proto__: null, configurable: true, value() { throw new Error('inherited descriptor getter') }
+        })
+        invalid = validate(null)
+        result = validate(program)
+    } finally {
+        if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+        else delete Object.prototype.get
+    }
+    assert.equal(invalid.diagnostics[0].code, 'S001')
+    assert.deepEqual(invalid.planOrder, [])
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.planOrder[0], result.plans[0])
+    for (const item of [invalid, result]) {
+        for (const name of ['letSources', 'compileDecisions', 'planOrder']) {
+            assert.equal(Object.getOwnPropertyDescriptor(item, name).enumerable, false)
+        }
+    }
+    const step = result.plans[0].chain[0]
+    assert.equal(step.letCall, 'base')
+    assert.equal(Object.getOwnPropertyDescriptor(step, 'sourceCall').enumerable, false)
+})

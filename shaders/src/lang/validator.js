@@ -679,9 +679,9 @@ export function validate(ast, options = {}) {
             vars: [],
             searchNamespaces: []
         }
-        Object.defineProperty(result, 'letSources', { value: new Map(), enumerable: false })
-        Object.defineProperty(result, 'compileDecisions', { value: [], enumerable: false })
-        Object.defineProperty(result, 'planOrder', { value: [], enumerable: false })
+        Object.defineProperty(result, 'letSources', { __proto__: null, value: new Map(), enumerable: false })
+        Object.defineProperty(result, 'compileDecisions', { __proto__: null, value: [], enumerable: false })
+        Object.defineProperty(result, 'planOrder', { __proto__: null, value: [], enumerable: false })
         return result
     }
     const opts = isPlainRecord(options) ? options : {}
@@ -1615,7 +1615,7 @@ export function validate(ast, options = {}) {
             if (loc) literalSources.set(copy, loc)
         }
         if (source._choiceLiteral && !Object.prototype.hasOwnProperty.call(copy, '_choiceLiteral')) {
-            Object.defineProperty(copy, '_choiceLiteral', { value: true, enumerable: false, configurable: true, writable: true })
+            Object.defineProperty(copy, '_choiceLiteral', { __proto__: null, value: true, enumerable: false, configurable: true, writable: true })
         }
         for (const key of ownArrayItems(Object.keys(source))) {
             if (!Object.hasOwn(copy, key)) continue
@@ -1675,7 +1675,7 @@ export function validate(ast, options = {}) {
                 // An alias. A call that comes from a let keeps the mark, which
                 // the copy does not carry.
                 const renamed = {...call, name: val.name}
-                if (call.heldByLet) Object.defineProperty(renamed, 'heldByLet', { value: true })
+                if (call.heldByLet) Object.defineProperty(renamed, 'heldByLet', { __proto__: null, value: true })
                 return renamed
             }
             if (val.type === 'Call') {
@@ -1723,20 +1723,20 @@ export function validate(ast, options = {}) {
                 if (val.letApplied || selfNamed) merged.letApplied = true
                 copyLetMarks(val, merged)
                 // The let's name, so a save can write the call as written.
-                Object.defineProperty(merged, 'letCallName', { value: call.name })
+                Object.defineProperty(merged, 'letCallName', { __proto__: null, value: call.name })
                 // The arguments written where the let is called.
-                Object.defineProperty(merged, 'letCallSite', { value: argumentValues(callArgs, call.kwargs) })
+                Object.defineProperty(merged, 'letCallSite', { __proto__: null, value: argumentValues(callArgs, call.kwargs) })
                 // Whether the let itself skips its element, before the call's
                 // own `_skip:`, so a save can tell a call that un-skips it.
                 if (val.kwargs?._skip?.type === 'Boolean' && val.kwargs._skip.value === true) {
-                    Object.defineProperty(merged, 'letSkips', { value: true })
+                    Object.defineProperty(merged, 'letSkips', { __proto__: null, value: true })
                 }
                 if (val.kwargs?._drawOp !== undefined && call.kwargs?._drawOp === undefined) {
-                    Object.defineProperty(merged, 'letDrawOpFromLet', { value: true })
+                    Object.defineProperty(merged, 'letDrawOpFromLet', { __proto__: null, value: true })
                 }
                 // The let's call, applied where the let's name is called: its
                 // element is written in the let (see substitute()).
-                Object.defineProperty(merged, 'heldByLet', { value: true })
+                Object.defineProperty(merged, 'heldByLet', { __proto__: null, value: true })
                 // Carry a source position across the rebuild, preferring the
                 // call site over the binding. Without it every diagnostic about
                 // a `let`-aliased call reported "line 0 col 0".
@@ -1878,7 +1878,7 @@ export function validate(ast, options = {}) {
             const existing = node._outerBinderNames
             const merged = new Set(existing)
             for (const name of blockedNames) merged.add(name)
-            Object.defineProperty(node, '_outerBinderNames', { value: merged, enumerable: false, configurable: true, writable: true })
+            Object.defineProperty(node, '_outerBinderNames', { __proto__: null, value: merged, enumerable: false, configurable: true, writable: true })
         }
         for (const value of ownArrayItems(Object.values(node))) markOuterBinders(value, blockedNames, seen)
     }
@@ -2030,7 +2030,7 @@ export function validate(ast, options = {}) {
                     : mapOwnArray(node.args, a => substitute(a, resolving))
             }
             // The call as written in the source, for pinning. Not enumerable.
-            Object.defineProperty(mapped, '_origin', { value: node._origin || node })
+            Object.defineProperty(mapped, '_origin', { __proto__: null, value: node._origin || node })
             if (node.kwargs) {
                 mapped.kwargs = {}
                 for (const { 0: k, 1: v } of ownArrayItems(Object.entries(node.kwargs))) defineOwnProp(mapped.kwargs, k, substitute(v, resolving))
@@ -2047,7 +2047,7 @@ export function validate(ast, options = {}) {
                 const value = node.op === '/' ? node.left.value / node.right.value : node.left.value % node.right.value
                 const folded = withLiteralSource(node, {type: 'Number', value, loc: node.loc})
                 if (node.op === '%') {
-                    Object.defineProperty(folded, '_sourceExpr', { value: node, enumerable: false, configurable: true, writable: true })
+                    Object.defineProperty(folded, '_sourceExpr', { __proto__: null, value: node, enumerable: false, configurable: true, writable: true })
                 }
                 return folded
             }
@@ -2103,7 +2103,7 @@ export function validate(ast, options = {}) {
             // let. Not enumerable, so the compiled output is unchanged. The
             // mark stays when the call is substituted again, as an argument
             // value is.
-            if (resolving.path.length > 0 || call.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
+            if (resolving.path.length > 0 || call.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { __proto__: null, value: true })
             if (kw) mappedCall.kwargs = kw
             const resolvedCall = (inScene && sceneBinders.has(call.name))
                 ? mappedCall
@@ -2120,7 +2120,7 @@ export function validate(ast, options = {}) {
                 // compiled output is unchanged.
                 if (inScene && c.leadingComments?.length && link && typeof link === 'object' &&
                     !Object.prototype.hasOwnProperty.call(link, 'leadingComments')) {
-                    Object.defineProperty(link, 'leadingComments', { value: c.leadingComments, enumerable: false, configurable: true, writable: true })
+                    Object.defineProperty(link, 'leadingComments', { __proto__: null, value: c.leadingComments, enumerable: false, configurable: true, writable: true })
                 }
                 return link
             })
@@ -3081,7 +3081,7 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
-                    Object.defineProperty(step, 'sourceLoc', { value: original.loc })
+                    Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     appendOwnArrayItem(chain, step)
                     current = idx
@@ -3142,7 +3142,7 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
-                    Object.defineProperty(step, 'sourceLoc', { value: original.loc })
+                    Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     appendOwnArrayItem(chain, step)
                     current = idx
@@ -3692,10 +3692,10 @@ export function validate(ast, options = {}) {
                         }
                         if (surf?.kind === 'temp' && node._varRef) {
                             // Keep the source name beside the runtime temp, including for positional arguments.
-                            Object.defineProperty(surf, 'sourceLet', { value: node._varRef })
+                            Object.defineProperty(surf, 'sourceLet', { __proto__: null, value: node._varRef })
                             // A let whose expression has no effect argument is
                             // written inline on save unless the program draws.
-                            if (!hasEffectExpressionArgument(node)) Object.defineProperty(surf, 'sourceLetPlain', { value: true })
+                            if (!hasEffectExpressionArgument(node)) Object.defineProperty(surf, 'sourceLetPlain', { __proto__: null, value: true })
                         }
                         defineOwnProp(args, argKey, surf)
                     } else if (node && node.type === 'Call' && node.args?.length === (node.name === 'vec3' ? 3 : 4) &&
@@ -4330,16 +4330,16 @@ export function validate(ast, options = {}) {
                 // Not enumerable, so the compiled output is unchanged.
                 const letCallName = call.letCallName ?? original.letCallName
                 if (letCallName) {
-                    Object.defineProperty(step, 'letCall', { value: letCallName })
-                    Object.defineProperty(step, 'letCallOp', { value: opName })
+                    Object.defineProperty(step, 'letCall', { __proto__: null, value: letCallName })
+                    Object.defineProperty(step, 'letCallOp', { __proto__: null, value: opName })
                     // The parameters written where the let is called; the let
                     // supplies the others.
                     const site = buildSet(call.letCallSite ?? original.letCallSite)
                     const supplied = filterOwnArray(bindings, b => b.node !== undefined && site.has(b.node))
-                    Object.defineProperty(step, 'letCallKeys', { value: mapOwnArray(supplied, b => b.def.name) })
-                    if (call.kwargs?._id?._letIdOrigin !== undefined) Object.defineProperty(step, 'letCallIdFromLet', { value: true })
-                    if (call.letDrawOpFromLet ?? original.letDrawOpFromLet) Object.defineProperty(step, 'letCallDrawOpFromLet', { value: true })
-                    if (call.letSkips ?? original.letSkips) Object.defineProperty(step, 'letSkips', { value: true })
+                    Object.defineProperty(step, 'letCallKeys', { __proto__: null, value: mapOwnArray(supplied, b => b.def.name) })
+                    if (call.kwargs?._id?._letIdOrigin !== undefined) Object.defineProperty(step, 'letCallIdFromLet', { __proto__: null, value: true })
+                    if (call.letDrawOpFromLet ?? original.letDrawOpFromLet) Object.defineProperty(step, 'letCallDrawOpFromLet', { __proto__: null, value: true })
+                    if (call.letSkips ?? original.letSkips) Object.defineProperty(step, 'letSkips', { __proto__: null, value: true })
                 }
                 if (!heldByLet) {
                     step.occurrence = occurrence
@@ -4370,16 +4370,16 @@ export function validate(ast, options = {}) {
                     for (const { 0: key, 1: value } of ownArrayItems(Object.entries(args))) {
                         defineOwnProp(letCallArgs, key, argValueKey(value))
                     }
-                    Object.defineProperty(step, 'letCallArgs', { value: letCallArgs })
+                    Object.defineProperty(step, 'letCallArgs', { __proto__: null, value: letCallArgs })
                 }
                 if (symbolLets.size > 0 || letSources.size > 0) {
-                    Object.defineProperty(step, 'letBindings', { value: new Map(symbolLets) })
+                    Object.defineProperty(step, 'letBindings', { __proto__: null, value: new Map(symbolLets) })
                 }
                 if (partUseIds.length > 0) {
-                    Object.defineProperty(step, 'partUseKey', { value: joinOwnArray(partUseIds, '/') })
+                    Object.defineProperty(step, 'partUseKey', { __proto__: null, value: joinOwnArray(partUseIds, '/') })
                 }
                 if (original) {
-                    Object.defineProperty(step, 'sourceCall', { value: original })
+                    Object.defineProperty(step, 'sourceCall', { __proto__: null, value: original })
                     const sourceArgValues = {}
                     for (const { 0: key, 1: value } of ownArrayItems(Object.entries(original.kwargs || {}))) {
                         if (value?.type === 'Ident' && Object.hasOwn(args, key)) {
@@ -4391,7 +4391,7 @@ export function validate(ast, options = {}) {
                         // colour becomes an array). Keep its original value so
                         // the unparser can preserve an unchanged authored let,
                         // while still writing a host edit as a literal.
-                        Object.defineProperty(step, 'sourceArgValues', { value: sourceArgValues })
+                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                     const sourceArgs = original.args
                     if (safeArrayLength(sourceArgs) > 0) {
@@ -4406,7 +4406,7 @@ export function validate(ast, options = {}) {
                             }
                         }
                         if (positionalMap.size > 0) {
-                            Object.defineProperty(step, 'sourcePositionalParams', { value: positionalMap })
+                            Object.defineProperty(step, 'sourcePositionalParams', { __proto__: null, value: positionalMap })
                         }
                     }
                 }
@@ -4467,7 +4467,7 @@ export function validate(ast, options = {}) {
     // `source`, so the unparser can write conditions and return values as
     // written. The public compiled plan shape is unchanged.
     function withSource(plan, stmt) {
-        Object.defineProperty(plan, 'source', { value: stmt, enumerable: false })
+        Object.defineProperty(plan, 'source', { __proto__: null, value: stmt, enumerable: false })
         return plan
     }
 
@@ -4690,23 +4690,23 @@ export function validate(ast, options = {}) {
     if (ast.migration) { result.migration = ast.migration.value }
     if (ast.shaders) { result.shaders = ast.shaders.value }
     if (rawAstParts) { result.parts = rawAstParts }
-    Object.defineProperty(result, 'letSources', { value: letSources, enumerable: false })
-    Object.defineProperty(result, 'compileDecisions', { value: compileDecisions, enumerable: false })
+    Object.defineProperty(result, 'letSources', { __proto__: null, value: letSources, enumerable: false })
+    Object.defineProperty(result, 'compileDecisions', { __proto__: null, value: compileDecisions, enumerable: false })
     // The program's camera statement, kept beside the plans like the lets: its
     // parser node for the unparser, its resolved call for compileProgramCamera,
     // and the plan it comes before. A program without one carries none.
-    if (cameraStatement) Object.defineProperty(result, 'cameraStatement', { value: cameraStatement, enumerable: false })
+    if (cameraStatement) Object.defineProperty(result, 'cameraStatement', { __proto__: null, value: cameraStatement, enumerable: false })
     // Recorded only for a program that draws, so the compiled output of
     // every other program is unchanged, and kept by a copy.
     if (draws) result.draws = true
     if (ast.trailingComments) { result.trailingComments = ast.trailingComments }
     // The comments before each directive, kept for the unparser as the
     // parser keeps them: non-enumerable, so the IR does not change.
-    if (ast.directiveComments) Object.defineProperty(result, 'directiveComments', { value: ast.directiveComments, enumerable: false })
+    if (ast.directiveComments) Object.defineProperty(result, 'directiveComments', { __proto__: null, value: ast.directiveComments, enumerable: false })
     // The comments before render(), likewise: the compiled render is its name.
-    if (ast.render?.leadingComments?.length) Object.defineProperty(result, 'renderComments', { value: ast.render.leadingComments, enumerable: false })
+    if (ast.render?.leadingComments?.length) Object.defineProperty(result, 'renderComments', { __proto__: null, value: ast.render.leadingComments, enumerable: false })
     // The plans in source order. A let's `planIndex` points into this list,
     // so the unparser can keep statement order after hosts remove plans.
-    Object.defineProperty(result, 'planOrder', { value: copyArrayRange(plans), enumerable: false })
+    Object.defineProperty(result, 'planOrder', { __proto__: null, value: copyArrayRange(plans), enumerable: false })
     return result
 }
