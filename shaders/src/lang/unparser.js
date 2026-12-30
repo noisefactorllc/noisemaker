@@ -3007,6 +3007,16 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const automation = type === 'Audio' || type === 'Oscillator' || type === 'Midi'
         // A shared part has only one return expression for all its uses.
         const prior = MAP_GET.call(editsByCall, source)
+        if (type === 'Color') {
+            const value = ownProp(resolved, 'value')
+            const components = Array.isArray(value) && safeArrayLength(value) === 4 ? ownArrayEntries(value) : null
+            if (components && arrayEvery(components, Number.isFinite)) {
+                const color = { type, value: components }
+                const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(color))
+                MAP_SET.call(editsByCall, source, { returnValue: common ? color : undefined })
+                return
+            }
+        }
         if (type === 'Call' && !ownProp(resolved, 'kwargs')) {
             const name = ownProp(resolved, 'name')
             const args = denseArray(ownProp(resolved, 'args'))
