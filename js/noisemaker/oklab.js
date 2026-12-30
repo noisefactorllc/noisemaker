@@ -18,14 +18,22 @@ function colorShape(shape) {
   return shape
 }
 
+// A view can shadow length without providing the missing channels.
+const typedArrayLength = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  'length',
+).get
+
 function checkColorData(src, expectedLength, name) {
-  if (!Number.isSafeInteger(src?.length)) {
-    throw new RangeError(`${name} requires a tensor data length of at least ${expectedLength}, got ${formatOklabArg(src?.length)}`)
+  const view = ArrayBuffer.isView(src)
+  const length = view ? typedArrayLength.call(src) : src?.length
+  if (!Number.isSafeInteger(length)) {
+    throw new RangeError(`${name} requires a tensor data length of at least ${expectedLength}, got ${formatOklabArg(length)}`)
   }
-  if (src.length < expectedLength) {
-    throw new RangeError(`${name} tensor data length ${src.length} is smaller than required ${expectedLength}`)
+  if (length < expectedLength) {
+    throw new RangeError(`${name} tensor data length ${length} is smaller than required ${expectedLength}`)
   }
-  if (ArrayBuffer.isView(src)) return
+  if (view) return
   for (let i = 0; i < expectedLength; i++) {
     if (!Object.hasOwn(src, i)) throw new RangeError(`${name} tensor data is missing channel ${i}`)
   }

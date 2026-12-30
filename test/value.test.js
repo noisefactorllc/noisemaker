@@ -1,4 +1,5 @@
 import assert from 'assert'
+import vm from 'node:vm'
 import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize, distance, resample, adjustHue } from '../js/noisemaker/value.js'
 import * as valueMod from '../js/noisemaker/value.js'
 import { fma32, pow32 } from '../js/noisemaker/float32.js'
@@ -198,6 +199,14 @@ for (const convert of [rgbToOklab, oklabToRgb]) {
   await assert.rejects(convert({ shape, read: async () => new Array(3) }), /missing channel/)
   assert.throws(() => convert({ shape, read: () => ({ length: NaN }) }), /length/)
   assert.throws(() => convert({ shape, read: () => new Float32Array(2) }), /smaller than required 3/)
+  const short = vm.runInNewContext('new Float32Array([1, 0])')
+  Object.defineProperty(short, 'length', { value: 3 })
+  assert.throws(() => convert({ shape, read: () => short }), /smaller than required 3/)
+  const view = new DataView(new ArrayBuffer(12))
+  Object.defineProperty(view, 'length', { value: 3 })
+  assert.throws(() => convert({ shape, read: () => view }), TypeError)
+  const full = vm.runInNewContext('new Float64Array([0.6, 0.1, 0.3])')
+  arraysClose(convert({ shape, read: () => full }).read(), convert({ shape, read: () => pixels }).read())
   arraysClose(convert({ shape, read: () => pixels }).read(), convert({ shape, read: () => new Float64Array(pixels) }).read())
 }
 
