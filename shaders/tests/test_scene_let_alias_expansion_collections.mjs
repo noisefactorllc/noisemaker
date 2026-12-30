@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { compile } from '../src/lang/index.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileScene } from '../src/rendering/scene-compiler.js'
 
 function withPoisonedWeakMap(method, fn) {
   const original = WeakMap.prototype[method]
@@ -73,3 +73,41 @@ render(o0)`
     assert.equal(poisonedError.message, baselineError.message)
   })
 }
+
+function compileWithLateSetDelete(source) {
+  const original = Set.prototype.delete
+  try {
+    Set.prototype.delete = () => false
+    return compile(source)
+  } finally {
+    Set.prototype.delete = original
+  }
+}
+
+for (const context of ['statement', 'scene']) {
+  test(`repeated let values in a ${context} camera remain independent after Set.delete changes`, () => {
+    const camera = 'camera(pos: [k, k, 5], fov: 50 + k + k)'
+    const body = context === 'statement'
+      ? `${camera}\nread(o1).write(o0)`
+      : `scene(${camera}, mesh("box", pos: [k, k, 0])).write(o0)`
+    const compiled = compileWithLateSetDelete(`search synth, filter\nlet k = 2\n${body}\nrender(o0)`)
+    assert.deepEqual(compiled.diagnostics, [])
+    const { fields } = compileProgramCamera(compiled)
+    assert.deepEqual(fields.pos, [2, 2, 5])
+    assert.equal(fields.fov, 54)
+    if (context === 'scene') {
+      const box = compileScene(compiled).nodes.find(node => node.meshType === 'box')
+      assert.deepEqual(box.transform.position, [2, 2, 0])
+    }
+  })
+}
+
+test('a real let cycle is still diagnosed once after Set.delete changes', () => {
+  const compiled = compileWithLateSetDelete(`search synth
+let k = k
+scene(mesh("box", pos: [k, k, 0])).write(o0)
+render(o0)`)
+  assert.deepEqual(compiled.diagnostics.map(d => [d.code, d.message]), [
+    ['S001', 'Automation cycle detected: k -> k']
+  ])
+})

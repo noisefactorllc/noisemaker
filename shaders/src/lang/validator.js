@@ -2048,9 +2048,9 @@ export function validate(ast, options = {}) {
                 result = substitute(stored, resolving)
             } finally {
                 popOwnItem(resolving.path)
-                resolving.names.delete(node.name)
+                SET_DELETE.call(resolving.names, node.name)
                 popOwnItem(expanding)
-                expandingNames.delete(node.name)
+                SET_DELETE.call(expandingNames, node.name)
             }
             if (result && typeof result === 'object') {
                 result._varRef = node.name
