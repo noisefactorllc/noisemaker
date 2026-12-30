@@ -148,7 +148,7 @@ render(o0)`)
         const cases = [
             ['nested object inline math', 'search synth\nlet v = 0.4\nreturn {outer: {c: sin(v)}}\nrender(o0)', /c: sin\(v\)/],
             ['snoise inline call', 'search synth\nlet v = 0.4\nreturn {c: snoise(v)}\nrender(o0)', /c: snoise\(v\)/],
-            ['rgb inline call', 'search synth\nlet v = 0.4\nreturn {c: rgb(v, 0.2, 0.3)}\nrender(o0)', /c: rgb\(v, 0\.2, 0\.3\)/],
+            ['rgb inline call', 'search synth\nlet v = 0.4\nreturn {c: rgb(v, 0.2, 0.3)}\nrender(o0)', /c: rgb\(0\.4, 0\.2, 0\.3\)/],
             ['vec2 inline call', 'search synth\nlet v = 0.4\nreturn {c: vec2(v, 0.2)}\nrender(o0)', /c: vec2\(0\.4, 0\.2\)/],
             ['automation arg in inline math', 'search synth\nlet m = midi(channel: 3)\nreturn {c: sin(m)}\nrender(o0)', /c: sin\(m\)/],
             ['wrong unary arity', 'search synth\nlet v = 0.4\nreturn {c: sin(v, 1)}\nrender(o0)', /c: sin\(v, 1\)/],

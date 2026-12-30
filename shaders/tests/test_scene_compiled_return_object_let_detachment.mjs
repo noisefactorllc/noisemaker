@@ -269,6 +269,9 @@ describe('detached numeric components in inline call properties', () => {
     for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
         it('keeps numeric components editable in ' + body, () => {
             for (const [expr, expected] of [
+                ['rgb(v, 0.2, 0.3)', [0.4, 0.2, 0.3]],
+                ['rgba(/* x */ v, 0, w, v /* end */)', [0.4, 0, -2, 0.4]],
+                ['hsl(0.5, v, 1)', [0.5, 0.4, 1]],
                 ['vec2(v, 0.9)', [0.4, 0.9]],
                 ['vec3(1, w, v)', [1, -2, 0.4]],
                 ['vec4(/* x */ v, w, 0, v /* end */)', [0.4, -2, 0, 0.4]]
@@ -324,8 +327,33 @@ describe('detached numeric components in inline call properties', () => {
         assert.match(save(3), /c: vec2\(v, 2\), on: 2/)
     })
 
+    it('keeps local color arguments and whole color aliases independent', () => {
+        const result = compile('search synth\nlet v = 1\nlet p = rgb(0.1, 0.2, 0.3)\n' +
+            'if (true) { let v = 0.4\nreturn {c: hsl(v, 0.5, 0.1), tint: p} }\nrender(o0)')
+        assert.deepEqual(result.diagnostics, [])
+        const saved = unparse({ ...result, vars: [] })
+        assert.match(saved, /hsl\(v, 0.5, 0.1\)/)
+        assert.deepEqual(values(saved.replace('v = 0.4', 'v = 0.9'), 'hsl'), [0.9, 0.5, 0.1])
+        const tint = returnFields(saved).tint
+        assert.equal(tint.name, 'rgb')
+        assert.deepEqual(tint.args.map(n => n.value), [0.1, 0.2, 0.3])
+    })
+
+    it('resolves each shared color channel independently', () => {
+        const save = x => {
+            const result = compile('search synth\nlet v = 1\nlet w = 0.5\n' +
+                'part p { if (true) { return {c: rgb(v, w, 0)} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + x + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return unparse({ ...result, vars: [] })
+        }
+        assert.match(save(1), /c: rgb\(1, 0\.5, 0\)/)
+        assert.match(save(0), /c: rgb\(v, 0\.5, 0\)/)
+    })
+
     it('leaves unsupported calls, nested objects and automation untouched', () => {
-        for (const expr of ['vec2(v)', 'vec2(v, 1, 2)', 'vec2(x: v, y: 2)', 'vec2(m, 0)', 'other(v, 0)', '{d: vec2(v, 0)}']) {
+        for (const expr of ['rgb(v, 1)', 'rgba(v, 0, 1)', 'hsl(h: v, s: 0.5, l: 0.2)',
+            'rgb(m, 0, 1)', '{d: hsl(v, 0, 1)}', 'vec2(v)', 'vec2(v, 1, 2)', 'vec2(x: v, y: 2)', 'vec2(m, 0)', 'other(v, 0)', '{d: vec2(v, 0)}']) {
             const result = compile('search synth\nlet v = 1\nlet m = midi(channel: 3)\nreturn {c: ' + expr + '}\nrender(o0)')
             assert.deepEqual(result.diagnostics, [])
             assert.equal(unparse({ ...result, vars: [] }).split('return ')[1], unparse(result).split('return ')[1])

@@ -328,7 +328,7 @@ export function isReturnVectorCall(call, count) {
 }
 
 export function isInlineReturnPropertyCall(call, count, mathArity) {
-    return isReturnVectorCall(call, count) || isReturnMathCall(call, count, mathArity)
+    return isReturnVectorCall(call, count) || isReturnColorCall(call, count) || isReturnMathCall(call, count, mathArity)
 }
 
 export function isReturnColorCall(call, count) {
