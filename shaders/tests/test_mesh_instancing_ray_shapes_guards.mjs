@@ -140,6 +140,50 @@ test('mesh-instancing.js reads determinant3x3, composeWorldMatrix, validateInsta
   for (const idx of [0, 1, 2, 4, 5, 6, 8, 9, 10]) {
     assert.equal(viewReads[idx], 1)
   }
+
+  // Reentrant composeWorldMatrix inside record.position getter must not clobber outer parent snapshot.
+  const outerParent = identityArray()
+  outerParent[12] = 3
+  const nestedParent = identityArray()
+  nestedParent[12] = 90
+  const outerOut = new Float32Array(16)
+  composeWorldMatrix(
+    outerOut,
+    outerParent,
+    {
+      get position() {
+        composeWorldMatrix(new Float32Array(16), nestedParent, {}, 'inner', [])
+        return [2, 0, 0]
+      }
+    },
+    'outer',
+    []
+  )
+  assert.equal(outerOut[12], 5)
+
+  // faceBillboard checks own basis slots immediately before each read so deleting slot 1 does not read prototype.
+  let inheritedViewSlot1Reads = 0
+  const viewProto = Object.create(Array.prototype)
+  Object.defineProperty(viewProto, 1, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      inheritedViewSlot1Reads += 1
+      return 0
+    }
+  })
+  const deletingView = identityArray()
+  Object.setPrototypeOf(deletingView, viewProto)
+  Object.defineProperty(deletingView, 0, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      delete deletingView[1]
+      return 1
+    }
+  })
+  faceBillboard(new Float32Array(16), new Float32Array(identityArray()), deletingView)
+  assert.equal(inheritedViewSlot1Reads, 0)
 })
 
 test('mesh-instancing.js planInstancedBatches reads entry metadata and vectors once and guards sparse areaLights and instancedDraws', () => {

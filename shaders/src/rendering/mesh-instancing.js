@@ -59,23 +59,48 @@ const DEFAULT_SCALE = Object.freeze([1, 1, 1])
 
 const _trsQuat = quat.create()
 const _trsLocal = mat4.create()
-const _scratchParent = mat4.create()
-const _scratchValidate = mat4.create()
-const _scratchWorld = mat4.create()
-const _scratchNormal = mat4.create()
+
+function readMatrixSlot(matrix, isArr, typedLen, index) {
+  if (isArr) return Object.hasOwn(matrix, index) ? matrix[index] : undefined
+  if (typedLen >= 0) return index < typedLen ? TYPED_ARRAY_AT.call(matrix, index) : undefined
+  return matrix[index]
+}
 
 // Camera views are rigid. Apply their inverse rotation to the linear part
 // only, leaving the authored world position and the source matrix intact.
 export function faceBillboard(out, model, view) {
-  if (out !== model) mat4.copy(out, model)
-  const v0 = view[0], v1 = view[1], v2 = view[2]
-  const v4 = view[4], v5 = view[5], v6 = view[6]
-  const v8 = view[8], v9 = view[9], v10 = view[10]
+  const viewIsArr = Array.isArray(view)
+  const viewTyped = !viewIsArr ? inspectTypedArray(view) : null
+  const viewTypedLen = viewTyped && viewTyped.match && viewTyped.valid ? viewTyped.length : -1
+  const v0 = readMatrixSlot(view, viewIsArr, viewTypedLen, 0)
+  const v1 = readMatrixSlot(view, viewIsArr, viewTypedLen, 1)
+  const v2 = readMatrixSlot(view, viewIsArr, viewTypedLen, 2)
+  const v4 = readMatrixSlot(view, viewIsArr, viewTypedLen, 4)
+  const v5 = readMatrixSlot(view, viewIsArr, viewTypedLen, 5)
+  const v6 = readMatrixSlot(view, viewIsArr, viewTypedLen, 6)
+  const v8 = readMatrixSlot(view, viewIsArr, viewTypedLen, 8)
+  const v9 = readMatrixSlot(view, viewIsArr, viewTypedLen, 9)
+  const v10 = readMatrixSlot(view, viewIsArr, viewTypedLen, 10)
+
+  const modelIsArr = Array.isArray(model)
+  const modelTyped = !modelIsArr ? inspectTypedArray(model) : null
+  const modelTypedLen = modelTyped && modelTyped.match && modelTyped.valid ? modelTyped.length : -1
+
   for (let i = 0; i < 12; i += 4) {
-    const x = model[i], y = model[i + 1], z = model[i + 2]
+    const x = readMatrixSlot(model, modelIsArr, modelTypedLen, i)
+    const y = readMatrixSlot(model, modelIsArr, modelTypedLen, i + 1)
+    const z = readMatrixSlot(model, modelIsArr, modelTypedLen, i + 2)
     out[i] = v0 * x + v1 * y + v2 * z
     out[i + 1] = v4 * x + v5 * y + v6 * z
     out[i + 2] = v8 * x + v9 * y + v10 * z
+    if (out !== model) {
+      out[i + 3] = readMatrixSlot(model, modelIsArr, modelTypedLen, i + 3)
+    }
+  }
+  if (out !== model) {
+    for (let i = 12; i < 16; i++) {
+      out[i] = readMatrixSlot(model, modelIsArr, modelTypedLen, i)
+    }
   }
   return out
 }
@@ -751,25 +776,20 @@ function composeWorldMatrixInternal(out, nodeWorldMatrix, record, nodeId, indexP
     )
   }
 
-  // Validate and snapshot parent node world matrix once.
+  // Validate and snapshot parent node world matrix once per invocation or entry cache.
   let parentMatrix
   if (parentCache && parentCache.matrix) {
     parentMatrix = parentCache.matrix
   } else {
-    readFiniteMat4(
-      _scratchParent,
+    parentMatrix = readFiniteMat4(
+      new Float32Array(16),
       nodeWorldMatrix,
       'Node',
       `Node '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} returned an invalid world matrix`,
       nodeId,
       indexPath
     )
-    if (parentCache) {
-      parentCache.matrix = new Float32Array(_scratchParent)
-      parentMatrix = parentCache.matrix
-    } else {
-      parentMatrix = _scratchParent
-    }
+    if (parentCache) parentCache.matrix = parentMatrix
   }
 
   const position = ownProp(record, 'position')
@@ -819,8 +839,8 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
       { field: 'normalMatrix', nodeId, indexPath }
     )
   }
-  readFiniteMat4(
-    _scratchValidate,
+  const validatedWorld = readFiniteMat4(
+    new Float32Array(16),
     worldMatrix,
     'Instance',
     `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} worldMatrix must have 16 elements`,
@@ -828,7 +848,7 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
     indexPath
   )
 
-  const det3 = determinant3x3(_scratchValidate)
+  const det3 = determinant3x3(validatedWorld)
   if (!Number.isFinite(det3) || det3 === 0) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
@@ -837,7 +857,7 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
     )
   }
 
-  if (!mat4.invert(normalMatrixOut, _scratchValidate)) {
+  if (!mat4.invert(normalMatrixOut, validatedWorld)) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} world transform is not invertible in float32`,
@@ -899,6 +919,8 @@ export function planInstancedBatches(entries, options = {}) {
   const groups = new Map()
   const activeBatchKeys = new Set()
   const strictCullBatchKeys = new Set()
+  const scratchWorld = mat4.create()
+  const scratchNormal = mat4.create()
 
   let totalInstances = 0
   let totalVerticesPerView = 0
@@ -1023,9 +1045,9 @@ export function planInstancedBatches(entries, options = {}) {
         )
       }
 
-      composeWorldMatrixInternal(_scratchWorld, nodeWorldMatrix, record, nodeId, indexPath, parentMatrixCache)
-      if (billboardView) faceBillboard(_scratchWorld, _scratchWorld, billboardView)
-      const { negativeDeterminant } = validateInstanceTransform(_scratchWorld, _scratchNormal, {
+      composeWorldMatrixInternal(scratchWorld, nodeWorldMatrix, record, nodeId, indexPath, parentMatrixCache)
+      if (billboardView) faceBillboard(scratchWorld, scratchWorld, billboardView)
+      const { negativeDeterminant } = validateInstanceTransform(scratchWorld, scratchNormal, {
         nodeId,
         indexPath
       })
@@ -1113,8 +1135,8 @@ export function planInstancedBatches(entries, options = {}) {
 
       // Copy validated 48-float record payload so packing needs no second matrix invert.
       const packedRecord = new Float32Array(INSTANCE_FLOATS_PER_RECORD)
-      packedRecord.set(_scratchWorld, 0)
-      packedRecord.set(_scratchNormal, 16)
+      packedRecord.set(scratchWorld, 0)
+      packedRecord.set(scratchNormal, 16)
       packedRecord[32] = baseColor[0]
       packedRecord[33] = baseColor[1]
       packedRecord[34] = baseColor[2]
