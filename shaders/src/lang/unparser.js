@@ -2126,6 +2126,37 @@ function returnExpression(source, options) {
     return changed ? { ...expression, args, commentsAtEnd: commentsAtEnd(expression) } : expression
 }
 
+const AUTOMATION_NUMERIC_CONTROL_FIELDS = Object.freeze({
+    Audio: Object.freeze(['min', 'max', 'channel']),
+    Oscillator: Object.freeze(['min', 'max', 'speed', 'offset', 'seed']),
+    Midi: Object.freeze(['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members'])
+})
+
+function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource) {
+    const resolvedType = ownProp(resolved, 'type')
+    if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
+    if (!isNativeSet(visibleLets) || (hasSource && ownProp(expression, 'type') !== resolvedType)) return expression
+    const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[resolvedType]
+    let next = expression
+    for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]
+        const srcField = ownProp(expression, field)
+        const resField = ownProp(resolved, field)
+        const num = ownProp(resField, 'value')
+        if (ownProp(resField, 'type') !== 'Number' || !Number.isFinite(num)) continue
+        const detached = hasSource
+            ? (ownProp(srcField, 'type') === 'Ident'
+                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
+                && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
+            : (typeof ownProp(srcField, '_varRef') === 'string'
+                && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
+        if (!detached) continue
+        if (next === expression) next = { ...expression }
+        next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+    }
+    return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
+}
+
 function formatLetBinding(expr, options, indent = '', formatPlain) {
     const snapped = new WeakMap()
     if (hasSceneComments(expr, new Set(), snapped)) {
@@ -3494,6 +3525,9 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         } else if (vector) {
             text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visibleLets)}`
         } else {
+            if (!detachedRef && isResolvedAutomation && value) {
+                value = directAutomationReturnExpression(value, resolved, visibleLets, Boolean(source))
+            }
             text = value ? `return ${formatLetBinding(value, options)}` : 'return'
         }
     } else if (plan.type === 'VarAssign') {
