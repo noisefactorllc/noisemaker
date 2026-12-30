@@ -327,8 +327,8 @@ export function isReturnVectorCall(call, count) {
     return !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
 }
 
-export function isInlineReturnPropertyCall(call, count, mathArity) {
-    return isReturnVectorCall(call, count) || isReturnColorCall(call, count) || isReturnMathCall(call, count, mathArity)
+export function isInlineReturnPropertyCall(call, count, parameters, mathArity) {
+    return isReturnVectorCall(call, count) || isReturnColorCall(call, count) || isNumericReturnSignal(call, count, parameters, mathArity)
         || (!call.kwargs && call.name === 'colorMix' && count === 3)
 }
 

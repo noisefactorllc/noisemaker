@@ -2112,7 +2112,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             const name = ownProp(node, 'name')
             const rawArgs = ownProp(node, 'args')
             const count = safeArrayLength(rawArgs)
-            if (ownProp(node, 'kwargs') || !isInlineReturnPropertyCall({ name }, count, MATH_ARITY)) return null
+            if (ownProp(node, 'kwargs') || !isInlineReturnPropertyCall({ name }, count, SIGNAL_PARAMETERS, MATH_ARITY)) return null
             if (name === 'colorMix') {
                 const call = resolvedReturnColorMix(node, true)
                 if (!call) return null

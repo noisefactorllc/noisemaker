@@ -4871,7 +4871,7 @@ export function validate(ast, options = {}) {
                 && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident'
                     || (field?.type === 'Object' && someOwnArray(Object.values(field.properties || {}), leaf => leaf?.type === 'Ident'))
                     || (field?.type === 'Call'
-                        && isInlineReturnPropertyCall(field, safeArrayLength(field.args), MATH_ARITY)
+                        && isInlineReturnPropertyCall(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
                         && someOwnArray(field.args, arg => arg?.type === 'Ident')))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
