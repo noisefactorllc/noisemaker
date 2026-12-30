@@ -4889,13 +4889,27 @@ export function validate(ast, options = {}) {
                             : field.type === 'Oscillator'
                                 ? ['min', 'max', 'speed', 'offset', 'seed']
                                 : ['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members']
-                        return someOwnArray(fields, control => {
+                        if (someOwnArray(fields, control => {
                             const srcControl = ownProp(field, control)
                             const resControl = ownProp(resField, control)
                             return srcControl?.type === 'Ident'
                                 && ownProp(resControl, '_varRef') === srcControl.name
                                 && ownProp(resControl, 'type') === 'Number'
                                 && Number.isFinite(ownProp(resControl, 'value'))
+                        })) return true
+                        const enumFields = field.type === 'Audio'
+                            ? ['band']
+                            : field.type === 'Oscillator'
+                                ? ['oscType']
+                                : ['mode', 'zone']
+                        return someOwnArray(enumFields, control => {
+                            const srcControl = ownProp(field, control)
+                            const resControl = ownProp(resField, control)
+                            const resType = ownProp(resControl, 'type')
+                            return srcControl?.type === 'Ident'
+                                && ownProp(resControl, '_varRef') === srcControl.name
+                                && ((resType === 'Number' && Number.isFinite(ownProp(resControl, 'value')))
+                                    || resType === 'Member' || resType === 'Ident')
                         })
                     }
                     return false

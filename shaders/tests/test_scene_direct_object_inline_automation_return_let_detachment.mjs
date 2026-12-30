@@ -158,17 +158,17 @@ render(o0)`)
         assert.match(disagreed, /other: 0\.5/)
     })
 
-    it('excludes nested objects, nested automation, nonnumeric controls, and non-finite controls', () => {
+    it('restores supported inline automation controls and excludes nested objects, nested automation, and non-finite controls', () => {
         const cases = [
             ['nested object inline midi', 'search synth\nlet v = 2\nreturn {outer: {c: midi(channel: v)}}\nrender(o0)', /channel: v\b/],
             ['nested object inline osc', 'search synth\nlet v = 2\nreturn {outer: {c: osc(speed: v)}}\nrender(o0)', /speed: v\b/],
             ['nested automation alias in osc', 'search synth\nlet m = midi(channel: 3)\nreturn {c: osc(min: m)}\nrender(o0)', /min: m\b/],
             ['nested inline automation in osc', 'search synth\nlet v = 2\nreturn {c: osc(min: osc(speed: v))}\nrender(o0)', /speed: v\b/],
-            ['nonnumeric audio band control', 'search synth\nlet b = audioBand.mid\nreturn {c: audio(band: b)}\nrender(o0)', /band: b\b/],
-            ['nonnumeric osc type control', 'search synth\nlet t = oscKind.saw\nreturn {c: osc(type: t)}\nrender(o0)', /type: t\b/],
-            ['nonnumeric midi mode control', 'search synth\nlet m = midiMode.gateNote\nreturn {c: midi(channel: 1, mode: m)}\nrender(o0)', /mode: m\b/],
-            ['nonnumeric midi mode beside numeric channel', 'search synth\nlet m = midiMode.gateNote\nlet ch = 4\nreturn {c: midi(channel: ch, mode: m)}\nrender(o0)', /channel: 4,\s*mode: m\b/],
-            ['mixed numeric and nonnumeric controls detach numeric only', 'search synth\nlet b = audioBand.mid\nlet v = 0.25\nreturn {c: audio(band: b, min: v)}\nrender(o0)', /band: b,\s*min: 0\.25/],
+            ['audio band enum control', 'search synth\nlet b = audioBand.mid\nreturn {c: audio(band: b)}\nrender(o0)', /band: mid\b/],
+            ['osc type enum control', 'search synth\nlet t = oscKind.saw\nreturn {c: osc(type: t)}\nrender(o0)', /type: saw\b/],
+            ['midi mode enum control', 'search synth\nlet m = midiMode.gateNote\nreturn {c: midi(channel: 1, mode: m)}\nrender(o0)', /mode: gateNote\b/],
+            ['midi mode enum beside numeric channel', 'search synth\nlet m = midiMode.gateNote\nlet ch = 4\nreturn {c: midi(channel: ch, mode: m)}\nrender(o0)', /channel: 4,\s*mode: gateNote\b/],
+            ['mixed numeric and enum controls detach both', 'search synth\nlet b = audioBand.mid\nlet v = 0.25\nreturn {c: audio(band: b, min: v)}\nrender(o0)', /band: mid,\s*min: 0\.25/],
             ['non-finite numeric control', 'search synth\nlet v = 1 / 0\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/]
         ]
         for (const [label, src, pattern] of cases) {

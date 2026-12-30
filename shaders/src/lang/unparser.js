@@ -2183,7 +2183,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
             if (nested !== node) changed = true
         } else if (direct && isAutomationNodeType(ownProp(node, 'type')) && !ownProp(node, '_varRef')
             && ownProp(propValue, 'type') === ownProp(node, 'type') && !ownProp(propValue, '_varRef')) {
-            const updated = directAutomationReturnExpression(node, propValue, visibleLets, hasSource, options, sceneFormat, true)
+            const updated = directAutomationReturnExpression(node, propValue, visibleLets, hasSource, options, sceneFormat, false)
             if (updated !== node) {
                 properties[key] = { ...updated, commentsBefore: commentsBefore(node) }
                 changed = true
@@ -2636,7 +2636,7 @@ function resolvedAutomationEnumNode(resField, names, srcField) {
     return base ? { ...base, commentsBefore: commentsBefore(srcField) } : null
 }
 
-function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), numericOnly = false) {
+function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true) {
     const resolvedType = ownProp(resolved, 'type')
     if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
     if (!isNativeSet(visibleLets) || (hasSource && ownProp(expression, 'type') !== resolvedType)) return expression
@@ -2658,7 +2658,7 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (!Number.isFinite(num) || !detached) continue
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
-        } else if (!numericOnly && isAutomationNodeType(resFieldType)) {
+        } else if (allowNested && isAutomationNodeType(resFieldType)) {
             if (detached) {
                 if (sceneFormat) {
                     const stripped = { ...resField, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
@@ -2679,26 +2679,24 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             }
         }
     }
-    if (!numericOnly) {
-        const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[resolvedType]
-        const enumFields = Object.keys(enumSpecs)
-        for (let i = 0; i < enumFields.length; i++) {
-            const field = enumFields[i]
-            const srcField = ownProp(expression, field)
-            const resField = ownProp(resolved, field)
-            if (!resField) continue
-            const detached = hasSource
-                ? (ownProp(srcField, 'type') === 'Ident'
-                    && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
-                    && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
-                : (typeof ownProp(srcField, '_varRef') === 'string'
-                    && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
-            if (!detached) continue
-            const replacement = resolvedAutomationEnumNode(resField, enumSpecs[field], srcField)
-            if (!replacement) continue
-            if (next === expression) next = { ...expression }
-            next[field] = replacement
-        }
+    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[resolvedType]
+    const enumFields = Object.keys(enumSpecs)
+    for (let i = 0; i < enumFields.length; i++) {
+        const field = enumFields[i]
+        const srcField = ownProp(expression, field)
+        const resField = ownProp(resolved, field)
+        if (!resField) continue
+        const detached = hasSource
+            ? (ownProp(srcField, 'type') === 'Ident'
+                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
+                && !safeSetHas(visibleLets, ownProp(srcField, 'name')))
+            : (typeof ownProp(srcField, '_varRef') === 'string'
+                && !safeSetHas(visibleLets, ownProp(srcField, '_varRef')))
+        if (!detached) continue
+        const replacement = resolvedAutomationEnumNode(resField, enumSpecs[field], srcField)
+        if (!replacement) continue
+        if (next === expression) next = { ...expression }
+        next[field] = replacement
     }
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
 }
@@ -2930,7 +2928,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // Raw AST Oscillator: sub-fields are AST nodes
             const oscType = ownProp(expr, 'oscType')
             const oscTypeValue = ownProp(oscType, 'value')
-            const typeStr = ownProp(oscType, 'type') === 'Number'
+            const typeStr = ownProp(oscType, 'type') === 'Number' && !ownProp(oscType, '_varRef')
                 ? indexedName(oscKindNames, oscTypeValue, safeSceneToken(oscTypeValue))
                 : oscType ? formatLetExpr(oscType, options, { enum: 'oscKind' }) : 'sine'
             const parts = [`type: ${typeStr}`]
@@ -3821,7 +3819,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             retainShared(field, previous, false)
                         } else if (direct && isAutomationNodeType(ownProp(field, 'type')) && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === ownProp(field, 'type') && !ownProp(previous, '_varRef')) {
-                            const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[ownProp(field, 'type')]
+                            const fieldType = ownProp(field, 'type')
+                            const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[fieldType]
                             const merged = { ...field }
                             for (let j = 0; j < fields.length; j++) {
                                 const control = fields[j]
@@ -3832,6 +3831,20 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 if (ownProp(fVal, 'type') !== 'Number' || !Number.isFinite(fNum)
                                     || ownProp(pVal, 'type') !== 'Number' || !Number.isFinite(pNum)
                                     || !Object.is(fNum, pNum)
+                                    || ownProp(fVal, '_varRef') !== ownProp(pVal, '_varRef')) {
+                                    merged[control] = undefined
+                                }
+                            }
+                            const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[fieldType]
+                            const enumFields = Object.keys(enumSpecs)
+                            for (let j = 0; j < enumFields.length; j++) {
+                                const control = enumFields[j]
+                                const fVal = ownProp(field, control)
+                                const pVal = ownProp(previous, control)
+                                const fEnum = resolvedAutomationEnumValue(fVal, enumSpecs[control])
+                                const pEnum = resolvedAutomationEnumValue(pVal, enumSpecs[control])
+                                if (!fEnum || !pEnum
+                                    || argValueKey(fEnum) !== argValueKey(pEnum)
                                     || ownProp(fVal, '_varRef') !== ownProp(pVal, '_varRef')) {
                                     merged[control] = undefined
                                 }
