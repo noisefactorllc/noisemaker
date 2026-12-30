@@ -1865,7 +1865,7 @@ export function parse(tokens, options = {}) {
                         const fromNamespace = (nameToken.lexeme === 'from' && args.length === 0 && !keyword)
                             ? parseFromNamespaceKeyword()
                             : null
-                        appendOwnArrayItem(args, fromNamespace || parseArg())
+                        appendOwnArrayItem(args, fromNamespace || parseArg(pending))
                         keepComments(args[args.length - 1], 'commentsBefore', pending)
                     }
                     pending = collectComments()
@@ -2022,8 +2022,8 @@ export function parse(tokens, options = {}) {
         return loc
     }
 
-    function parseArg() {
-        const expr = parseAdditive()
+    function parseArg(comments) {
+        const expr = parseAdditive(sceneExprDepth > 0 ? comments : undefined)
         const nextTok = sceneExprDepth > 0 ? afterComments(current) : null
         if (nextTok?.type === 'EQUAL') {
             const target = expr?.type === 'Member'
@@ -2037,12 +2037,17 @@ export function parse(tokens, options = {}) {
         return expr
     }
 
-    function parseAdditive() {
-        let node = parseMultiplicative()
-        while (peek().type === 'PLUS' || peek().type === 'MINUS') {
+    // Keep scene operator comments with the argument even when its arithmetic
+    // folds to a literal. Leave trailing comments for the enclosing list.
+    function parseAdditive(comments) {
+        let node = parseMultiplicative(comments)
+        while (true) {
+            const next = comments ? afterComments(current) : peek()
+            if (next.type !== 'PLUS' && next.type !== 'MINUS') break
+            if (comments) collectComments(comments)
             const op = advance().type
-            collectComments()
-            const right = parseMultiplicative()
+            collectComments(comments)
+            const right = parseMultiplicative(comments)
             if (isDeferred(node) || isDeferred(right)) {
                 node = {type: 'Binary', op: op === 'PLUS' ? '+' : '-', left: node, right, loc: exprLoc(node)}
                 continue
@@ -2054,12 +2059,15 @@ export function parse(tokens, options = {}) {
         return node
     }
 
-    function parseMultiplicative() {
-        let node = parseUnary()
-        while (peek().type === 'STAR' || peek().type === 'SLASH' || peek().type === 'PERCENT') {
+    function parseMultiplicative(comments) {
+        let node = parseUnary(comments)
+        while (true) {
+            const next = comments ? afterComments(current) : peek()
+            if (next.type !== 'STAR' && next.type !== 'SLASH' && next.type !== 'PERCENT') break
+            if (comments) collectComments(comments)
             const op = advance().lexeme
-            collectComments()
-            const right = parseUnary()
+            collectComments(comments)
+            const right = parseUnary(comments)
             const zeroDivisor = op !== '*' && node.type === 'Number' && right.type === 'Number' && right.value === 0
             if (isDeferred(node) || isDeferred(right) || zeroDivisor) {
                 node = {type: 'Binary', op, left: node, right, loc: exprLoc(node)}
@@ -2072,12 +2080,12 @@ export function parse(tokens, options = {}) {
         return node
     }
 
-    function parseUnary() {
+    function parseUnary(comments) {
         const token = peek()
         if (token.type === 'PLUS' || token.type === 'MINUS') {
             enter(advance())
-            collectComments()
-            const val = parseUnary()
+            collectComments(comments)
+            const val = parseUnary(comments)
             nesting--
             if (isDeferred(val)) {
                 return {type: 'Unary', op: token.type === 'PLUS' ? '+' : '-', arg: val, loc: exprLoc(val)}
@@ -2085,10 +2093,10 @@ export function parse(tokens, options = {}) {
             const number = toNumber(val)
             return {type: 'Number', value: token.type === 'PLUS' ? number : -number, loc: val.loc}
         }
-        return parsePrimary()
+        return parsePrimary(comments)
     }
 
-    function parsePrimary() {
+    function parsePrimary(comments) {
         const token = peek()
         switch (expressionTokenType()) {
             case 'NUMBER':
@@ -2130,14 +2138,14 @@ export function parse(tokens, options = {}) {
                 // Comments stay with the element that follows them (keepComments).
                 let pending = collectComments()
                 if (peek().type !== 'RBRACKET') {
-                    appendOwnArrayItem(elements, parseArg())
+                    appendOwnArrayItem(elements, parseArg(pending))
                     keepComments(elements[elements.length - 1], 'commentsBefore', pending)
                     pending = collectComments()
                     while (peek().type === 'COMMA') {
                         advance()
                         collectComments(pending)
                         if (peek().type === 'RBRACKET') break
-                        appendOwnArrayItem(elements, parseArg())
+                        appendOwnArrayItem(elements, parseArg(pending))
                         keepComments(elements[elements.length - 1], 'commentsBefore', pending)
                         pending = collectComments()
                     }
@@ -2252,9 +2260,9 @@ export function parse(tokens, options = {}) {
                 return {type: 'MeshRef', name: token.lexeme}
             case 'LPAREN': {
                 advance()
-                collectComments()
-                const expr = parseArg()
-                collectComments()
+                collectComments(comments)
+                const expr = parseArg(comments)
+                collectComments(comments)
                 expect('RPAREN', "Expect ')'")
                 return expr
             }
@@ -2268,7 +2276,7 @@ export function parse(tokens, options = {}) {
                     collectComments(pending)
                     expect('COLON', "Expect ':'")
                     collectComments(pending)
-                    const firstVal = defineOwnProp(properties, key, parseArg())
+                    const firstVal = defineOwnProp(properties, key, parseArg(pending))
                     keepComments(firstVal, 'commentsBefore', pending)
                     pending = collectComments()
                     while (peek().type === 'COMMA') {
@@ -2279,7 +2287,7 @@ export function parse(tokens, options = {}) {
                         collectComments(pending)
                         expect('COLON', "Expect ':'")
                         collectComments(pending)
-                        const nextVal = defineOwnProp(properties, nextKey, parseArg())
+                        const nextVal = defineOwnProp(properties, nextKey, parseArg(pending))
                         keepComments(nextVal, 'commentsBefore', pending)
                         pending = collectComments()
                     }
@@ -2319,7 +2327,7 @@ export function parse(tokens, options = {}) {
             throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
         }
         const at = peek()
-        const val = defineOwnProp(obj, key, parseArg())
+        const val = defineOwnProp(obj, key, parseArg(comments))
         keepComments(val, 'commentsBefore', comments)
         // An element id's diagnostics point at its value, whatever its form.
         if (key === '_id' && val && typeof val === 'object' && !val.loc) {

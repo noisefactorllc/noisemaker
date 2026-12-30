@@ -142,6 +142,24 @@ render(o0)`
   }
 })
 
+programTest('scene operators keep annotations with the argument across saves', () => {
+  const source = `search synth
+scene(iterate(i: 4, mesh("box", pos: [
+  /* x */ i.index /* phase */ + // advance
+    time * 2,
+  - /* invert */ (time /* scale */ / 2) % 3,
+  1 + /* offset */ 2 /* units */ * 3
+]), mesh("sphere", radius: 1 /* base */ + 2, pos: [sin(time /* rate */ * 2), 0, 0]))).write(o0)
+render(o0)`
+  const { text, scene } = roundTrip(source)
+  assert.match(text, /\/\* x \*\/\s+\/\* phase \*\/\s+\/\/ advance\s+i\.index \+ time \* 2,/)
+  assert.match(text, /\/\* invert \*\/\s+\/\* scale \*\/\s+-\(time \/ 2\) % 3,/)
+  assert.match(text, /\/\* offset \*\/\s+\/\* units \*\/\s+7\s*\]/)
+  assert.equal(scene.nodes[1].transform.position[2], 7)
+  assert.match(text, /\/\* base \*\/\s+radius: 3,/)
+  assert.match(text, /sin\(\s+\/\* rate \*\/\s+time \* 2\s+\)/)
+})
+
 programTest('each scene reference keeps its own comments when the binding is resolved', () => {
   const source = `search synth
 let speed = 2
