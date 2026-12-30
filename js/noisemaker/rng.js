@@ -23,11 +23,12 @@ function normalizeCount(shape) {
     }
 
     if (Array.isArray(shape)) {
-        if (shape.length === 0) {
+        const dimensions = shape.length
+        if (dimensions === 0) {
             return 1
         }
         let total = 1
-        for (let i = 0; i < shape.length; i++) {
+        for (let i = 0; i < dimensions; i++) {
             const dim = Object.hasOwn(shape, i) ? shape[i] : undefined
             if (typeof dim !== 'number') {
                 throw new TypeError('RNG shape dimension must be a number')
@@ -199,10 +200,11 @@ export class Random {
      * @returns item
      */
     choice(arr) {
-        if (!arr || typeof arr.length !== 'number' || !Number.isSafeInteger(arr.length) || arr.length <= 0) {
+        const length = arr?.length
+        if (!Number.isSafeInteger(length) || length <= 0) {
             return undefined
         }
-        const index = this.randomInt(0, arr.length - 1)
+        const index = this.randomInt(0, length - 1)
         return Object.hasOwn(arr, index) ? arr[index] : undefined
     }
 

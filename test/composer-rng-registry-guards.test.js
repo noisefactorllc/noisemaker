@@ -28,6 +28,32 @@ test('rng.js guards sparse shape/choice arrays and rejects arrays in Random.obje
   assert.equal(rng.object({ only: 7 }), 7)
 })
 
+test('choice uses the validated length for a single seeded draw', () => {
+  let reads = 0
+  const items = new Proxy(['only'], {
+    get(target, key) {
+      if (key === 'length') return ++reads === 1 ? 1 : 0
+      return target[key]
+    },
+  })
+  const rng = new Random(1)
+  const control = new Random(1)
+  assert.equal(rng.choice(items), control.choice(['only']))
+  assert.equal(reads, 1)
+  assert.equal(rng.random(), control.random())
+})
+
+test('uniform rejects a missing dimension when a shape getter shrinks the array', () => {
+  const shape = [2, 3]
+  Object.defineProperty(shape, 0, {
+    get() {
+      shape.length = 1
+      return 2
+    },
+  })
+  assert.throws(() => uniform(shape), TypeError)
+})
+
 test('effectsRegistry.js uses Function.prototype.toString so overridden fn.toString cannot bypass or break signature validation', () => {
   function invalidSignature(a, b) {
     return [a, b]
