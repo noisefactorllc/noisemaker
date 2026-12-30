@@ -201,7 +201,7 @@ describe('detached scalar map inputs with scalar range bindings', () => {
             assert.match(shared('x = 0.1'), /map\(x, vec2\(0\.4, 1\), vec2\(0, 10\)\)/)
             assert.match(shared('v = 0.3'), /map\(0\.8, vec2\(v, 1\), vec2\(0, 10\)\)/)
             assert.match(shared('u = 8'), /map\(0\.8, vec2\(0\.4, 1\), vec2\(0, u\)\)/)
-            for (const field of ['sin(v)', 'snoise(v)']) {
+            for (const field of ['sin(x: v)', 'snoise(x: v)', 'sin(cos(v))', 'snoise(sin(v))', 'sin(v, 1)']) {
                 assert.match(save(statement.replace('vec2(v', 'vec2(' + field)), /\bv\b/)
             }
         })

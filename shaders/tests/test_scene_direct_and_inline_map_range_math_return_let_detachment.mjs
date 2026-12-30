@@ -332,7 +332,7 @@ describe('detached math arguments in positional vec2 ranges of direct and inline
             ['aliased vec2 range', 'let v = 0.4\nlet r = vec2(sin(v), 1)\nreturn map(0.5, r, vec2(0, 1))', /map\(0\.5, r,/],
             ['aliased map direct', 'let v = 0.4\nlet m = map(0.5, vec2(sin(v), 1), vec2(0, 1))\nreturn m', /return m/],
             ['aliased map inline', 'let v = 0.4\nlet m = map(0.5, vec2(sin(v), 1), vec2(0, 1))\nreturn { c: m }', /c: m/],
-            ['non-literal map input inline', 'let a = 0.5\nlet v = 0.4\nreturn { c: map(a, vec2(sin(v), 1), vec2(0, 1)) }', /sin\(v\)/]
+            ['non-finite map input inline', 'let a = 1 / 0\nlet v = 0.4\nreturn { c: map(a, vec2(sin(v), 1), vec2(0, 1)) }', /sin\(v\)/]
         ]
 
         for (const [label, body, pattern] of excluded) {
@@ -342,4 +342,57 @@ describe('detached math arguments in positional vec2 ranges of direct and inline
             assert.match(saved, pattern, `expected exclusion for ${label}, got:\n${saved}`)
         }
     })
+})
+
+describe('range signals paired with a scalar map input', () => {
+    for (const [label, wrap] of [['direct', expr => expr], ['inline', expr => '{c: ' + expr + '}']]) {
+        const build = text => {
+            const result = compile(text)
+            assert.deepEqual(result.diagnostics, [])
+            return result
+        }
+        const program = body => build('search synth\nlet x = 0.8\nlet v = 0.4\nlet u = 2\n' + body + '\nrender(o0)')
+        for (const [expr, range, slot] of [
+            ['map(x, vec2(sin(/* value */ v), 1), vec2(0, 10))', 1, 0],
+            ['map(x, vec2(0, 1), vec2(0, snoise(/* value */ v)))', 2, 1]
+        ]) {
+            for (const [name, body] of [
+                ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+                ['skipped', 'maybe(0) { RETURN }'], ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('retains ' + label + ' ' + expr + ' in ' + name + ' returns', () => {
+                    const compiled = program(body.replace('RETURN', 'return ' + wrap(expr)))
+                    const read = text => {
+                        const args = readMapCall(text, label === 'inline' ? 'c' : null).args
+                        const input = args[range].args[slot].args[0]
+                        assert.equal(input.type, 'Number')
+                        return [args[0].value, input.value]
+                    }
+                    assert.deepEqual(read(unparse(compiled).replace('v = 0.4', 'v = 0.9')), [0.8, 0.9])
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), [0.8, 0.4])
+                    assert.equal(saved.split('/* value */').length, 2)
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name === 'x') })
+                    assert.deepEqual(read(partial.replace('x = 0.8', 'x = 0.6')), [0.6, 0.4])
+                    const reopened = build(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                })
+            }
+        }
+
+        it('keeps local and disputed arguments in ' + label + ' range signals', () => {
+            const stmt = 'return ' + wrap('map(x, vec2(pow(v, u), 1), vec2(0, snoise(v, u)))')
+            const compiled = program(stmt)
+            const detached = unparse({ ...stripSources(compiled), vars: [] })
+            assert.match(detached, /map\(0\.8, vec2\(pow\(0\.4, 2\), 1\), vec2\(0, snoise\(0\.4, 2\)\)\)/)
+            const save = body => unparse({ ...program(body), vars: [] })
+            assert.match(save('if (true) { let v = 0.9\n' + stmt + ' }'), /pow\(v, 2\).*snoise\(v, 2\)/)
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => save(part + 'let ' + decl + '\nuse(p, _id: "last")')
+            assert.match(shared('x = 0.1'), /map\(x, vec2\(pow\(0\.4, 2\), 1\), vec2\(0, snoise\(0\.4, 2\)\)\)/)
+            assert.match(shared('v = 0.3'), /map\(0\.8, vec2\(pow\(v, 2\), 1\), vec2\(0, snoise\(v, 2\)\)\)/)
+            assert.match(shared('u = 8'), /map\(0\.8, vec2\(pow\(0\.4, u\), 1\), vec2\(0, snoise\(0\.4, u\)\)\)/)
+        })
+    }
 })
