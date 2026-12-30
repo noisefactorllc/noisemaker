@@ -95,8 +95,8 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         assert.match(contract,
             /an authored\s+`'nearest'` filter binds the nearest sampler, and everything\s+else — including unauthored 3D — binds the default linear sampler, matching\s+WebGL2's default/,
             'llms-full.txt no longer documents the 3D sampler resolution')
-        // The 3D texture record defaults to linear, matching WebGL2.
-        assert.match(webgpu, /filter: spec\.filter \|\| 'linear'/)
+        // The 3D texture record reads its own filter property and defaults to linear, matching WebGL2.
+        assert.match(webgpu, /const rawFilter = Object\.hasOwn\(spec, 'filter'\) \? spec\.filter : undefined[\s\S]*?filter: rawFilter \|\| 'linear'/)
         // The render and compute sampler paths both infer from the 3D record.
         assert.match(webgpu,
             /is3D\s+\?\s+\(sampledTexture\.filter === 'nearest' \? 'nearest' : 'default'\)\s+:\s+sampledTexture\?\.cube\s+\?\s+\(sampledTexture\.mipmaps \? 'mipmap' : 'default'\)\s+:\s+inputSamplerDefault/,
