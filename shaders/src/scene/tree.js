@@ -1,6 +1,7 @@
 // shaders/src/scene/tree.js
 import { isInstanceContainer } from '../rendering/mesh-instancing.js'
-import { SceneNode, isVectorLike } from './node.js'
+import { numericViewLength } from './linalg.js'
+import { SceneNode } from './node.js'
 import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
 import { FogNode } from './fog.js'
@@ -10,18 +11,100 @@ import { createReplicationPlan, REPLICATE_VECTORS } from './replicate.js'
 import { VolumeNode } from './volume-node.js'
 import { SURFACE } from '../stability.js'
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
+const typedArrayAt = TypedArrayProto.at
+
 function isUnsafeKey(key) {
   return key === '__proto__' || key === 'constructor' || key === 'prototype'
 }
 
+function isObjectPrototype(proto) {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object') return false
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  return parent === null &&
+    Object.hasOwn(proto, 'constructor') &&
+    Object.hasOwn(proto, 'hasOwnProperty') &&
+    Object.hasOwn(proto, 'toString')
+}
+
+function readObjectProperty(target, key) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
+    return undefined
+  }
+  let current = target
+  let depth = 0
+  const seen = new Set()
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
+    seen.add(current)
+    if (Object.hasOwn(current, key)) return target[key]
+    try {
+      current = Object.getPrototypeOf(current)
+    } catch {
+      return undefined
+    }
+    depth += 1
+  }
+  return undefined
+}
+
+function setOwnProperty(target, key, value) {
+  if (Object.hasOwn(target, key)) {
+    target[key] = value
+  } else {
+    Object.defineProperty(target, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    })
+  }
+}
+
+function appendOwnArrayItem(arr, item) {
+  Object.defineProperty(arr, arr.length, {
+    value: item,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
+}
+
+function isNumericTypedArray(value) {
+  if (!ArrayBuffer.isView(value)) return false
+  let tag
+  try {
+    tag = typedArrayTag.call(value)
+  } catch {
+    return false
+  }
+  return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
+}
+
 function cloneSafeShallowObject(source, known = null) {
   const out = {}
-  for (const k of Object.keys(source)) {
+  const keys = Object.keys(source)
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]
     if (isUnsafeKey(k)) continue
     if (known && Object.hasOwn(known, k)) {
-      out[k] = known[k]
+      setOwnProperty(out, k, known[k])
     } else if (Object.prototype.propertyIsEnumerable.call(source, k)) {
-      out[k] = source[k]
+      setOwnProperty(out, k, source[k])
     }
   }
   return out
@@ -49,16 +132,53 @@ function ownProp(obj, key) {
 }
 
 function cloneOwnArray(arr) {
-  return Array.from({ length: arr.length }, (_, idx) => (Object.hasOwn(arr, idx) ? arr[idx] : undefined))
+  const length = safeArrayLength(arr)
+  const out = []
+  for (let idx = 0; idx < length; idx++) {
+    appendOwnArrayItem(out, Object.hasOwn(arr, idx) ? arr[idx] : undefined)
+  }
+  return out
+}
+
+function cloneNumericTypedArray(view) {
+  const length = numericViewLength(view)
+  const out = []
+  for (let idx = 0; idx < length; idx++) {
+    let val
+    try {
+      val = typedArrayAt.call(view, idx)
+    } catch {
+      return out
+    }
+    appendOwnArrayItem(out, val)
+  }
+  return out
 }
 
 function snapshotDenseVector3(v) {
-  if (!isVectorLike(v) || v.length !== 3) return null
-  const isArray = Array.isArray(v)
+  if (Array.isArray(v)) {
+    const length = v.length
+    if (length !== 3 || !Object.hasOwn(v, 0) || !Object.hasOwn(v, 1) || !Object.hasOwn(v, 2)) {
+      return null
+    }
+    const out = [0, 0, 0]
+    for (let i = 0; i < 3; i++) {
+      if (!Object.hasOwn(v, i)) return null
+      const coord = v[i]
+      if (typeof coord !== 'number' || !Number.isFinite(coord)) return null
+      out[i] = coord
+    }
+    return out
+  }
+  if (numericViewLength(v) !== 3) return null
   const out = [0, 0, 0]
   for (let i = 0; i < 3; i++) {
-    if (isArray && !Object.hasOwn(v, i)) return null
-    const coord = v[i]
+    let coord
+    try {
+      coord = typedArrayAt.call(v, i)
+    } catch {
+      return null
+    }
     if (typeof coord !== 'number' || !Number.isFinite(coord)) return null
     out[i] = coord
   }
@@ -86,18 +206,22 @@ function assertNodeType(type) {
 function programCameraFromIR(camera) {
   const fields = defaultProgramCamera()
   const src = isPlainRecord(camera) ? camera : {}
-  for (const [from, to] of [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['height', 'height']]) {
-    const value = ownProp(src, from)
-    if (value !== undefined && value !== null) fields[to] = value
+  const scalarPairs = [['fov', 'fov'], ['near', 'near'], ['far', 'far'], ['height', 'height']]
+  for (let i = 0; i < scalarPairs.length; i++) {
+    const value = ownProp(src, scalarPairs[i][0])
+    if (value !== undefined && value !== null) fields[scalarPairs[i][1]] = value
   }
-  for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
-    const v = snapshotDenseVector3(ownProp(src, from))
+  const vecPairs = [['position', 'pos'], ['target', 'target'], ['up', 'up']]
+  for (let i = 0; i < vecPairs.length; i++) {
+    const v = snapshotDenseVector3(ownProp(src, vecPairs[i][0]))
     if (v) {
-      fields[to] = v
+      fields[vecPairs[i][1]] = v
     }
   }
   if (fields.pos.length === 3 && fields.target.length === 3 &&
-      [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
+      Math.fround(fields.pos[0]) === Math.fround(fields.target[0]) &&
+      Math.fround(fields.pos[1]) === Math.fround(fields.target[1]) &&
+      Math.fround(fields.pos[2]) === Math.fround(fields.target[2])) {
     fields.pos = [0, 0, 0]
     fields.target = [0, 0, -1]
     fields.up = [0, 1, 0]
@@ -151,14 +275,18 @@ export class SceneTree {
 
     const irLights = ownProp(ir, 'lights')
     const lights = []
-    const lightCount = Array.isArray(irLights) ? irLights.length : 0
+    const lightCount = safeArrayLength(irLights)
     for (let i = 0; i < lightCount; i++) {
       if (!Object.hasOwn(irLights, i)) continue
       const light = irLights[i]
-      if (isPlainRecord(light)) lights.push(light)
+      if (isPlainRecord(light)) appendOwnArrayItem(lights, light)
     }
     if (lights.length > 0) assertNodeType('light')
-    tree.lights = lights.map(l => new LightNode(l))
+    const lightNodes = []
+    for (let i = 0; i < lights.length; i++) {
+      appendOwnArrayItem(lightNodes, new LightNode(lights[i]))
+    }
+    tree.lights = lightNodes
 
     // Clone settings, materials, and environment so collectBindings() can
     // sanitize descriptors on the live tree without mutating compiled sceneIR
@@ -166,9 +294,12 @@ export class SceneTree {
     const irSettings = ownProp(ir, 'settings')
     if (isPlainRecord(irSettings)) {
       const clonedSettings = {}
-      for (const [k, v] of Object.entries(irSettings)) {
-        if (isUnsafeKey(k)) continue
-        clonedSettings[k] = Array.isArray(v) ? cloneOwnArray(v) : v
+      const settingKeys = Object.keys(irSettings)
+      for (let i = 0; i < settingKeys.length; i++) {
+        const k = settingKeys[i]
+        if (isUnsafeKey(k) || !Object.prototype.propertyIsEnumerable.call(irSettings, k)) continue
+        const v = irSettings[k]
+        setOwnProperty(clonedSettings, k, Array.isArray(v) ? cloneOwnArray(v) : v)
       }
       tree.settings = clonedSettings
     } else {
@@ -177,10 +308,13 @@ export class SceneTree {
     const irMaterials = ownProp(ir, 'materials')
     if (isPlainRecord(irMaterials)) {
       const clonedMaterials = {}
-      for (const [k, mat] of Object.entries(irMaterials)) {
-        if (isUnsafeKey(k)) continue
+      const matKeys = Object.keys(irMaterials)
+      for (let i = 0; i < matKeys.length; i++) {
+        const k = matKeys[i]
+        if (isUnsafeKey(k) || !Object.prototype.propertyIsEnumerable.call(irMaterials, k)) continue
+        const mat = irMaterials[k]
         if (!mat || typeof mat !== 'object' || Array.isArray(mat)) {
-          clonedMaterials[k] = mat
+          setOwnProperty(clonedMaterials, k, mat)
           continue
         }
         const baseColor = ownProp(mat, 'baseColor')
@@ -189,14 +323,14 @@ export class SceneTree {
         const pbr = ownProp(mat, 'pbr')
         const blend = ownProp(mat, 'blend')
         const safeMat = cloneSafeShallowObject(mat, { baseColor, uvScale, uvOffset, pbr, blend })
-        clonedMaterials[k] = {
+        setOwnProperty(clonedMaterials, k, {
           ...safeMat,
           ...(Array.isArray(baseColor) && { baseColor: cloneOwnArray(baseColor) }),
           ...(Array.isArray(uvScale) && { uvScale: cloneOwnArray(uvScale) }),
           ...(Array.isArray(uvOffset) && { uvOffset: cloneOwnArray(uvOffset) }),
           ...(isPlainRecord(pbr) && { pbr: cloneSafeShallowObject(pbr) }),
           ...(isPlainRecord(blend) && { blend: cloneSafeShallowObject(blend) })
-        }
+        })
       }
       tree.materials = clonedMaterials
     } else {
@@ -218,25 +352,39 @@ export class SceneTree {
     if (isPlainRecord(irGi)) {
       assertNodeType('gi')
       tree.gi = new GiNode(irGi)
-      for (const material of Object.values(tree.materials)) {
-        if (isPlainRecord(material)) material.emissionVaries = strengthVaries(ownProp(material, 'emission'))
+      const matKeys = Object.keys(tree.materials)
+      for (let i = 0; i < matKeys.length; i++) {
+        const material = tree.materials[matKeys[i]]
+        if (isPlainRecord(material)) {
+          setOwnProperty(material, 'emissionVaries', strengthVaries(ownProp(material, 'emission')))
+        }
       }
     }
 
     // Build scene nodes from flat IR node array
     const rawNodes = ownProp(ir, 'nodes')
     const irNodes = Array.isArray(rawNodes) ? rawNodes : []
-    const nodeCount = irNodes.length
-    const descs = new Array(nodeCount)
-    const descTypes = new Array(nodeCount)
-    let nodes = []
+    const nodeCount = safeArrayLength(irNodes)
+    const descs = []
+    const descTypes = []
+    const nodes = []
     if (nodeCount > 0) {
       // First pass: create all nodes
-      nodes = Array.from({ length: nodeCount }, (_, i) => {
-        if (!Object.hasOwn(irNodes, i)) return null
+      for (let i = 0; i < nodeCount; i++) {
+        if (!Object.hasOwn(irNodes, i)) {
+          appendOwnArrayItem(descs, undefined)
+          appendOwnArrayItem(descTypes, undefined)
+          appendOwnArrayItem(nodes, null)
+          continue
+        }
         const desc = irNodes[i]
-        if (!isPlainRecord(desc)) return null
-        descs[i] = desc
+        if (!isPlainRecord(desc)) {
+          appendOwnArrayItem(descs, undefined)
+          appendOwnArrayItem(descTypes, undefined)
+          appendOwnArrayItem(nodes, null)
+          continue
+        }
+        appendOwnArrayItem(descs, desc)
         const rawTransform = ownProp(desc, 'transform')
         const transform = isPlainRecord(rawTransform) ? rawTransform : {}
         const opts = {
@@ -247,34 +395,37 @@ export class SceneTree {
         }
 
         const descType = ownProp(desc, 'type')
-        descTypes[i] = descType
+        appendOwnArrayItem(descTypes, descType)
         assertNodeType(descType)
         if (descType === 'mesh') {
           const meshType = ownProp(desc, 'meshType')
           const meshRef = ownProp(desc, 'meshRef')
           const loaded = meshType === 'loaded'
-          const lookup = loaded ? loadedMeshes?.get : null
+          const lookup = loaded ? readObjectProperty(loadedMeshes, 'get') : null
           const loadedEntry = typeof lookup === 'function' ? Reflect.apply(lookup, loadedMeshes, [meshRef]) : null
           const snapshot = ownProp(loadedEntry, 'snapshot') ?? null
           if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(meshRef)} is not loaded`)
           const meshParams = ownProp(desc, 'meshParams')
           const wireframe = ownProp(meshParams, 'wireframe')
-          return new MeshNode({
+          appendOwnArrayItem(nodes, new MeshNode({
             ...opts,
             meshType,
             meshParams: snapshot && wireframe !== undefined ? Object.freeze({ ...snapshot, wireframe }) : snapshot ?? meshParams,
             material: ownProp(desc, 'material'),
             deform: ownProp(desc, 'deform'),
             planarReflection: ownProp(desc, 'planarReflection')
-          })
-        } else if (descType === 'volume') {
-          return new VolumeNode({
+          }))
+          continue
+        }
+        if (descType === 'volume') {
+          appendOwnArrayItem(nodes, new VolumeNode({
             ...opts,
             surface: ownProp(desc, 'surface'),
             threshold: ownProp(desc, 'threshold'),
             mode: ownProp(desc, 'mode'),
             material: ownProp(desc, 'material')
-          })
+          }))
+          continue
         }
         const node = new SceneNode(opts)
         if (descType === 'replicate') {
@@ -283,26 +434,29 @@ export class SceneTree {
             mode: ownProp(desc, 'mode'),
             curve: ownProp(desc, 'curve')
           }
-          for (const field of REPLICATE_VECTORS) {
+          for (let f = 0; f < REPLICATE_VECTORS.length; f++) {
+            const field = REPLICATE_VECTORS[f]
             const rawField = ownProp(desc, field)
-            node.replication[field] = isVectorLike(rawField)
-              ? (Array.isArray(rawField)
-                ? Array.from({ length: rawField.length }, (_, idx) => Object.hasOwn(rawField, idx) ? rawField[idx] : undefined)
-                : Array.from(rawField))
-              : rawField
+            let clonedField = rawField
+            if (Array.isArray(rawField)) {
+              clonedField = cloneOwnArray(rawField)
+            } else if (isNumericTypedArray(rawField)) {
+              clonedField = cloneNumericTypedArray(rawField)
+            }
+            setOwnProperty(node.replication, field, clonedField)
           }
         } else if (descType === 'iterate') {
           node.iteration = { binder: ownProp(desc, 'binder'), count: ownProp(desc, 'count') }
         }
-        return node
-      })
+        appendOwnArrayItem(nodes, node)
+      }
 
       // Second pass: wire up parent-child using children arrays
       for (let i = 0; i < descs.length; i++) {
         if (!descs[i] || !nodes[i]) continue
         const children = ownProp(descs[i], 'children')
         if (!Array.isArray(children)) continue
-        for (let c = 0, count = children.length; c < count; c++) {
+        for (let c = 0, count = safeArrayLength(children); c < count; c++) {
           const childIdx = Object.hasOwn(children, c) ? children[c] : undefined
           if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length || !nodes[childIdx]) {
             throw new RangeError(`SceneTree.fromIR child index ${formatValue(childIdx)} out of bounds for ${nodes.length} nodes`)
@@ -371,15 +525,15 @@ export class SceneTree {
 
   getById(id) {
     // An authored node can have the same id as the synthetic root.
-    const found = this._dfs(this.root, node => node !== this.root && node.id === id)
-    return found ?? (this.root.id === id ? this.root : null)
+    const found = this._dfs(this.root, node => node !== this.root && ownProp(node, 'id') === id)
+    return found ?? (ownProp(this.root, 'id') === id ? this.root : null)
   }
 
   getMeshNodes() {
     const result = []
     this._traverse(this.root, node => {
       if (node instanceof MeshNode) {
-        result.push(node)
+        appendOwnArrayItem(result, node)
       }
     })
     return result
@@ -389,7 +543,7 @@ export class SceneTree {
     const result = []
     this._traverse(this.root, node => {
       if (node instanceof VolumeNode) {
-        result.push(node)
+        appendOwnArrayItem(result, node)
       }
     })
     return result
@@ -398,35 +552,46 @@ export class SceneTree {
   getPlanarReflector() {
     return this._dfs(
       this.root,
-      node => node instanceof MeshNode && node.planarReflection
+      node => node instanceof MeshNode && Boolean(ownProp(node, 'planarReflection'))
     )
   }
 
   updateWorldMatrices() {
     this._traverse(this.root, node => {
-      node.getWorldMatrix()
+      const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+      if (typeof getWorldMatrix === 'function') {
+        Reflect.apply(getWorldMatrix, node, [])
+      }
     })
   }
 
-  _dfs(node, predicate) {
+  _dfs(node, predicate, visited = new Set()) {
+    if (!node || typeof node !== 'object' || visited.has(node)) return null
+    visited.add(node)
+    const children = ownProp(node, 'children')
+    const childCount = safeArrayLength(children)
     if (predicate(node)) return node
-    for (let i = 0; i < node.children.length; i++) {
-      if (!Object.hasOwn(node.children, i)) continue
-      const child = node.children[i]
+    for (let i = 0; i < childCount; i++) {
+      if (!Object.hasOwn(children, i)) continue
+      const child = children[i]
       if (!child || typeof child !== 'object') continue
-      const found = this._dfs(child, predicate)
+      const found = this._dfs(child, predicate, visited)
       if (found) return found
     }
     return null
   }
 
-  _traverse(node, callback) {
+  _traverse(node, callback, visited = new Set()) {
+    if (!node || typeof node !== 'object' || visited.has(node)) return
+    visited.add(node)
+    const children = ownProp(node, 'children')
+    const childCount = safeArrayLength(children)
     callback(node)
-    for (let i = 0; i < node.children.length; i++) {
-      if (!Object.hasOwn(node.children, i)) continue
-      const child = node.children[i]
+    for (let i = 0; i < childCount; i++) {
+      if (!Object.hasOwn(children, i)) continue
+      const child = children[i]
       if (!child || typeof child !== 'object') continue
-      this._traverse(child, callback)
+      this._traverse(child, callback, visited)
     }
   }
 }
