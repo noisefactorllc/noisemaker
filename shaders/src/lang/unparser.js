@@ -2959,18 +2959,15 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const condition = ownProp(plan, 'cond')
         MAP_SET.call(editsByCall, source, { condition: prior && prior.condition !== condition ? undefined : condition })
     }
-    const recordBranchArms = (source, plan) => {
+    const recordCondition = plan => {
+        const source = ownProp(plan, 'source')
+        if (source?.type !== 'IfStmt') return
         recordArm(source, plan)
         const arms = ownProp(source, 'elif')
         const branches = ownProp(plan, 'elif')
         for (let i = 0, n = safeArrayLength(arms); i < n; i++) {
             recordArm(ownArrayItem(arms, i), ownArrayItem(branches, i))
         }
-    }
-    const recordCondition = plan => {
-        const source = ownProp(plan, 'source')
-        if (source?.type !== 'IfStmt' || !owningPart(compiled, source)) return
-        recordBranchArms(source, plan)
     }
     const recordReturn = plan => {
         const source = ownProp(plan, 'source')
@@ -2993,10 +2990,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (!isRecord(entry)) continue
             const entryType = ownProp(entry, 'type')
             if (entryType === 'Return') recordReturn(entry)
-            else if (entryType === 'Branch') {
-                const source = ownProp(entry, 'source')
-                if (source?.type === 'IfStmt') recordBranchArms(source, entry)
-            } else recordStep(entry, null, true)
+            else if (entryType === 'Branch') recordCondition(entry)
+            else recordStep(entry, null, true)
         }
     }
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
