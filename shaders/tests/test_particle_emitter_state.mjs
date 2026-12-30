@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { bindPointMotion, composePointMotion } from '../src/runtime/point-motion.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)
@@ -12,6 +13,103 @@ for (const id of ['render/pointsEmit', 'points/life', 'render/pointsRender', 'fi
     'points/flow', 'points/physarum', 'points/physical', 'points/heightGrid']) {
     await registerCatalogEffect(root, id)
 }
+
+function solver(nodeId, outXYZ = 'xyz') {
+    return {
+        id: nodeId, nodeId, effectKey: 'points.flow', inputs: {}, outputs: { outXYZ, outVel: 'vel' },
+        scopedParams: { particleDepth: 'depth' }, uniforms: { particleDepth: 1, depth: 1, particleAdvanced: 0 }
+    }
+}
+
+test('motion composition reads each solver key once and bounds the original pass list', () => {
+    const emitter = { effectKey: 'render.pointsEmit' }
+    const passes = [emitter]
+    let reads = 0
+    const a = solver('a')
+    const b = solver('b')
+    Object.defineProperty(a, 'effectKey', { get() {
+        if (++reads === 1) passes.push(solver('late'))
+        return 'points.physical'
+    } })
+    b.effectKey = 'points.life'
+    passes.push(a, b)
+    const draws = [{ passIndex: 3 }]
+    composePointMotion(passes, {}, {}, draws)
+    assert.equal(reads, 1)
+    assert.deepEqual(passes.slice(0, 3), [emitter, a, b])
+    assert.equal(passes.length, 4)
+    assert.equal(passes[3].program, 'pointMotion')
+    assert.equal(draws[0].passIndex, 4)
+})
+
+test('motion composition rejects sparse passes without consulting their prototype', () => {
+    const passes = new Array(1)
+    Object.setPrototypeOf(passes, { get 0() { assert.fail('inherited pass') } })
+    assert.throws(() => composePointMotion(passes, {}, {}, []), /dense/i)
+})
+
+test('point motion uses one live sample of drag and boundary per solver', () => {
+    const uniforms = {}
+    const pass = { effectKey: 'points.physical', motionWeight: { uniforms, weight: 'w', boundary: 'b' } }
+    let reads = 0
+    bindPointMotion(pass, { get drag() { return ++reads === 1 ? 0.5 : 0.25 } })
+    assert.equal(uniforms.w, 2)
+    assert.equal(reads, 1)
+    pass.effectKey = 'points.life'
+    reads = 0
+    bindPointMotion(pass, { get boundaryMode() { return ++reads } })
+    assert.equal(uniforms.b, 1)
+    assert.equal(reads, 1)
+    bindPointMotion(pass, Object.create({ get attractionScale() { assert.fail('inherited control') } }))
+    assert.equal(uniforms.w, 0)
+    assert.equal(uniforms.b, 0)
+})
+
+test('a motion boundary keeps its original emitter when starting the next group', () => {
+    const passes = [solver('a'), solver('b', 'next'), solver('c', 'next')]
+    const target = passes[1].outputs
+    let reads = 0
+    Object.defineProperty(passes[1], 'outputs', {
+        get() { return ++reads === 1 ? target : { outXYZ: 'other', outVel: 'vel' } }
+    })
+    composePointMotion(passes, {}, {}, [])
+    assert.equal(reads, 1)
+    assert.equal(passes[3].outputs.outXYZ, 'next')
+})
+
+test('motion grouping keeps draw positions stable when a draw getter appends another entry', () => {
+    let index = 2
+    let reads = 0
+    const draws = [{
+        get passIndex() {
+            if (++reads === 1) draws.push({ passIndex: 9 })
+            return index
+        },
+        set passIndex(value) { index = value }
+    }]
+    composePointMotion([solver('a'), solver('b')], {}, {}, draws)
+    assert.equal(reads, 1)
+    assert.equal(index, 3)
+    assert.equal(draws[1].passIndex, 9)
+})
+
+test('motion input records ignore inherited solver names and reject buffer views', () => {
+    const inherited = Object.create({ get effectKey() { assert.fail('inherited solver') } })
+    composePointMotion([inherited], {}, {}, null)
+    const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'pass')
+    try {
+        Object.defineProperty(Object.prototype, 'pass', {
+            configurable: true,
+            get() { assert.fail('inherited solver pass') }
+        })
+        composePointMotion([{ effectKey: 'points.flow', outputs: {} }], {}, {}, [])
+    } finally {
+        if (previous) Object.defineProperty(Object.prototype, 'pass', previous)
+        else delete Object.prototype.pass
+    }
+    assert.throws(() => composePointMotion([new Uint8Array()], {}, {}, []), TypeError)
+    assert.throws(() => composePointMotion([], {}, {}, [new DataView(new ArrayBuffer(4))]), TypeError)
+})
 
 test('motion composition follows the emitter through image filters and ends at a placement or draw', () => {
     const { passes, textures } = compileGraph([

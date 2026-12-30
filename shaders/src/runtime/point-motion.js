@@ -8,23 +8,46 @@ const solvers = new Set([
     'points.hydraulic', 'points.physarum', 'points.lenia'
 ])
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function snapshotEntries(list) {
+    if (!Array.isArray(list)) throw new TypeError('Expected a motion list')
+    const count = list.length
+    const entries = []
+    for (let i = 0; i < count; i++) {
+        const entry = Object.hasOwn(list, i) ? list[i] : undefined
+        if (!isRecord(entry)) throw new TypeError('Expected dense motion records')
+        entries.push(entry)
+    }
+    return entries
+}
+
 // Evaluate from the uniforms used by the agent this tick, including live edits.
 // Drag is the fraction of the remaining distance to terminal velocity covered
 // per step. Compensate for that response when mixing with velocity fields.
 // Bound the response time of an undamped force at one simulation second.
-function pointMotionWeight(effect, u) {
+function pointMotionWeight(effect, u, boundaryMode) {
     switch (effect) {
-        case 'points.physical':
-            if (!u.drag && (!u.energy || (!u.wind && !u.gravity && !u.wander))) return 0
-            return 1 / Math.max(u.drag, 1 / STEPS_PER_SECOND)
+        case 'points.physical': {
+            const drag = ownProp(u, 'drag') ?? 0
+            if (!drag && (!ownProp(u, 'energy') || (!ownProp(u, 'wind') && !ownProp(u, 'gravity') && !ownProp(u, 'wander')))) return 0
+            return 1 / Math.max(drag, 1 / STEPS_PER_SECOND)
+        }
         case 'points.flock':
-            if (!u.boundaryMode && !u.separation && !u.alignment && !u.cohesion && !u.noiseWeight) return 0
+            if (!boundaryMode && !ownProp(u, 'separation') && !ownProp(u, 'alignment') &&
+                !ownProp(u, 'cohesion') && !ownProp(u, 'noiseWeight')) return 0
             break
         case 'points.life':
-            if (!u.boundaryMode && !u.attractionScale && !u.repulsionScale && !u.friction) return 0
+            if (!boundaryMode && !ownProp(u, 'attractionScale') && !ownProp(u, 'repulsionScale') && !ownProp(u, 'friction')) return 0
             break
         case 'points.hydraulic':
-            if (!u.inputWeight) return 0
+            if (!ownProp(u, 'inputWeight')) return 0
             break
     }
     return 1
@@ -32,11 +55,14 @@ function pointMotionWeight(effect, u) {
 
 // Sample the same live control values as the solver, including automation.
 export function bindPointMotion(pass, controls) {
-    const { uniforms, weight, boundary } = pass.motionWeight
-    uniforms[weight] = pointMotionWeight(pass.effectKey, controls)
-    if (pass.effectKey === 'points.flock' || pass.effectKey === 'points.life') {
-        uniforms[boundary] = Number(controls.boundaryMode)
-    }
+    const motion = ownProp(pass, 'motionWeight')
+    if (!isRecord(motion)) return
+    const { uniforms, weight, boundary } = motion
+    const effect = ownProp(pass, 'effectKey')
+    const usesBoundary = effect === 'points.flock' || effect === 'points.life'
+    const mode = usesBoundary ? ownProp(controls, 'boundaryMode') ?? 0 : 0
+    uniforms[weight] = pointMotionWeight(effect, controls, mode)
+    if (usesBoundary) uniforms[boundary] = Number(mode)
 }
 
 // Both solvers sample the same starting position and momentum. Combine
@@ -180,11 +206,12 @@ fn main(@builtin(position) pixel: vec4f) -> Outputs {
 // trails. Color, birth data and private solver state stay in authored order.
 function combine(agents, programs, specs) {
     const first = agents[0]
-    const { outXYZ, outVel } = first.outputs
-    const depth = first.scopedParams.particleDepth
+    const { outXYZ, outVel, depth } = first
     // Each candidate starts after the same preceding writer. Only the
     // change in velocity can contribute displacement after that point.
-    const alreadyAdvanced = first.uniforms.particleAdvanced
+    const alreadyAdvanced = ownProp(first.uniforms, 'particleAdvanced')
+    const particleDepth = ownProp(first.uniforms, 'particleDepth')
+    const scopedDepth = depth === 'particleDepth' ? particleDepth : ownProp(first.uniforms, depth)
     programs.pointMotion ??= { ...program }
     const pair = (name) => {
         const position = name + '_motionXYZ'
@@ -194,34 +221,35 @@ function combine(agents, programs, specs) {
         return { outXYZ: position, outVel: velocity }
     }
     for (const agent of agents) {
-        Object.assign(agent.outputs, pair(agent.nodeId))
+        agent.targets = pair(agent.nodeId)
+        Object.assign(agent.outputs, agent.targets)
         agent.uniforms.particleAdvanced = alreadyAdvanced
     }
     agents.sort((a, b) => a.effectKey < b.effectKey ? -1 : a.effectKey > b.effectKey ? 1 : 0)
-    let left = agents[0].outputs
+    let left = agents[0].targets
     const reducers = []
     for (let i = 1; i < agents.length; i++) {
         const agent = agents[i]
         const last = i === agents.length - 1
         const uniforms = {
             weightA: 1, weightB: 1, accumulated: Number(i > 1), finalStep: Number(last),
-            alreadyAdvanced, boundaryA: 0, boundaryB: 0, particleDepth: first.uniforms.particleDepth, [depth]: first.uniforms[depth]
+            alreadyAdvanced, boundaryA: 0, boundaryB: 0, particleDepth, [depth]: scopedDepth
         }
         // The strongest active boundary rule wins: wrap, wall, then exit.
         // Intermediate positions carry that rule in their unused age channel.
         const bind = (source, weight, boundary) => {
             if (source.effectKey === 'points.physical') uniforms[boundary] = 2
-            source.motionWeight = { uniforms, weight, boundary }
+            source.pass.motionWeight = { uniforms, weight, boundary }
         }
         if (i === 1) bind(agents[0], 'weightA', 'boundaryA')
         bind(agent, 'weightB', 'boundaryB')
         const outputs = last ? { outXYZ, outVel } : pair(agent.nodeId + '_partial')
         reducers.push({
-            id: agent.id + '_motion', program: 'pointMotion', type: 'render', drawBuffers: 2,
+            id: ownProp(agent.pass, 'id') + '_motion', program: 'pointMotion', type: 'render', drawBuffers: 2,
             inputs: {
                 xyzTex: outXYZ, velTex: outVel,
-                positionA: left.outXYZ, positionB: agent.outputs.outXYZ,
-                velocityA: left.outVel, velocityB: agent.outputs.outVel
+                positionA: left.outXYZ, positionB: agent.targets.outXYZ,
+                velocityA: left.outVel, velocityB: agent.targets.outVel
             },
             outputs, uniforms, scopedParams: { particleDepth: depth }
         })
@@ -230,46 +258,70 @@ function combine(agents, programs, specs) {
     return reducers
 }
 
+// A boundary pass ends the current group and can also start the next one.
+// Read its target once so both decisions refer to the same emitter.
+function motionEntry(pass) {
+    const effectKey = ownProp(pass, 'effectKey')
+    if (!solvers.has(effectKey)) return { effectKey }
+    const outputs = ownProp(pass, 'outputs')
+    const outXYZ = ownProp(outputs, 'outXYZ')
+    const outVel = ownProp(outputs, 'outVel')
+    const depth = ownProp(ownProp(pass, 'scopedParams'), 'particleDepth')
+    if (!outXYZ || !outVel || !depth) return { effectKey }
+    return {
+        pass, effectKey, outputs, outXYZ, outVel, depth,
+        nodeId: ownProp(pass, 'nodeId'), uniforms: ownProp(pass, 'uniforms')
+    }
+}
+
 // Image filters can change the driving field without advancing the particles.
 // Pheromone deposits follow the resolved position, while density sampling
 // sees the tick origin.
 export function composePointMotion(passes, programs, specs, sceneDraws) {
+    const steps = snapshotEntries(passes)
+    const draws = snapshotEntries(sceneDraws ?? [])
+    const entries = steps.map(motionEntry)
+    const indices = draws.map(item => ownProp(item, 'passIndex'))
     let expanded
     let draw = 0
     let added = 0
     const shiftDrawsBefore = index => {
-        while (draw < (sceneDraws?.length ?? 0) && sceneDraws[draw].passIndex < index) {
-            sceneDraws[draw++].passIndex += added
+        while (draw < draws.length && indices[draw] < index) {
+            draws[draw].passIndex = indices[draw] + added
+            draw++
         }
     }
-    for (let i = 0; i < passes.length;) {
+    for (let i = 0; i < steps.length;) {
         const start = i
-        if (!solvers.has(passes[i].effectKey)) {
-            if (expanded) expanded.push(passes[i])
+        if (!solvers.has(entries[i].effectKey)) {
+            if (expanded) expanded.push(steps[i])
             i++
             continue
         }
         const agents = []
-        while (i < passes.length) {
-            const pass = passes[i]
-            if (!solvers.has(pass.effectKey)) {
-                if (!pass.effectKey || pass.outputs.outXYZ || pass.scopedParams?.particleDepth ||
-                    pass.inputs.xyzTex || pass.inputs.velTex) break
-            } else if (pass.outputs.outXYZ && pass.outputs.outVel && pass.scopedParams?.particleDepth) {
-                if (agents.length && pass.outputs.outXYZ !== agents[0].outputs.outXYZ) break
-                agents.push(pass)
+        while (i < steps.length) {
+            const pass = steps[i]
+            const entry = entries[i]
+            if (!solvers.has(entry.effectKey)) {
+                if (!entry.effectKey || ownProp(ownProp(pass, 'outputs'), 'outXYZ') ||
+                    ownProp(ownProp(pass, 'scopedParams'), 'particleDepth')) break
+                const inputs = ownProp(pass, 'inputs')
+                if (ownProp(inputs, 'xyzTex') || ownProp(inputs, 'velTex')) break
+            } else if (Object.hasOwn(entry, 'pass')) {
+                if (agents.length && entry.outXYZ !== agents[0].outXYZ) break
+                agents.push(entry)
             }
             i++
         }
         if (agents.length < 2) {
-            if (expanded) for (let j = start; j < i; j++) expanded.push(passes[j])
+            if (expanded) for (let j = start; j < i; j++) expanded.push(steps[j])
             continue
         }
-        expanded ??= passes.slice(0, start)
+        expanded ??= steps.slice(0, start)
         const deposits = []
         for (let j = start; j < i; j++) {
-            const pass = passes[j]
-            if (pass.effectKey === 'points.physarum' && pass.drawMode === 'points') deposits.push(pass)
+            const pass = steps[j]
+            if (entries[j].effectKey === 'points.physarum' && ownProp(pass, 'drawMode') === 'points') deposits.push(pass)
             else expanded.push(pass)
         }
         const reducers = combine(agents, programs, specs)
@@ -280,6 +332,6 @@ export function composePointMotion(passes, programs, specs, sceneDraws) {
     }
     if (!expanded) return
     shiftDrawsBefore(Infinity)
-    passes.length = 0
-    for (const pass of expanded) passes.push(pass)
+    passes.length = expanded.length
+    for (let i = 0; i < expanded.length; i++) passes[i] = expanded[i]
 }
