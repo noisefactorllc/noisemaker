@@ -14,6 +14,10 @@ import { Geometry } from '../geometry/geometry.js'
 
 const OBJ_FLOAT_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 
+function ownToken(tokens, index) {
+    return Object.hasOwn(tokens, index) ? tokens[index] : undefined
+}
+
 function parseStrictFiniteFloat(token) {
     if (typeof token !== 'string' || !OBJ_FLOAT_PATTERN.test(token)) return null
     const value = Number(token)
@@ -84,18 +88,18 @@ export function parseOBJ(objText) {
         switch (cmd) {
             case 'v': {
                 // Vertex position: v x y z [w]
-                const x = parseFiniteFloat(parts[1])
-                const y = parseFiniteFloat(parts[2])
-                const z = parseFiniteFloat(parts[3])
+                const x = parseFiniteFloat(ownToken(parts, 1))
+                const y = parseFiniteFloat(ownToken(parts, 2))
+                const z = parseFiniteFloat(ownToken(parts, 3))
                 rawPositions.push([x, y, z])
                 break
             }
 
             case 'vn': {
                 // Vertex normal: vn x y z (normalize to unit length; null if invalid, zero, or non-finite)
-                const x = parseStrictFiniteFloat(parts[1])
-                const y = parseStrictFiniteFloat(parts[2])
-                const z = parseStrictFiniteFloat(parts[3])
+                const x = parseStrictFiniteFloat(ownToken(parts, 1))
+                const y = parseStrictFiniteFloat(ownToken(parts, 2))
+                const z = parseStrictFiniteFloat(ownToken(parts, 3))
                 if (x !== null && y !== null && z !== null) {
                     const maxComp = Math.max(Math.abs(x), Math.abs(y), Math.abs(z))
                     if (maxComp > 0) {
@@ -115,8 +119,8 @@ export function parseOBJ(objText) {
 
             case 'vt': {
                 // Texture coordinate: vt u v [w]
-                const u = parseFiniteFloat(parts[1])
-                const v = parseFiniteFloat(parts[2])
+                const u = parseFiniteFloat(ownToken(parts, 1))
+                const v = parseFiniteFloat(ownToken(parts, 2))
                 rawUVs.push([u, v])
                 break
             }
@@ -135,8 +139,8 @@ export function parseOBJ(objText) {
 
                     // OBJ indices are 1-based when positive, or relative to current count when negative
                     const vIdx = resolveObjIndex(indices[0], rawPositions.length)
-                    const vtIdx = resolveObjIndex(indices[1], rawUVs.length)
-                    const vnIdx = resolveObjIndex(indices[2], rawNormals.length)
+                    const vtIdx = resolveObjIndex(ownToken(indices, 1), rawUVs.length)
+                    const vnIdx = resolveObjIndex(ownToken(indices, 2), rawNormals.length)
 
                     faceVerts.push({ vIdx, vtIdx, vnIdx })
                 }

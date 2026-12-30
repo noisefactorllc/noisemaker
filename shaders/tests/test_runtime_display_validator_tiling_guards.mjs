@@ -101,6 +101,39 @@ test('display-p3-conversion rejects sparse matrices with RangeError and zeroes d
     }
 })
 
+test('effect-validator rejects a vector that loses a required component during validation', () => {
+    const vector = [1, 2, 3]
+    Object.defineProperty(vector, 0, { get() { vector.length = 1; return 1 } })
+    const errors = validateEffectDefinition({
+        name: 'Guard', func: 'guard', namespace: 'synth', tags: ['synth'],
+        globals: { v: { type: 'vec3', default: vector } },
+        passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+    })
+    assert.ok(errors.some(e => e.includes('must be an array of 3 finite numbers')))
+})
+
+test('OBJ omitted components and indices cannot come from the array prototype', () => {
+    const text = 'v 1 2\nv 4 5 6\nv 7 8 9\nvt 0.25 0.5\nvn 1 0 0\nf 1 2 3\n'
+    const original = parseOBJ(text)
+    const indices = [1, 2, 3]
+    const saved = indices.map(i => Object.getOwnPropertyDescriptor(Array.prototype, i))
+    let geometry
+    try {
+        for (const i of indices) {
+            Object.defineProperty(Array.prototype, i, { value: '1', writable: true, configurable: true })
+        }
+        geometry = parseOBJ(text)
+    } finally {
+        for (const i of indices) {
+            if (saved[i - 1]) Object.defineProperty(Array.prototype, i, saved[i - 1])
+            else delete Array.prototype[i]
+        }
+    }
+    assert.deepEqual(geometry.positions, original.positions)
+    assert.deepEqual(geometry.uvs, original.uvs)
+    assert.deepEqual(geometry.normals, original.normals)
+})
+
 test('effect-validator rejects sparse arrays in vector/color defaults, array min/max bounds, and randChoices', () => {
     const errors = validateEffectDefinition({
         name: 'SparseGuard',

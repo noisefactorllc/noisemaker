@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
-import { preflightEffect } from '../src/runtime/preflight.js'
+import { mrtAttachmentBytes, preflightEffect } from '../src/runtime/preflight.js'
 import { allocateResources, analyzeLiveness } from '../src/runtime/resources.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { FogNode, applyFogLinear, computeFogDistance } from '../src/scene/fog.js'
@@ -26,6 +27,22 @@ test('shader selection recognizes GLSL after a line comment with each line endin
         assert.equal(preflightEffect(definition, {}, { p: mixed }).backends.webgpu.authorable, true)
         assert.equal(gpu.resolveWGSLSource(mixed), wgsl)
     }
+})
+
+test('preflight includes foreign texture maps in demotions and size clamps', () => {
+    const textures = runInNewContext("new Map([['a', { format: 'rgba32f', width: 400 }], ['b', { format: 'rgba32f' }]])")
+    const passes = [{ program: 'demo', outputs: { a: 'a', b: 'b' } }]
+    const limits = { maxColorBytesPerSample: 16, maxTextureSize: 128 }
+    const result = preflightEffect({ textures, passes }, limits)
+    assert.deepEqual(result, preflightEffect({ textures: new Map(textures), passes }, limits))
+    assert.equal(result.formatChanges.length, 2)
+    assert.equal(result.clamps.length, 1)
+})
+
+test('attachment budgeting retains the original slot count across getter reads', () => {
+    const formats = ['r8', 'rgba32f']
+    Object.defineProperty(formats, 0, { get() { formats.length = 1; return 'r8' } })
+    assert.equal(mrtAttachmentBytes(formats, 'WebGPU'), mrtAttachmentBytes(['r8', undefined], 'WebGPU'))
 })
 
 function withArrayPrototypePollution(index, value, fn) {

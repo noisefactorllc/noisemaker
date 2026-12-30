@@ -122,7 +122,8 @@ export function mrtFormatBytes(format, backend) {
 export function mrtAttachmentBytes(formats, backend) {
     if (!Array.isArray(formats)) return 0
     let total = 0
-    for (let i = 0; i < formats.length; i++) {
+    const length = formats.length
+    for (let i = 0; i < length; i++) {
         const format = Object.hasOwn(formats, i) ? formats[i] : undefined
         if (backend === 'WebGPU') {
             switch (format) {
@@ -226,8 +227,17 @@ function definitionPasses(definition) {
 
 function toTextureMap(value) {
     if (value instanceof Map) return value
-    if (isPlainRecord(value)) return new Map(Object.entries(value))
-    return null
+    if (!isPlainRecord(value)) return null
+    if (!(value instanceof Object)) {
+        try {
+            // A Map from another realm has a different prototype.
+            Map.prototype.has.call(value, undefined)
+            return value
+        } catch {
+            // A foreign or null-prototype record still contributes its own entries.
+        }
+    }
+    return new Map(Object.entries(value))
 }
 
 function definitionTextures(definition) {

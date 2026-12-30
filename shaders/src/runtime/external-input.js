@@ -10,6 +10,31 @@ let midiNoteOrder = 0
 const unscopedMidiOrigin = Symbol('unscoped MIDI input')
 const retainedResetControllers = new Set([0, 32, 7, 10, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 91, 92, 93, 94, 95])
 const MAX_ANALYSER_BINS = 65536
+const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag).get
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(typedArrayProto, 'buffer').get
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayProto, 'length').get
+
+function numericViewLength(data) {
+    if (!ArrayBuffer.isView(data)) return -1
+    const tag = typedArrayTag.call(data)
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+    return typedArrayBuffer.call(data).detached ? -1 : typedArrayLength.call(data)
+}
+
+function setAudioSamples(target, data, silence) {
+    if (!data || typeof data !== 'object') return
+    const view = ArrayBuffer.isView(data)
+    if (!view && !Object.hasOwn(data, 'length')) return
+    const length = view ? numericViewLength(data) : data.length
+    if (!Number.isSafeInteger(length) || length < 0) return
+    const count = Math.min(length, target.length)
+    target.fill(silence, count)
+    for (let i = 0; i < count; i++) {
+        const raw = view || Object.hasOwn(data, i) ? data[i] : undefined
+        target[i] = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw / 255)) : silence
+    }
+}
 
 function formatErrorValue(value) {
     if (typeof value === 'string') return value
@@ -539,12 +564,8 @@ export class MidiState {
      * @param {{id: string, name: string}} [port] - Originating Web MIDI port
      */
     handleMessage(data, port) {
-        const isNumericView = ArrayBuffer.isView(data) &&
-            !(data instanceof DataView) &&
-            !(data instanceof BigInt64Array) &&
-            !(data instanceof BigUint64Array)
         const isArrayData = Array.isArray(data)
-        if ((!isNumericView && !isArrayData) || data.length < 1) return
+        if ((isArrayData ? data.length : numericViewLength(data)) < 1) return
         if (isArrayData && !Object.hasOwn(data, 0)) return
         const status = data[0]
         if (typeof status !== 'number' || !Number.isInteger(status) || status < 0 || status > 255) return
@@ -561,7 +582,7 @@ export class MidiState {
             ? (port ? this.registerPort(port) : this._unscopedState)
             : null
         if (port && this._ports && !sourceState) return
-        const parameterChange = sourceState?.handleMessage(data)
+        const parameterChange = sourceState?.handleMessage([status, key, velocity])
         if (status === 0xf8) { this.clockCount++; return }
         const channelState = this.getChannel(channel)
         const source = sourceState?.getChannel(channel)
@@ -992,17 +1013,7 @@ export class AudioState {
      * @param {Uint8Array} frequencyData - Raw bytes from AnalyserNode.getByteFrequencyData() (0-255)
      */
     setSpectrum(frequencyData) {
-        if (!frequencyData || typeof frequencyData !== 'object' ||
-            frequencyData instanceof BigInt64Array || frequencyData instanceof BigUint64Array ||
-            typeof frequencyData.length !== 'number') return
-        const len = Math.min(frequencyData.length, 128)
-        this.spectrum.fill(0, len)
-        for (let i = 0; i < len; i++) {
-            const raw = frequencyData[i]
-            this.spectrum[i] = typeof raw === 'number' && Number.isFinite(raw)
-                ? Math.min(1, Math.max(0, raw / 255))
-                : 0
-        }
+        setAudioSamples(this.spectrum, frequencyData, 0)
     }
 
     /**
@@ -1010,17 +1021,7 @@ export class AudioState {
      * @param {Uint8Array} timeDomainData - Raw bytes from AnalyserNode.getByteTimeDomainData() (0-255, 128 = silence)
      */
     setWaveform(timeDomainData) {
-        if (!timeDomainData || typeof timeDomainData !== 'object' ||
-            timeDomainData instanceof BigInt64Array || timeDomainData instanceof BigUint64Array ||
-            typeof timeDomainData.length !== 'number') return
-        const len = Math.min(timeDomainData.length, 128)
-        this.waveform.fill(0.5, len)
-        for (let i = 0; i < len; i++) {
-            const raw = timeDomainData[i]
-            this.waveform[i] = typeof raw === 'number' && Number.isFinite(raw)
-                ? Math.min(1, Math.max(0, raw / 255))
-                : 0.5
-        }
+        setAudioSamples(this.waveform, timeDomainData, 0.5)
     }
 
     /**

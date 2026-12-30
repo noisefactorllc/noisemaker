@@ -77,8 +77,9 @@ function isFiniteNumber(value) {
 
 function isDenseFiniteArray(value, expectedLength = null) {
     if (!Array.isArray(value)) return false
-    if (expectedLength !== null && value.length !== expectedLength) return false
-    for (let i = 0; i < value.length; i++) {
+    const length = value.length
+    if (expectedLength !== null && length !== expectedLength) return false
+    for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(value, i) || !isFiniteNumber(value[i])) return false
     }
     return true

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { configureWebGPUCanvas, resolveColorOutput } from '../src/runtime/color-output.js'
 import { AudioState, MidiState } from '../src/runtime/external-input.js'
@@ -58,6 +59,47 @@ test('enum activation and isolated merges use the validated store fields', () =>
     assert.deepEqual([mutableReads, frozenReads], [1, 1])
     assert.equal(mergeIntoIsolatedEnumStore(store, { added: 2 }), base.frozen)
     assert.deepEqual([mutableReads, frozenReads], [2, 1])
+})
+
+test('audio ignores foreign bigint views and inherited input samples', () => {
+    const state = new AudioState()
+    state.setSpectrum([255])
+    state.setWaveform([0])
+    state.setSpectrum(runInNewContext('new BigInt64Array([1n])'))
+    state.setWaveform(runInNewContext('new BigUint64Array([1n])'))
+    assert.equal(state.spectrum[0], 1)
+    assert.equal(state.waveform[0], 0)
+    const sparse = new Array(1)
+    Object.setPrototypeOf(sparse, { 0: 255 })
+    state.setSpectrum(sparse)
+    state.setWaveform(sparse)
+    assert.equal(state.spectrum[0], 0)
+    assert.equal(state.waveform[0], 0.5)
+})
+
+test('numeric audio and MIDI views use their actual buffer and extent', () => {
+    const data = new Uint8Array([0xd0, 23])
+    Object.defineProperties(data, {
+        buffer: { get() { throw new Error('shadow buffer') } },
+        length: { get() { throw new Error('shadow length') } },
+    })
+    const midi = new MidiState()
+    const audio = new AudioState()
+    midi.handleMessage(data)
+    audio.setSpectrum(data)
+    assert.equal(midi.getChannel(1).pressure, 23)
+    assert.equal(audio.spectrum[0], Math.fround(0xd0 / 255))
+})
+
+test('MIDI aggregate and source state use the same validated message bytes', () => {
+    const state = new MidiState()
+    let reads = 0
+    const message = [0xd0, 42]
+    Object.defineProperty(message, 1, { get() { return ++reads === 1 ? 42 : 9 } })
+    state.handleMessage(message)
+    assert.equal(reads, 1)
+    assert.equal(state.getChannel(1).pressure, 42)
+    assert.equal(state._unscopedState.getChannel(1).pressure, 42)
 })
 
 function withArrayPrototypePollution(entries, fn) {
