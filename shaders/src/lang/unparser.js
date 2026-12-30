@@ -960,14 +960,73 @@ function formatColorLiteral(components, node) {
     return a >= 1 && ownProp(node, 'hasAlpha') !== true ? base : `${base}${hex(a)}`
 }
 
-function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD) {
+function formatMidiAst(expr, options) {
+    const visibleLets = ownProp(options, 'visibleLets')
+    const hasVisibleLets = isNativeSet(visibleLets)
+    const varRef = ownProp(expr, '_varRef')
+    if (typeof varRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, varRef))) {
+        return varRef
+    }
+    const formatField = (node, spec) => {
+        const nodeVarRef = ownProp(node, '_varRef')
+        if (typeof nodeVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, nodeVarRef))) {
+            return nodeVarRef
+        }
+        const nodeType = ownProp(node, 'type')
+        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options)
+        if (nodeType === 'Midi') return formatMidiAst(node, options)
+        const plainNode = typeof nodeVarRef === 'string' ? { ...node, _varRef: undefined } : node
+        return formatLetExpr(plainNode, options, spec, child => formatField(child))
+    }
+    const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
+    const parts = []
+    const channel = ownProp(expr, 'channel')
+    const modeNode = ownProp(expr, 'mode')
+    const zone = ownProp(expr, 'zone')
+    if (channel) appendOwnArrayItem(parts, `channel: ${formatField(channel)}`)
+    if (modeNode) {
+        const modeVarRef = ownProp(modeNode, '_varRef')
+        const mode = ownProp(modeNode, 'type') === 'Number'
+            ? (typeof modeVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, modeVarRef))
+                ? modeVarRef
+                : indexedName(midiModeNames, ownProp(modeNode, 'value'), safeSceneToken(ownProp(modeNode, 'value'))))
+            : formatField(modeNode, { enum: 'midiMode' })
+        if (mode !== 'velocity' && mode !== '4') appendOwnArrayItem(parts, `mode: ${mode}`)
+    }
+    const pushMidiField = (name, node, def) => {
+        if (!node) return
+        const v = numVal(node)
+        if (v !== undefined && v === def) return
+        appendOwnArrayItem(parts, `${name}: ${formatField(node)}`)
+    }
+    pushMidiField('min', ownProp(expr, 'min'), 0)
+    pushMidiField('max', ownProp(expr, 'max'), 1)
+    pushMidiField('sensitivity', ownProp(expr, 'sensitivity'), 1)
+    pushMidiField('cc', ownProp(expr, 'cc'), undefined)
+    pushMidiField('nrpn', ownProp(expr, 'nrpn'), undefined)
+    if (zone) {
+        const zoneVarRef = ownProp(zone, '_varRef')
+        const zoneValue = ownProp(zone, 'value')
+        const zoneStr = ownProp(zone, 'type') === 'Number'
+            ? (typeof zoneVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, zoneVarRef))
+                ? zoneVarRef
+                : zoneValue === 0 ? 'lower' : zoneValue === 1 ? 'upper' : formatField(zone, { enum: 'midiZone' }))
+            : formatField(zone, { enum: 'midiZone' })
+        appendOwnArrayItem(parts, `zone: ${zoneStr}`)
+    }
+    pushMidiField('members', ownProp(expr, 'members'), undefined)
+    appendDeviceIdentity(parts, expr)
+    return `midi(${joinOwnStrings(parts, ', ')})`
+}
+
+function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD, options = undefined) {
     const ownChannel = ownProp(midi, 'channel')
     const ownZone = ownProp(midi, 'zone')
-    if (isRecord(ownChannel) || isRecord(ownZone)) return formatLetExpr(midi)
+    if (isRecord(ownChannel) || isRecord(ownZone)) return formatMidiAst(midi, options)
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(midi, '_ast')) : preReadAst
     const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
     if (ownAst && ownAstType === 'Midi') {
-        return formatLetExpr(ownAst, undefined, undefined, undefined, ownAstType)
+        return formatMidiAst(ownAst, options)
     }
     const parts = ownZone !== undefined
         ? [`zone: ${ownZone === 0 ? 'lower' : 'upper'}`]
@@ -1202,9 +1261,10 @@ function formatValue(value, spec, options = {}, sourceForm) {
     const ownType = ownProp(valueRecord, 'type')
     const ownOscillator = ownProp(valueRecord, 'oscillator')
     const isCompiledOscillator = ownType === 'Oscillator' || ownOscillator === true || earlyAstType === 'Oscillator'
+    const isCompiledMidi = ownType === 'Midi' || earlyAstType === 'Midi'
     if (ownVarRef) {
         const visibleLets = ownProp(safeOptions, 'visibleLets')
-        if (!isCompiledOscillator || !isNativeSet(visibleLets) || safeSetHas(visibleLets, ownVarRef)) {
+        if ((!isCompiledOscillator && !isCompiledMidi) || !isNativeSet(visibleLets) || safeSetHas(visibleLets, ownVarRef)) {
             return ownVarRef
         }
     }
@@ -1311,7 +1371,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
             return formatOscillator(value, earlyAst, earlyAstType, safeOptions)
         }
         if (ownType === 'Midi') {
-            return formatMidi(value, earlyAst, earlyAstType)
+            return formatMidi(value, earlyAst, earlyAstType, safeOptions)
         }
         if (ownType === 'Audio') {
             return formatAudio(value, earlyAst, earlyAstType)
@@ -1430,7 +1490,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         // Handle MIDI AST from _ast property
         if (earlyAstType === 'Midi') {
-            return formatMidi(value, earlyAst, earlyAstType)
+            return formatMidi(value, earlyAst, earlyAstType, safeOptions)
         }
         // Handle Audio AST from _ast property
         if (earlyAstType === 'Audio') {
