@@ -92,3 +92,61 @@ render(o0)`)
         assert.equal(unparse(program(saved)), saved)
     })
 }
+
+for (const [form, args] of [
+    ['named', 'amount: n, enabled: flag, tint: shade'],
+    ['positional', 'n, flag, shade']
+]) {
+    const alias = `let fx = diagFilter(${args})`
+    const filter = '.fx(/* site */)'
+    const scene = 'scene(mesh("box"))'
+    const chain = scene + filter + '.write(o0)'
+    const part = `part layer { ${chain} }\nuse(layer, _id: "first")`
+    for (const [kind, body] of [
+        ['part', part],
+        ['maybe', `${scene} maybe(1) { ${filter} }.write(o0)`],
+        ['shared', part + '\nuse(layer, _id: "other")'],
+        ['compiled', chain]
+    ]) {
+        const shared = kind === 'shared'
+        const expected = value => shared ? [value, value] : [value]
+        for (const drop of ['fx', 'all']) {
+            test(`${kind} expands the detached ${form} filter when removing ${drop}`, () => {
+                const compiled = program(`${declarations}\n${alias}\n${body}\nrender(o0)`)
+                const live = unparse(compiled, {}, { keepLetNames: true })
+                assert.match(live, /\.fx\(/)
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const detached = { ...compiled, vars }
+                const saved = unparse(detached)
+                assert.deepEqual(values(saved), expected(original))
+                assert.doesNotMatch(saved, /\.fx\(/)
+                assert.equal(saved.split('/* site */').length, 2)
+                const changed = saved.replace('= 0.7', '= 0.2').replace('= true', '= false').replace('= #ff0000', '= #00ff00')
+                assert.deepEqual(values(changed), expected(drop === 'fx' ? edited : original))
+                if (kind !== 'compiled') assert.equal(unparse(program(saved)), saved)
+                const overridden = unparse(detached, { 1: edited })
+                assert.deepEqual(values(overridden), expected(shared ? original : edited))
+                assert.equal(unparse(compiled, {}, { keepLetNames: true }), live)
+            })
+        }
+    }
+}
+
+test('expanding a missing filter keeps call-site edits and annotations', () => {
+    const compiled = program(`search synth
+let fx = diagFilter(0.7, true, vec4(0.123, 0.45, 0.7, 0.8))
+part layer {
+    scene(mesh("box"))
+      // head
+      .fx(/* call */ amount: 0.6 /* end */)
+      .write(o0)
+}
+use(layer)
+render(o0)`)
+    const detached = { ...compiled, vars: [] }
+    assert.match(unparse(detached, {}, { visibleLets: ['fx'] }), /\.fx\(/)
+    const saved = unparse(detached)
+    assert.deepEqual(values(saved), [{ amount: 0.6, enabled: true, tint: [0.123, 0.45, 0.7, 0.8] }])
+    for (const mark of ['// head', '/* call */', '/* end */']) assert.equal(saved.split(mark).length, 2)
+    assert.equal(unparse(program(saved)), saved)
+})

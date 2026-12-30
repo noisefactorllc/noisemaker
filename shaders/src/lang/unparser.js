@@ -1751,7 +1751,8 @@ function unparseCall(call, options = {}) {
             const schema = ownProp(schemaSpecs, key)
             const spec = formatSpecFor(specs, schemaSpecs, key, ownProp(call.step?.rawKwargs, key))
             const defaultSpec = spec || schema || null
-            const preserveVector = defaultSpec?.type === 'color' && authoredColorVector(call.step, key, value, call.letBinding)
+            const preserveVector = defaultSpec?.type === 'color' &&
+                (call.detachedFilter || authoredColorVector(call.step, key, value, call.letBinding))
             const sourceForm = preserveVector ? 'colorVector' : ownProp(call.argSources, key)
 
             // An inherited effect seed is drawn from the program seed; the
@@ -2299,6 +2300,14 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 // A scene is written as the scene step is, one argument per
                 // line with the comments inside it.
                 if (el.name === 'scene') return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
+                const alias = edit?.filterAlias
+                if (alias && !safeSetHas(ownProp(options, 'visibleLets'), el.name)) {
+                    // Let the compiled call formatter recover inherited arguments and apply edits.
+                    const program = { searchNamespaces: options.searchNamespaces, plans: [{ chain: [alias.step] }] }
+                    const nested = { ...options, omitSearchDirective: true, multilineKwargs: false, keepLetNames: false }
+                    const code = unparsePlans(program, { 0: alias.override }, nested, { index: 0, detachedFilter: alias.step })
+                    return code.replaceAll('\n', '\n' + lineIndent)
+                }
                 return wrapFrom(el, callText(el, lineIndent, edit))
             }
         }
@@ -2547,8 +2556,15 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
         }
         const argumentFallbacks = filterArgumentFallbacks(entries, sourceCall)
+        const first = entries[0].step
+        const filterAlias = first.letCall && first.letCall === sourceCall.name && first.from != null
+            && arrayEvery(entries, e => e.step.op === first.op && e.step.letCallOp === first.op
+                && (e.step === first || argValueKey(e.step.args) === argValueKey(first.args)))
+            ? { step: first } : undefined
         if (readerEntries) MAP_SET.call(editsByCall, sourceCall, { readerSkip, readerEntries })
-        else if (skipFallback !== undefined || argumentFallbacks) MAP_SET.call(editsByCall, sourceCall, { skipFallback, argumentFallbacks })
+        else if (skipFallback !== undefined || argumentFallbacks || filterAlias) {
+            MAP_SET.call(editsByCall, sourceCall, { skipFallback, argumentFallbacks, filterAlias })
+        }
         if (entries.length !== 1) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
@@ -2581,6 +2597,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
 
         const stepOverrides = ownProp(overrides, idx) || {}
+        if (filterAlias) filterAlias.override = stepOverrides
         const changed = new Map()
 
         // In-place host edits/deletions on let-call steps (e.g. deleting _skip).
@@ -2769,7 +2786,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 removedComments = []
             }
         }
-        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments, skipFallback, argumentFallbacks })
+        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments, skipFallback, argumentFallbacks, filterAlias })
     })
 
     return editsByCall
@@ -3165,7 +3182,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             const makeChainElement = (code) => {
                 const elem = { code }
                 const stepLeading = denseArray(ownProp(step, 'leadingComments'))
-                if (stepLeading.length > 0) {
+                if (stepLeading.length > 0 && cursor.detachedFilter !== step) {
                     elem.leadingComments = stepLeading
                 }
                 return elem
@@ -3289,6 +3306,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             const call = {
                 name: callName,
                 step,
+                detachedFilter: cursor.detachedFilter === step,
                 effectDef,
                 kwargs: Object.create(null),
                 args: []
