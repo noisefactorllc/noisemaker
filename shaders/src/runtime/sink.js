@@ -1,4 +1,12 @@
 const EMPTY_DESCRIPTOR = Object.freeze({})
+const MAP_CLEAR = Map.prototype.clear
+const MAP_DELETE = Map.prototype.delete
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
+const SET_HAS = Set.prototype.has
 
 function normalizeDescriptor(descriptor) {
     return descriptor === undefined ? EMPTY_DESCRIPTOR : descriptor
@@ -80,13 +88,13 @@ export class SinkManager {
         validateSink(sink)
         if (this._closed) throw new Error('SinkManager is closed')
 
-        if (this._registrationsBySink.has(sink) || this._pendingAdds.has(sink)) {
+        if (MAP_HAS.call(this._registrationsBySink, sink) || SET_HAS.call(this._pendingAdds, sink)) {
             throw new Error('Sink is already registered')
         }
 
         let configuredGeneration = 0
         if (this._configured) {
-            this._pendingAdds.add(sink)
+            SET_ADD.call(this._pendingAdds, sink)
             try {
                 while (!this._closed && configuredGeneration < this._configGeneration) {
                     const configure = sink.configure
@@ -95,7 +103,7 @@ export class SinkManager {
                     Reflect.apply(configure, sink, [this._descriptor])
                 }
             } finally {
-                this._pendingAdds.delete(sink)
+                SET_DELETE.call(this._pendingAdds, sink)
                 if (this._closed) {
                     try {
                         sink.close(this._closeOptions)
@@ -114,8 +122,8 @@ export class SinkManager {
             configuredGeneration
         }
         writeRegistration(this._registrations, this._registrations.length, registration)
-        this._registrationsBySink.set(sink, registration)
-        this._stats.set(sink, registration.stats)
+        MAP_SET.call(this._registrationsBySink, sink, registration)
+        MAP_SET.call(this._stats, sink, registration.stats)
 
         let removed = false
         return () => {
@@ -126,7 +134,7 @@ export class SinkManager {
     }
 
     remove(sink) {
-        this._removeRegistration(this._registrationsBySink.get(sink))
+        this._removeRegistration(MAP_GET.call(this._registrationsBySink, sink))
     }
 
     _removeRegistration(registration) {
@@ -136,9 +144,9 @@ export class SinkManager {
         const sink = registration.sink
         registration.active = false
         this._hasTombstones = true
-        if (this._registrationsBySink.get(sink) === registration) {
-            this._registrationsBySink.delete(sink)
-            this._stats.delete(sink)
+        if (MAP_GET.call(this._registrationsBySink, sink) === registration) {
+            MAP_DELETE.call(this._registrationsBySink, sink)
+            MAP_DELETE.call(this._stats, sink)
         }
         registration.sink = null
 
@@ -322,8 +330,8 @@ export class SinkManager {
         }
 
         this._registrations.length = 0
-        this._registrationsBySink.clear()
-        this._stats.clear()
+        MAP_CLEAR.call(this._registrationsBySink)
+        MAP_CLEAR.call(this._stats)
         this._hasTombstones = false
 
         if (hasError) throw firstError

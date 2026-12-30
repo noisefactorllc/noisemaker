@@ -773,3 +773,138 @@ test('sink registration bypasses list hooks and ignores typed options and handle
     manager.submit('image', 0)
     assert.equal(submitted, 'image')
 })
+
+function withPatchedRegistrationProtos(patches, fn) {
+    const saved = []
+    for (const [proto, key, value] of patches) {
+        saved.push([proto, key, Object.getOwnPropertyDescriptor(proto, key)])
+        Object.defineProperty(proto, key, {
+            configurable: true,
+            writable: true,
+            value
+        })
+    }
+    try {
+        return fn()
+    } finally {
+        for (let i = saved.length - 1; i >= 0; i--) {
+            const [proto, key, desc] = saved[i]
+            if (desc) Object.defineProperty(proto, key, desc)
+            else delete proto[key]
+        }
+    }
+}
+
+test('SinkManager rejects duplicate registration and delivers one frame after Map.prototype.has returns false', () => {
+    let submits = 0
+    const sink = {
+        configure() {},
+        submit() { submits++; return true },
+        close() {}
+    }
+    const manager = new SinkManager()
+    manager.add(sink)
+
+    withPatchedRegistrationProtos([
+        [Map.prototype, 'has', () => false]
+    ], () => {
+        assert.throws(() => manager.add(sink), /Sink is already registered/)
+    })
+
+    manager.submit('frame0', 1)
+    assert.equal(submits, 1)
+    assert.equal(manager._registrations.length, 1)
+    assert.deepEqual(manager.stats.get(sink), { accepted: 1, dropped: 0, failed: 0 })
+})
+
+test('SinkManager rejects re-entrant duplicate registration during configure under Set and Map prototype replacement', () => {
+    const manager = new SinkManager()
+    manager.configure({ width: 32, height: 32 })
+
+    let innerError = null
+    let configureCalls = 0
+    let submits = 0
+    const sink = {
+        configure() {
+            configureCalls++
+            try {
+                manager.add(sink)
+            } catch (error) {
+                innerError = error
+            }
+        },
+        submit() { submits++; return true },
+        close() {}
+    }
+
+    withPatchedRegistrationProtos([
+        [Map.prototype, 'has', () => false],
+        [Map.prototype, 'get', () => { throw new Error('unexpected Map.get') }],
+        [Map.prototype, 'set', () => { throw new Error('unexpected Map.set') }],
+        [Map.prototype, 'delete', () => { throw new Error('unexpected Map.delete') }],
+        [Map.prototype, 'clear', () => { throw new Error('unexpected Map.clear') }],
+        [Set.prototype, 'has', () => false],
+        [Set.prototype, 'add', () => { throw new Error('unexpected Set.add') }],
+        [Set.prototype, 'delete', () => { throw new Error('unexpected Set.delete') }]
+    ], () => {
+        manager.add(sink)
+    })
+
+    assert.match(innerError?.message || '', /Sink is already registered/)
+    assert.equal(configureCalls, 1)
+    manager.submit('frame1', 2)
+    assert.equal(submits, 1)
+    assert.equal(manager._registrations.length, 1)
+    assert.deepEqual(manager.stats.get(sink), { accepted: 1, dropped: 0, failed: 0 })
+})
+
+test('SinkManager preserves removal, stats cleanup, re-registration, and close under Map and Set prototype replacement', () => {
+    const manager = new SinkManager()
+    const closed = []
+    let firstSubmits = 0
+    let secondSubmits = 0
+    const first = {
+        configure() {},
+        submit() { firstSubmits++; return true },
+        close(options) { closed.push(['first', options]) }
+    }
+    const second = {
+        configure() {},
+        submit() { secondSubmits++; return true },
+        close(options) { closed.push(['second', options]) }
+    }
+    const lossOptions = { backendLost: true }
+
+    withPatchedRegistrationProtos([
+        [Map.prototype, 'has', () => false],
+        [Map.prototype, 'get', () => undefined],
+        [Map.prototype, 'set', () => { throw new Error('unexpected Map.set') }],
+        [Map.prototype, 'delete', () => { throw new Error('unexpected Map.delete') }],
+        [Map.prototype, 'clear', () => { throw new Error('unexpected Map.clear') }],
+        [Set.prototype, 'has', () => false],
+        [Set.prototype, 'add', () => { throw new Error('unexpected Set.add') }],
+        [Set.prototype, 'delete', () => { throw new Error('unexpected Set.delete') }]
+    ], () => {
+        const removeFirst = manager.add(first)
+        manager.remove(first)
+        removeFirst()
+        manager.submit('dropped', 0)
+
+        manager.add(first)
+        manager.add(second)
+        manager.submit('frame2', 1)
+        manager.close(lossOptions)
+    })
+
+    assert.equal(firstSubmits, 1)
+    assert.equal(secondSubmits, 1)
+    assert.deepEqual(closed, [
+        ['first', undefined],
+        ['first', lossOptions],
+        ['second', lossOptions]
+    ])
+    assert.equal(manager._registrations.length, 0)
+    assert.equal(manager.stats.size, 0)
+    assert.equal(manager.stats.has(first), false)
+    assert.equal(manager.stats.has(second), false)
+})
