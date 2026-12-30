@@ -349,3 +349,91 @@ describe('detached math arguments within positional colorMix color components in
         }
     })
 })
+
+describe('positional colorMix amount aliases', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        const statement = expr => 'return ' + (key ? '{c: ' + expr + '}' : expr)
+        const program = (body, signal) => {
+            const compiled = compile('search synth\nlet v = 0.4\nlet w = ' + signal
+                + '\nlet a = #ff0000\nlet b = #00ff00\n' + body + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return compiled
+        }
+        it('keeps excluded ' + label + ' amount forms unchanged', () => {
+            const render = (signal, expr) => {
+                const compiled = program(statement(expr), signal)
+                return unparse({ ...compiled, vars: [] })
+            }
+            for (const signal of ['sin(x: v)', 'sin(v, 1)', 'sin(cos(v))', 'snoise(x: v)', 'sin(1 / 0)']) {
+                assert.match(render(signal, 'colorMix(#ff0000, #00ff00, w)'), /, w\)/)
+            }
+            for (const mix of ['colorMix(#ff0000, #00ff00, w, "hsl")', 'colorMix(#ff0000, #00ff00, w, space: "hsl")',
+                'colorMix(a: #ff0000, b: #00ff00, amount: w)', '{ nested: { c: colorMix(#ff0000, #00ff00, w) } }']) {
+                assert.match(render('sin(v)', mix), /\bw\b/)
+            }
+            const compiled = program(statement('colorMix(#ff0000, #00ff00, w)'), 'sin(v)')
+            const val = findReturnPlan(compiled).value
+            const mix = key ? val.properties[key] : val
+            mix.args[2]._varRef = 'other'
+            assert.match(unparse({ ...compiled, vars: [] }), /, w\)/)
+        })
+        for (const [fn, signal] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            const read = text => {
+                const mix = readColorMix(text, key)
+                assert.equal(mix.name, 'colorMix')
+                const amount = mix.args[2]
+                assert.equal(amount.type, 'Call')
+                assert.equal(amount.name, fn)
+                if (fn === 'snoise') assert.equal(amount.args[0].value, 1)
+                return amount.args.at(-1).value
+            }
+            for (const colors of ['rgb(1, 0, 0), rgb(0, 1, 0)', '#ff0000, #00ff00', 'a, b', 'a, rgb(0, 1, 0)']) {
+                const stmt = statement('colorMix(' + colors + ', /* amount */ w)')
+                it('restores ' + label + ' ' + signal + ' with ' + colors, () => {
+                    for (const body of [stmt, 'if (true) { ' + stmt + ' }', 'maybe(0) { ' + stmt + ' }',
+                        'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                        const compiled = program(body, signal)
+                        const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                        const live = unparse(compiled)
+                        assert.match(live, /\/\* amount \*\/\s*w\s*\)/)
+                        assert.equal(read(live.replace('v = 0.4', 'v = 0.7')), 0.7)
+                        const saved = save()
+                        assert.equal(read(saved), 0.4)
+                        assert.equal(saved.split('/* amount */').length, 2)
+                        assert.equal(read(save('v').replace('v = 0.4', 'v = 0.6')), 0.6)
+                        assert.match(save('v', 'w'), /\/\* amount \*\/\s*w\s*\)/)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        if (colors === 'a, b') {
+                            assert.match(saved, /colorMix\(\s*#ff0000,\s*#00ff00,/)
+                            assert.match(save('a', 'b'), /colorMix\(\s*a,\s*b,/)
+                        }
+                        if (body === stmt) {
+                            const plan = { ...stripSources(compiled), vars: [] }
+                            assert.equal(read(unparse(plan)), 0.4)
+                            assert.match(unparse(plan, {}, { visibleLets: ['w'] }), /, w\)/)
+                            assert.match(unparse(plan, {}, { visibleLets: ['v'] }), /v\)\)/)
+                        }
+                    }
+                })
+            }
+            it('preserves local and shared ' + label + ' ' + signal + ' amounts', () => {
+                const call = statement('colorMix(rgb(1, 0, 0), #00ff00, w)')
+                const local = program('if (true) { let v = 0.9\n' + call + ' }', signal)
+                assert.equal(read(unparse({ ...local, vars: local.vars.filter(item => item.name === 'v') })), 0.4)
+                const shadow = program('if (true) { let w = cos(0.7)\n' + call + ' }', signal)
+                assert.match(unparse({ ...shadow, vars: [] }), /, w\)/)
+                const part = 'part p { if (true) { ' + call + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = expr => unparse({ ...program(part + 'let w = ' + expr + '\nuse(p, _id: "last")', signal), vars: [] })
+                assert.equal(read(shared(signal)), 0.4)
+                assert.match(shared(signal.replace('v', '0.5')), /, w\s*\)/)
+                assert.match(shared('cos(v)'), /, w\s*\)/)
+                const both = part.replace('rgb(1, 0, 0), #00ff00', 'a, b')
+                const override = decl => unparse({ ...program(both + decl + '\nuse(p, _id: "last")', signal), vars: [] })
+                assert.match(override('let a = #ffffff'), /colorMix\(a, #00ff00, (sin|snoise)\(/)
+                assert.match(override('let w = cos(v)'), /colorMix\(#ff0000, #00ff00, w\)/)
+            })
+        }
+    }
+})

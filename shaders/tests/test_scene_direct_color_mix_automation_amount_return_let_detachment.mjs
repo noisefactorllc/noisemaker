@@ -380,11 +380,12 @@ for (const inline of [false, true]) {
             assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(v\)/)
         })
 
-        it('detaches finite inputs only and retains the original name of a reference', () => {
+        it('detaches finite inputs only and preserves visible amount names', () => {
             const compiled = program('let bad = 1 / 0\nreturn ' + wrap('colorMix(#000000, #ffffff, snoise(v, u, bad, v))'))
             assert.match(unparse({ ...compiled, vars: [] }), /snoise\(0\.4, 2, bad, 0\.4\)\)/)
             const aliased = program('let s = snoise(v)\nreturn ' + wrap('colorMix(#000000, #ffffff, s)'))
-            assert.match(unparse({ ...aliased, vars: [] }), /colorMix\(.*?, s\)/)
+            assert.match(unparse(aliased), /colorMix\(.*?, s\)/)
+            assert.match(unparse({ ...aliased, vars: [] }), /colorMix\(#000000, #ffffff, snoise\(0\.4\)\)/)
         })
 
         it('preserves local bindings, unsupported math and deeper expressions', () => {

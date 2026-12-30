@@ -2073,7 +2073,7 @@ function isReturnObjectLiteral(node) {
     return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
 }
 
-function inlineReturnArguments(node, visibleLets, allowMath) {
+function inlineReturnArguments(node, visibleLets, allowMath, localLets = null) {
     const rawArgs = ownProp(node, 'args')
     const count = safeArrayLength(rawArgs)
     const args = []
@@ -2082,7 +2082,7 @@ function inlineReturnArguments(node, visibleLets, allowMath) {
         const value = ownProp(component, 'value')
         const ref = ownProp(component, '_varRef')
         if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
-            appendOwnArrayItem(args, typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+            appendOwnArrayItem(args, typeof ref === 'string' && !safeSetHas(localLets, ref) && (visibleLets === null || safeSetHas(visibleLets, ref))
                 ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
         } else if (allowMath && !ref && ownProp(component, 'type') === 'Call'
             && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
@@ -2154,7 +2154,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             const count = safeArrayLength(rawArgs)
             if (ownProp(node, 'kwargs') || !isInlineReturnPropertyCall({ name }, count, SIGNAL_PARAMETERS, MATH_ARITY)) return null
             if (name === 'colorMix') {
-                const call = resolvedReturnColorMix(node, true)
+                const call = resolvedReturnColorMix(node, true, visibleLets, localLets)
                 if (!call) return null
                 properties[key] = call
                 continue
@@ -2254,12 +2254,13 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const mix = ownProp(node, 'name') === 'colorMix'
                     const range = ownProp(node, 'name') === 'map' && (j > 0 || ownProp(entry, 'type') === 'Call')
                     if ((mix || range) && ownProp(entry, '_varRef') !== argRef) continue
-                    if (range || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
+                    const amount = mix && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs') && ownProp(entry, 'type') === 'Call'
+                    if (range || amount || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
                         if (safeSetHas(visibleLets, argRef)) {
                             if (ownProp(arg, 'type') === 'Ident') continue
                             nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
                         } else {
-                            nodeArgs[j] = range
+                            nodeArgs[j] = range || amount
                                 ? { ...entry, _varRef: undefined, commentsBefore: commentsBefore(arg) }
                                 : { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         }
@@ -2342,18 +2343,27 @@ function resolvedMixColorCall(node) {
     return { type: 'Call', name: node.name, args: inlineReturnArguments(node, null, true) }
 }
 
-function resolvedReturnColorMix(resolved, inline = false) {
+function resolvedSignalAlias(node, visibleLets, localLets) {
+    const ref = ownProp(node, '_varRef')
+    if (typeof ref !== 'string' || ownProp(node, 'type') !== 'Call'
+        || !isNumericReturnSignal(node, safeArrayLength(ownProp(node, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+        || !hasNumericMapArguments(node, false)) return null
+    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, visibleLets, false, localLets), _varRef: ref }
+}
+
+function resolvedReturnColorMix(resolved, inline = false, visibleLets = null, localLets = null) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')) return null
     const ref = ownProp(args[2], '_varRef')
     if (!inline && ref) return null
     const amount = ownProp(args[2], 'value')
+    const alias = inline && resolvedSignalAlias(args[2], visibleLets, localLets)
     const signal = inline && !ref && ownProp(args[2], 'type') === 'Call'
         && isNumericReturnSignal(args[2], safeArrayLength(ownProp(args[2], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
     const colors = inline && [resolvedMixColorCall(args[0]), resolvedMixColorCall(args[1])]
-    const nested = inline && (colors[0] || colors[1])
+    const nested = inline && (colors[0] || colors[1] || alias || (visibleLets !== null && args[2] === null))
     // Shared part uses leave null in slots with conflicting values.
-    if (!signal && !(nested && args[2] === null) && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
+    if (!alias && !signal && !(nested && args[2] === null) && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
     for (let i = 0; i < 2; i++) {
         if (nested && (colors[i] || args[i] === null)) {
             args[i] = colors[i]
@@ -2365,7 +2375,9 @@ function resolvedReturnColorMix(resolved, inline = false) {
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = colorRef ? { type: 'Color', value, _varRef: colorRef } : { type: 'Color', value }
     }
-    if (signal) {
+    if (alias) {
+        args[2] = alias
+    } else if (signal) {
         args[2] = { type: 'Call', name: args[2].name, args: inlineReturnArguments(args[2], null, false) }
     } else if (args[2] !== null) {
         args[2] = inline && typeof ref === 'string'
@@ -2387,20 +2399,11 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
     let signalInput = false
-    let aliasInput = false
+    const aliasInput = allowRangeRefs && resolvedSignalAlias(x, visibleLets, localLets)
     if (allowInputRef && x === null) {
         args[0] = null
-    } else if (allowRangeRefs && typeof ownProp(x, '_varRef') === 'string' && ownProp(x, 'type') === 'Call'
-        && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-        && hasNumericMapArguments(x, false)) {
-        aliasInput = true
-        const values = inlineReturnArguments(x, visibleLets, false)
-        if (localLets) {
-            for (let i = 0; i < values.length; i++) {
-                if (safeSetHas(localLets, ownProp(values[i], '_varRef'))) values[i] = { type: 'Number', value: values[i].value }
-            }
-        }
-        args[0] = { type: 'Call', name: x.name, args: values, _varRef: allowInputRef ? ownProp(x, '_varRef') : undefined }
+    } else if (aliasInput) {
+        args[0] = allowInputRef ? aliasInput : { ...aliasInput, _varRef: undefined }
     } else if ((allowInputRef || allowRangeRefs) && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
         && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
         signalInput = hasNumericMapArguments(x, allowInputRef)
@@ -2655,7 +2658,13 @@ function colorMixReturnOperands(call, resolved, prior) {
         const component = ownArrayItem(resArgs, 2)
         const amount = numericReturnValue(arg, component, fromPlan)
         const previous = prior && ownArrayItem(prior.positional, 2)
-        if (count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
+        const positionalMix = count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
+        const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
+        const alias = positionalMix && typeof ref === 'string' && ownProp(component, '_varRef') === ref
+            && resolvedSignalAlias(component, null, null)
+        if (alias && (!prior || (previous?.type === 'Call' && argValueKey(previous) === argValueKey(alias)))) {
+            appendOwnArrayItem(positional, alias)
+        } else if (positionalMix
             && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')
             && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY) && (!prior || Array.isArray(previous))) {
             appendOwnArrayItem(positional, numericReturnComponents(arg, component, safeArrayLength(arg.args), previous, false, false))
@@ -2696,6 +2705,18 @@ function applyColorMixReturnOperands(expression, operands, visible, options) {
                     args[i] = { ...nested, commentsBefore: commentsBefore(arg) }
                     argsChanged = true
                 }
+                continue
+            }
+            if (i === 2 && operand?.type === 'Call' && arg) {
+                const ref = ownProp(operand, '_varRef')
+                if (safeSetHas(visible, ref)) {
+                    if (arg.type === 'Ident') continue
+                    args[i] = { type: 'Ident', name: ref, commentsBefore: commentsBefore(arg) }
+                } else {
+                    const values = inlineReturnArguments(operand, visible, false, ownProp(options, 'localLets'))
+                    args[i] = { type: 'Call', name: operand.name, args: values, commentsBefore: commentsBefore(arg) }
+                }
+                argsChanged = true
                 continue
             }
             if (!operand || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
@@ -4198,7 +4219,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             current.properties[key] = merged
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
-                            && (ownProp(field, 'name') !== 'colorMix' || field.args[0]?.type === 'Call' || field.args[1]?.type === 'Call')
+                            && (ownProp(field, 'name') !== 'colorMix' || field.args[0]?.type === 'Call' || field.args[1]?.type === 'Call'
+                                || (field.args[2]?.type === 'Call' && ownProp(field.args[2], '_varRef')))
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {
                             const args = denseArray(ownProp(field, 'args'))
                             const prevArgs = denseArray(ownProp(previous, 'args'))
