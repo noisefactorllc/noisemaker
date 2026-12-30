@@ -246,6 +246,14 @@ test('namespace registration stores the validated description', () => {
     }
 })
 
+test('tag validation stops at the original length even if a getter appends a tag', () => {
+    const tags = ['color']
+    Object.defineProperty(tags, 0, {
+        get() { tags.push('late-invalid-tag'); return 'color' },
+    })
+    assert.deepEqual(validateTags(tags), { valid: true, invalidTags: [] })
+})
+
 test('tag diagnostics retain the rejected value after a single read', () => {
     let reads = 0
     const tags = Object.defineProperty([], 0, { get() { return reads++ ? 'color' : 'unknown' } })

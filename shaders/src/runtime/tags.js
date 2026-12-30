@@ -393,7 +393,7 @@ export function validateTags(tags) {
         return { valid: false, invalidTags: [] }
     }
     const invalidTags = []
-    for (let i = 0; i < tags.length; i++) {
+    for (let i = 0, count = tags.length; i < count; i++) {
         if (!Object.hasOwn(tags, i)) continue
         const tag = tags[i]
         if (!isValidTag(tag)) invalidTags.push(tag)

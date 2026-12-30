@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+    decodePhotoRgba8,
     decodeSrgb,
     decodesInDisplayP3,
     displayP3ToSrgb,
@@ -9,6 +10,59 @@ import {
     presentDisplayP3,
     rgba8UploadBytes,
 } from '../src/runtime/display-p3-conversion.js'
+
+test('Display P3 conversion reads the intrinsic length of a typed color', () => {
+    const input = new Float32Array([0.5, 0.25, 0, 1])
+    const expected = presentDisplayP3(input)
+    Object.defineProperty(input, 'length', { get() { throw new Error('shadowed length') } })
+    assert.deepEqual(presentDisplayP3(input), expected)
+})
+
+test('rgba8UploadBytes uses only the original byte range of typed and DataView inputs', () => {
+    const pixels = new Uint8Array([0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8])
+    for (const Type of [Uint8Array, DataView]) {
+        const view = new Type(pixels.buffer, 4, 8)
+        Object.defineProperties(view, {
+            buffer: { get() { throw new Error('shadowed buffer') } },
+            byteOffset: { value: 0 },
+            byteLength: { value: 12 },
+        })
+        assert.deepEqual([...rgba8UploadBytes(view, 1, 2, false)], [1, 2, 3, 4, 5, 6, 7, 8])
+        assert.deepEqual([...rgba8UploadBytes(view, 1, 2, true)], [5, 6, 7, 8, 1, 2, 3, 4])
+        assert.throws(() => rgba8UploadBytes(view, 1, 3, false), RangeError)
+    }
+})
+
+test('photo decoding uses the document and canvas factory it checked', () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'HTMLImageElement')
+    class Image {}
+    const canvas = { getContext() { return null } }
+    let documents = 0, factories = 0
+    const owner = {
+        get createElement() {
+            factories++
+            return function (name) {
+                assert.equal(this, owner)
+                assert.equal(name, 'canvas')
+                return canvas
+            }
+        },
+    }
+    const image = Object.defineProperty(new Image(), 'ownerDocument', {
+        get() { documents++; return owner },
+    })
+    try {
+        Object.defineProperty(globalThis, 'HTMLImageElement', { configurable: true, value: Image })
+        assert.equal(decodePhotoRgba8(image, 1, 1, 'srgb'), null)
+        assert.equal(documents, 1)
+        assert.equal(factories, 1)
+        assert.equal(canvas.width, 0)
+        assert.equal(canvas.height, 0)
+    } finally {
+        if (previous) Object.defineProperty(globalThis, 'HTMLImageElement', previous)
+        else delete globalThis.HTMLImageElement
+    }
+})
 
 test('Display P3 conversion uses the validated channels exactly once', () => {
     for (const convert of [presentDisplayP3, exportDisplayP3, displayP3ToSrgb]) {

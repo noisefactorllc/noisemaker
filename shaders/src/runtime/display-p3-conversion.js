@@ -155,14 +155,13 @@ const clamp01 = v => Math.min(1, Math.max(0, v))
 // max(|r|, |g|, |b|) so homogeneous power terms stay in [-1, 1] with zero NaN.
 const OVERFLOW_SCALE_THRESHOLD = 1e100
 
+const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
+
 function readColorVec(vec, minLen, fnName) {
-    const isNumericList = Array.isArray(vec) || (
-        ArrayBuffer.isView(vec) &&
-        !(vec instanceof DataView) &&
-        !(vec instanceof BigInt64Array) &&
-        !(vec instanceof BigUint64Array)
-    )
-    if (!isNumericList || !(vec.length >= minLen)) {
+    const tag = ArrayBuffer.isView(vec) ? Reflect.get(typedArrayProto, Symbol.toStringTag, vec) : undefined
+    const numeric = tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
+    const length = Array.isArray(vec) ? vec.length : numeric ? Reflect.get(typedArrayProto, 'length', vec) : 0
+    if (!(length >= minLen)) {
         throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
     }
     const channels = new Array(minLen)
@@ -503,8 +502,10 @@ export function isCanvasSource(source) {
 export function decodePhotoRgba8(source, width, height, colorSpace) {
     if (typeof HTMLImageElement !== 'function' || !(source instanceof HTMLImageElement)) return null
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return null
-    if (typeof source.ownerDocument?.createElement !== 'function') return null
-    const canvas = source.ownerDocument.createElement('canvas')
+    const owner = source.ownerDocument
+    const createElement = owner?.createElement
+    if (typeof createElement !== 'function') return null
+    const canvas = Reflect.apply(createElement, owner, ['canvas'])
     try {
         canvas.width = width
         canvas.height = height
@@ -531,10 +532,15 @@ export function rgba8UploadBytes(pixels, width, height, flipY) {
     }
     const rowBytes = width * 4
     const requiredBytes = rowBytes * height
-    if (!Number.isSafeInteger(requiredBytes) || pixels.byteLength < requiredBytes) {
-        throw new RangeError(`rgba8UploadBytes requires at least ${requiredBytes} bytes (got ${pixels.byteLength})`)
+    const proto = Reflect.get(typedArrayProto, Symbol.toStringTag, pixels) === undefined
+        ? DataView.prototype : typedArrayProto
+    const byteLength = Reflect.get(proto, 'byteLength', pixels)
+    if (!Number.isSafeInteger(requiredBytes) || byteLength < requiredBytes) {
+        throw new RangeError(`rgba8UploadBytes requires at least ${requiredBytes} bytes (got ${byteLength})`)
     }
-    const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, requiredBytes)
+    const buffer = Reflect.get(proto, 'buffer', pixels)
+    const byteOffset = Reflect.get(proto, 'byteOffset', pixels)
+    const bytes = new Uint8Array(buffer, byteOffset, requiredBytes)
     if (!flipY) return bytes
     const flipped = new Uint8Array(requiredBytes)
     for (let row = 0; row < height; row++) {
