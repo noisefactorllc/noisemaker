@@ -163,7 +163,7 @@ export function isStarterOp(name) {
     // Force particles to be non-starter (workaround for stale manifest/cache)
     if (name === 'particles' || name === 'render.particles') return false
     // Check exact name first
-    if (Set.prototype.has.call(STARTER_OPS, name)) {
+    if (SET_HAS.call(STARTER_OPS, name)) {
         return true
     }
     // For namespaced names like nm.voronoi
@@ -171,15 +171,17 @@ export function isStarterOp(name) {
     if (parts.length > 1) {
         const canonical = parts[parts.length - 1]
         // If the bare canonical is a starter, check if any namespaced version exists
-        if (Set.prototype.has.call(STARTER_OPS, canonical)) {
+        if (SET_HAS.call(STARTER_OPS, canonical)) {
             // Look for any "X.canonical" in STARTER_OPS
-            for (const op of Set.prototype.values.call(STARTER_OPS)) {
-                if (typeof op === 'string' && op.endsWith('.' + canonical)) {
+            let hasNamespaced = false
+            SET_FOR_EACH.call(STARTER_OPS, op => {
+                if (!hasNamespaced && typeof op === 'string' && op.endsWith('.' + canonical)) {
                     // A namespaced starter exists (e.g., basics.voronoi)
                     // Since our exact name (nm.voronoi) wasn't found, we're not a starter
-                    return false
+                    hasNamespaced = true
                 }
-            }
+            })
+            if (hasNamespaced) return false
             // No namespaced version - bare name applies
             return true
         }
