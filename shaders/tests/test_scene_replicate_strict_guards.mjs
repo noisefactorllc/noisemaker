@@ -404,3 +404,50 @@ test('replication snapshots own instance records and independent index paths', (
     }
     assert.deepEqual(mesh.instances.map(row => row.indexPath), [[0], [1], [2]])
 })
+
+test('replication constructs and restores frames without inherited array operations', () => {
+    const ir = validReplicateIR()
+    const mesh = {}
+    const fail = () => { throw new Error('inherited replication operation') }
+    const proto = Array.prototype
+    const keys = ['map', 'some', 'slice', 'reduce', 'unshift', 'findIndex', Symbol.iterator, '0']
+    const original = keys.map(key => Object.getOwnPropertyDescriptor(proto, key))
+    const length = proto.length
+    try {
+        for (let i = 0; i < keys.length; i++) {
+            Object.defineProperty(proto, keys[i], keys[i] === '0'
+                ? { configurable: true, get: fail, set: fail }
+                : { configurable: true, value: fail })
+        }
+        const plan = createReplicationPlan(ir, [{ replication: ir.nodes[0] }, mesh])
+        plan.expand()
+        const restore = plan.keepRecords()
+        ir.nodes[0].translation[0] = 9
+        plan.expand()
+        restore()
+    } finally {
+        for (let i = 0; i < keys.length; i++) {
+            if (original[i]) Object.defineProperty(proto, keys[i], original[i])
+            else delete proto[keys[i]]
+        }
+        proto.length = length
+    }
+    assert.deepEqual(mesh.instances.map(row => row.indexPath), [[0], [1], [2]])
+    assert.deepEqual(mesh.instances.map(row => row.worldMatrix[12]), [0, 0.5, 1])
+})
+
+test('replication reports the instance path without inherited array joins', () => {
+    const ir = validReplicateIR({ translation: [NaN, 0, 0] })
+    const join = Array.prototype.join
+    let error
+    try {
+        Array.prototype.join = () => { throw new Error('inherited join') }
+        createReplicationPlan(ir)
+    } catch (caught) {
+        error = caught
+    } finally {
+        Array.prototype.join = join
+    }
+    assert.equal(error?.code, 'ERR_SCENE_INSTANCE_TRANSFORM')
+    assert.match(error.message, /'box'\[0\] translation/)
+})

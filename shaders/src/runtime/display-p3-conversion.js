@@ -209,8 +209,11 @@ export function invert3(m) {
     return inv
 }
 
+const inverse = invert3(SRGB_TO_DISPLAY_P3)
+for (let row = 0; row < inverse.length; row++) Object.freeze(inverse[row])
+
 /** Linear Display P3 to linear sRGB, row by row: the inverse of SRGB_TO_DISPLAY_P3. */
-export const DISPLAY_P3_TO_SRGB = Object.freeze(invert3(SRGB_TO_DISPLAY_P3).map(row => Object.freeze(row)))
+export const DISPLAY_P3_TO_SRGB = Object.freeze(inverse)
 
 const dot3 = (row, v) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]
 const clamp01 = v => Math.min(1, Math.max(0, v))
@@ -347,12 +350,15 @@ const glslFloat = n => (Number.isInteger(n) ? n.toFixed(1) : String(n))
 const wgslFloat = glslFloat
 
 // GLSL and WGSL matrices take columns.
-const columns = SRGB_TO_DISPLAY_P3[0].map((_, column) => SRGB_TO_DISPLAY_P3.map(row => row[column]))
+function matrixColumns(matrix, format) {
+    const column = i => format(matrix[0][i]) + ', ' + format(matrix[1][i]) + ', ' + format(matrix[2][i])
+    return column(0) + ',\n    ' + column(1) + ',\n    ' + column(2)
+}
 
 // The matrix and the extended curves, in GLSL ES 3.00.
 export const CURVES_GLSL = `
 const mat3 NM_SRGB_TO_DISPLAY_P3 = mat3(
-    ${columns.map(column => column.map(glslFloat).join(', ')).join(',\n    ')});
+    ${matrixColumns(SRGB_TO_DISPLAY_P3, glslFloat)});
 vec3 nmDecodeSrgb(vec3 v) {
     vec3 m = abs(v);
     vec3 lo = m / ${glslFloat(LINEAR_SLOPE)};
@@ -402,7 +408,7 @@ vec4 nmPresentDisplayP3Unclamped(vec4 c) {
 // The matrix and the extended curves, in WGSL.
 export const CURVES_WGSL = `
 const NM_SRGB_TO_DISPLAY_P3 = mat3x3<f32>(
-    ${columns.map(column => column.map(wgslFloat).join(', ')).join(',\n    ')});
+    ${matrixColumns(SRGB_TO_DISPLAY_P3, wgslFloat)});
 fn nmDecodeSrgb(v: vec3<f32>) -> vec3<f32> {
     let m = abs(v);
     let lo = m / ${wgslFloat(LINEAR_SLOPE)};
@@ -540,12 +546,10 @@ fn nmExportDisplayP3Premultiplied(c: vec4<f32>, clampToSrgb: bool) -> vec4<f32> 
 // Display P3 to extended sRGB, for media that a program declaring `gamut p3`
 // decodes in Display P3: decode the sRGB curve, the P3-to-sRGB matrix, and
 // encode the sRGB curve without a clamp, so colors outside sRGB stay.
-const inverseColumns = DISPLAY_P3_TO_SRGB[0].map((_, column) => DISPLAY_P3_TO_SRGB.map(row => row[column]))
-
 /** The media conversion in GLSL ES 3.00: nmDisplayP3ToSrgb(vec3) -> vec3. */
 export const MEDIA_DISPLAY_P3_GLSL = `
 const mat3 NM_DISPLAY_P3_TO_SRGB = mat3(
-    ${inverseColumns.map(column => column.map(glslFloat).join(', ')).join(',\n    ')});
+    ${matrixColumns(DISPLAY_P3_TO_SRGB, glslFloat)});
 vec3 nmDecodeSrgb(vec3 v) {
     vec3 m = abs(v);
     vec3 lo = m / ${glslFloat(LINEAR_SLOPE)};
@@ -566,7 +570,7 @@ vec3 nmDisplayP3ToSrgb(vec3 p3) {
 /** The media conversion in WGSL: nmDisplayP3ToSrgb(vec3f) -> vec3f. */
 export const MEDIA_DISPLAY_P3_WGSL = `
 const NM_DISPLAY_P3_TO_SRGB = mat3x3<f32>(
-    ${inverseColumns.map(column => column.map(wgslFloat).join(', ')).join(',\n    ')});
+    ${matrixColumns(DISPLAY_P3_TO_SRGB, wgslFloat)});
 fn nmDecodeSrgb(v: vec3<f32>) -> vec3<f32> {
     let m = abs(v);
     let lo = m / ${wgslFloat(LINEAR_SLOPE)};

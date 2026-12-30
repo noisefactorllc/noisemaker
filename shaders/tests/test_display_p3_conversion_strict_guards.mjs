@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import {
+    CURVES_GLSL,
+    CURVES_WGSL,
+    MEDIA_DISPLAY_P3_GLSL,
+    MEDIA_DISPLAY_P3_WGSL,
     decodePhotoRgba8,
     decodeSrgb,
     decodesInDisplayP3,
@@ -180,4 +186,17 @@ test('GAP-786: presentDisplayP3 and exportDisplayP3 ignore inherited prototype o
     const ownExport = exportDisplayP3([0.5, 0, 0, 0.5], { clampToSrgb: false, alphaMode: 'opaque' })
     assert.equal(ownExport[3], 1)
     assert.notDeepEqual(ownExport, defaultExport)
+})
+
+test('Display P3 initializes both shader matrices without inherited array operations', () => {
+    const source = readFileSync(new URL('../src/runtime/display-p3-conversion.js', import.meta.url), 'utf8')
+        .replace(/^export \{.*$/gm, '').replace(/^export /gm, '')
+    const result = runInNewContext(`
+        const fail = () => { throw new Error('inherited matrix operation') }
+        Array.prototype.map = Array.prototype.join = Array.prototype[Symbol.iterator] = fail
+        Object.defineProperty(Array.prototype, '0', { get: fail, set: fail })
+        ${source}
+        ;[CURVES_GLSL, CURVES_WGSL, MEDIA_DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_WGSL]
+    `)
+    assert.deepEqual([result[0], result[1], result[2], result[3]], [CURVES_GLSL, CURVES_WGSL, MEDIA_DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_WGSL])
 })

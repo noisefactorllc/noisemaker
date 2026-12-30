@@ -1472,3 +1472,20 @@ render(o0)`))
         assert.equal(isAnimationDescriptor(own), true)
     })
 })
+
+test('simplex lattice and gradients do not use inherited array methods', () => {
+    const expected = snoise(0.125, -2, 0.75, 5)
+    const { map, every } = Array.prototype
+    const fail = () => { throw new Error('inherited simplex operation') }
+    let offset, noise
+    try {
+        Array.prototype.map = Array.prototype.every = fail
+        offset = latticeOffset(0)
+        noise = snoise(0.125, -2, 0.75, 5)
+    } finally {
+        Array.prototype.map = map
+        Array.prototype.every = every
+    }
+    assert.deepEqual(offset, [46, 18, 214])
+    assert.equal(noise, expected)
+})
