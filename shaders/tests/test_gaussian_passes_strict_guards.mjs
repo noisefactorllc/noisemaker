@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import { gaussianPasses } from '../src/rendering/gaussian-shaders.js'
 import { createGaussianGL, createGaussianGPU } from '../src/rendering/gaussian-passes.js'
 
@@ -151,6 +152,53 @@ function makeMockGPUBackend() {
         getEncoderCalls: () => encoderCalls,
     }
 }
+
+test('Gaussian backends reject buffer views before reading device properties', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(16))')
+    for (const key of ['gl', 'device', 'createShaderModule', 'createVertexArray']) {
+        Object.defineProperty(view, key, { get() { assert.fail('read view ' + key) } })
+    }
+    assert.throws(() => createGaussianGL(view), /requires a backend object/)
+    assert.throws(() => createGaussianGPU(view), /requires a backend object/)
+    assert.throws(() => createGaussianGL({ gl: view }), /requires backend\.gl/)
+    assert.throws(() => createGaussianGPU({ device: view, queue: {} }), /requires backend\.device/)
+    assert.throws(() => createGaussianGPU({ device: {}, queue: view }), /requires backend\.queue/)
+})
+
+test('Gaussian passes reject views as cameras and texture records', () => {
+    const view = runInNewContext('new Uint8Array(2)')
+    for (const key of ['firstRow', 'renderView', 'handle']) {
+        Object.defineProperty(view, key, { get() { assert.fail('read view ' + key) } })
+    }
+    const tex = { renderView: {}, handle: {}, width: 1, height: 1 }
+    for (const runner of [createGaussianGL(makeMockGLBackend()), createGaussianGPU(makeMockGPUBackend())]) {
+        try {
+            assert.throws(() => runner.run(draw => draw('project', [tex], [tex], view)), /camera\.firstRow/)
+            assert.throws(() => runner.run(draw => draw('project', [view], [tex])), /input\[0\] must be a texture/)
+            assert.throws(() => runner.run(draw => draw('project', [tex], [view])), /output\[0\] must be a texture/)
+        } finally {
+            runner.dispose()
+        }
+    }
+})
+
+test('Gaussian texture snapshots and camera bindings own their array slots', () => {
+    const backend = makeMockGPUBackend()
+    const tex = { renderView: {}, width: 1, height: 1 }
+    const camera = { firstRow: [0], offset: 0, bytes: new Uint8Array(16) }
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '1')
+    let runner
+    try {
+        Object.defineProperty(Array.prototype, '1', { configurable: true, set() { throw new Error('inherited slot') } })
+        runner = createGaussianGPU(backend)
+        runner.run(draw => draw('project', [tex], [tex, tex], camera, {}))
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '1', previous)
+        else delete Array.prototype[1]
+        runner?.dispose()
+    }
+    assert.equal(backend.getEncoderCalls(), 1)
+})
 
 test('Gaussian runners keep the validated backend resources and shader compiler receiver', () => {
     for (const [backend, create, keys] of [

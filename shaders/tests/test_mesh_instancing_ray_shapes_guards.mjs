@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
   composeWorldMatrix,
@@ -262,6 +263,33 @@ test('mesh-instancing.js planInstancedBatches reads entry metadata and vectors o
   } finally {
     if (prev0) Object.defineProperty(Array.prototype, '0', prev0)
     else delete Array.prototype[0]
+  }
+})
+
+test('ray shapes ignore foreign view records while accepting numeric size vectors', () => {
+  const out = { measures: [], half: [] }
+  const view = runInNewContext('new Float32Array([2, 4, 6])')
+  Object.defineProperty(view, 'size', { get() { assert.fail('read view size') } })
+  assert.equal(rayShapeOf('box', view, out), true)
+  assert.deepEqual(out.measures, [1, 1, 1])
+  Object.defineProperty(view, 'wireframe', { value: true })
+  assert.equal(rayShapeOf('box', view, out), true)
+  assert.equal(rayShapeOf('box', { wireframe: true }, out), false)
+  assert.equal(rayShapeOf('box', { size: view }, out), true)
+  assert.deepEqual(out.measures, [2, 4, 6])
+})
+
+test('ray shapes skip invalid array lengths before reading any box sides', () => {
+  const out = { measures: [], half: [] }
+  for (const length of [Infinity, NaN, 1.5, 0x100000000]) {
+    const size = new Proxy([2, 4, 6], {
+      get(target, key) {
+        if (key === 'length') return length
+        assert.fail('read invalid box size')
+      }
+    })
+    assert.equal(rayShapeOf('box', { size }, out), true)
+    assert.deepEqual(out.measures, [1, 1, 1])
   }
 })
 

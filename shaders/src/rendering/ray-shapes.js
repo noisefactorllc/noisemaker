@@ -59,9 +59,12 @@ const inner = sides => Math.cos(Math.PI / sides)
 /** The same for the largest triangle of an icosphere. Each step halves how far its corners lean. */
 const icosphereInner = subdivisions => 1 / Math.hypot(1, (3 - Math.sqrt(5)) / 2 ** subdivisions)
 
+function hasOption(params, key) {
+  return params !== null && typeof params === 'object' && !Array.isArray(params) && !ArrayBuffer.isView(params) && Object.hasOwn(params, key)
+}
+
 function option(params, key) {
-  return params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, key)
-    ? params[key] : undefined
+  return hasOption(params, key) ? params[key] : undefined
 }
 
 function count(params, name, usual, least) {
@@ -114,7 +117,7 @@ function writeTriple(target, x, y, z) {
  * @returns {boolean} Whether the mesh has one
  */
 export function rayShapeOf(meshType, params, out) {
-  if (!hasRayShape(meshType) || (params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, 'wireframe'))) return false
+  if (!hasRayShape(meshType) || hasOption(params, 'wireframe')) return false
   const { measures, half } = out
   out.kind = KINDS[meshType]
   out.depth = 0
@@ -122,7 +125,8 @@ export function rayShapeOf(meshType, params, out) {
   switch (meshType) {
     case 'box': {
       const size = option(params, 'size')
-      const length = Array.isArray(size) ? size.length : numericTypedArrayLength(size)
+      const extent = Array.isArray(size) ? size.length : numericTypedArrayLength(size)
+      const length = Number.isSafeInteger(extent) && extent >= 0 && extent <= 0xffffffff ? extent : 0
       // The box dimensions may share storage with either output.
       const x = boxSide(size, length, 0)
       const y = boxSide(size, length, 1)

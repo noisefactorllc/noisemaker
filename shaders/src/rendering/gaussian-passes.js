@@ -46,8 +46,16 @@ function readObjectProperty(target, key) {
     return undefined
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, { value, writable: true, enumerable: true, configurable: true })
+}
+
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
+    return isPlainRecord(obj) && Object.hasOwn(obj, key)
         ? obj[key]
         : undefined
 }
@@ -156,10 +164,10 @@ function passTextures(list, length, name, kind) {
     const textures = []
     for (let i = 0; i < length; i++) {
         const texture = Object.hasOwn(list, i) ? list[i] : null
-        if (!texture || typeof texture !== 'object' || Array.isArray(texture)) {
+        if (!isPlainRecord(texture)) {
             throw new TypeError(`Gaussian pass '${name}' ${kind}[${i}] must be a texture object`)
         }
-        textures.push(texture)
+        appendOwnArrayItem(textures, texture)
     }
     return textures
 }
@@ -197,11 +205,11 @@ function readPassIO(table, name, inputs, outputs, camera, maxOutputs) {
 // Keep projection and accumulation independent of the caller's GL state.
 // Only the final scene overlay enables premultiplied source-over blending.
 export function createGaussianGL(backend) {
-    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+    if (!isPlainRecord(backend)) {
         throw new TypeError('createGaussianGL requires a backend object')
     }
     const gl = readObjectProperty(backend, 'gl')
-    if (!gl || typeof gl !== 'object' || Array.isArray(gl)) {
+    if (!isPlainRecord(gl)) {
         throw new TypeError('createGaussianGL requires backend.gl')
     }
     const compileShader = readObjectProperty(backend, 'compileShader')
@@ -332,15 +340,15 @@ export function createGaussianGL(backend) {
 }
 
 export function createGaussianGPU(backend) {
-    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+    if (!isPlainRecord(backend)) {
         throw new TypeError('createGaussianGPU requires a backend object')
     }
     const device = readObjectProperty(backend, 'device')
-    if (!device || typeof device !== 'object' || Array.isArray(device)) {
+    if (!isPlainRecord(device)) {
         throw new TypeError('createGaussianGPU requires backend.device')
     }
     const queue = readObjectProperty(backend, 'queue')
-    if (!queue || typeof queue !== 'object' || Array.isArray(queue)) {
+    if (!isPlainRecord(queue)) {
         throw new TypeError('createGaussianGPU requires backend.queue')
     }
     const pipelines = Object.create(null)
@@ -351,14 +359,14 @@ export function createGaussianGPU(backend) {
         }))
         const perObject = name === 'project' || name === 'pack'
         if (perObject) {
-            entries.push({ binding: entries.length, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } })
+            appendOwnArrayItem(entries, { binding: entries.length, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } })
         }
         const layout = device.createBindGroupLayout({ entries })
         const over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }
         const targets = name === 'over'
             ? [{ format: 'rgba16float', blend: { color: over, alpha: over } }]
             : [{ format: 'rgba32float' }]
-        if (perObject) targets.push({ format: 'rgba32float' })
+        if (perObject) appendOwnArrayItem(targets, { format: 'rgba32float' })
         const pipeline = device.createRenderPipeline({
             label: name,
             layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -395,7 +403,7 @@ export function createGaussianGPU(backend) {
             if (cameraState) {
                 const { offset, bytes, byteSize } = cameraState
                 if (name === 'project') queue.writeBuffer(buffer, offset, bytes)
-                entries.push({ binding: entries.length, resource: { buffer, offset, size: byteSize } })
+                appendOwnArrayItem(entries, { binding: entries.length, resource: { buffer, offset, size: byteSize } })
             }
             const pass = encoder.beginRenderPass({
                 label: name,
