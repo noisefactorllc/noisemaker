@@ -337,13 +337,15 @@ function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return out
     seen.add(node)
     if (Array.isArray(node)) {
-        for (let i = 0; i < node.length; i++) {
+        const len = node.length
+        for (let i = 0; i < len; i++) {
             if (Object.hasOwn(node, i)) collectDeclaredBinders(node[i], out, seen)
         }
         return out
     }
-    if (node.type === 'Call' && node.name === 'iterate') {
-        const keys = Object.keys(ownProperty(node, 'kwargs') ?? {})
+    if (ownProperty(node, 'type') === 'Call' && ownProperty(node, 'name') === 'iterate') {
+        const rawKwargs = ownProperty(node, 'kwargs')
+        const keys = isPlainRecord(rawKwargs) ? Object.keys(rawKwargs) : []
         if (keys.length > 0) out.add(keys[0])
     }
     for (const value of Object.values(node)) collectDeclaredBinders(value, out, seen)
@@ -581,7 +583,8 @@ function litValue(node, anchor) {
             const elements = ownProperty(node, 'elements')
             if (!Array.isArray(elements)) throw sceneError('Expected an array of scene values', here)
             const values = []
-            for (let i = 0; i < elements.length; i++) {
+            const elementCount = elements.length
+            for (let i = 0; i < elementCount; i++) {
                 if (!Object.hasOwn(elements, i)) throw sceneError('Missing scene array component', here)
                 values.push(litValue(elements[i], here))
             }
@@ -597,9 +600,14 @@ function litValue(node, anchor) {
             if (isSceneValueSource(node.type)) return canonicalAudio(node)
             break
         case 'Object': {
+            const props = ownProperty(node, 'properties')
+            if (!isPlainRecord(props)) throw sceneError('Expected a scene object literal', here)
             const out = Object.create(null)
-            for (const [key, val] of Object.entries(node.properties)) {
-                out[key] = litValue(val, here)
+            const keys = Object.keys(props)
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i]
+                if (!Object.prototype.propertyIsEnumerable.call(props, key)) continue
+                out[key] = litValue(props[key], here)
             }
             if (Object.hasOwn(out, 'type') && out.type === 'SceneSignal') throw sceneError('Use a native scene expression', here)
             const impostor = Object.hasOwn(out, 'type') && typeof out.type === 'string' && Object.hasOwn(DESCRIPTOR_FUNCTION, out.type)
@@ -627,11 +635,16 @@ function kw(call, name) {
 }
 
 function assertKnownKeywords(call, allowed) {
-    for (const name of Object.keys(call.kwargs ?? {})) {
+    const kwargs = ownProperty(call, 'kwargs')
+    if (!isPlainRecord(kwargs)) return
+    const keys = Object.keys(kwargs)
+    for (let i = 0; i < keys.length; i++) {
+        const name = keys[i]
+        if (!Object.prototype.propertyIsEnumerable.call(kwargs, name)) continue
         if (!allowed.has(name)) {
             throw sceneError(
                 `Unknown keyword '${name}' for ${call.name}()${expected(allowed)}`,
-                located(call.kwargs[name], call)
+                located(kwargs[name], call)
             )
         }
     }
@@ -671,10 +684,14 @@ function assertKeywordsOnly(call, allowed) {
     const args = ownProperty(call, 'args')
     if (!Array.isArray(args)) return
     let positional
-    for (let i = 0; i < args.length; i++) {
-        if (Object.hasOwn(args, i) && args[i] !== undefined) {
-            positional = args[i]
-            break
+    const argCount = args.length
+    for (let i = 0; i < argCount; i++) {
+        if (Object.hasOwn(args, i)) {
+            const arg = args[i]
+            if (arg !== undefined) {
+                positional = arg
+                break
+            }
         }
     }
     if (positional === undefined) return
@@ -690,8 +707,7 @@ function assertKeywordsOnly(call, allowed) {
  * environment(), surface() and material() read their first positional and
  * nothing after it, so `surface(o2, 5)` compiled clean and dropped the 5.
  */
-function assertOnePositional(call, what) {
-    const args = ownProperty(call, 'args')
+function assertOnePositional(call, what, args = ownProperty(call, 'args')) {
     if (Array.isArray(args) && args.length === 1 && Object.hasOwn(args, 0)) return
     const extra = Array.isArray(args) && Object.hasOwn(args, 1) ? args[1] : undefined
     throw sceneError(`${call.name}() takes one positional argument, ${what}`, located(extra, call))
@@ -706,19 +722,20 @@ function assertOnePositional(call, what) {
  * hunting for a typo in a perfectly well-formed osc(). Only a node's pos, rot
  * and scale and a light's intensity animate, so the message names them.
  */
-function descriptorRejection(call, name) {
+function descriptorRejection(call, name, rawNode = keywordNode(call, name)) {
     return sceneError(
         `${call.name}() ${name} does not accept osc(), midi() or audio(); ` +
         `descriptors animate a node's pos, rot and scale, and a light's intensity`,
-        located(call.kwargs?.[name], call)
+        located(rawNode, call)
     )
 }
 
-function bindableScalarKw(call, name, fallback, { min = -Infinity, max = Infinity, rangeLabel = null } = {}) {
-    const value = kw(call, name)
+function bindableScalarKw(call, name, fallback, { min = -Infinity, max = Infinity, rangeLabel = null, rawNode } = {}) {
+    const node = rawNode !== undefined ? rawNode : keywordNode(call, name)
+    const value = litValue(node, call)
     if (value === undefined) return fallback
     if (isAnimationDescriptor(value)) return value
-    const anchor = located(call.kwargs?.[name], call)
+    const anchor = located(node, call)
     if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw sceneError(`${name} must be a finite number or osc(), midi() or audio()`, anchor)
     }
@@ -729,8 +746,8 @@ function bindableScalarKw(call, name, fallback, { min = -Infinity, max = Infinit
     return value
 }
 
-function bindableVectorKw(call, name, fallback, length, { nonNegative = false } = {}) {
-    const rawNode = keywordNode(call, name)
+function bindableVectorKw(call, name, fallback, length, { nonNegative = false, rawNode: nodeOverride } = {}) {
+    const rawNode = nodeOverride !== undefined ? nodeOverride : keywordNode(call, name)
     if (rawNode === undefined) return [...fallback]
     const anchor = located(rawNode, call)
     const vecFn = length === 2 ? 'vec2' : length === 3 ? 'vec3' : null
@@ -766,15 +783,17 @@ function bindableVectorKw(call, name, fallback, length, { nonNegative = false } 
 }
 
 function numberKw(call, name, fallback, { min = -Infinity, max = Infinity, rangeLabel = null } = {}) {
-    const value = kw(call, name)
+    const rawNode = keywordNode(call, name)
+    const value = litValue(rawNode, call)
     if (value === undefined) return fallback
-    if (isAnimationDescriptor(value)) throw descriptorRejection(call, name)
+    if (isAnimationDescriptor(value)) throw descriptorRejection(call, name, rawNode)
+    const anchor = located(rawNode, call)
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw sceneError(`${name} must be a finite number`, located(call.kwargs?.[name], call))
+        throw sceneError(`${name} must be a finite number`, anchor)
     }
     if (value < min || value > max) {
         const requirement = rangeLabel ?? `between ${min} and ${max}`
-        throw sceneError(`${name} must be ${requirement}`, located(call.kwargs?.[name], call))
+        throw sceneError(`${name} must be ${requirement}`, anchor)
     }
     return value
 }
@@ -807,14 +826,20 @@ function validateMeshParam(name, value, node) {
  * { head, links } where head is the first Call and links are the rest.
  */
 function asCallChain(node) {
-    if (!isPlainRecord(node)) return null
-    if (node.type === 'Call') return { head: node, links: [] }
-    if (node.type === 'Chain' && Array.isArray(node.chain) && node.chain.length > 0 && Object.hasOwn(node.chain, 0)) {
-        const links = []
-        for (let i = 1; i < node.chain.length; i++) {
-            if (Object.hasOwn(node.chain, i)) links.push(node.chain[i])
+    const nodeType = ownProperty(node, 'type')
+    if (nodeType === 'Call') return { head: node, links: [] }
+    if (nodeType === 'Chain') {
+        const chain = ownProperty(node, 'chain')
+        if (!Array.isArray(chain)) return null
+        const chainLen = chain.length
+        if (chainLen > 0 && Object.hasOwn(chain, 0)) {
+            const head = chain[0]
+            const links = []
+            for (let i = 1; i < chainLen; i++) {
+                if (Object.hasOwn(chain, i)) links.push(chain[i])
+            }
+            return { head, links }
         }
-        return { head: node.chain[0], links }
     }
     return null
 }
@@ -862,9 +887,11 @@ export function compileProgramCameraCall(call) {
     const fields = {}
     const bound = []
     const kwargs = ownProperty(call, 'kwargs')
-    const at = (name) => located(ownProperty(kwargs, name), call)
+    const nodes = Object.create(null)
+    const at = (name) => located(nodes[name], call)
     for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
         const node = ownProperty(kwargs, name)
+        nodes[name] = node
         if (node === undefined) {
             fields[name] = spec.type === 'vec3' ? [...spec.default] : spec.default
             continue
@@ -906,12 +933,12 @@ export function compileProgramCameraCall(call) {
     if (literal('near') && !(fields.near > 0)) throw sceneError('near must be greater than zero', at('near'))
     if (literal('far') && !(fields.far > 0)) throw sceneError('far must be greater than zero', at('far'))
     if (literal('near') && literal('far') && !(fields.far > fields.near)) {
-        throw sceneError('far must be greater than near', at(ownProperty(kwargs, 'far') !== undefined ? 'far' : 'near'))
+        throw sceneError('far must be greater than near', at(nodes.far !== undefined ? 'far' : 'near'))
     }
     // Compared at float32, as validateProgramCamera() and lookAtMatrix() do.
     if (literal('pos') && literal('target') &&
         [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
-        throw sceneError('camera() pos must not equal its target', at(ownProperty(kwargs, 'pos') !== undefined ? 'pos' : 'target'))
+        throw sceneError('camera() pos must not equal its target', at(nodes.pos !== undefined ? 'pos' : 'target'))
     }
     return { fields, bound }
 }
@@ -946,12 +973,14 @@ function compiledSceneStepEntries(plans, planOrder = null) {
     }
     const seenOrder = new Set()
     const seenSteps = new Set()
-    for (let i = 0; i < planOrder.length; i++) {
+    const planCount = plans.length
+    const orderCount = planOrder.length
+    for (let i = 0; i < orderCount; i++) {
         if (!Object.hasOwn(planOrder, i)) {
             throw new TypeError('compileScenes: order must not contain sparse holes')
         }
         const planIndex = planOrder[i]
-        if (!Number.isInteger(planIndex) || planIndex < 0 || planIndex >= plans.length) {
+        if (!Number.isInteger(planIndex) || planIndex < 0 || planIndex >= planCount) {
             throw new RangeError(`compileScenes: plan index ${formatValueSafely(planIndex)} out of range`)
         }
         if (seenOrder.has(planIndex)) {
@@ -1026,7 +1055,8 @@ function buildCamera(call) {
     const kwargs = ownProperty(call, 'kwargs')
     if (ownProperty(kwargs, 'up') !== undefined) camera.up = value('up')
     if (ownProperty(kwargs, 'height') !== undefined) camera.height = value('height')
-    if (ownProperty(kwargs, 'projection') !== undefined) camera.projection = kwargs.projection.value
+    const projectionNode = ownProperty(kwargs, 'projection')
+    if (projectionNode !== undefined) camera.projection = ownProperty(projectionNode, 'value')
     return camera
 }
 
@@ -1041,10 +1071,11 @@ function buildCamera(call) {
  * handed to the scalar `u_lights[i].intensity` as a string or an array.
  */
 function lightIntensity(call) {
-    const value = kw(call, 'intensity')
+    const rawNode = keywordNode(call, 'intensity')
+    const value = litValue(rawNode, call)
     if (value === undefined) return 1
     if (isAnimationDescriptor(value)) return value
-    const anchor = located(call.kwargs?.intensity, call)
+    const anchor = located(rawNode, call)
     if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw sceneError('intensity must be a finite number or osc(), midi() or audio()', anchor)
     }
@@ -1066,11 +1097,13 @@ function assertNonZeroLightDir(dir, call) {
 function lightShadow(call) {
     const node = keywordNode(call, 'shadow')
     if (node === undefined) return false
-    if (isAnimationDescriptor(kw(call, 'shadow'))) throw descriptorRejection(call, 'shadow')
-    if (ownProperty(node, 'type') !== 'Boolean' || typeof ownProperty(node, 'value') !== 'boolean') {
+    if (isAnimationDescriptor(litValue(node, call))) throw descriptorRejection(call, 'shadow', node)
+    const nodeType = ownProperty(node, 'type')
+    const nodeVal = ownProperty(node, 'value')
+    if (nodeType !== 'Boolean' || typeof nodeVal !== 'boolean') {
         throw sceneError(`shadow must be true or false; found '${describePositional(node)}'`, located(node, call))
     }
-    return node.value
+    return nodeVal
 }
 
 function buildLight(call) {
@@ -1175,7 +1208,8 @@ function referenceName(ref, type, pattern) {
 
 function surfaceInput(call, field) {
     const args = ownProperty(call, 'args')
-    const arg = Array.isArray(args) && Object.hasOwn(args, 0) ? args[0] : undefined
+    const hasFirstArg = Array.isArray(args) && Object.hasOwn(args, 0)
+    const arg = hasFirstArg ? args[0] : undefined
     const previous = ownProperty(arg, 'type') === 'Call' && ownProperty(arg, 'name') === 'previous'
     const inputs = previous ? ownProperty(arg, 'args') : args
     const ref = Array.isArray(inputs) && Object.hasOwn(inputs, 0) ? inputs[0] : undefined
@@ -1184,13 +1218,15 @@ function surfaceInput(call, field) {
         if (!activeEvalContext?.multiple) {
             throw sceneError('previous() requires multiple active scenes', arg)
         }
-        if (!name || inputs.length !== 1 || Object.keys(arg.kwargs ?? {}).length) {
+        const argKwargs = ownProperty(arg, 'kwargs')
+        const hasArgKwargs = isPlainRecord(argKwargs) && Object.keys(argKwargs).length > 0
+        if (!name || inputs.length !== 1 || hasArgKwargs) {
             throw sceneError('previous() expects one output reference (o0..o7)', arg)
         }
     } else if (!name) {
         throw sceneError(`${call.name}() expects a surface reference (o0..o7)`, located(arg, call))
     }
-    assertOnePositional(call, 'the surface reference')
+    assertOnePositional(call, 'the surface reference', args)
     return previous ? { [field]: name, previousFrame: true } : { [field]: name }
 }
 
@@ -1209,14 +1245,16 @@ function buildEnvironment(call) {
  * the same reason read3d() checks it — `vol9` names no allocated surface.
  */
 function volumeReference(call) {
-    const args = ownProperty(call, 'args') ?? []
-    if (args.length > 1) {
+    const rawArgs = ownProperty(call, 'args')
+    const args = Array.isArray(rawArgs) ? rawArgs : []
+    const argLen = args.length
+    if (argLen > 1) {
         throw sceneError(
             'volume() takes one positional argument, the volume reference',
-            located(args[1], call)
+            located(Object.hasOwn(args, 1) ? args[1] : undefined, call)
         )
     }
-    const arg = Array.isArray(args) && Object.hasOwn(args, 0) ? args[0] : undefined
+    const arg = argLen > 0 && Object.hasOwn(args, 0) ? args[0] : undefined
     const name = referenceName(arg, 'VolRef', VOLUME_REF)
     if (!name) {
         throw sceneError('volume() expects a volume reference (vol0..vol7)', located(arg, call))
@@ -1249,21 +1287,27 @@ function volumeMode(call) {
  * Resolve an inline `.material(...)` link into a plain material record.
  */
 function resolveMaterialSpec(materialCall) {
-    const spec = asCallChain(materialCall.args?.[0])
+    const matArgs = ownProperty(materialCall, 'args')
+    const hasFirstArg = Array.isArray(matArgs) && Object.hasOwn(matArgs, 0)
+    const firstArg = hasFirstArg ? matArgs[0] : undefined
+    const spec = asCallChain(firstArg)
     if (!spec) {
         throw sceneError(
             'material() expects one material source (solid() or surface())',
-            located(materialCall.args?.[0], materialCall)
+            located(firstArg, materialCall)
         )
     }
-    assertOnePositional(materialCall, 'the material source')
+    assertOnePositional(materialCall, 'the material source', matArgs)
     // material() has no keyword of its own: every value belongs to a term.
-    const keyword = Object.keys(materialCall.kwargs ?? {})[0]
-    if (keyword !== undefined) {
-        throw sceneError(
-            `material() takes no keyword arguments; found '${keyword}'`,
-            located(materialCall.kwargs[keyword], materialCall)
-        )
+    const matKwargs = ownProperty(materialCall, 'kwargs')
+    if (isPlainRecord(matKwargs)) {
+        const keyword = Object.keys(matKwargs)[0]
+        if (keyword !== undefined) {
+            throw sceneError(
+                `material() takes no keyword arguments; found '${keyword}'`,
+                located(matKwargs[keyword], materialCall)
+            )
+        }
     }
 
     const material = {
@@ -1406,7 +1450,8 @@ function buildReplicate(call) {
         throw sceneError(`Unknown replicate() curve${expected(Object.keys(REPLICATE_CURVES))}`, call)
     }
     if (!REPLICATE_MODES.includes(mode)) throw sceneError('replicate() mode must be "lerp" or "step"', call)
-    if (!call.args?.length) throw sceneError('replicate() requires a mesh, group, replicate or iterate child', call)
+    const repArgs = ownProperty(call, 'args')
+    if (!Array.isArray(repArgs) || repArgs.length === 0) throw sceneError('replicate() requires a mesh, group, replicate or iterate child', call)
     const result = { copies, curve, mode }
     for (const key of REPLICATE_VECTORS) {
         const scale = key === 'scale'
@@ -1421,7 +1466,7 @@ function buildReplicate(call) {
                 continue
             }
         }
-        result[key] = bindableVectorKw(call, key, scale ? [1, 1, 1] : [0, 0, 0], 3)
+        result[key] = bindableVectorKw(call, key, scale ? [1, 1, 1] : [0, 0, 0], 3, { rawNode })
     }
     return result
 }
@@ -1454,24 +1499,31 @@ function addPlacement(ir, call, parent) {
 function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
     if (!partDecl || typeof partDecl !== 'object' || seen.has(partDecl)) return null
     seen.add(partDecl)
+    const walkSeen = new Set()
     const walkAst = (node) => {
-        if (!node || typeof node !== 'object') return null
+        if (!node || typeof node !== 'object' || walkSeen.has(node)) return null
+        walkSeen.add(node)
         if (Array.isArray(node)) {
-            for (const item of node) {
-                const hit = walkAst(item)
+            const len = node.length
+            for (let i = 0; i < len; i++) {
+                if (!Object.hasOwn(node, i)) continue
+                const hit = walkAst(node[i])
                 if (hit) return hit
             }
             return null
         }
-        if (node.type === 'Use') {
-            const targetName = node.target?.type === 'Ident' ? node.target.name : null
+        const nodeType = ownProperty(node, 'type')
+        if (nodeType === 'Use') {
+            const target = ownProperty(node, 'target')
+            const targetName = ownProperty(target, 'type') === 'Ident' ? ownProperty(target, 'name') : null
             if (targetName && partsMap?.has(targetName)) {
                 return findForbiddenInPart(partsMap.get(targetName), partsMap, seen)
             }
             return null
         }
-        if (node.type === 'Call') {
-            if (ITERATE_FORBIDDEN_CALLS.has(node.name) || node.name === 'reflector') {
+        if (nodeType === 'Call') {
+            const callName = ownProperty(node, 'name')
+            if (ITERATE_FORBIDDEN_CALLS.has(callName) || callName === 'reflector') {
                 return node
             }
         }
@@ -1509,7 +1561,8 @@ function parseIterateHeader(head, links, scopeBinders) {
             located(positional, head)
         )
     }
-    const kwEntries = Object.entries(ownProperty(head, 'kwargs') ?? {})
+    const rawKwargs = ownProperty(head, 'kwargs')
+    const kwEntries = isPlainRecord(rawKwargs) ? Object.entries(rawKwargs) : []
     if (kwEntries.length === 0) {
         throw sceneError(
             'iterate() requires a binder keyword as its first argument (e.g. iterate(i: 4, ...))',
@@ -1561,44 +1614,53 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
     if (meshArgs.length !== 1 || !Object.hasOwn(meshArgs, 0)) {
         throw sceneError(
             'mesh() takes one positional argument, the mesh type',
-            located(meshArgs[1], head)
+            located(Object.hasOwn(meshArgs, 1) ? meshArgs[1] : undefined, head)
         )
     }
-    const loaded = meshArgs[0]?.type === 'MeshRef'
+    const firstArg = meshArgs[0]
+    const loaded = ownProperty(firstArg, 'type') === 'MeshRef'
     const meshType = loaded
         ? 'loaded'
-        : (forbidBinders ? withForbidBinders('mesh() type', () => litValue(meshArgs[0], head)) : litValue(meshArgs[0], head))
-    const meshRef = loaded ? referenceName(meshArgs[0], 'MeshRef', /^mesh[0-7]$/) : undefined
+        : (forbidBinders ? withForbidBinders('mesh() type', () => litValue(firstArg, head)) : litValue(firstArg, head))
+    const meshRef = loaded ? referenceName(firstArg, 'MeshRef', /^mesh[0-7]$/) : undefined
     if (loaded) {
         if (!meshRef) {
-            throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(meshArgs[0], head))
+            throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(firstArg, head))
         }
     } else if (!MESH_TYPES.has(meshType)) {
         throw sceneError(
             `Unknown mesh type '${formatValueSafely(meshType)}'${expected(MESH_TYPES)}`,
-            located(meshArgs[0], head)
+            located(firstArg, head)
         )
     }
     const meshParams = { ...GEOMETRY_DEFAULTS[meshType] }
     const shapeKeys = loaded ? new Set() : MESH_PARAM_KEYS[meshType]
-    const meshKwargs = head.kwargs && typeof head.kwargs === 'object' && !Array.isArray(head.kwargs) ? head.kwargs : {}
-    for (const [key, val] of Object.entries(meshKwargs)) {
-        if (TRANSFORM_KEYS.has(key)) continue
-        const anchor = located(val, head)
-        if (!shapeKeys.has(key)) {
-            throw sceneError(
-                `Unknown keyword '${key}' for mesh(${loaded ? meshRef : JSON.stringify(meshType)})` +
-                expected([...TRANSFORM_KEYS, ...shapeKeys]),
-                anchor
-            )
+    const rawMeshKwargs = ownProperty(head, 'kwargs')
+    let heightNode
+    if (isPlainRecord(rawMeshKwargs)) {
+        const meshKeys = Object.keys(rawMeshKwargs)
+        for (let i = 0; i < meshKeys.length; i++) {
+            const key = meshKeys[i]
+            if (!Object.prototype.propertyIsEnumerable.call(rawMeshKwargs, key)) continue
+            if (TRANSFORM_KEYS.has(key)) continue
+            const val = rawMeshKwargs[key]
+            if (key === 'height') heightNode = val
+            const anchor = located(val, head)
+            if (!shapeKeys.has(key)) {
+                throw sceneError(
+                    `Unknown keyword '${key}' for mesh(${loaded ? meshRef : JSON.stringify(meshType)})` +
+                    expected([...TRANSFORM_KEYS, ...shapeKeys]),
+                    anchor
+                )
+            }
+            const paramVal = forbidBinders
+                ? withForbidBinders(`mesh() geometry parameter '${key}'`, () => litValue(val, head))
+                : litValue(val, head)
+            meshParams[key] = validateMeshParam(key, paramVal, anchor)
         }
-        const paramVal = forbidBinders
-            ? withForbidBinders(`mesh() geometry parameter '${key}'`, () => litValue(val, head))
-            : litValue(val, head)
-        meshParams[key] = validateMeshParam(key, paramVal, anchor)
     }
     if (meshType === 'capsule' && meshParams.height < 2 * meshParams.radius) {
-        throw sceneError('capsule height must be at least twice its radius', located(head.kwargs?.height, head))
+        throw sceneError('capsule height must be at least twice its radius', located(heightNode, head))
     }
     return { meshType, meshParams, ...(meshRef !== undefined && { meshRef }) }
 }
@@ -1690,10 +1752,16 @@ const ECHO_KEYS = new Set(['copies', 'step', 'span', 'boundary', 'order', 'curve
 
 function buildEcho(call) {
     assertKnownKeywords(call, ECHO_KEYS)
-    if (!call.args?.length) throw sceneError('echo() requires a mesh or group template', call)
+    const echoArgs = ownProperty(call, 'args')
+    if (!Array.isArray(echoArgs) || echoArgs.length === 0) throw sceneError('echo() requires a mesh or group template', call)
     const settings = {}
-    for (const key of ECHO_KEYS) {
-        if (key !== 'id' && Object.hasOwn(call.kwargs ?? {}, key)) settings[key] = kw(call, key)
+    const echoKwargs = ownProperty(call, 'kwargs')
+    if (isPlainRecord(echoKwargs)) {
+        for (const key of ECHO_KEYS) {
+            if (key !== 'id' && Object.prototype.propertyIsEnumerable.call(echoKwargs, key)) {
+                settings[key] = litValue(echoKwargs[key], call)
+            }
+        }
     }
     try {
         echoParameters(settings)
@@ -1748,27 +1816,37 @@ function buildScatter(call) {
     if (!Number.isInteger(count) || count < 1 || count > MAX_INSTANCES_PER_SCENE) {
         throw sceneError(`scatter() count must be an integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, located(call.kwargs?.count, call))
     }
-    if (!call.args?.length) throw sceneError('scatter() requires a mesh or group template', call)
+    const scatterArgs = ownProperty(call, 'args')
+    if (!Array.isArray(scatterArgs) || scatterArgs.length === 0) throw sceneError('scatter() requires a mesh or group template', call)
     const options = { seed: activeEvalContext.programSeed, occurrence: activeEvalContext.scatterOrdinal++ }
-    for (const key of Object.keys(call.kwargs ?? {})) {
-        if (key === 'id' || key === 'layout' || key === 'count' || key === 'source') continue
-        const value = kw(call, key)
-        const anchor = located(call.kwargs[key], call)
-        if (['seed', 'appearanceSeed', 'rotationSeed'].includes(key) &&
-            (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
-            throw sceneError(`scatter() ${key} must be an unsigned 32-bit integer`, anchor)
-        }
-        if (key === 'closed' && typeof value !== 'boolean') throw sceneError('scatter() closed must be boolean', anchor)
-        if (key === 'cells' && !Array.isArray(value)) throw sceneError('scatter() cells must be an XYZ vector', anchor)
-        if (key === 'phase' || key === 'sweep') {
-            if (!Number.isFinite(value)) throw sceneError(`scatter() ${key} must be a finite angle`, anchor)
-            options[key] = degToRad(value)
-        } else {
-            options[key] = value
+    const scatterKwargs = ownProperty(call, 'kwargs')
+    let pointsNode
+    if (isPlainRecord(scatterKwargs)) {
+        const scatterKeys = Object.keys(scatterKwargs)
+        for (let i = 0; i < scatterKeys.length; i++) {
+            const key = scatterKeys[i]
+            if (!Object.prototype.propertyIsEnumerable.call(scatterKwargs, key)) continue
+            if (key === 'id' || key === 'layout' || key === 'count' || key === 'source') continue
+            const rawNode = scatterKwargs[key]
+            if (key === 'points') pointsNode = rawNode
+            const value = litValue(rawNode, call)
+            const anchor = located(rawNode, call)
+            if (['seed', 'appearanceSeed', 'rotationSeed'].includes(key) &&
+                (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
+                throw sceneError(`scatter() ${key} must be an unsigned 32-bit integer`, anchor)
+            }
+            if (key === 'closed' && typeof value !== 'boolean') throw sceneError('scatter() closed must be boolean', anchor)
+            if (key === 'cells' && !Array.isArray(value)) throw sceneError('scatter() cells must be an XYZ vector', anchor)
+            if (key === 'phase' || key === 'sweep') {
+                if (!Number.isFinite(value)) throw sceneError(`scatter() ${key} must be a finite angle`, anchor)
+                options[key] = degToRad(value)
+            } else {
+                options[key] = value
+            }
         }
     }
     if (layout === 'path' && (!Array.isArray(options.points) || options.points.length < 2)) {
-        throw sceneError('scatter() path requires at least two points', located(call.kwargs?.points, call))
+        throw sceneError('scatter() path requires at least two points', located(pointsNode, call))
     }
     return dynamic ? { layout, count, options, source } : { layout, count, options }
 }
@@ -1789,7 +1867,8 @@ function walkNode(
     scopeBinders = EMPTY_SET,
     partsMap = null,
     inScatter = false,
-    echo = null
+    echo = null,
+    preResolved = null
 ) {
     const { nodes, materials } = ir
     const container = echo ? 'echo()' : inScatter ? 'scatter()' : 'replicate()/iterate()'
@@ -1808,7 +1887,7 @@ function walkNode(
             located(child, parentCall)
         )
     }
-    const resolved = asCallChain(child)
+    const resolved = preResolved ?? asCallChain(child)
     // A positional that is not a call chain names no node at all. Returning
     // null dropped it in silence, so `group("oops", mesh("box"))` compiled
     // clean and rendered only the box.
@@ -1966,7 +2045,10 @@ function walkNode(
     }
     if (reflectorLinks.length === 1) {
         const reflector = reflectorLinks[0]
-        if ((reflector.args?.length ?? 0) > 0 || Object.keys(reflector.kwargs ?? {}).length > 0) {
+        const reflectorArgs = ownProperty(reflector, 'args')
+        const reflectorKwargs = ownProperty(reflector, 'kwargs')
+        if ((Array.isArray(reflectorArgs) && reflectorArgs.length > 0) ||
+            (isPlainRecord(reflectorKwargs) && Object.keys(reflectorKwargs).length > 0)) {
             throw sceneError('reflector() takes no arguments', reflector)
         }
         // Two distinct rejections. A volume or a group is not "not a plane" —
@@ -2009,7 +2091,8 @@ function walkNode(
         try {
             const rawGroupArgs = ownProperty(head, 'args')
             const groupArgs = Array.isArray(rawGroupArgs) ? rawGroupArgs : []
-            for (let i = 0; i < groupArgs.length; i++) {
+            const groupArgCount = groupArgs.length
+            for (let i = 0; i < groupArgCount; i++) {
                 if (!Object.hasOwn(groupArgs, i)) continue
                 const grandchild = groupArgs[i]
                 const childIndex = walkNode(
@@ -2041,11 +2124,13 @@ function buildPartsMap(compilationResult) {
     const partsMap = new Map()
     const rawParts = ownProperty(compilationResult, 'parts')
     if (!Array.isArray(rawParts)) return partsMap
-    for (let i = 0; i < rawParts.length; i++) {
+    const partCount = rawParts.length
+    for (let i = 0; i < partCount; i++) {
         if (!Object.hasOwn(rawParts, i)) continue
         const p = rawParts[i]
-        if (isPlainRecord(p) && Object.hasOwn(p, 'name') && typeof p.name === 'string') {
-            partsMap.set(p.name, p)
+        const name = ownProperty(p, 'name')
+        if (typeof name === 'string') {
+            partsMap.set(name, p)
         }
     }
     return partsMap
@@ -2077,13 +2162,22 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
         }
         visited.add(node)
         try {
-            if ((node.type === 'ArrayLiteral' || node.type === 'Object') && node._sceneLiteralLimit) {
+            const nodeType = ownProperty(node, 'type')
+            const limitLoc = ownProperty(node, '_sceneLiteralLimit')
+            if ((nodeType === 'ArrayLiteral' || nodeType === 'Object') && limitLoc) {
                 throw sceneError(
                     'Array too large for scene(): the lets it names hold more than 4096 nodes',
-                    { loc: node._sceneLiteralLimit }
+                    { loc: limitLoc }
                 )
             }
-            for (const value of Object.values(node)) checkLiteralLimit(value)
+            if (Array.isArray(node)) {
+                const len = node.length
+                for (let i = 0; i < len; i++) {
+                    if (Object.hasOwn(node, i)) checkLiteralLimit(node[i])
+                }
+            } else {
+                for (const value of Object.values(node)) checkLiteralLimit(value)
+            }
         } finally {
             visited.delete(node)
         }
@@ -2103,34 +2197,48 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
     const ir = withEvalContext(evalCtx, () => {
         const settings = {}
         const kwargs = ownProperty(sceneAst, 'kwargs')
-        const sceneKwargs = isPlainRecord(kwargs) ? kwargs : {}
-        for (const [key, val] of Object.entries(sceneKwargs)) {
-            if (!SCENE_SETTING_KEYS.has(key)) {
-                throw sceneError(
-                    `Unknown keyword '${key}' for scene()${expected(SCENE_SETTING_KEYS)}`,
-                    located(val, sceneAst)
-                )
-            }
-            const spec = SCENE_SETTING_SPEC[key]
-            if (!spec) {
-                // The two probe settings, checked against each other below.
-                settings[key] = litValue(val, sceneAst)
-            } else if (spec.kind === 'vec3') {
-                settings[key] = bindableVectorKw(sceneAst, key, spec.fallback, 3, { nonNegative: true })
-            } else {
-                settings[key] = bindableScalarKw(sceneAst, key, spec.fallback, {
-                    min: spec.min,
-                    rangeLabel: spec.rangeLabel
-                })
+        const sceneKwargs = isPlainRecord(kwargs) ? kwargs : null
+        const sceneKwargNodes = Object.create(null)
+        if (sceneKwargs) {
+            const sceneKeys = Object.keys(sceneKwargs)
+            for (let i = 0; i < sceneKeys.length; i++) {
+                const key = sceneKeys[i]
+                if (!Object.prototype.propertyIsEnumerable.call(sceneKwargs, key)) continue
+                const val = sceneKwargs[key]
+                sceneKwargNodes[key] = val
+                if (!SCENE_SETTING_KEYS.has(key)) {
+                    throw sceneError(
+                        `Unknown keyword '${key}' for scene()${expected(SCENE_SETTING_KEYS)}`,
+                        located(val, sceneAst)
+                    )
+                }
+                const spec = SCENE_SETTING_SPEC[key]
+                if (!spec) {
+                    // The two probe settings, checked against each other below.
+                    settings[key] = litValue(val, sceneAst)
+                } else if (spec.kind === 'vec3') {
+                    settings[key] = bindableVectorKw(sceneAst, key, spec.fallback, 3, { nonNegative: true, rawNode: val })
+                } else {
+                    settings[key] = bindableScalarKw(sceneAst, key, spec.fallback, {
+                        min: spec.min,
+                        rangeLabel: spec.rangeLabel,
+                        rawNode: val
+                    })
+                }
             }
         }
         const reflectionProbe = settings.reflectionProbe
-        const reflectionProbeNode = located(ownProperty(sceneKwargs, 'reflectionProbe'), sceneAst)
+        const reflectionProbeNode = located(sceneKwargNodes.reflectionProbe, sceneAst)
         if (reflectionProbe !== undefined) {
             let validProbe = Array.isArray(reflectionProbe) && reflectionProbe.length === 3
             if (validProbe) {
                 for (let i = 0; i < 3; i++) {
-                    if (!Object.hasOwn(reflectionProbe, i) || typeof reflectionProbe[i] !== 'number' || !Number.isFinite(reflectionProbe[i])) {
+                    if (!Object.hasOwn(reflectionProbe, i)) {
+                        validProbe = false
+                        break
+                    }
+                    const comp = reflectionProbe[i]
+                    if (typeof comp !== 'number' || !Number.isFinite(comp)) {
                         validProbe = false
                         break
                     }
@@ -2144,14 +2252,14 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
             if (reflectionProbe === undefined) {
                 throw sceneError(
                     'reflectionProbeSize requires reflectionProbe',
-                    located(ownProperty(sceneKwargs, 'reflectionProbeSize'), sceneAst)
+                    located(sceneKwargNodes.reflectionProbeSize, sceneAst)
                 )
             }
             const size = settings.reflectionProbeSize
             if (!Number.isInteger(size) || size < 16 || size > 512) {
                 throw sceneError(
                     'reflectionProbeSize must be an integer between 16 and 512',
-                    located(ownProperty(sceneKwargs, 'reflectionProbeSize'), sceneAst)
+                    located(sceneKwargNodes.reflectionProbeSize, sceneAst)
                 )
             }
         }
@@ -2170,7 +2278,8 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
 
         const args = ownProperty(sceneAst, 'args')
         const sceneArgs = Array.isArray(args) ? args : []
-        for (let argIdx = 0; argIdx < sceneArgs.length; argIdx++) {
+        const sceneArgCount = sceneArgs.length
+        for (let argIdx = 0; argIdx < sceneArgCount; argIdx++) {
             if (!Object.hasOwn(sceneArgs, argIdx)) continue
             const child = sceneArgs[argIdx]
             const resolved = asCallChain(child)
@@ -2245,7 +2354,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
                 case 'scatter':
                 case 'replicate':
                 case 'iterate':
-                    walkNode(child, null, ir, undefined, reflectorState, sceneAst, 0, EMPTY_SET, partsMap)
+                    walkNode(child, null, ir, undefined, reflectorState, sceneAst, 0, EMPTY_SET, partsMap, false, null, resolved)
                     break
                 default:
                     throw sceneError(
