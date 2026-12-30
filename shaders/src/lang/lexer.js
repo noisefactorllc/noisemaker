@@ -132,7 +132,8 @@ export function scanArrowSource(src, start, fail, visit) {
             token(c, true)
         } else if (c === ')' || c === ']' || c === '}') {
             if (!stack.length && onFail) break
-            const top = stack.pop()
+            const top = stack.length ? stack[stack.length - 1] : undefined
+            if (stack.length) stack.length--
             if (top?.close !== c) onFail?.('L001', "Mismatched '" + c + "' in arrow function", j, j + 1, top?.close)
             resumeTemplate = Boolean(top?.template)
             token(c, Boolean(top?.control))
@@ -153,7 +154,7 @@ export function scanArrowSource(src, start, fail, visit) {
         }
         j++
     }
-    const unclosed = stack.at(-1)
+    const unclosed = stack.length ? stack[stack.length - 1] : undefined
     if (unclosed) onFail?.('L001', "Unclosed '" + unclosed.open + "' in arrow function", unclosed.offset, src.length)
     return { end: j, hasContent }
 }
@@ -274,8 +275,8 @@ export function lex(src) {
                 const lexeme = src.slice(i, j)
                 const tokenType = ch === 'o' ? 'OUTPUT_REF' : 'SOURCE_REF'
                 let previous = tokens.length - 1
-                while (tokens[previous]?.type === 'COMMENT') previous--
-                const isMemberSegment = tokens[previous]?.type === 'DOT'
+                while (previous >= 0 && tokens[previous].type === 'COMMENT') previous--
+                const isMemberSegment = previous >= 0 && tokens[previous].type === 'DOT'
                 if (tokenType === 'OUTPUT_REF' && !isMemberSegment && !/^o[0-7]$/.test(lexeme)) {
                     fail('L004', `Output surface reference '${lexeme}' is out of range; expected o0-o7 at line ${startLine} col ${startCol}`, i, j)
                 }

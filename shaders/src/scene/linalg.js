@@ -139,11 +139,21 @@ function normalize3Into(out, vx, vy, vz) {
 
 export const vec3 = {
   create: () => new Float32Array(3),
-  fromValues: (x, y, z) => new Float32Array([x, y, z])
+  fromValues(x, y, z) {
+    const out = new Float32Array(3)
+    out[0] = x
+    out[1] = y
+    out[2] = z
+    return out
+  }
 }
 
 export const quat = {
-  create: () => new Float32Array([0, 0, 0, 1]),
+  create() {
+    const out = new Float32Array(4)
+    out[3] = 1
+    return out
+  },
   fromEuler(out, x, y, z) {
     assertNumericBuffer(out, 4, 'quat.fromEuler', 'out')
     // A full quaternion period preserves the sign as well as the rotation.
@@ -162,8 +172,16 @@ export const quat = {
 }
 
 export const mat4 = {
-  create() { return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) },
-  fromValues(...values) { return new Float32Array(values) },
+  create() {
+    const out = new Float32Array(16)
+    out[0] = out[5] = out[10] = out[15] = 1
+    return out
+  },
+  fromValues(...values) {
+    const out = new Float32Array(values.length)
+    for (let i = 0; i < values.length; i++) out[i] = values[i]
+    return out
+  },
   identity(out) {
     assertNumericBuffer(out, 16, 'mat4.identity', 'out')
     for (let i = 0; i < 16; i++) out[i] = i % 5 === 0 ? 1 : 0
@@ -176,7 +194,7 @@ export const mat4 = {
     const isViewA = !isArrA && ArrayBuffer.isView(a)
     const isViewOut = ArrayBuffer.isView(out)
     const snap = new Array(16)
-    for (let i = 0; i < 16; i++) snap[i] = readAt(a, isArrA, isViewA, i)
+    for (let i = 0; i < 16; i++) writeOutAt(snap, false, i, readAt(a, isArrA, isViewA, i))
     for (let i = 0; i < 16; i++) writeOutAt(out, isViewOut, i, snap[i])
     return out
   },
@@ -498,8 +516,14 @@ export const mat4 = {
     assertNumericBuffer(out, 16, 'mat4.lookAt', 'out')
     const normScratch = new Float64Array(3)
     const viewUpBuf = new Float64Array(3)
-    const eyeBuf = new Float64Array([ex, ey, ez])
-    const centerBuf = new Float64Array([cx, cy, cz])
+    const eyeBuf = new Float64Array(3)
+    eyeBuf[0] = ex
+    eyeBuf[1] = ey
+    eyeBuf[2] = ez
+    const centerBuf = new Float64Array(3)
+    centerBuf[0] = cx
+    centerBuf[1] = cy
+    centerBuf[2] = cz
     normalize3Into(normScratch, zx, zy, zz)
     zx = normScratch[0]; zy = normScratch[1]; zz = normScratch[2]
     const axis = resolveViewUp(viewUpBuf, eyeBuf, centerBuf, up)
