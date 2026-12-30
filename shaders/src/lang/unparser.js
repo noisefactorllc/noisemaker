@@ -30,13 +30,106 @@ const midiModeNames = ['noteChange', 'gateNote', 'gateVelocity', 'triggerNote', 
  */
 const audioBandNames = ['low', 'mid', 'high', 'vol', 'raw']
 
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAP_FOR_EACH = Map.prototype.forEach
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_DELETE = Set.prototype.delete
+const SET_FOR_EACH = Set.prototype.forEach
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+}
+
+function joinOwnStrings(items, separator) {
+    let out = ''
+    for (let i = 0; i < items.length; i++) {
+        if (i > 0) out += separator
+        out += items[i]
+    }
+    return out
+}
+
+function arrayIncludes(arr, target) {
+    const len = safeArrayLength(arr)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(arr, i) && arr[i] === target) return true
+    }
+    return false
+}
+
+function arrayIndexOf(arr, target) {
+    const len = safeArrayLength(arr)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(arr, i) && arr[i] === target) return i
+    }
+    return -1
+}
+
+function arrayEvery(arr, pred) {
+    for (let i = 0; i < arr.length; i++) {
+        if (!pred(arr[i], i)) return false
+    }
+    return true
+}
+
+function arraySome(arr, pred) {
+    for (let i = 0; i < arr.length; i++) {
+        if (pred(arr[i], i)) return true
+    }
+    return false
+}
+
+function sortOwnArray(items, compare) {
+    const out = []
+    const len = safeArrayLength(items)
+    for (let i = 0; i < len; i++) {
+        if (!Object.hasOwn(items, i)) continue
+        const item = items[i]
+        let pos = out.length
+        appendOwnArrayItem(out, item)
+        while (pos > 0 && compare(out[pos - 1], item) > 0) {
+            out[pos] = out[pos - 1]
+            pos -= 1
+        }
+        out[pos] = item
+    }
+    return out
+}
+
+function ownEntries(record) {
+    const out = []
+    if (!isRecord(record)) return out
+    const keys = Object.keys(record)
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        appendOwnArrayItem(out, [key, record[key]])
+    }
+    return out
+}
+
 function indexedName(names, index, fallback) {
     return Number.isInteger(index) && index >= 0 && index < names.length ? names[index] : fallback
 }
 
 function ownProp(obj, key) {
     return (typeof key === 'string' || typeof key === 'number') &&
-        obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
+        isRecord(obj) && Object.hasOwn(obj, key)
         ? obj[key]
         : undefined
 }
@@ -64,7 +157,7 @@ const UNREAD = Symbol('unread')
  */
 function formatOscillator(osc, preReadAst = UNREAD, preReadAstType = UNREAD) {
     const ownOscType = ownProp(osc, 'oscType')
-    if (ownOscType && typeof ownOscType === 'object' && Object.hasOwn(ownOscType, 'type') && ownOscType.type) {
+    if (isRecord(ownOscType) && Object.hasOwn(ownOscType, 'type') && ownOscType.type) {
         return formatLetExpr(osc)
     }
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(osc, '_ast')) : preReadAst
@@ -78,26 +171,26 @@ function formatOscillator(osc, preReadAst = UNREAD, preReadAstType = UNREAD) {
     // Only include non-default values
     const ownMin = ownProp(osc, 'min')
     if (ownMin !== undefined && ownMin !== 0) {
-        parts.push(`min: ${formatNumberText(ownMin)}`)
+        appendOwnArrayItem(parts, `min: ${formatNumberText(ownMin)}`)
     }
     const ownMax = ownProp(osc, 'max')
     if (ownMax !== undefined && ownMax !== 1) {
-        parts.push(`max: ${formatNumberText(ownMax)}`)
+        appendOwnArrayItem(parts, `max: ${formatNumberText(ownMax)}`)
     }
     const ownSpeed = ownProp(osc, 'speed')
     if (ownSpeed !== undefined && ownSpeed !== 1) {
-        parts.push(`speed: ${formatNumberText(ownSpeed)}`)
+        appendOwnArrayItem(parts, `speed: ${formatNumberText(ownSpeed)}`)
     }
     const ownOffset = ownProp(osc, 'offset')
     if (ownOffset !== undefined && ownOffset !== 0) {
-        parts.push(`offset: ${formatNumberText(ownOffset)}`)
+        appendOwnArrayItem(parts, `offset: ${formatNumberText(ownOffset)}`)
     }
     const ownSeed = ownProp(osc, 'seed')
     if (ownSeed !== undefined && ownSeed !== 1 && (ownOscType === 5 || ownOscType === 6)) {  // Only the noise kinds read the seed
-        parts.push(`seed: ${formatNumberText(ownSeed)}`)
+        appendOwnArrayItem(parts, `seed: ${formatNumberText(ownSeed)}`)
     }
 
-    return `osc(${parts.join(', ')})`
+    return `osc(${joinOwnStrings(parts, ', ')})`
 }
 
 /**
@@ -132,35 +225,44 @@ const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', '
 const SIGNAL_KEY_RANK = new Map(Object.entries({ ...SIGNAL_PARAMETERS, ...STATEFUL_PARAMETERS })
     .map(([name, keys]) => [name, new Map(keys.map((key, i) => [key, i]))]))
 function denseArray(value) {
-    if (!Array.isArray(value)) return []
-    const count = value.length
+    const count = safeArrayLength(value)
     const out = []
+    if (count <= 0) return out
     for (let i = 0; i < count; i++) {
-        if (Object.hasOwn(value, i)) out.push(value[i])
+        if (Object.hasOwn(value, i)) appendOwnArrayItem(out, value[i])
     }
     return out
 }
 
 function ownRecord(value) {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+    return isRecord(value) ? value : null
 }
 
 function canonicalSceneKeywords(callName, kwargsOrEntries) {
     let entries
     if (Array.isArray(kwargsOrEntries)) {
-        entries = kwargsOrEntries.slice()
+        entries = denseArray(kwargsOrEntries)
     } else {
-        const record = ownRecord(kwargsOrEntries)
-        entries = record ? Object.entries(record) : []
+        entries = ownEntries(ownRecord(kwargsOrEntries))
+    }
+    let hasProjection = false
+    if (callName === 'camera') {
+        for (let i = 0; i < entries.length; i++) {
+            const pair = entries[i]
+            if (pair[0] === 'projection' && pair[1]) {
+                hasProjection = true
+                break
+            }
+        }
     }
     const ranks = callName === 'fog' ? FOG_KEY_RANK
         : callName === 'gi' ? GI_KEY_RANK
         : callName === 'replicate' ? REPLICATE_KEY_RANK
         : callName === 'echo' ? ECHO_KEY_RANK
         : callName === 'deform' ? DEFORM_KEY_RANK
-        : callName === 'camera' && entries.some(([k, v]) => k === 'projection' && v) ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
+        : hasProjection ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
     if (!ranks || entries.length <= 1) return entries
-    return entries.sort(([a], [b]) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity))
+    return sortOwnArray(entries, (a, b) => (ranks.get(a[0]) ?? Infinity) - (ranks.get(b[0]) ?? Infinity))
 }
 
 function getSnappedNode(node, snapped) {
@@ -175,12 +277,14 @@ function getSnappedNode(node, snapped) {
 function getSnappedRecord(node, key, snapped) {
     const entry = getSnappedNode(node, snapped)
     if (!(key in entry)) {
-        const value = ownRecord(ownProp(node, key))
-        const raw = ArrayBuffer.isView(value) ? null : value
-        const entries = raw ? Object.entries(raw) : []
+        const raw = ownRecord(ownProp(node, key))
+        const entries = ownEntries(raw)
         const record = raw ? Object.create(null) : null
         if (record) {
-            for (const [k, v] of entries) record[k] = v
+            for (let i = 0; i < entries.length; i++) {
+                const pair = entries[i]
+                record[pair[0]] = pair[1]
+            }
         }
         entry[key] = { entries, record }
     }
@@ -189,7 +293,7 @@ function getSnappedRecord(node, key, snapped) {
 
 // Comment discovery and emission must walk the same entries, even for getters.
 function getSnappedArray(node, key, snapped) {
-    if (!snapped || !node || typeof node !== 'object') return denseArray(ownProp(node, key))
+    if (!snapped || !isRecord(node)) return denseArray(ownProp(node, key))
     const entry = getSnappedNode(node, snapped)
     if (!(key in entry)) entry[key] = denseArray(ownProp(node, key))
     return entry[key]
@@ -231,49 +335,80 @@ function valueNodeFields(node) {
     if (!spec) return { name: '', fields: [] }
     const { name, keys } = spec
     const fields = []
-    for (const key of keys) {
-        const [keyword, field] = Array.isArray(key) ? key : [key, key]
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        const keyword = Array.isArray(key) ? key[0] : key
+        const field = Array.isArray(key) ? key[1] : key
         const value = ownProp(node, field)
-        if (value !== undefined) fields.push([keyword, value])
+        if (value !== undefined) appendOwnArrayItem(fields, [keyword, value])
     }
     return { name, fields }
 }
 
 /** The entries of a call, array, object or value node that the scene emitter lays out. */
 function sceneChildren(node, snapped = new WeakMap()) {
-    if (!node || typeof node !== 'object' || Array.isArray(node)) return []
+    if (!isRecord(node)) return []
     switch (ownProp(node, 'type')) {
         case 'Random':
         case 'Call': {
-            const kw = getSnappedRecord(node, 'kwargs', snapped).entries.map(([, v]) => v)
+            const out = []
+            const kwEntries = getSnappedRecord(node, 'kwargs', snapped).entries
+            for (let i = 0; i < kwEntries.length; i++) appendOwnArrayItem(out, kwEntries[i][1])
             const args = getSnappedArray(node, 'args', snapped)
-            return [...kw, ...args]
+            for (let i = 0; i < args.length; i++) appendOwnArrayItem(out, args[i])
+            return out
         }
         case 'Use': {
+            const out = []
             const target = ownProp(node, 'target')
-            const kw = getSnappedRecord(node, 'kwargs', snapped).entries.map(([, v]) => v)
-            return target !== undefined ? [target, ...kw] : kw
+            if (target !== undefined) appendOwnArrayItem(out, target)
+            const kwEntries = getSnappedRecord(node, 'kwargs', snapped).entries
+            for (let i = 0; i < kwEntries.length; i++) appendOwnArrayItem(out, kwEntries[i][1])
+            return out
         }
-        case 'Read':
-            return [ownProp(node, '_id'), ownProp(node, 'surface'), ownProp(node, '_skip')]
-                .filter(value => value && typeof value === 'object')
-        case 'Read3D':
-            return [ownProp(node, '_id'), ownProp(node, 'tex3d'), ownProp(node, 'geo'), ownProp(node, '_skip')]
-                .filter(value => value && typeof value === 'object')
+        case 'Read': {
+            const out = []
+            const candidates = [ownProp(node, '_id'), ownProp(node, 'surface'), ownProp(node, '_skip')]
+            for (let i = 0; i < candidates.length; i++) {
+                if (isRecord(candidates[i])) appendOwnArrayItem(out, candidates[i])
+            }
+            return out
+        }
+        case 'Read3D': {
+            const out = []
+            const candidates = [ownProp(node, '_id'), ownProp(node, 'tex3d'), ownProp(node, 'geo'), ownProp(node, '_skip')]
+            for (let i = 0; i < candidates.length; i++) {
+                if (isRecord(candidates[i])) appendOwnArrayItem(out, candidates[i])
+            }
+            return out
+        }
         case 'MaybeTail': {
+            const out = []
             const prob = ownProp(node, 'probability')
+            if (prob !== undefined) appendOwnArrayItem(out, prob)
             const body = getSnappedBody(node, snapped, true).items
-            return prob !== undefined ? [prob, ...body] : body
+            for (let i = 0; i < body.length; i++) appendOwnArrayItem(out, body[i])
+            return out
         }
         case 'Subchain': return getSnappedBody(node, snapped, true).items
         case 'ArrayLiteral': return getSnappedArray(node, 'elements', snapped)
-        case 'Object': return getSnappedRecord(node, 'properties', snapped).entries.map(([, value]) => value)
+        case 'Object': {
+            const out = []
+            const propEntries = getSnappedRecord(node, 'properties', snapped).entries
+            for (let i = 0; i < propEntries.length; i++) appendOwnArrayItem(out, propEntries[i][1])
+            return out
+        }
         case 'Chain': return getSnappedArray(node, 'chain', snapped)
         case 'Binary': return [ownProp(node, 'left'), ownProp(node, 'right')]
         case 'Unary': return [ownProp(node, 'arg')]
         case 'Oscillator':
         case 'Audio':
-        case 'Midi': return valueNodeFields(node).fields.map(([, value]) => value)
+        case 'Midi': {
+            const out = []
+            const fields = valueNodeFields(node).fields
+            for (let i = 0; i < fields.length; i++) appendOwnArrayItem(out, fields[i][1])
+            return out
+        }
         default: return []
     }
 }
@@ -283,18 +418,24 @@ function sceneChildren(node, snapped = new WeakMap()) {
  * entries, after its last entry, or before a link of a chain within it.
  */
 function hasSceneComments(node, seen = new Set(), snapped = new WeakMap()) {
-    if (!node || typeof node !== 'object' || Array.isArray(node) || seen.has(node)) return false
-    seen.add(node)
+    if (!isRecord(node) || SET_HAS.call(seen, node)) return false
+    SET_ADD.call(seen, node)
     if (commentsAtEnd(node, snapped).length) return true
     const nodeType = ownProp(node, 'type')
     if (nodeType === 'MaybeTail' || nodeType === 'Subchain') {
         if (getSnappedBody(node, snapped, true).trailing.length) return true
     }
     const children = sceneChildren(node, snapped)
-    return children.some((child, index) => commentsBefore(child, snapped).length > 0 ||
-        ((nodeType === 'Chain' && index > 0 || nodeType === 'MaybeTail' || nodeType === 'Subchain') &&
-            getSnappedArray(child, 'leadingComments', snapped).length > 0) ||
-        hasSceneComments(child, seen, snapped))
+    for (let index = 0; index < children.length; index++) {
+        const child = children[index]
+        if (commentsBefore(child, snapped).length > 0 ||
+            ((nodeType === 'Chain' && index > 0 || nodeType === 'MaybeTail' || nodeType === 'Subchain') &&
+                getSnappedArray(child, 'leadingComments', snapped).length > 0) ||
+            hasSceneComments(child, seen, snapped)) {
+            return true
+        }
+    }
+    return false
 }
 
 /**
@@ -304,12 +445,15 @@ function hasSceneComments(node, seen = new Set(), snapped = new WeakMap()) {
  */
 function blockLines(entries, container, inner, snapped) {
     const lines = []
-    entries.forEach(({ node, text }, index) => {
-        for (const comment of commentsBefore(node, snapped)) lines.push(`${inner}${comment}`)
-        lines.push(`${inner}${text}${index < entries.length - 1 ? ',' : ''}`)
-    })
-    for (const comment of commentsAtEnd(container, snapped)) lines.push(`${inner}${comment}`)
-    return lines.join('\n')
+    for (let index = 0; index < entries.length; index++) {
+        const entry = entries[index]
+        const before = commentsBefore(entry.node, snapped)
+        for (let c = 0; c < before.length; c++) appendOwnArrayItem(lines, `${inner}${before[c]}`)
+        appendOwnArrayItem(lines, `${inner}${entry.text}${index < entries.length - 1 ? ',' : ''}`)
+    }
+    const atEnd = commentsAtEnd(container, snapped)
+    for (let c = 0; c < atEnd.length; c++) appendOwnArrayItem(lines, `${inner}${atEnd[c]}`)
+    return joinOwnStrings(lines, '\n')
 }
 
 /**
@@ -327,10 +471,10 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
     // has honoured this tag all along.
     const varRef = ownProp(node, '_varRef')
     if (typeof varRef === 'string') return varRef
-    if (active.has(node)) {
+    if (SET_HAS.call(active, node)) {
         throw new Error('unparse: cyclic scene AST detected')
     }
-    active.add(node)
+    SET_ADD.call(active, node)
     try {
         const nodeType = ownProp(node, 'type')
         switch (nodeType) {
@@ -353,33 +497,44 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     formatSceneAst(value, depth, searchOrder, active, snapped)
                 const keywords = canonicalSceneKeywords(rawName, rawKwargEntries)
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node, snapped).length > 0 &&
-                    (SCENE_BLOCK_CALLS.has(rawName) || hasSceneComments(node, new Set(), snapped))) {
+                    (SET_HAS.call(SCENE_BLOCK_CALLS, rawName) || hasSceneComments(node, new Set(), snapped))) {
                     // Settings first, then children, one per line. Positional and
                     // keyword arguments are stored apart, so their interleaving in
                     // the source is not recoverable; this order reads naturally.
                     // Any other call with a comment inside it is laid out the same
                     // way, because a line comment cannot share a line with code.
                     const inner = `${indent}  `
-                    const entries = keywords.map(([key, value]) => {
+                    const entries = []
+                    for (let i = 0; i < keywords.length; i++) {
+                        const key = keywords[i][0]
+                        const value = keywords[i][1]
                         const text = argText(value, inner)
                         const scalar = rawName === 'replicate' && key === 'scale' && ownProp(value, 'type') === 'Number'
-                        return { node: value, text: `${key}: ${scalar ? `[${text}, ${text}, ${text}]` : text}` }
-                    })
-                    for (const arg of positionals) {
-                        entries.push({ node: arg, text: argText(arg, inner) })
+                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${scalar ? `[${text}, ${text}, ${text}]` : text}` })
+                    }
+                    for (let i = 0; i < positionals.length; i++) {
+                        const arg = positionals[i]
+                        appendOwnArrayItem(entries, { node: arg, text: argText(arg, inner) })
                     }
                     return wrapFrom(`${callName}(\n${blockLines(entries, node, inner, snapped)}\n${indent})`)
                 }
-                const parts = rawName === 'iterate' || rawName === 'scatter' || rawName === 'echo'
-                    ? [
-                        ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`),
-                        ...positionals.map(arg => argText(arg, null))
-                    ]
-                    : [
-                        ...positionals.map(arg => argText(arg, null)),
-                        ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`)
-                    ]
-                return wrapFrom(`${callName}(${parts.join(', ')})`)
+                const parts = []
+                if (rawName === 'iterate' || rawName === 'scatter' || rawName === 'echo') {
+                    for (let i = 0; i < keywords.length; i++) {
+                        appendOwnArrayItem(parts, `${keywords[i][0]}: ${argText(keywords[i][1], null)}`)
+                    }
+                    for (let i = 0; i < positionals.length; i++) {
+                        appendOwnArrayItem(parts, argText(positionals[i], null))
+                    }
+                } else {
+                    for (let i = 0; i < positionals.length; i++) {
+                        appendOwnArrayItem(parts, argText(positionals[i], null))
+                    }
+                    for (let i = 0; i < keywords.length; i++) {
+                        appendOwnArrayItem(parts, `${keywords[i][0]}: ${argText(keywords[i][1], null)}`)
+                    }
+                }
+                return wrapFrom(`${callName}(${joinOwnStrings(parts, ', ')})`)
             }
             case 'Use': {
                 const target = ownProp(node, 'target')
@@ -388,21 +543,23 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     const inner = `${indent}  `
                     const entries = []
                     if (target !== undefined) {
-                        entries.push({ node: target, text: formatSceneAst(target, inner, searchOrder, active, snapped) })
+                        appendOwnArrayItem(entries, { node: target, text: formatSceneAst(target, inner, searchOrder, active, snapped) })
                     }
-                    for (const [key, value] of kwEntries) {
-                        entries.push({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` })
+                    for (let i = 0; i < kwEntries.length; i++) {
+                        const key = kwEntries[i][0]
+                        const value = kwEntries[i][1]
+                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` })
                     }
                     return `use(\n${blockLines(entries, node, inner, snapped)}\n${indent})`
                 }
                 const parts = []
                 if (target !== undefined) {
-                    parts.push(formatSceneAst(target, null, searchOrder, active, snapped))
+                    appendOwnArrayItem(parts, formatSceneAst(target, null, searchOrder, active, snapped))
                 }
-                for (const [key, value] of kwEntries) {
-                    parts.push(`${key}: ${formatSceneAst(value, null, searchOrder, active, snapped)}`)
+                for (let i = 0; i < kwEntries.length; i++) {
+                    appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${formatSceneAst(kwEntries[i][1], null, searchOrder, active, snapped)}`)
                 }
-                return `use(${parts.join(', ')})`
+                return `use(${joinOwnStrings(parts, ', ')})`
             }
             case 'Read':
             case 'Read3D': {
@@ -421,26 +578,26 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     : `_skip: ${formatSceneAst(rawSkip, depth, searchOrder, active, snapped)}`
                 const buildEntries = (depth) => {
                     const entries = []
-                    if (rawId !== undefined) entries.push({ node: rawId, text: formatId(depth) })
+                    if (rawId !== undefined) appendOwnArrayItem(entries, { node: rawId, text: formatId(depth) })
                     if (is3d) {
                         const tex3d = ownProp(node, 'tex3d')
                         const geo = ownProp(node, 'geo')
                         if (tex3d !== undefined) {
                             const text = formatSceneAst(tex3d, depth, searchOrder, active, snapped)
-                            entries.push({ node: tex3d, text: named ? `tex3d: ${text}` : text })
+                            appendOwnArrayItem(entries, { node: tex3d, text: named ? `tex3d: ${text}` : text })
                         }
                         if (geo !== undefined && geo !== null) {
                             const text = formatSceneAst(geo, depth, searchOrder, active, snapped)
-                            entries.push({ node: geo, text: named ? `geo: ${text}` : text })
+                            appendOwnArrayItem(entries, { node: geo, text: named ? `geo: ${text}` : text })
                         }
                     } else {
                         const surface = ownProp(node, 'surface')
                         if (surface !== undefined) {
                             const text = formatSceneAst(surface, depth, searchOrder, active, snapped)
-                            entries.push({ node: surface, text: named ? `surface: ${text}` : text })
+                            appendOwnArrayItem(entries, { node: surface, text: named ? `surface: ${text}` : text })
                         }
                     }
-                    if (rawSkip !== undefined) entries.push({ node: rawSkip, text: formatSkip(depth) })
+                    if (rawSkip !== undefined) appendOwnArrayItem(entries, { node: rawSkip, text: formatSkip(depth) })
                     return entries
                 }
                 const name = is3d ? 'read3d' : 'read'
@@ -448,7 +605,10 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                     const inner = `${indent}  `
                     return `${name}(\n${blockLines(buildEntries(inner), node, inner, snapped)}\n${indent})`
                 }
-                return `${name}(${buildEntries(null).map(entry => entry.text).join(', ')})`
+                const built = buildEntries(null)
+                const texts = []
+                for (let i = 0; i < built.length; i++) appendOwnArrayItem(texts, built[i].text)
+                return `${name}(${joinOwnStrings(texts, ', ')})`
             }
             case 'MaybeTail': {
                 const prob = formatSceneAst(ownProp(node, 'probability'), null, searchOrder, active, snapped)
@@ -456,77 +616,106 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
                 const lines = []
-                for (const el of body) {
+                for (let i = 0; i < body.length; i++) {
+                    const el = body[i]
                     if (indent !== null) {
-                        for (const comment of getSnappedArray(el, 'leadingComments', snapped)) {
-                            lines.push(`${bodyIndent}${comment}`)
+                        const leading = getSnappedArray(el, 'leadingComments', snapped)
+                        for (let c = 0; c < leading.length; c++) {
+                            appendOwnArrayItem(lines, `${bodyIndent}${leading[c]}`)
                         }
                     }
                     const prefix = ownProp(el, 'type') === 'MaybeTail' ? '' : '.'
-                    lines.push(`${bodyIndent}${prefix}${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
+                    appendOwnArrayItem(lines, `${bodyIndent}${prefix}${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
                 }
                 if (indent !== null) {
-                    for (const comment of trailing) {
-                        lines.push(`${bodyIndent}${comment}`)
+                    for (let c = 0; c < trailing.length; c++) {
+                        appendOwnArrayItem(lines, `${bodyIndent}${trailing[c]}`)
                     }
                 }
-                return `maybe(${prob}) {\n${lines.join('\n')}\n${closeIndent}}`
+                return `maybe(${prob}) {\n${joinOwnStrings(lines, '\n')}\n${closeIndent}}`
             }
             case 'Subchain': {
                 const meta = []
                 const name = ownProp(node, 'name')
                 const id = ownProp(node, 'id')
-                if (name != null) meta.push(`name: ${formatStringLiteral(name)}`)
-                if (id != null) meta.push(`id: ${formatStringLiteral(id)}`)
+                if (name != null) appendOwnArrayItem(meta, `name: ${formatStringLiteral(name)}`)
+                if (id != null) appendOwnArrayItem(meta, `id: ${formatStringLiteral(id)}`)
                 const { items: body, trailing } = getSnappedBody(node, snapped, indent !== null)
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
                 const lines = []
-                for (const el of body) {
+                for (let i = 0; i < body.length; i++) {
+                    const el = body[i]
                     if (indent !== null) {
-                        for (const comment of getSnappedArray(el, 'leadingComments', snapped)) {
-                            lines.push(`${bodyIndent}${comment}`)
+                        const leading = getSnappedArray(el, 'leadingComments', snapped)
+                        for (let c = 0; c < leading.length; c++) {
+                            appendOwnArrayItem(lines, `${bodyIndent}${leading[c]}`)
                         }
                     }
-                    lines.push(`${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
+                    appendOwnArrayItem(lines, `${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active, snapped)}`)
                 }
                 if (indent !== null) {
-                    for (const comment of trailing) {
-                        lines.push(`${bodyIndent}${comment}`)
+                    for (let c = 0; c < trailing.length; c++) {
+                        appendOwnArrayItem(lines, `${bodyIndent}${trailing[c]}`)
                     }
                 }
-                return `subchain(${meta.join(', ')}) {\n${lines.join('\n')}\n${closeIndent}}`
+                return `subchain(${joinOwnStrings(meta, ', ')}) {\n${joinOwnStrings(lines, '\n')}\n${closeIndent}}`
             }
             case 'Func':
                 return `() => ${safeSceneToken(ownProp(node, 'src'))}`
-            case 'Chain':
+            case 'Chain': {
                 // A comment before a link of the chain goes on its own line, with
                 // the link on the next.
-                return getSnappedArray(node, 'chain', snapped).map((el, index) => {
+                const items = getSnappedArray(node, 'chain', snapped)
+                let out = ''
+                for (let index = 0; index < items.length; index++) {
+                    const el = items[index]
                     const comments = index > 0 && indent !== null ? getSnappedArray(el, 'leadingComments', snapped) : []
                     const inner = `${indent}  `
                     const text = formatSceneAst(el, comments.length ? inner : indent, searchOrder, active, snapped)
-                    if (!comments.length) return index > 0 ? `.${text}` : text
-                    return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
-                }).join('')
+                    if (!comments.length) {
+                        out += index > 0 ? `.${text}` : text
+                    } else {
+                        const cLines = []
+                        for (let c = 0; c < comments.length; c++) appendOwnArrayItem(cLines, `${inner}${comments[c]}`)
+                        out += `\n${joinOwnStrings(cLines, '\n')}\n${inner}.${text}`
+                    }
+                }
+                return out
+            }
             case 'ArrayLiteral': {
                 const elements = getSnappedArray(node, 'elements', snapped)
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
-                    const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, searchOrder, active, snapped) }))
+                    const entries = []
+                    for (let i = 0; i < elements.length; i++) {
+                        appendOwnArrayItem(entries, { node: elements[i], text: formatSceneAst(elements[i], inner, searchOrder, active, snapped) })
+                    }
                     return `[\n${blockLines(entries, node, inner, snapped)}\n${indent}]`
                 }
-                return `[${elements.map(element => formatSceneAst(element, null, searchOrder, active, snapped)).join(', ')}]`
+                const texts = []
+                for (let i = 0; i < elements.length; i++) {
+                    appendOwnArrayItem(texts, formatSceneAst(elements[i], null, searchOrder, active, snapped))
+                }
+                return `[${joinOwnStrings(texts, ', ')}]`
             }
             case 'Object': {
                 const properties = getSnappedRecord(node, 'properties', snapped).entries
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
-                    const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` }))
+                    const entries = []
+                    for (let i = 0; i < properties.length; i++) {
+                        const key = properties[i][0]
+                        const value = properties[i][1]
+                        appendOwnArrayItem(entries, { node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active, snapped)}` })
+                    }
                     return `{\n${blockLines(entries, node, inner, snapped)}\n${indent}}`
                 }
-                const entries = properties.map(([key, value]) => `${key}: ${formatSceneAst(value, null, searchOrder, active, snapped)}`)
-                return `{${entries.join(', ')}}`
+                const entries = []
+                for (let i = 0; i < properties.length; i++) {
+                    appendOwnArrayItem(entries, `${properties[i][0]}: ${formatSceneAst(properties[i][1], null, searchOrder, active, snapped)}`)
+                }
+                return `{${joinOwnStrings(entries, ', ')}}`
             }
             case 'Oscillator':
             case 'Audio':
@@ -539,16 +728,27 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 const fieldText = (value, depth) => bareMemberName(value, slots.get(value)) ?? formatSceneAst(value, depth, searchOrder, active, snapped)
                 if (indent !== null && hasSceneComments(node, new Set(), snapped)) {
                     const inner = `${indent}  `
-                    const entries = fields.map(([key, value]) => ({ node: value, text: `${key}: ${fieldText(value, inner)}` }))
+                    const entries = []
+                    for (let i = 0; i < fields.length; i++) {
+                        appendOwnArrayItem(entries, { node: fields[i][1], text: `${fields[i][0]}: ${fieldText(fields[i][1], inner)}` })
+                    }
                     return `${name}(\n${blockLines(entries, node, inner, snapped)}\n${indent})`
                 }
-                return `${name}(${fields.map(([key, value]) => `${key}: ${fieldText(value, null)}`).join(', ')})`
+                const texts = []
+                for (let i = 0; i < fields.length; i++) {
+                    appendOwnArrayItem(texts, `${fields[i][0]}: ${fieldText(fields[i][1], null)}`)
+                }
+                return `${name}(${joinOwnStrings(texts, ', ')})`
             }
             case 'Binary':
             case 'Unary':
                 return formatLetExpr(node, {}, undefined, child => formatSceneAst(child, null, searchOrder, active, snapped))
-            case 'Member':
-                return denseArray(ownProp(node, 'path')).map(safeSceneToken).join('.')
+            case 'Member': {
+                const segs = denseArray(ownProp(node, 'path'))
+                const tokens = []
+                for (let i = 0; i < segs.length; i++) appendOwnArrayItem(tokens, safeSceneToken(segs[i]))
+                return joinOwnStrings(tokens, '.')
+            }
             case 'Ident':
                 return safeSceneToken(ownProp(node, 'name'))
             case 'OutputRef':
@@ -566,7 +766,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 return ownProp(node, 'value') ? 'true' : 'false'
             case 'Number': {
                 const sourceExpr = ownProp(node, '_sourceExpr')
-                if (sourceExpr && typeof sourceExpr === 'object' && !Array.isArray(sourceExpr)) {
+                if (isRecord(sourceExpr)) {
                     return formatSceneAst(sourceExpr, null, searchOrder, active, snapped)
                 }
                 return formatNumber(ownProp(node, 'value'))
@@ -581,7 +781,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 throw new Error(`unparse: no scene emitter for AST node type '${safeSceneToken(nodeType)}'`)
         }
     } finally {
-        active.delete(node)
+        SET_DELETE.call(active, node)
     }
 }
 
@@ -592,13 +792,17 @@ function formatNumber(value) {
 
 // Hex loses precision and cannot express negative components or highlight headroom.
 function extendedColorLiteral(arr, preserveVector = false) {
-    if ((arr.length !== 3 && arr.length !== 4) || !arr.every(Number.isFinite)) return null
-    if (!preserveVector && !arr.some(v => v < 0 || v > 1)) return null
-    return `vec${arr.length}(${Array.from(arr, formatLosslessNumber).join(', ')})`
+    if ((arr.length !== 3 && arr.length !== 4) || !arrayEvery(arr, Number.isFinite)) return null
+    if (!preserveVector && !arraySome(arr, v => v < 0 || v > 1)) return null
+    const parts = []
+    for (let i = 0; i < arr.length; i++) appendOwnArrayItem(parts, formatLosslessNumber(arr[i]))
+    return `vec${arr.length}(${joinOwnStrings(parts, ', ')})`
 }
 
 const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayProto, 'length').get
+const typedArrayAt = typedArrayProto.at
 const typedArrayValues = typedArrayProto.values
 
 function numericViewEntries(value, fallback = null) {
@@ -609,21 +813,28 @@ function numericViewEntries(value, fallback = null) {
         const kind = tag ? 'BigInt typed array' : 'DataView'
         throw new TypeError(`unparse: ${kind} is not a numeric vector`)
     }
-    let values
     try {
-        values = typedArrayValues.call(value)
+        typedArrayValues.call(value)
+        const len = typedArrayLength.call(value)
+        const out = []
+        for (let i = 0; i < len; i++) {
+            appendOwnArrayItem(out, typedArrayAt.call(value, i))
+        }
+        return out
     } catch {
         if (fallback) return fallback
         throw new TypeError('unparse: detached typed array buffer or out-of-bounds view')
     }
-    return Array.from(values)
 }
 
 function ownArrayEntries(arr, length) {
-    const count = length === undefined ? arr.length : length
-    const out = new Array(count)
+    const count = length === undefined
+        ? safeArrayLength(arr)
+        : (typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : -1)
+    const out = []
+    if (count <= 0) return out
     for (let i = 0; i < count; i++) {
-        out[i] = Object.hasOwn(arr, i) ? arr[i] : undefined
+        appendOwnArrayItem(out, Object.hasOwn(arr, i) ? arr[i] : undefined)
     }
     return out
 }
@@ -649,8 +860,7 @@ function formatColorLiteral(components) {
 function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD) {
     const ownChannel = ownProp(midi, 'channel')
     const ownZone = ownProp(midi, 'zone')
-    if ((ownChannel && typeof ownChannel === 'object') ||
-        (ownZone && typeof ownZone === 'object')) return formatLetExpr(midi)
+    if (isRecord(ownChannel) || isRecord(ownZone)) return formatLetExpr(midi)
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(midi, '_ast')) : preReadAst
     const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
     if (ownAst && ownAstType === 'Midi') {
@@ -660,39 +870,39 @@ function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD) {
         ? [`zone: ${ownZone === 0 ? 'lower' : 'upper'}`]
         : [`channel: ${ownChannel}`]
     const ownMembers = ownProp(midi, 'members')
-    if (ownMembers !== undefined) parts.push(`members: ${ownMembers}`)
+    if (ownMembers !== undefined) appendOwnArrayItem(parts, `members: ${ownMembers}`)
 
     // Only include non-default values
     const modeName = indexedName(midiModeNames, ownProp(midi, 'mode'), 'velocity')
     if (modeName !== 'velocity') {
-        parts.push(`mode: ${modeName}`)
+        appendOwnArrayItem(parts, `mode: ${modeName}`)
     }
     const ownCc = ownProp(midi, 'cc')
-    if (ownCc !== undefined) parts.push(`cc: ${ownCc}`)
+    if (ownCc !== undefined) appendOwnArrayItem(parts, `cc: ${ownCc}`)
     const ownNrpn = ownProp(midi, 'nrpn')
-    if (ownNrpn !== undefined) parts.push(`nrpn: ${ownNrpn}`)
+    if (ownNrpn !== undefined) appendOwnArrayItem(parts, `nrpn: ${ownNrpn}`)
     const ownMin = ownProp(midi, 'min')
     if (ownMin !== undefined && ownMin !== 0) {
-        parts.push(`min: ${formatNumberText(ownMin)}`)
+        appendOwnArrayItem(parts, `min: ${formatNumberText(ownMin)}`)
     }
     const ownMax = ownProp(midi, 'max')
     if (ownMax !== undefined && ownMax !== 1) {
-        parts.push(`max: ${formatNumberText(ownMax)}`)
+        appendOwnArrayItem(parts, `max: ${formatNumberText(ownMax)}`)
     }
     const ownSensitivity = ownProp(midi, 'sensitivity')
     if (ownSensitivity !== undefined && ownSensitivity !== 1) {
-        parts.push(`sensitivity: ${formatNumberText(ownSensitivity)}`)
+        appendOwnArrayItem(parts, `sensitivity: ${formatNumberText(ownSensitivity)}`)
     }
     const ownName = ownProp(midi, 'name')
     if (typeof ownName === 'string' && ownName.length > 0) {
-        parts.push(`name: ${JSON.stringify(ownName)}`)
+        appendOwnArrayItem(parts, `name: ${JSON.stringify(ownName)}`)
     }
     const ownId = ownProp(midi, 'id')
     if (typeof ownId === 'string' && ownId.length > 0) {
-        parts.push(`id: ${JSON.stringify(ownId)}`)
+        appendOwnArrayItem(parts, `id: ${JSON.stringify(ownId)}`)
     }
 
-    return `midi(${parts.join(', ')})`
+    return `midi(${joinOwnStrings(parts, ', ')})`
 }
 
 /**
@@ -703,7 +913,7 @@ function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD) {
 function formatAudio(audio, preReadAst = UNREAD, preReadAstType = UNREAD) {
     const ownBand = ownProp(audio, 'band')
     const channel = ownProp(audio, 'channel')
-    if ((ownBand && typeof ownBand === 'object') || (channel && typeof channel === 'object')) return formatLetExpr(audio)
+    if (isRecord(ownBand) || isRecord(channel)) return formatLetExpr(audio)
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(audio, '_ast')) : preReadAst
     const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
     if (ownAst && ownAstType === 'Audio') {
@@ -715,25 +925,25 @@ function formatAudio(audio, preReadAst = UNREAD, preReadAstType = UNREAD) {
     // Only include non-default values
     const ownMin = ownProp(audio, 'min')
     if (ownMin !== undefined && ownMin !== 0) {
-        parts.push(`min: ${formatNumberText(ownMin)}`)
+        appendOwnArrayItem(parts, `min: ${formatNumberText(ownMin)}`)
     }
     const ownMax = ownProp(audio, 'max')
     if (ownMax !== undefined && ownMax !== 1) {
-        parts.push(`max: ${formatNumberText(ownMax)}`)
+        appendOwnArrayItem(parts, `max: ${formatNumberText(ownMax)}`)
     }
     if (Number.isInteger(channel) && channel >= 1) {
-        parts.push(`channel: ${channel}`)
+        appendOwnArrayItem(parts, `channel: ${channel}`)
     }
     const ownName = ownProp(audio, 'name')
     if (typeof ownName === 'string' && ownName.length > 0) {
-        parts.push(`name: ${JSON.stringify(ownName)}`)
+        appendOwnArrayItem(parts, `name: ${JSON.stringify(ownName)}`)
     }
     const ownId = ownProp(audio, 'id')
     if (typeof ownId === 'string' && ownId.length > 0) {
-        parts.push(`id: ${JSON.stringify(ownId)}`)
+        appendOwnArrayItem(parts, `id: ${JSON.stringify(ownId)}`)
     }
 
-    return `audio(${parts.join(', ')})`
+    return `audio(${joinOwnStrings(parts, ', ')})`
 }
 
 /**
@@ -750,11 +960,14 @@ function formatLosslessNumber(value) {
     const text = String(value)
     if (!/[eE]/.test(text)) return text
 
-    const [coefficient, exponentText] = text.toLowerCase().split('e')
-    const exponent = Number(exponentText)
+    const expParts = text.toLowerCase().split('e')
+    const coefficient = expParts[0]
+    const exponent = Number(expParts[1])
     const negative = coefficient.startsWith('-')
     const unsigned = negative ? coefficient.slice(1) : coefficient
-    const [integerPart, fractionPart = ''] = unsigned.split('.')
+    const dotParts = unsigned.split('.')
+    const integerPart = dotParts[0]
+    const fractionPart = dotParts[1] ?? ''
     const digits = integerPart + fractionPart
     const decimalIndex = integerPart.length + exponent
     const sign = negative ? '-' : ''
@@ -800,9 +1013,14 @@ function quotedScanEndsAtClose(value, quote) {
  */
 function stringQuoteFor(value) {
     const forms = value.includes('\n') ? ['"""', '"', "'"] : ['"', "'", '"""']
-    return forms.find(form => form === '"""'
-        ? (value + '"""').indexOf('"""') === value.length
-        : quotedScanEndsAtClose(value, form)) ?? null
+    for (let i = 0; i < forms.length; i++) {
+        const form = forms[i]
+        const ok = form === '"""'
+            ? (value + '"""').indexOf('"""') === value.length
+            : quotedScanEndsAtClose(value, form)
+        if (ok) return form
+    }
+    return null
 }
 
 // The lexer retains escapes verbatim. Inserting one here would change the value.
@@ -822,7 +1040,7 @@ function formatStringLiteral(value) {
 function formatValue(value, spec, options = {}, sourceForm) {
     const safeOptions = typeof options === 'function'
         ? { customFormatter: options } // Legacy: 3rd arg was customFormatter
-        : (options && typeof options === 'object' && !Array.isArray(options) ? options : {})
+        : (isRecord(options) ? options : {})
     const valueRecord = ownRecord(value)
     const ownKind = ownProp(valueRecord, 'kind')
     // Temporary surfaces represent nested effect chains, not named surfaces.
@@ -855,9 +1073,11 @@ function formatValue(value, spec, options = {}, sourceForm) {
         && ownProp(ownProp(spec, 'ui'), 'format') === 'vector'
         && denseVector !== null
         && denseVector.length === 4
-        && denseVector.every(Number.isFinite)
+        && arrayEvery(denseVector, Number.isFinite)
     if (isLosslessVector) {
-        return `[${denseVector.map(formatLosslessNumber).join(', ')}]`
+        const nums = []
+        for (let i = 0; i < denseVector.length; i++) appendOwnArrayItem(nums, formatLosslessNumber(denseVector[i]))
+        return `[${joinOwnStrings(nums, ', ')}]`
     }
 
     // Round-trip array literal source form: when the validator tagged an
@@ -867,7 +1087,9 @@ function formatValue(value, spec, options = {}, sourceForm) {
     // feature. The `vecN(...)` and hex-color paths below are not
     // touched.
     if (sourceForm === 'array' && denseVector !== null) {
-        return `[${denseVector.map(v => formatValue(v, null, safeOptions)).join(', ')}]`
+        const items = []
+        for (let i = 0; i < denseVector.length; i++) appendOwnArrayItem(items, formatValue(denseVector[i], null, safeOptions))
+        return `[${joinOwnStrings(items, ', ')}]`
     }
 
     // Handle variable reference marker - output just the variable name
@@ -902,7 +1124,9 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     const table = parameterChoices(spec, enums)
     if (table && (typeof value === 'number' || typeof value === 'string')) {
-        for (const name of Object.keys(table)) {
+        const tableNames = Object.keys(table)
+        for (let i = 0; i < tableNames.length; i++) {
+            const name = tableNames[i]
             if (choiceValue(table, name) === value && isBareName(name)) return name
         }
         if (typeof value === 'string') {
@@ -912,7 +1136,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
     if (ownType === 'Member') {
         const memberPath = denseArray(ownProp(valueRecord, 'path'))
-        return bareMemberName({ type: 'Member', path: memberPath }, spec) ?? memberPath.join('.')
+        return bareMemberName({ type: 'Member', path: memberPath }, spec) ?? joinOwnStrings(memberPath, '.')
     }
 
     // Handle surface type
@@ -1026,50 +1250,57 @@ function formatValue(value, spec, options = {}, sourceForm) {
     // Handle both regular arrays and typed arrays (Float32Array, etc.)
     if (denseVector !== null) {
         const arr = denseVector
+        const formatVecItems = (limit = arr.length) => {
+            const out = []
+            const count = Math.min(arr.length, limit)
+            for (let i = 0; i < count; i++) appendOwnArrayItem(out, formatValue(arr[i], null, safeOptions))
+            return joinOwnStrings(out, ', ')
+        }
+        const isNumber = v => typeof v === 'number'
 
         // Handle vec2 explicitly if spec says so
-        if (type === 'vec2' && arr.length === 2 && arr.every(v => typeof v === 'number')) {
-            return `vec2(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
+        if (type === 'vec2' && arr.length === 2 && arrayEvery(arr, isNumber)) {
+            return `vec2(${formatVecItems()})`
         }
 
         // Check if this is a color param (should format as hex regardless of vec3/vec4 type)
         const isColorControl = type === 'color'
         const toHex = (n) => Math.max(0, Math.min(255, Math.round((Number.isFinite(n) ? n : 0) * 255))).toString(16).padStart(2, '0')
         const formatVec4 = () => {
-            if (arr.every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
+            if (arrayEvery(arr, v => Number.isFinite(v) && v >= 0 && v <= 1)) {
                 return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
             }
-            if (arr.every(Number.isFinite)) {
-                return `vec4(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
+            if (arrayEvery(arr, Number.isFinite)) {
+                return `vec4(${formatVecItems()})`
             }
             return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
         }
 
         // Handle vec3 explicitly if spec says so
-        if (type === 'vec3' && arr.length === 3 && arr.every(v => typeof v === 'number')) {
+        if (type === 'vec3' && arr.length === 3 && arrayEvery(arr, isNumber)) {
             // If it's a color control, format as hex (6-digit, no alpha)
             if (isColorControl) {
                 return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
             }
-            return `vec3(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
+            return `vec3(${formatVecItems()})`
         }
 
         // Handle vec4 explicitly if spec says so: 8-digit hex in [0, 1], lossless vec4(...) outside [0, 1]
-        if (type === 'vec4' && arr.length === 4 && arr.every(v => typeof v === 'number')) {
+        if (type === 'vec4' && arr.length === 4 && arrayEvery(arr, isNumber)) {
             return formatVec4()
         }
 
         // Infer type from array length for numeric arrays
-        if (arr.every(v => typeof v === 'number')) {
+        if (arrayEvery(arr, isNumber)) {
             if (arr.length === 2) {
-                return `vec2(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
+                return `vec2(${formatVecItems()})`
             }
             if (arr.length === 3) {
                 // If it's a color control, format as hex (6-digit, no alpha)
                 if (isColorControl) {
                     return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
                 }
-                return `vec3(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
+                return `vec3(${formatVecItems()})`
             }
             if (arr.length === 4) {
                 return formatVec4()
@@ -1080,7 +1311,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         if (isColorControl && arr.length >= 3) {
             return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
         }
-        return `vec3(${arr.slice(0, 3).map(v => formatValue(v, null, safeOptions)).join(', ')})`
+        return `vec3(${formatVecItems(3)})`
     }
 
     if (valueRecord) {
@@ -1155,7 +1386,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
     const length = ownProp(value, 'length')
     if (Number.isInteger(length) && length >= 2 && length <= 4) {
         const arr = ownArrayEntries(value, length)
-        if (arr.every(v => typeof v === 'number')) {
+        if (arrayEvery(arr, v => typeof v === 'number')) {
             return formatValue(arr, spec, { ...safeOptions, customFormatter: null }, sourceForm)
         }
     }
@@ -1172,7 +1403,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
  * @returns {string|null}
  */
 function builtinIdPart(step, override) {
-    const id = override && Object.hasOwn(override, '_id') ? override._id : step.args?._id
+    const id = isRecord(override) && Object.hasOwn(override, '_id') ? override._id : ownProp(ownProp(step, 'args'), '_id')
     return typeof id === 'string' ? `_id: ${formatStringLiteral(id)}` : null
 }
 
@@ -1184,7 +1415,10 @@ function builtinIdPart(step, override) {
  */
 function elementIdValue(value) {
     if (typeof value === 'string') return value
-    if (value && typeof value === 'object' && value.type === 'String' && typeof value.value === 'string') return value.value
+    if (isRecord(value) && ownProp(value, 'type') === 'String') {
+        const inner = ownProp(value, 'value')
+        if (typeof inner === 'string') return inner
+    }
     return undefined
 }
 
@@ -1193,12 +1427,16 @@ function elementIdValue(value) {
 function keepSurfaceNone(step, key, spec, formatted, effectDef) {
     if (formatted !== 'none' || spec.type !== 'surface' || step?.from == null) return false
     const original = ownProp(step.args, key)
-    const authored = step.authoredInputs?.includes(key) || ownProp(step.rawKwargs, key) !== undefined
+    const authored = arrayIncludes(step.authoredInputs, key) || ownProp(step.rawKwargs, key) !== undefined
     if (!authored && (original?.name ?? original) === 'none') return false
     if (step.inlineStarter) return true
     const definition = effectDef ?? getEffect(step.op)
-    return definition?.cooperatingGroups?.some(({ group, role }) =>
-        group === 'particles' && role === 'reader-writer')
+    const groups = denseArray(ownProp(definition, 'cooperatingGroups'))
+    for (let i = 0; i < groups.length; i++) {
+        const entry = groups[i]
+        if (isRecord(entry) && entry.group === 'particles' && entry.role === 'reader-writer') return true
+    }
+    return false
 }
 
 // The host can send a copy of every parameter when editing just one.
@@ -1217,17 +1455,23 @@ function authoredColorVector(step, key, value, binding) {
     if (!vec || (vec.length !== 3 && vec.length !== 4)) return false
     let source = ownProp(step?.sourceCall?.kwargs, key)
     if (!source && step?.sourcePositionalParams) {
-        for (const [index, names] of step.sourcePositionalParams) {
-            if (names.includes(key)) {
+        MAP_FOR_EACH.call(step.sourcePositionalParams, (names, index) => {
+            if (!source && arrayIncludes(names, key)) {
                 source = step.sourceCall?.args?.[index]
-                break
             }
-        }
+        })
     }
     // An inline expansion inherits arguments from the let declaration.
     // Follow the bindings visible at declaration time, including partial calls.
-    if (!source && binding && !step?.letCallKeys?.includes(key)) {
-        const position = ownProp(ops, step.op)?.args?.findIndex(arg => arg.name === key)
+    if (!source && binding && !arrayIncludes(step?.letCallKeys, key)) {
+        const opArgs = denseArray(ownProp(ownProp(ops, step.op), 'args'))
+        let position = -1
+        for (let i = 0; i < opArgs.length; i++) {
+            if (ownProp(opArgs[i], 'name') === key) {
+                position = i
+                break
+            }
+        }
         for (let current = binding; current; current = current.parent) {
             const keyword = ownProp(current.expr.kwargs, key)
             if (keyword) {
@@ -1247,7 +1491,7 @@ function authoredColorVector(step, key, value, binding) {
     }
     const snappedSourceArgs = ownArrayEntries(sourceArgs)
     return snappedSourceArgs.length === vec.length &&
-        snappedSourceArgs.every((arg, i) => ownProp(arg, 'type') === 'Number' && Object.is(ownProp(arg, 'value'), vec[i]))
+        arrayEvery(snappedSourceArgs, (arg, i) => ownProp(arg, 'type') === 'Number' && Object.is(ownProp(arg, 'value'), vec[i]))
 }
 
 function formatSpecFor(specs, schemaSpecs, key, rawKwarg) {
@@ -1270,10 +1514,11 @@ function unparseCall(call, options = {}) {
     const callKwargs = ownProp(call, 'kwargs')
     const callArgs = ownProp(call, 'args')
     const snappedArgs = Array.isArray(callArgs) ? denseArray(callArgs) : []
-    const kwargEntries = ownRecord(callKwargs) ? Object.entries(callKwargs) : []
-    const kwargSnapRecord = ownRecord(callKwargs) ? Object.create(null) : null
+    const callKwargsRecord = ownRecord(callKwargs)
+    const kwargEntries = ownEntries(callKwargsRecord)
+    const kwargSnapRecord = callKwargsRecord ? Object.create(null) : null
     if (kwargSnapRecord) {
-        for (const [k, v] of kwargEntries) kwargSnapRecord[k] = v
+        for (let i = 0; i < kwargEntries.length; i++) kwargSnapRecord[kwargEntries[i][0]] = kwargEntries[i][1]
     }
     const parts = []
     const specs = ownProp(options, 'specs') || {}
@@ -1308,11 +1553,17 @@ function unparseCall(call, options = {}) {
     // Source-preserved positional arguments that must precede keywords.
     // Ordinary compiled calls retain the established kwargs-first path.
     if (Array.isArray(callLeadingArgs)) {
-        for (const arg of denseArray(callLeadingArgs)) parts.push(formatArgument(arg, null))
+        const denseLeading = denseArray(callLeadingArgs)
+        for (let i = 0; i < denseLeading.length; i++) appendOwnArrayItem(parts, formatArgument(denseLeading[i], null))
     }
 
-    const callKwargsRecord = ownRecord(callKwargs)
-    const idEntry = kwargEntries.find(([k]) => k === '_id')
+    let idEntry = null
+    for (let i = 0; i < kwargEntries.length; i++) {
+        if (kwargEntries[i][0] === '_id') {
+            idEntry = kwargEntries[i]
+            break
+        }
+    }
     const rawId = idEntry
         ? idEntry[1]
         : (callKwargsRecord && Object.hasOwn(callKwargsRecord, '_id') && !Object.prototype.propertyIsEnumerable.call(callKwargsRecord, '_id')
@@ -1321,19 +1572,21 @@ function unparseCall(call, options = {}) {
     // The element id goes first among the keywords
     const elementId = elementIdValue(rawId)
     if (elementId !== undefined) {
-        parts.push(`_id: ${formatStringLiteral(elementId)}`)
+        appendOwnArrayItem(parts, `_id: ${formatStringLiteral(elementId)}`)
     }
 
     // Handle kwargs (named arguments)
     if (kwargEntries.length > 0) {
         const schemaSpecs = ownProp(options, 'schemaSpecs')
-        for (const [key, value] of kwargEntries) {
+        for (let i = 0; i < kwargEntries.length; i++) {
+            const key = kwargEntries[i][0]
+            const value = kwargEntries[i][1]
             // An override of null or undefined removes the id
             if (key === '_id' && (elementId !== undefined || value === null || value === undefined)) continue
             // Migrated draw-key origin for merged effects stays quoted like _id
             if (key === '_drawOp') {
                 const origin = elementIdValue(value)
-                if (origin !== undefined) parts.push(`_drawOp: ${formatStringLiteral(origin)}`)
+                if (origin !== undefined) appendOwnArrayItem(parts, `_drawOp: ${formatStringLiteral(origin)}`)
                 continue
             }
             // Skip _skip: false, unless it overrides a let that skips
@@ -1351,17 +1604,20 @@ function unparseCall(call, options = {}) {
 
             // A value drawn by a random call is written as the call.
             const comments = commentsBefore(ownProp(call.step?.rawKwargs, key) ?? value)
-            const label = [...comments, key].join('\n' + childIndent)
+            const labelParts = []
+            for (let c = 0; c < comments.length; c++) appendOwnArrayItem(labelParts, comments[c])
+            appendOwnArrayItem(labelParts, key)
+            const label = joinOwnStrings(labelParts, '\n' + childIndent)
             const randomSource = ownProp(call.randomSources, key)
             if (randomSource) {
-                parts.push(`${label}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
+                appendOwnArrayItem(parts, `${label}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
                 continue
             }
 
             // Check against default value. An authored seed is kept in a
             // program with a seed directive, where leaving it out would make
             // the effect inherit the program seed.
-            const keepAuthoredSeed = call.authoredSeeds?.includes(key)
+            const keepAuthoredSeed = arrayIncludes(call.authoredSeeds, key)
             // A call of a let's name keeps each argument it writes: the let
             // would supply its own value otherwise.
             if (!comments.length && defaultSpec && defaultSpec.default !== undefined && !keepAuthoredSeed && !call.keepKeys?.has(key)) {
@@ -1373,13 +1629,13 @@ function unparseCall(call, options = {}) {
                 }
             }
 
-            parts.push(`${label}: ${formatArgument(value, spec, sourceForm)}`)
+            appendOwnArrayItem(parts, `${label}: ${formatArgument(value, spec, sourceForm)}`)
         }
     }
 
     // Handle positional args
-    for (const arg of snappedArgs) {
-        parts.push(formatArgument(arg, null))
+    for (let i = 0; i < snappedArgs.length; i++) {
+        appendOwnArrayItem(parts, formatArgument(snappedArgs[i], null))
     }
 
     // Use multiline formatting only if more than 2 kwargs; 1-2 params stay inline
@@ -1388,10 +1644,12 @@ function unparseCall(call, options = {}) {
     if (multilineKwargs && hasKwargs && parts.length > 2) {
         // Multiline format: args indented 1 level (2 spaces) below parent's indent level
         // Parent indent is 0 for first call in chain, 2 for subsequent chained calls.
-        return `${callName}(\n${parts.map(p => `${childIndent}${p}`).join(',\n')}\n${parentIndent})`
+        const indented = []
+        for (let i = 0; i < parts.length; i++) appendOwnArrayItem(indented, `${childIndent}${parts[i]}`)
+        return `${callName}(\n${joinOwnStrings(indented, ',\n')}\n${parentIndent})`
     }
 
-    return `${callName}(${parts.join(', ')})`
+    return `${callName}(${joinOwnStrings(parts, ', ')})`
 }
 
 /**
@@ -1402,34 +1660,46 @@ function unparseCall(call, options = {}) {
  */
 function unparseChain(chain, options = {}) {
     if (!Array.isArray(chain)) return ''
-    const parts = denseArray(chain).map((call, idx) => {
+    const dense = denseArray(chain)
+    const parts = []
+    for (let idx = 0; idx < dense.length; idx++) {
+        const call = dense[idx]
         const rendered = unparseCall(call, { ...options, indent: idx === 0 ? 0 : 2 })
         const nsObj = ownProp(call, 'namespace')
         const ns = ownProp(nsObj, 'fromOverride') ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name')) : null
-        return ns ? `from(${ns}, ${rendered})` : rendered
-    })
+        appendOwnArrayItem(parts, ns ? `from(${ns}, ${rendered})` : rendered)
+    }
     // Join with line break after closing paren, 2-space indent on next line
-    return parts.join('\n  .')
+    return joinOwnStrings(parts, '\n  .')
 }
 
 // An effect expression in a binding needs the AST writer for the whole chain,
 // including sibling arguments. Keep ordinary bindings on the host formatter.
 function isLetAstExpression(arg) {
-    const type = arg && typeof arg === 'object' && Object.hasOwn(arg, 'type') ? arg.type : undefined
+    const type = ownProp(arg, 'type')
     return type === 'Call' || type === 'Chain' || type === 'Ident' ||
         type === 'Random' || type === 'Binary' || type === 'Unary' ||
         type === 'ArrayLiteral' || type === 'Func'
 }
 
 function callHasLetAstExpression(call) {
-    return call && typeof call === 'object' && Object.hasOwn(call, 'type') && call.type === 'Call' &&
-        (call.args?.some(isLetAstExpression) || Object.values(call.kwargs || {}).some(isLetAstExpression))
+    if (ownProp(call, 'type') !== 'Call') return false
+    const args = denseArray(ownProp(call, 'args'))
+    if (arraySome(args, isLetAstExpression)) return true
+    const kw = ownRecord(ownProp(call, 'kwargs'))
+    if (kw) {
+        const keys = Object.keys(kw)
+        for (let i = 0; i < keys.length; i++) {
+            if (isLetAstExpression(kw[keys[i]])) return true
+        }
+    }
+    return false
 }
 
 function formatLetBinding(expr, options) {
-    const exprType = expr && typeof expr === 'object' && Object.hasOwn(expr, 'type') ? expr.type : undefined
-    const calls = exprType === 'Chain' ? expr.chain : [expr]
-    const hasExpression = calls.some(callHasLetAstExpression)
+    const exprType = ownProp(expr, 'type')
+    const calls = exprType === 'Chain' ? denseArray(ownProp(expr, 'chain')) : [expr]
+    const hasExpression = arraySome(calls, callHasLetAstExpression)
     return formatLetExpr(expr, hasExpression ? { ...options, letArguments: true } : options)
 }
 
@@ -1441,13 +1711,15 @@ function programDraws(compiled) {
 }
 
 // Device selectors require quoted identity fields even for host-supplied identifiers.
+const DEVICE_IDENTITY_KEYS = ['name', 'id']
 function appendDeviceIdentity(parts, expr) {
-    for (const key of ['name', 'id']) {
+    for (let i = 0; i < DEVICE_IDENTITY_KEYS.length; i++) {
+        const key = DEVICE_IDENTITY_KEYS[i]
         const node = ownProp(expr, key)
         const type = ownProp(node, 'type')
         if (type !== 'String' && type !== 'Ident') continue
         const text = type === 'String' ? decodeJsonStringLiteralContent(ownProp(node, 'value')) : ownProp(node, 'name')
-        if (typeof text === 'string') parts.push(`${key}: ${JSON.stringify(text)}`)
+        if (typeof text === 'string') appendOwnArrayItem(parts, `${key}: ${JSON.stringify(text)}`)
     }
 }
 
@@ -1469,18 +1741,24 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
     switch (exprType) {
         case 'Random': {
             const fn = ownProp(expr, 'fn')
-            const args = ownProp(expr, 'args')
-            const kwargs = ownProp(expr, 'kwargs')
-            const entries = denseArray(args).map(node => ({
-                node, text: formatLetExpr(node, options, fn === 'pick' ? spec : undefined)
-            }))
-            for (const [k, node] of Object.entries(kwargs || {})) {
-                entries.push({node, text: `${k}: ${formatLetExpr(node, options)}`})
+            const args = denseArray(ownProp(expr, 'args'))
+            const kwEntries = ownEntries(ownRecord(ownProp(expr, 'kwargs')))
+            const entries = []
+            for (let i = 0; i < args.length; i++) {
+                const node = args[i]
+                appendOwnArrayItem(entries, { node, text: formatLetExpr(node, options, fn === 'pick' ? spec : undefined) })
             }
-            if (commentsAtEnd(expr).length || entries.some(({node}) => commentsBefore(node).length)) {
+            for (let i = 0; i < kwEntries.length; i++) {
+                const k = kwEntries[i][0]
+                const node = kwEntries[i][1]
+                appendOwnArrayItem(entries, { node, text: `${k}: ${formatLetExpr(node, options)}` })
+            }
+            if (commentsAtEnd(expr).length || arraySome(entries, e => commentsBefore(e.node).length > 0)) {
                 return `${fn}(\n${blockLines(entries, expr, '    ')}\n)`
             }
-            return `${fn}(${entries.map(entry => entry.text).join(', ')})`
+            const texts = []
+            for (let i = 0; i < entries.length; i++) appendOwnArrayItem(texts, entries[i].text)
+            return `${fn}(${joinOwnStrings(texts, ', ')})`
         }
         case 'Binary': {
             const precedence = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2 }
@@ -1526,7 +1804,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
         }
         case 'Number': {
             const sourceExpr = ownProp(expr, '_sourceExpr')
-            if (sourceExpr && typeof sourceExpr === 'object' && !Array.isArray(sourceExpr)) {
+            if (isRecord(sourceExpr)) {
                 return formatChild(sourceExpr)
             }
             const value = ownProp(expr, 'value')
@@ -1542,15 +1820,17 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             return ownProp(expr, 'name')
         case 'Member': {
             const path = ownProp(expr, 'path')
-            return bareMemberName(expr, spec) ?? (Array.isArray(path) ? path.join('.') : undefined)
+            return bareMemberName(expr, spec) ?? (Array.isArray(path) ? joinOwnStrings(denseArray(path), '.') : undefined)
         }
         case 'ArrayLiteral': {
             // Without a case here an array binding fell to formatValue and
             // stringified as `let p = [object Object]`. Format each element
             // with formatLetExpr so Random, Binary, Unary, and nested values
             // round-trip without failing in the scene-only AST emitter.
-            const elements = ownProp(expr, 'elements')
-            return `[${denseArray(elements).map(el => formatLetExpr(el, options)).join(', ')}]`
+            const elements = denseArray(ownProp(expr, 'elements'))
+            const texts = []
+            for (let i = 0; i < elements.length; i++) appendOwnArrayItem(texts, formatLetExpr(elements[i], options))
+            return `[${joinOwnStrings(texts, ', ')}]`
         }
         case 'Object': {
             // Object literals were added to serve scene(), but they are a
@@ -1558,9 +1838,12 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // property values may be deferred or general DSL expressions
             // (Random, Binary, Unary, Func, Read, Read3D, etc.) that the
             // scene-only AST emitter does not handle.
-            const entries = Object.entries(ownProp(expr, 'properties') || {})
-                .map(([key, value]) => `${key}: ${formatLetExpr(value, options)}`)
-            return `{${entries.join(', ')}}`
+            const propEntries = ownEntries(ownRecord(ownProp(expr, 'properties')))
+            const entries = []
+            for (let i = 0; i < propEntries.length; i++) {
+                appendOwnArrayItem(entries, `${propEntries[i][0]}: ${formatLetExpr(propEntries[i][1], options)}`)
+            }
+            return `{${joinOwnStrings(entries, ', ')}}`
         }
         case 'OutputRef':
         case 'SourceRef':
@@ -1583,14 +1866,14 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 if (!node) return
                 const v = numVal(node)
                 if (v !== undefined && v === def) return
-                parts.push(`${name}: ${formatLetExpr(node, options)}`)
+                appendOwnArrayItem(parts, `${name}: ${formatLetExpr(node, options)}`)
             }
             pushIfNonDefault('min', ownProp(expr, 'min'), 0)
             pushIfNonDefault('max', ownProp(expr, 'max'), 1)
             pushIfNonDefault('speed', ownProp(expr, 'speed'), 1)
             pushIfNonDefault('offset', ownProp(expr, 'offset'), 0)
             pushIfNonDefault('seed', ownProp(expr, 'seed'), 1)
-            return `osc(${parts.join(', ')})`
+            return `osc(${joinOwnStrings(parts, ', ')})`
         }
         case 'Midi': {
             // Raw AST Midi: sub-fields are AST nodes
@@ -1598,26 +1881,26 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const channel = ownProp(expr, 'channel')
             const modeNode = ownProp(expr, 'mode')
             const zone = ownProp(expr, 'zone')
-            if (channel) parts.push(`channel: ${formatLetExpr(channel, options)}`)
+            if (channel) appendOwnArrayItem(parts, `channel: ${formatLetExpr(channel, options)}`)
             if (modeNode) {
                 const mode = formatLetExpr(modeNode, options, { enum: 'midiMode' })
-                if (mode !== 'velocity' && mode !== '4') parts.push(`mode: ${mode}`)
+                if (mode !== 'velocity' && mode !== '4') appendOwnArrayItem(parts, `mode: ${mode}`)
             }
             const pushMidiField = (name, node, def) => {
                 if (!node) return
                 const v = numVal(node)
                 if (v !== undefined && v === def) return
-                parts.push(`${name}: ${formatLetExpr(node, options)}`)
+                appendOwnArrayItem(parts, `${name}: ${formatLetExpr(node, options)}`)
             }
             pushMidiField('min', ownProp(expr, 'min'), 0)
             pushMidiField('max', ownProp(expr, 'max'), 1)
             pushMidiField('sensitivity', ownProp(expr, 'sensitivity'), 1)
             pushMidiField('cc', ownProp(expr, 'cc'), undefined)
             pushMidiField('nrpn', ownProp(expr, 'nrpn'), undefined)
-            if (zone) parts.push(`zone: ${formatLetExpr(zone, options, { enum: 'midiZone' })}`)
+            if (zone) appendOwnArrayItem(parts, `zone: ${formatLetExpr(zone, options, { enum: 'midiZone' })}`)
             pushMidiField('members', ownProp(expr, 'members'), undefined)
             appendDeviceIdentity(parts, expr)
-            return `midi(${parts.join(', ')})`
+            return `midi(${joinOwnStrings(parts, ', ')})`
         }
         case 'Audio': {
             // Raw AST Audio: sub-fields are AST nodes
@@ -1631,13 +1914,13 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 if (!node) return
                 const numeric = numVal(node)
                 if (numeric !== undefined && numeric === defaultValue) return
-                parts.push(`${name}: ${formatAudioField(node)}`)
+                appendOwnArrayItem(parts, `${name}: ${formatAudioField(node)}`)
             }
             pushAudioField('min', ownProp(expr, 'min'), 0)
             pushAudioField('max', ownProp(expr, 'max'), 1)
             pushAudioField('channel', ownProp(expr, 'channel'), undefined)
             appendDeviceIdentity(parts, expr)
-            return `audio(${parts.join(', ')})`
+            return `audio(${joinOwnStrings(parts, ', ')})`
         }
         case 'Call': {
             const name = ownProp(expr, 'name')
@@ -1653,11 +1936,13 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // they had.
             const denseArgs = denseArray(args)
             if ((name === 'vec2' || name === 'vec3' || name === 'vec4') && !kwargs &&
-                denseArgs.some(arg => {
+                arraySome(denseArgs, arg => {
                     const argType = ownProp(arg, 'type')
                     return argType === 'Oscillator' || argType === 'Midi' || argType === 'Audio'
                 })) {
-                return `${name}(${denseArgs.map(arg => formatLetExpr(arg, options)).join(', ')})`
+                const formattedArgs = []
+                for (let i = 0; i < denseArgs.length; i++) appendOwnArrayItem(formattedArgs, formatLetExpr(denseArgs[i], options))
+                return `${name}(${joinOwnStrings(formattedArgs, ', ')})`
             }
             const rendered = unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
             const nsObj = ownProp(expr, 'namespace')
@@ -1685,7 +1970,9 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
  */
 function formatSourceStatement(node, options = {}, indent = '') {
     const inner = indent + '    '
-    const comments = (node.leadingComments || []).map(c => `${indent}${c}\n`).join('')
+    const leadingList = denseArray(ownProp(node, 'leadingComments'))
+    let comments = ''
+    for (let i = 0; i < leadingList.length; i++) comments += `${indent}${leadingList[i]}\n`
     // A value is a parser node. An effect or chain passed as a value is
     // written here, as authored; unparseCall() formats compiled values.
     const wrapFrom = (call, text) => {
@@ -1702,14 +1989,24 @@ function formatSourceStatement(node, options = {}, indent = '') {
         if (value?.type === '_RawDsl') return value.text
         if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent, ownProp(options, 'searchNamespaces'))
         if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value))
-        if (value?.type === 'Chain' && !value._varRef) return value.chain.map(el => element(el, indent)).join('.')
+        if (value?.type === 'Chain' && !value._varRef) {
+            const chainEls = denseArray(value.chain)
+            const chainParts = []
+            for (let i = 0; i < chainEls.length; i++) appendOwnArrayItem(chainParts, element(chainEls[i], indent))
+            return joinOwnStrings(chainParts, '.')
+        }
         return formatLetExpr(value, options, spec)
     }
     const callText = call => {
         const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
-        const parts = (call.args || []).map(value => expr(value, slots.get(value)))
-        for (const [k, v] of Object.entries(call.kwargs || {})) parts.push(`${k}: ${expr(v, slots.get(v))}`)
-        return `${call.name}(${parts.join(', ')})`
+        const args = denseArray(call.args)
+        const parts = []
+        for (let i = 0; i < args.length; i++) appendOwnArrayItem(parts, expr(args[i], slots.get(args[i])))
+        const kwEntries = ownEntries(ownRecord(call.kwargs))
+        for (let i = 0; i < kwEntries.length; i++) {
+            appendOwnArrayItem(parts, `${kwEntries[i][0]}: ${expr(kwEntries[i][1], slots.get(kwEntries[i][1]))}`)
+        }
+        return `${call.name}(${joinOwnStrings(parts, ', ')})`
     }
     const element = (el, lineIndent) => {
         switch (el.type) {
@@ -1729,10 +2026,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 const isSkipped = el._skip === true
                 if (id || isSkipped) {
                     const parts = []
-                    if (id) parts.push(id)
-                    parts.push(`surface: ${surface}`)
-                    if (isSkipped) parts.push('_skip: true')
-                    return `read(${parts.join(', ')})`
+                    if (id) appendOwnArrayItem(parts, id)
+                    appendOwnArrayItem(parts, `surface: ${surface}`)
+                    if (isSkipped) appendOwnArrayItem(parts, '_skip: true')
+                    return `read(${joinOwnStrings(parts, ', ')})`
                 }
                 return `read(${surface})`
             }
@@ -1743,11 +2040,11 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 const isSkipped = el._skip === true
                 if (id || isSkipped) {
                     const parts = []
-                    if (id) parts.push(id)
-                    parts.push(`tex3d: ${tex3d}`)
-                    if (geo !== null) parts.push(`geo: ${geo}`)
-                    if (isSkipped) parts.push('_skip: true')
-                    return `read3d(${parts.join(', ')})`
+                    if (id) appendOwnArrayItem(parts, id)
+                    appendOwnArrayItem(parts, `tex3d: ${tex3d}`)
+                    if (geo !== null) appendOwnArrayItem(parts, `geo: ${geo}`)
+                    if (isSkipped) appendOwnArrayItem(parts, '_skip: true')
+                    return `read3d(${joinOwnStrings(parts, ', ')})`
                 }
                 return geo !== null ? `read3d(${tex3d}, ${geo})` : `read3d(${tex3d})`
             }
@@ -1755,19 +2052,25 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 return `maybe(${expr(el.probability)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
             case 'Subchain': {
                 const meta = []
-                if (el.name != null) meta.push(`name: ${formatStringLiteral(el.name)}`)
-                if (el.id != null) meta.push(`id: ${formatStringLiteral(el.id)}`)
+                if (el.name != null) appendOwnArrayItem(meta, `name: ${formatStringLiteral(el.name)}`)
+                if (el.id != null) appendOwnArrayItem(meta, `id: ${formatStringLiteral(el.id)}`)
                 const bodyIndent = `${lineIndent}    `
-                const bodyLines = (el.body || []).map(c => {
-                    const lead = (c.leadingComments || []).map(comment => `${bodyIndent}${comment}\n`).join('')
-                    return `${lead}${bodyIndent}.${element(c, bodyIndent)}`
-                })
+                const bodyItems = denseArray(el.body)
+                const bodyLines = []
+                for (let i = 0; i < bodyItems.length; i++) {
+                    const c = bodyItems[i]
+                    const leads = denseArray(ownProp(c, 'leadingComments'))
+                    let lead = ''
+                    for (let j = 0; j < leads.length; j++) lead += `${bodyIndent}${leads[j]}\n`
+                    appendOwnArrayItem(bodyLines, `${lead}${bodyIndent}.${element(c, bodyIndent)}`)
+                }
                 if (Array.isArray(el.body) && Object.hasOwn(el.body, 'trailingComments')) {
-                    for (const comment of denseArray(el.body.trailingComments)) {
-                        bodyLines.push(`${bodyIndent}${comment}`)
+                    const trailing = denseArray(el.body.trailingComments)
+                    for (let i = 0; i < trailing.length; i++) {
+                        appendOwnArrayItem(bodyLines, `${bodyIndent}${trailing[i]}`)
                     }
                 }
-                return `subchain(${meta.join(', ')}) {\n${bodyLines.join('\n')}\n${lineIndent}}`
+                return `subchain(${joinOwnStrings(meta, ', ')}) {\n${joinOwnStrings(bodyLines, '\n')}\n${lineIndent}}`
             }
             default: {
                 // A scene is written as the scene step is, one argument per
@@ -1780,28 +2083,43 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
     // A chain fragment that continues another chain: one element per line.
     const tail = (els, lineIndent) => {
-        const lines = els.map(el => {
-            const lead = (el.leadingComments || []).map(c => `${lineIndent}${c}\n`).join('')
-            return el.type === 'MaybeTail'
+        const denseEls = denseArray(els)
+        const lines = []
+        for (let i = 0; i < denseEls.length; i++) {
+            const el = denseEls[i]
+            const leads = denseArray(ownProp(el, 'leadingComments'))
+            let lead = ''
+            for (let j = 0; j < leads.length; j++) lead += `${lineIndent}${leads[j]}\n`
+            appendOwnArrayItem(lines, el.type === 'MaybeTail'
                 ? `${lead}${lineIndent}${element(el, lineIndent)}`
-                : `${lead}${lineIndent}.${element(el, lineIndent)}`
-        })
-        if (Array.isArray(els) && Object.hasOwn(els, 'trailingComments')) {
-            for (const c of denseArray(els.trailingComments)) lines.push(`${lineIndent}${c}`)
+                : `${lead}${lineIndent}.${element(el, lineIndent)}`)
         }
-        return lines.join('\n')
+        if (Array.isArray(els) && Object.hasOwn(els, 'trailingComments')) {
+            const trailing = denseArray(els.trailingComments)
+            for (let i = 0; i < trailing.length; i++) appendOwnArrayItem(lines, `${lineIndent}${trailing[i]}`)
+        }
+        return joinOwnStrings(lines, '\n')
     }
     const chain = (els) => {
-        const [head, ...rest] = els
+        const denseEls = denseArray(els)
+        const head = denseEls[0]
         const text = `${indent}${element(head, indent)}`
-        return rest.length ? `${text}\n${tail(rest, indent + '  ')}` : text
+        if (denseEls.length <= 1) return text
+        const rest = []
+        for (let i = 1; i < denseEls.length; i++) appendOwnArrayItem(rest, denseEls[i])
+        return `${text}\n${tail(rest, indent + '  ')}`
     }
     const block = (body) => {
-        const lines = body.map(item => formatSourceStatement(item, options, inner))
-        if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments')) {
-            for (const c of denseArray(body.trailingComments)) lines.push(`${inner}${c}`)
+        const denseBody = denseArray(body)
+        const lines = []
+        for (let i = 0; i < denseBody.length; i++) {
+            appendOwnArrayItem(lines, formatSourceStatement(denseBody[i], options, inner))
         }
-        return lines.join('\n')
+        if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments')) {
+            const trailing = denseArray(body.trailingComments)
+            for (let i = 0; i < trailing.length; i++) appendOwnArrayItem(lines, `${inner}${trailing[i]}`)
+        }
+        return joinOwnStrings(lines, '\n')
     }
     switch (node.type) {
         case 'PartDecl':
@@ -1810,7 +2128,11 @@ function formatSourceStatement(node, options = {}, indent = '') {
             return `${comments}${indent}maybe(${expr(node.probability)}) {\n${block(node.body)}\n${indent}}`
         case 'IfStmt': {
             let text = `${comments}${indent}if (${expr(node.condition)}) {\n${block(node.then)}\n${indent}}`
-            for (const e of node.elif || []) text += ` elif (${expr(e.condition)}) {\n${block(e.then)}\n${indent}}`
+            const elifs = denseArray(node.elif)
+            for (let i = 0; i < elifs.length; i++) {
+                const e = elifs[i]
+                text += ` elif (${expr(e.condition)}) {\n${block(e.then)}\n${indent}}`
+            }
             if (node.else) text += ` else {\n${block(node.else)}\n${indent}}`
             return text
         }
@@ -1831,12 +2153,17 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
 }
 
-const hasStructureCalls = calls => (calls || []).some(el => el && (
-    el.type === 'Use' ||
-    el.type === 'MaybeTail' ||
-    (el.type === 'Subchain' && hasStructureCalls(el.body))
-))
-const hasStructure = node => node?.type === 'MaybeStmt' || hasStructureCalls(node?.chain)
+const hasStructureCalls = calls => {
+    const denseCalls = denseArray(calls)
+    for (let i = 0; i < denseCalls.length; i++) {
+        const el = denseCalls[i]
+        if (el && (el.type === 'Use' || el.type === 'MaybeTail' || (el.type === 'Subchain' && hasStructureCalls(el.body)))) {
+            return true
+        }
+    }
+    return false
+}
+const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructureCalls(ownProp(node, 'chain'))
 
 /**
  * Collect per-Call edits for steps serialized via `formatSourceStatement`
@@ -1849,14 +2176,23 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     const entriesByCall = new Map()
     const recordStep = (step, stepIndex, inStructured) => {
         if (!step?.sourceCall) return
-        if (!entriesByCall.has(step.sourceCall)) entriesByCall.set(step.sourceCall, [])
-        entriesByCall.get(step.sourceCall).push({ step, stepIndex, inStructured })
+        let list = entriesByCall.get(step.sourceCall)
+        if (!list) {
+            list = []
+            entriesByCall.set(step.sourceCall, list)
+        }
+        appendOwnArrayItem(list, { step, stepIndex, inStructured })
     }
     const rawPlans = snappedPlans ?? ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? (snappedPlans ?? ownArrayEntries(rawPlans)) : []
-    const visitPlans = planChains
-        ? plans.map(plan => (planChains.has(plan) ? { chain: planChains.get(plan) } : plan))
-        : plans
+    let visitPlans = plans
+    if (planChains) {
+        visitPlans = []
+        for (let i = 0; i < plans.length; i++) {
+            const plan = plans[i]
+            appendOwnArrayItem(visitPlans, planChains.has(plan) ? { chain: planChains.get(plan) } : plan)
+        }
+    }
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
         const hasChain = planChains ? planChains.has(plan) : Array.isArray(ownProp(plan, 'chain'))
@@ -1865,14 +2201,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
 
     const editsByCall = new Map()
     const getEffectDef = ownProp(options, 'getEffectDef') || null
-    const normalizeSurface = v => (v && typeof v === 'object' && v.kind && v.kind !== 'temp') ? v.name : v
+    const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
 
-    for (const [sourceCall, entries] of entriesByCall) {
-        if (entries.length !== 1) continue
+    MAP_FOR_EACH.call(entriesByCall, (entries, sourceCall) => {
+        if (entries.length !== 1) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
-        if (!inStructured && !part) continue
-        if (part && partInstanceCount(compiled, part.name) > 1) continue
+        if (!inStructured && !part) return
+        if (part && partInstanceCount(compiled, part.name) > 1) return
 
         let effectDef = null
         if (getEffectDef) {
@@ -1883,7 +2219,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const opSpec = ownProp(ops, step.op)
         const schemaSpecs = Object.create(null)
         if (!effectDef && opSpec?.args) {
-            for (const arg of opSpec.args) {
+            const opArgs = denseArray(opSpec.args)
+            for (let i = 0; i < opArgs.length; i++) {
+                const arg = opArgs[i]
                 if (arg?.name && ownProp(specs, arg.name) === undefined) schemaSpecs[arg.name] = arg
             }
         }
@@ -1892,9 +2230,12 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const changed = new Map()
 
         // In-place host edits/deletions on let-call steps (e.g. deleting _skip).
-        if (step.letCall && step.letCallArgs) {
-            for (const [key, compiledKey] of Object.entries(step.letCallArgs)) {
-                if (!Object.hasOwn(step.args || {}, key)) {
+        if (step.letCall && isRecord(step.letCallArgs)) {
+            const letKeys = Object.keys(step.letCallArgs)
+            for (let i = 0; i < letKeys.length; i++) {
+                const key = letKeys[i]
+                const compiledKey = step.letCallArgs[key]
+                if (!isRecord(step.args) || !Object.hasOwn(step.args, key)) {
                     if (key === '_skip') {
                         if (step.letSkips) changed.set('_skip', false)
                     } else {
@@ -1907,43 +2248,50 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
         }
 
-        for (const [key, rawOverride] of Object.entries(stepOverrides)) {
-            if (key === 'from' || key === 'temp') continue
-            if (key.startsWith('_') && key !== '_skip' && key !== '_id') continue
-            if (key === 'volumeSize' && specs.volumeSize?.ui?.control === false) continue
-            if (key === 'stateSize' && specs.stateSize?.ui?.control === false) continue
-            if (!key.startsWith('_') && effectDef && ownProp(specs, key) === undefined) continue
-            const stepArg = ownProp(step.args, key)
-            if (stepArg?.kind === 'temp') continue
+        if (isRecord(stepOverrides)) {
+            const overrideKeys = Object.keys(stepOverrides)
+            for (let i = 0; i < overrideKeys.length; i++) {
+                const key = overrideKeys[i]
+                const rawOverride = stepOverrides[key]
+                if (key === 'from' || key === 'temp') continue
+                if (key.startsWith('_') && key !== '_skip' && key !== '_id') continue
+                if (key === 'volumeSize' && specs.volumeSize?.ui?.control === false) continue
+                if (key === 'stateSize' && specs.stateSize?.ui?.control === false) continue
+                if (!key.startsWith('_') && effectDef && ownProp(specs, key) === undefined) continue
+                const stepArg = ownProp(step.args, key)
+                if (stepArg?.kind === 'temp') continue
 
-            const compiledVal = normalizeSurface(stepArg)
-            const nextVal = normalizeSurface(rawOverride)
+                const compiledVal = normalizeSurface(stepArg)
+                const nextVal = normalizeSurface(rawOverride)
 
-            if (key === '_skip') {
-                const compiledSkip = compiledVal === true
-                const nextSkip = nextVal === true
-                if (compiledSkip === nextSkip) continue
-                changed.set('_skip', nextSkip)
-                continue
+                if (key === '_skip') {
+                    const compiledSkip = compiledVal === true
+                    const nextSkip = nextVal === true
+                    if (compiledSkip === nextSkip) continue
+                    changed.set('_skip', nextSkip)
+                    continue
+                }
+
+                if (isRecord(nextVal) && nextVal._varRef) {
+                    if (compiledVal?._varRef === nextVal._varRef) continue
+                    const sourceKwarg = ownProp(sourceCall.kwargs, key)
+                    if (sourceKwarg?.type === 'Ident' && sourceKwarg.name === nextVal._varRef) continue
+                }
+
+                if (formatValue(nextVal) === formatValue(compiledVal)) continue
+                changed.set(key, nextVal)
             }
-
-            if (nextVal && typeof nextVal === 'object' && nextVal._varRef) {
-                if (compiledVal?._varRef === nextVal._varRef) continue
-                const sourceKwarg = ownProp(sourceCall.kwargs, key)
-                if (sourceKwarg?.type === 'Ident' && sourceKwarg.name === nextVal._varRef) continue
-            }
-
-            if (formatValue(nextVal) === formatValue(compiledVal)) continue
-            changed.set(key, nextVal)
         }
 
-        for (const key of step.pinnedSeeds || []) {
+        const pinnedSeeds = denseArray(step.pinnedSeeds)
+        for (let i = 0; i < pinnedSeeds.length; i++) {
+            const key = pinnedSeeds[i]
             if (!changed.has(key) && ownProp(sourceCall.kwargs, key) === undefined && ownProp(step.args, key) !== undefined) {
                 changed.set(key, step.args[key])
             }
         }
 
-        if (changed.size === 0) continue
+        if (changed.size === 0) return
 
         let nextArgs = denseArray(ownProp(sourceCall, 'args'))
         const nextKwargs = Object.assign(Object.create(null), sourceCall.kwargs)
@@ -1954,26 +2302,36 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             const positionalMap = step.sourcePositionalParams
             let collidesPositional = false
             if (positionalMap) {
-                for (const names of positionalMap.values()) {
-                    if (names.some(n => changed.has(n))) {
-                        collidesPositional = true
-                        break
+                MAP_FOR_EACH.call(positionalMap, (names) => {
+                    if (collidesPositional) return
+                    const denseNames = denseArray(names)
+                    for (let i = 0; i < denseNames.length; i++) {
+                        if (changed.has(denseNames[i])) {
+                            collidesPositional = true
+                            break
+                        }
                     }
-                }
+                })
             } else if (opSpec?.args) {
-                const positionalNames = opSpec.args.slice(0, nextArgs.length).map(a => a?.name)
-                collidesPositional = [...changed.keys()].some(k => positionalNames.includes(k))
+                const opArgs = denseArray(opSpec.args)
+                const positionalNames = []
+                const lim = Math.min(opArgs.length, nextArgs.length)
+                for (let i = 0; i < lim; i++) appendOwnArrayItem(positionalNames, opArgs[i]?.name)
+                MAP_FOR_EACH.call(changed, (_v, k) => {
+                    if (arrayIncludes(positionalNames, k)) collidesPositional = true
+                })
             }
             if (collidesPositional) {
                 for (let i = 0; i < nextArgs.length; i++) {
-                    const names = positionalMap?.get(i) || (opSpec?.args?.[i]?.name ? [opSpec.args[i].name] : [])
+                    const names = denseArray(positionalMap?.get(i) || (opSpec?.args?.[i]?.name ? [opSpec.args[i].name] : []))
                     if (names.length === 1) {
                         const paramName = names[0]
                         if (paramName && !Object.hasOwn(nextKwargs, paramName)) {
                             nextKwargs[paramName] = nextArgs[i]
                         }
                     } else if (names.length > 1) {
-                        for (const paramName of names) {
+                        for (let n = 0; n < names.length; n++) {
+                            const paramName = names[n]
                             const paramVal = ownProp(step.args, paramName)
                             if (!Object.hasOwn(nextKwargs, paramName) && !changed.has(paramName) && paramVal !== undefined) {
                                 const spec = formatSpecFor(specs, schemaSpecs, paramName, ownProp(step.rawKwargs, paramName))
@@ -1986,7 +2344,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
         }
 
-        for (const [key, val] of changed) {
+        MAP_FOR_EACH.call(changed, (val, key) => {
             if (key === '_skip') {
                 if (val === true) {
                     nextKwargs._skip = { type: '_RawDsl', text: 'true' }
@@ -1995,12 +2353,12 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 } else {
                     delete nextKwargs._skip
                 }
-                continue
+                return
             }
             if (key === '_id') {
                 if (val === null || val === undefined) delete nextKwargs._id
                 else nextKwargs._id = { type: '_RawDsl', text: formatStringLiteral(safeSceneToken(val)) }
-                continue
+                return
             }
 
             const spec = formatSpecFor(specs, schemaSpecs, key, ownProp(step.rawKwargs, key))
@@ -2008,22 +2366,22 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             const sourceForm = ownProp(step.argSources, key)
             const formatted = formatValue(val, spec, options, sourceForm)
             const keepExplicit = step.letCall ||
-                step.authoredSeeds?.includes(key) ||
-                step.pinnedSeeds?.includes(key) ||
+                arrayIncludes(step.authoredSeeds, key) ||
+                arrayIncludes(step.pinnedSeeds, key) ||
                 ownProp(step.inheritedSeeds, key)
 
             if (defaultSpec && defaultSpec.default !== undefined && !keepExplicit) {
                 const formattedDefault = formatValue(defaultSpec.default, spec, options)
                 if (formatted === formattedDefault && !keepSurfaceNone(step, key, defaultSpec, formatted, effectDef)) {
                     delete nextKwargs[key]
-                    continue
+                    return
                 }
             }
             nextKwargs[key] = { type: '_RawDsl', text: formatted }
-        }
+        })
 
         editsByCall.set(sourceCall, { args: nextArgs, kwargs: nextKwargs })
-    }
+    })
 
     return editsByCall
 }
@@ -2057,7 +2415,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) 
             const elifCondition = elifSource ? formatLetExpr(elifSource.condition, options) : formatValue(elif[index].cond, null, options)
             text += ` elif (${elifCondition}) {\n${block(elif[index].then || [], elifSource?.then)}}`
         }
-        if (source ? source.else : plan.else?.length > 0) {
+        if (source ? source.else : safeArrayLength(plan.else) > 0) {
             text += ` else {\n${block(plan.else || [], source?.else)}}`
         }
     } else if (plan.type === 'Break') {
@@ -2074,7 +2432,11 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) 
         return null
     }
     // A block-level VarAssign is the parser node itself
-    return [...((source || plan).leadingComments || []), text].join('\n')
+    const leading = denseArray(ownProp(source || plan, 'leadingComments'))
+    const out = []
+    for (let i = 0; i < leading.length; i++) appendOwnArrayItem(out, leading[i])
+    appendOwnArrayItem(out, text)
+    return joinOwnStrings(out, '\n')
 }
 
 /**
@@ -2090,11 +2452,16 @@ export function unparse(compiled, overrides = {}, options = {}) {
     return unparsePlans(compiled, overrides, options, { index: 0 })
 }
 
+const SPECIAL_OVERRIDE_KEYS = ['_skip', '_id']
+const DIRECTIVE_KEYWORDS = ['shaders', 'migration', 'gamut', 'seed']
+
 function snapshotStepOverride(raw) {
-    if (!raw || typeof raw !== 'object') return null
+    if (!raw || typeof raw !== 'object' || ArrayBuffer.isView(raw)) return null
     const snap = Object.create(null)
-    for (const [k, v] of Object.entries(raw)) snap[k] = v
-    for (const special of ['_skip', '_id']) {
+    const keys = Object.keys(raw)
+    for (let i = 0; i < keys.length; i++) snap[keys[i]] = raw[keys[i]]
+    for (let i = 0; i < SPECIAL_OVERRIDE_KEYS.length; i++) {
+        const special = SPECIAL_OVERRIDE_KEYS[i]
         if (!(special in snap) && Object.hasOwn(raw, special)) snap[special] = raw[special]
     }
     return snap
@@ -2102,22 +2469,32 @@ function snapshotStepOverride(raw) {
 
 // Branch arms share one step sequence. Standalone and inline programs start at zero.
 function unparsePlans(compiled, overrides, options, cursor) {
-    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return ''
-    const safeOverrides = (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) ? overrides : {}
-    const rawOptions = (options && typeof options === 'object' && !Array.isArray(options)) ? options : {}
+    if (!isRecord(compiled)) return ''
+    const safeOverrides = isRecord(overrides) ? overrides : {}
+    const rawOptions = isRecord(options) ? options : {}
     overrides = safeOverrides
     // Ensure enum definitions are available for formatting
-    const visibleLets = new Set(ownProp(rawOptions, 'visibleLets'))
+    const visibleLets = new Set()
+    const rawVisibleLets = ownProp(rawOptions, 'visibleLets')
+    if (rawVisibleLets instanceof Set) {
+        SET_FOR_EACH.call(rawVisibleLets, (name) => SET_ADD.call(visibleLets, name))
+    } else if (Array.isArray(rawVisibleLets)) {
+        const vList = denseArray(rawVisibleLets)
+        for (let i = 0; i < vList.length; i++) SET_ADD.call(visibleLets, vList[i])
+    }
     // In a program that draws, an element from a let draws under the let's
     // key, so a save writes each use of a let by name: written inline, it
     // would draw as an element of the body.
     const keepLetNames = ownProp(rawOptions, 'keepLetNames') ?? programDraws(compiled)
-    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces: ownProp(compiled, 'searchNamespaces') }
+    const rawSearchNamespaces = ownProp(compiled, 'searchNamespaces')
+    const searchNamespaces = Array.isArray(rawSearchNamespaces) ? denseArray(rawSearchNamespaces) : []
+    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces }
     const rawPlans = ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? ownArrayEntries(rawPlans) : []
     const planChains = new Map()
-    for (const plan of plans) {
-        if (plan && typeof plan === 'object' && !Array.isArray(plan) && !planChains.has(plan)) {
+    for (let i = 0; i < plans.length; i++) {
+        const plan = plans[i]
+        if (isRecord(plan) && !planChains.has(plan)) {
             const rawChain = ownProp(plan, 'chain')
             if (Array.isArray(rawChain)) planChains.set(plan, ownArrayEntries(rawChain))
         }
@@ -2128,25 +2505,26 @@ function unparsePlans(compiled, overrides, options, cursor) {
     }
     const lines = []
     const getEffectDef = ownProp(options, 'getEffectDef') || null
-    const searchNamespaces = options.searchNamespaces || []
 
     // Each directive is written after the comments that were written before
     // it, so a program's header comments stay above its `search`.
     const directiveComments = ownProp(compiled, 'directiveComments')
     const directive = (keyword, text) => {
-        for (const comment of ownProp(directiveComments, keyword) ?? []) lines.push(comment)
-        lines.push(text)
+        const comments = denseArray(ownProp(directiveComments, keyword))
+        for (let i = 0; i < comments.length; i++) appendOwnArrayItem(lines, comments[i])
+        appendOwnArrayItem(lines, text)
     }
 
     if (searchNamespaces.length > 0 && !ownProp(options, 'omitSearchDirective')) {
-        directive('search', `search ${searchNamespaces.join(', ')}`)
+        directive('search', `search ${joinOwnStrings(searchNamespaces, ', ')}`)
     }
     // Keep the shader pragma after search and the seed last, even in nested programs.
-    for (const keyword of ['shaders', 'migration', 'gamut', 'seed']) {
+    for (let i = 0; i < DIRECTIVE_KEYWORDS.length; i++) {
+        const keyword = DIRECTIVE_KEYWORDS[i]
         const value = ownProp(compiled, keyword)
         if (value !== undefined) directive(keyword, `${keyword} ${value}`)
     }
-    if (lines.length > 0) lines.push('')
+    if (lines.length > 0) appendOwnArrayItem(lines, '')
 
     // Keep statement order: each let is written before the first remaining
     // plan that followed it in the source. A let's `planIndex` points into
@@ -2158,24 +2536,33 @@ function unparsePlans(compiled, overrides, options, cursor) {
     const vars = Array.isArray(rawVars) ? ownArrayEntries(rawVars) : []
     const rawParts = ownProp(compiled, 'parts')
     const parts = Array.isArray(rawParts) ? ownArrayEntries(rawParts) : []
-    const remaining = new Set(plans)
+    const remaining = new Set()
+    for (let i = 0; i < plans.length; i++) SET_ADD.call(remaining, plans[i])
     const varsBefore = new Map()
-    const declarations = [
-        ...vars,
-        ...parts
-    ].filter(v => v && typeof v === 'object')
-        .sort((a, b) => (a.planIndex ?? 0) - (b.planIndex ?? 0))
+    const rawDeclarations = []
+    for (let i = 0; i < vars.length; i++) {
+        if (isRecord(vars[i])) appendOwnArrayItem(rawDeclarations, vars[i])
+    }
+    for (let i = 0; i < parts.length; i++) {
+        if (isRecord(parts[i])) appendOwnArrayItem(rawDeclarations, parts[i])
+    }
+    const declarations = sortOwnArray(rawDeclarations, (a, b) => (a.planIndex ?? 0) - (b.planIndex ?? 0))
     const placeAt = (planIndex) => {
         if (plans.length === 0) return 0
         for (let k = planIndex ?? 0; k < planOrder.length; k++) {
-            if (remaining.has(planOrder[k])) return plans.indexOf(planOrder[k])
+            if (SET_HAS.call(remaining, planOrder[k])) return arrayIndexOf(plans, planOrder[k])
         }
         return plans.length
     }
-    for (const v of declarations) {
+    for (let i = 0; i < declarations.length; i++) {
+        const v = declarations[i]
         const at = placeAt(v.planIndex)
-        if (!varsBefore.has(at)) varsBefore.set(at, [])
-        varsBefore.get(at).push(v)
+        let group = varsBefore.get(at)
+        if (!group) {
+            group = []
+            varsBefore.set(at, group)
+        }
+        appendOwnArrayItem(group, v)
     }
 
     // The program's camera statement, written as authored
@@ -2184,53 +2571,59 @@ function unparsePlans(compiled, overrides, options, cursor) {
     const cameraStatement = ownProp(compiled, 'cameraStatement')
     const cameraAt = cameraStatement ? placeAt(cameraStatement.planIndex) : null
     const writtenAfterCamera = (v) => v.type === 'PartDecl'
-        ? parts.indexOf(v) >= (cameraStatement.partsBefore ?? 0)
-        : vars.indexOf(v) >= (cameraStatement.varsBefore ?? 0)
+        ? arrayIndexOf(parts, v) >= (cameraStatement.partsBefore ?? 0)
+        : arrayIndexOf(vars, v) >= (cameraStatement.varsBefore ?? 0)
 
     const letBindings = new Map()
     const emitVars = (at) => {
         const group = varsBefore.get(at) || []
         let cameraPending = cameraStatement !== undefined && cameraAt === at
         if (group.length === 0 && !cameraPending) return
-        if (lines.length > 0 && lines[lines.length - 1] !== '') lines.push('')
-        for (const v of group) {
+        if (lines.length > 0 && lines[lines.length - 1] !== '') appendOwnArrayItem(lines, '')
+        for (let i = 0; i < group.length; i++) {
+            const v = group[i]
             if (cameraPending && writtenAfterCamera(v)) {
-                lines.push(formatSourceStatement(cameraStatement.source, options))
+                appendOwnArrayItem(lines, formatSourceStatement(cameraStatement.source, options))
                 cameraPending = false
             }
-            if (v.leadingComments && v.leadingComments.length > 0) {
-                for (const c of v.leadingComments) {
-                    lines.push(c)
-                }
+            const leading = denseArray(ownProp(v, 'leadingComments'))
+            for (let c = 0; c < leading.length; c++) {
+                appendOwnArrayItem(lines, leading[c])
             }
             if (v.type === 'PartDecl') {
-                lines.push(formatSourceStatement({ ...v, leadingComments: [] }, options))
+                appendOwnArrayItem(lines, formatSourceStatement({ ...v, leadingComments: [] }, options))
                 continue
             }
             const exprStr = formatLetBinding(v.expr, options)
-            visibleLets.add(v.name)
+            SET_ADD.call(visibleLets, v.name)
             const parent = letBindings.get(v.expr?.name)
             if (v.expr?.type === 'Call' && Array.isArray(v.expr.args)) {
                 // Capture a referenced vector now, before a later let can
                 // rebind its name. Keep the declaration itself unchanged.
                 let vectors
-                for (const argument of [...v.expr.args, ...Object.values(v.expr.kwargs ?? {})]) {
-                    if (argument?.type !== 'Ident') continue
+                const exprArgs = denseArray(v.expr.args)
+                const checkArg = (argument) => {
+                    if (argument?.type !== 'Ident') return
                     const vector = letBindings.get(argument.name)?.expr
                     if (vector?.name === 'vec3' || vector?.name === 'vec4') {
                         vectors ??= new Map()
                         vectors.set(argument, vector)
                     }
                 }
-                letBindings.set(v.name, { expr: v.expr, parent, vectors, arity: (parent?.arity ?? 0) + v.expr.args.length })
+                for (let a = 0; a < exprArgs.length; a++) checkArg(exprArgs[a])
+                if (isRecord(v.expr.kwargs)) {
+                    const kwKeys = Object.keys(v.expr.kwargs)
+                    for (let k = 0; k < kwKeys.length; k++) checkArg(v.expr.kwargs[kwKeys[k]])
+                }
+                letBindings.set(v.name, { expr: v.expr, parent, vectors, arity: (parent?.arity ?? 0) + exprArgs.length })
             } else {
                 letBindings.set(v.name, v.expr?.type === 'Ident' ? parent : undefined)
             }
-            lines.push(`let ${v.name} = ${exprStr}`)
+            appendOwnArrayItem(lines, `let ${v.name} = ${exprStr}`)
         }
-        if (cameraPending) lines.push(formatSourceStatement(cameraStatement.source, options))
+        if (cameraPending) appendOwnArrayItem(lines, formatSourceStatement(cameraStatement.source, options))
         // Blank line separator after a let block that comes before a plan
-        if (at < plans.length || plans.length === 0) lines.push('')
+        if (at < plans.length || plans.length === 0) appendOwnArrayItem(lines, '')
     }
 
     // Emit the let declarations written before the first plan
@@ -2240,19 +2633,19 @@ function unparsePlans(compiled, overrides, options, cursor) {
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         const plan = plans[planIndex]
         if (planIndex > 0) emitVars(planIndex)
-        if (!plan || typeof plan !== 'object') continue
+        if (!isRecord(plan)) continue
         if (hasStructure(plan.source)) {
-            lines.push(formatSourceStatement(plan.source, options))
-            if (planIndex < plans.length - 1) lines.push('')
+            appendOwnArrayItem(lines, formatSourceStatement(plan.source, options))
+            if (planIndex < plans.length - 1) appendOwnArrayItem(lines, '')
             visitPlanSteps([planChains.has(plan) ? { chain: planChains.get(plan) } : plan], null, () => { cursor.index++ })
             continue
         }
         if (!planChains.has(plan)) {
-            if (plan.type === 'VarAssign') visibleLets.add(plan.name)
+            if (plan.type === 'VarAssign') SET_ADD.call(visibleLets, plan.name)
             const statement = unparseControlFlow(plan, searchNamespaces, options, overrides, cursor)
             if (statement !== null) {
-                lines.push(statement)
-                if (planIndex < plans.length - 1) lines.push('')
+                appendOwnArrayItem(lines, statement)
+                if (planIndex < plans.length - 1) appendOwnArrayItem(lines, '')
             }
             continue
         }
@@ -2263,12 +2656,15 @@ function unparsePlans(compiled, overrides, options, cursor) {
         // those dependency chains as arguments, retaining each producer's edits.
         const stepsByTemp = new Map()
         const sceneAsts = new Map()
-        const stepOverrideSnaps = new Array(planChain.length)
+        const stepOverrideSnaps = []
         for (let index = 0; index < planChain.length; index++) {
             const step = planChain[index]
-            if (!step || typeof step !== 'object') continue
+            if (!isRecord(step)) {
+                appendOwnArrayItem(stepOverrideSnaps, null)
+                continue
+            }
             const snappedOverride = snapshotStepOverride(ownProp(overrides, cursor.index + index))
-            stepOverrideSnaps[index] = snappedOverride
+            appendOwnArrayItem(stepOverrideSnaps, snappedOverride)
             // A scene carries its preserved AST, not inline surface arguments.
             if (step.scene) sceneAsts.set(step, ownProp(step.args, '_ast'))
             stepsByTemp.set(step.temp, {
@@ -2276,31 +2672,41 @@ function unparsePlans(compiled, overrides, options, cursor) {
             })
         }
         const collectDependencies = (index, collected) => {
-            if (collected.has(index)) return
+            if (SET_HAS.call(collected, index)) return
             const entry = stepsByTemp.get(index)
             if (!entry) return
-            collected.add(index)
+            SET_ADD.call(collected, index)
             if (entry.step.from !== null && entry.step.from !== undefined) {
                 collectDependencies(entry.step.from, collected)
             }
-            const args = sceneAsts.has(entry.step) ? null : entry.step.args
-            for (const value of Object.values({ ...args, ...entry.override })) {
+            const merged = Object.assign(Object.create(null), sceneAsts.has(entry.step) ? null : entry.step.args, entry.override)
+            const keys = Object.keys(merged)
+            for (let k = 0; k < keys.length; k++) {
+                const value = merged[keys[k]]
                 if (value?.kind === 'temp') collectDependencies(value.index, collected)
             }
         }
         const inlineTemps = new Set()
         const tempLetNames = new Map()
-        for (const { step, override } of stepsByTemp.values()) {
-            const values = sceneAsts.has(step) ? [] : Object.values(step.args || {})
-            for (const value of values) {
-                if (value?.kind === 'temp' && visibleLets.has(value.sourceLet) && (!value.sourceLetPlain || ownProp(options, 'keepLetNames'))) {
-                    tempLetNames.set(value.index, value.sourceLet)
+        MAP_FOR_EACH.call(stepsByTemp, ({ step, override }) => {
+            if (!sceneAsts.has(step) && isRecord(step.args)) {
+                const argKeys = Object.keys(step.args)
+                for (let k = 0; k < argKeys.length; k++) {
+                    const value = step.args[argKeys[k]]
+                    if (value?.kind === 'temp') {
+                        if (SET_HAS.call(visibleLets, value.sourceLet) && (!value.sourceLetPlain || ownProp(options, 'keepLetNames'))) {
+                            tempLetNames.set(value.index, value.sourceLet)
+                        }
+                        collectDependencies(value.index, inlineTemps)
+                    }
                 }
             }
-            for (const value of [...values, ...Object.values(override)]) {
+            const overrideKeys = Object.keys(override)
+            for (let k = 0; k < overrideKeys.length; k++) {
+                const value = override[overrideKeys[k]]
                 if (value?.kind === 'temp') collectDependencies(value.index, inlineTemps)
             }
-        }
+        })
         const inlineCode = new Map()
         const planOptions = { ...options, formatTemp: index => {
             if (!inlineCode.has(index)) {
@@ -2308,15 +2714,21 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 collectDependencies(index, dependencies)
                 const chain = []
                 const nestedOverrides = {}
-                for (const [temp, entry] of stepsByTemp) {
-                    if (!dependencies.has(temp)) continue
+                MAP_FOR_EACH.call(stepsByTemp, (entry, temp) => {
+                    if (!SET_HAS.call(dependencies, temp)) return
                     nestedOverrides[chain.length] = entry.override
-                    chain.push(entry.step)
-                }
+                    appendOwnArrayItem(chain, entry.step)
+                })
                 const letName = tempLetNames.get(index)
                 const nestedProgram = { searchNamespaces, plans: [{ chain }] }
                 const nestedOptions = { ...options, multilineKwargs: false, omitSearchDirective: true }
-                const hasOverrides = chain.some((_, i) => Object.keys(nestedOverrides[i]).length > 0)
+                let hasOverrides = false
+                for (let i = 0; i < chain.length; i++) {
+                    if (Object.keys(nestedOverrides[i]).length > 0) {
+                        hasOverrides = true
+                        break
+                    }
+                }
                 if (letName && !hasOverrides) {
                     inlineCode.set(index, letName)
                 } else {
@@ -2331,10 +2743,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
         } }
 
         // Emit plan-level leading comments
-        if (plan.leadingComments && plan.leadingComments.length > 0) {
-            for (const comment of plan.leadingComments) {
-                lines.push(comment)
-            }
+        const planLeading = denseArray(ownProp(plan, 'leadingComments'))
+        for (let c = 0; c < planLeading.length; c++) {
+            appendOwnArrayItem(lines, planLeading[c])
         }
 
         // Build chains from steps, tracking comments
@@ -2345,19 +2756,20 @@ function unparsePlans(compiled, overrides, options, cursor) {
 
         for (let stepIdx = 0; stepIdx < planChain.length; stepIdx++) {
             const step = planChain[stepIdx]
-            if (!step || typeof step !== 'object') {
+            if (!isRecord(step)) {
                 cursor.index++
                 continue
             }
-            if (inlineTemps.has(step.temp)) {
+            if (SET_HAS.call(inlineTemps, step.temp)) {
                 cursor.index++
                 continue
             }
             // Helper to build a chain element with optional comments
             const makeChainElement = (code) => {
                 const elem = { code }
-                if (step.leadingComments && step.leadingComments.length > 0) {
-                    elem.leadingComments = step.leadingComments
+                const stepLeading = denseArray(ownProp(step, 'leadingComments'))
+                if (stepLeading.length > 0) {
+                    elem.leadingComments = stepLeading
                 }
                 return elem
             }
@@ -2367,7 +2779,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             if (step.builtin && step.op === '_read') {
                 // Flush current chain if not empty
                 if (currentChain.length > 0) {
-                    chains.push(currentChain)
+                    appendOwnArrayItem(chains, currentChain)
                     currentChain = []
                 }
                 const texName = step.args?.tex?.name || step.args?.tex
@@ -2385,7 +2797,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 } else {
                     readCode = `read(${texName})`
                 }
-                currentChain.push(makeChainElement(readCode))
+                appendOwnArrayItem(currentChain, makeChainElement(readCode))
                 cursor.index++
                 continue
             }
@@ -2393,7 +2805,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             if (step.builtin && step.op === '_read3d') {
                 // Flush current chain if not empty
                 if (currentChain.length > 0) {
-                    chains.push(currentChain)
+                    appendOwnArrayItem(chains, currentChain)
                     currentChain = []
                 }
                 const tex3d = step.args?.tex3d?.name || step.args?.tex3d
@@ -2412,14 +2824,14 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 } else {
                     read3dCode = `read3d(${tex3d}, ${geo})`
                 }
-                currentChain.push(makeChainElement(read3dCode))
+                appendOwnArrayItem(currentChain, makeChainElement(read3dCode))
                 cursor.index++
                 continue
             }
             // Scene steps carry their original AST rather than validated args.
             const sceneAst = sceneAsts.get(step)
             if (sceneAst) {
-                currentChain.push(makeChainElement(formatSceneAst(sceneAst, '', ownProp(options, 'searchNamespaces'))))
+                appendOwnArrayItem(currentChain, makeChainElement(formatSceneAst(sceneAst, '', ownProp(options, 'searchNamespaces'))))
                 cursor.index++
                 continue
             }
@@ -2427,7 +2839,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             if (step.builtin && step.op === '_write') {
                 const texName = step.args?.tex?.name || step.args?.tex
                 const idPart = builtinIdPart(step, curOverride)
-                currentChain.push(makeChainElement(`write(${texName}${idPart ? `, ${idPart}` : ''})`))
+                appendOwnArrayItem(currentChain, makeChainElement(`write(${texName}${idPart ? `, ${idPart}` : ''})`))
                 cursor.index++
                 continue
             }
@@ -2436,7 +2848,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 const tex3dName = step.args?.tex3d?.name || step.args?.tex3d
                 const geoName = step.args?.geo?.name || step.args?.geo
                 const idPart = builtinIdPart(step, curOverride)
-                currentChain.push(makeChainElement(`write3d(${tex3dName}, ${geoName}${idPart ? `, ${idPart}` : ''})`))
+                appendOwnArrayItem(currentChain, makeChainElement(`write3d(${tex3dName}, ${geoName}${idPart ? `, ${idPart}` : ''})`))
                 cursor.index++
                 continue
             }
@@ -2446,14 +2858,15 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 const name = step.args?.name
                 const id = step.args?.id
                 const parts = []
-                if (name != null) parts.push(`name: ${formatStringLiteral(name)}`)
-                if (id != null) parts.push(`id: ${formatStringLiteral(id)}`)
-                const argsStr = parts.length > 0 ? parts.join(', ') : ''
+                if (name != null) appendOwnArrayItem(parts, `name: ${formatStringLiteral(name)}`)
+                if (id != null) appendOwnArrayItem(parts, `id: ${formatStringLiteral(id)}`)
+                const argsStr = parts.length > 0 ? joinOwnStrings(parts, ', ') : ''
                 const elem = { code: `subchain(${argsStr}) {`, isSubchainBegin: true }
-                if (step.leadingComments && step.leadingComments.length > 0) {
-                    elem.leadingComments = step.leadingComments
+                const stepLeading = denseArray(ownProp(step, 'leadingComments'))
+                if (stepLeading.length > 0) {
+                    elem.leadingComments = stepLeading
                 }
-                currentChain.push(elem)
+                appendOwnArrayItem(currentChain, elem)
                 inSubchain = true
                 cursor.index++
                 continue
@@ -2461,7 +2874,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
 
             // Handle subchain end marker - ends a subchain block
             if (step.builtin && step.op === '_subchain_end') {
-                currentChain.push({ code: '}', isSubchainEnd: true })
+                appendOwnArrayItem(currentChain, { code: '}', isSubchainEnd: true })
                 inSubchain = false
                 cursor.index++
                 continue
@@ -2482,8 +2895,8 @@ function unparsePlans(compiled, overrides, options, cursor) {
             const nsInfo = step.namespace?.call || step.namespace
             const isFromOverride = nsInfo?.fromOverride === true
             const fromNamespace = isFromOverride ? (nsInfo?.resolved || nsInfo?.name || step.namespace?.resolved) : null
-            for (const ns of searchNamespaces) {
-                const prefix = `${ns}.`
+            for (let n = 0; n < searchNamespaces.length; n++) {
+                const prefix = `${searchNamespaces[n]}.`
                 if (callName.startsWith(prefix)) {
                     callName = callName.slice(prefix.length)
                     break
@@ -2503,19 +2916,32 @@ function unparsePlans(compiled, overrides, options, cursor) {
             // What a call of a let's name writes: the parameters written where
             // it is called, and a seed pinned on it. A seed written in the let
             // stays in the let.
-            const letCallKeys = new Set(asLetCall ? [...step.letCallKeys, ...(step.pinnedSeeds || [])] : [])
+            const letCallKeys = new Set()
+            if (asLetCall) {
+                const baseKeys = denseArray(step.letCallKeys)
+                for (let k = 0; k < baseKeys.length; k++) SET_ADD.call(letCallKeys, baseKeys[k])
+                const pinned = denseArray(step.pinnedSeeds)
+                for (let k = 0; k < pinned.length; k++) SET_ADD.call(letCallKeys, pinned[k])
+            }
             // A value a host changed in place on the step is written at the
             // call, so the edit is kept and the let form with it.
             // A value the host deleted is written back as the default. A value
             // the host changed or deleted is no longer drawn or inherited.
             const letCallDeleted = []
             const letCallEdited = []
-            if (asLetCall && step.letCallArgs) {
-                for (const [key, compiled] of Object.entries(step.letCallArgs)) {
-                    if (!Object.hasOwn(step.args || {}, key)) letCallDeleted.push(key)
-                    else if (argValueKey(step.args[key]) !== compiled) letCallEdited.push(key)
+            if (asLetCall && isRecord(step.letCallArgs)) {
+                const letKeys = Object.keys(step.letCallArgs)
+                for (let k = 0; k < letKeys.length; k++) {
+                    const key = letKeys[k]
+                    const compiled = step.letCallArgs[key]
+                    if (!isRecord(step.args) || !Object.hasOwn(step.args, key)) {
+                        appendOwnArrayItem(letCallDeleted, key)
+                        SET_ADD.call(letCallKeys, key)
+                    } else if (argValueKey(step.args[key]) !== compiled) {
+                        appendOwnArrayItem(letCallEdited, key)
+                        SET_ADD.call(letCallKeys, key)
+                    }
                 }
-                for (const key of [...letCallDeleted, ...letCallEdited]) letCallKeys.add(key)
             }
 
             const call = {
@@ -2536,17 +2962,22 @@ function unparsePlans(compiled, overrides, options, cursor) {
             if (step.randomSources) call.randomSources = { ...step.randomSources }
             if (step.inheritedSeeds) call.inheritedSeeds = step.inheritedSeeds
             if (step.authoredSeeds) call.authoredSeeds = step.authoredSeeds
-            for (const key of [...letCallDeleted, ...letCallEdited]) {
+            const clearSeedMeta = (key) => {
                 if (ownProp(call.randomSources, key)) delete call.randomSources[key]
                 if (ownProp(call.inheritedSeeds, key)) {
                     call.inheritedSeeds = { ...call.inheritedSeeds }
                     delete call.inheritedSeeds[key]
                 }
             }
+            for (let k = 0; k < letCallDeleted.length; k++) clearSeedMeta(letCallDeleted[k])
+            for (let k = 0; k < letCallEdited.length; k++) clearSeedMeta(letCallEdited[k])
 
             // Start with original args (already keyed by param names)
-            if (step.args) {
-                for (const [key, value] of Object.entries(step.args)) {
+            if (isRecord(step.args)) {
+                const argKeys = Object.keys(step.args)
+                for (let k = 0; k < argKeys.length; k++) {
+                    const key = argKeys[k]
+                    const value = step.args[key]
                     // Skip internal properties
                     if (key === 'from' || key === 'temp') continue
 
@@ -2555,11 +2986,11 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     if (key === '_id' && asLetCall && step.letCallIdFromLet) continue
                     if (key === '_drawOp' && asLetCall && step.letCallDrawOpFromLet) continue
                     // The let supplies what is not written where it is called.
-                    if (asLetCall && !key.startsWith('_') && !letCallKeys.has(key)) continue
+                    if (asLetCall && !key.startsWith('_') && !SET_HAS.call(letCallKeys, key)) continue
 
                     // Handle surface references
                     const sourceKwarg = ownProp(step.sourceCall?.kwargs, key)
-                    if (value && typeof value === 'object' && value.kind && value.kind !== 'temp') {
+                    if (isRecord(value) && value.kind && value.kind !== 'temp') {
                         call.kwargs[key] = value.name
                     } else if (value?.kind !== 'temp'
                         && sourceKwarg?.type === 'Ident'
@@ -2581,15 +3012,16 @@ function unparsePlans(compiled, overrides, options, cursor) {
             const schemaSpecs = Object.create(null)
             if (!effectDef) {
                 const opSpec = ownProp(ops, step.op)
-                if (opSpec?.args) {
-                    for (const arg of opSpec.args) {
-                        if (arg?.name && ownProp(specs, arg.name) === undefined) {
-                            schemaSpecs[arg.name] = arg
-                        }
+                const opArgs = denseArray(ownProp(opSpec, 'args'))
+                for (let a = 0; a < opArgs.length; a++) {
+                    const arg = opArgs[a]
+                    if (arg?.name && ownProp(specs, arg.name) === undefined) {
+                        schemaSpecs[arg.name] = arg
                     }
                 }
             }
-            for (const key of letCallDeleted) {
+            for (let k = 0; k < letCallDeleted.length; k++) {
+                const key = letCallDeleted[k]
                 const spec = ownProp(specs, key) ?? ownProp(schemaSpecs, key)
                 if (spec?.default !== undefined) call.kwargs[key] = spec.default
             }
@@ -2599,7 +3031,10 @@ function unparsePlans(compiled, overrides, options, cursor) {
             // This prevents internal tracking values or stale values from leaking to DSL
             // Exception: internal _ prefixed args like _skip are always allowed
             if (asLetCall) call.keepKeys = letCallKeys
-            for (const [key, value] of Object.entries(stepOverrides)) {
+            const overrideKeys = Object.keys(stepOverrides)
+            for (let k = 0; k < overrideKeys.length; k++) {
+                const key = overrideKeys[k]
+                const value = stepOverrides[key]
                 const stepArg = ownProp(step.args, key)
                 // ProgramState supplies the current value of every visible
                 // parameter as an override. Do not let an unchanged copy
@@ -2610,9 +3045,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     && formatValue(value) === formatValue(stepArg)) continue
                 // A call of a let's name writes an override only where it
                 // changes the value, and keeps it even at the default.
-                if (asLetCall && !key.startsWith('_') && !letCallKeys.has(key)) {
+                if (asLetCall && !key.startsWith('_') && !SET_HAS.call(letCallKeys, key)) {
                     if (formatValue(value) === formatValue(stepArg)) continue
-                    call.keepKeys.add(key)
+                    SET_ADD.call(call.keepKeys, key)
                 }
                 // An override that changes a drawn value replaces its random
                 // call; one that repeats the drawn value keeps the call.
@@ -2646,19 +3081,28 @@ function unparsePlans(compiled, overrides, options, cursor) {
             // is still unchanged, while leaving an edited component to the
             // named-argument path above.
             if (asLetCall && step.sourcePositionalParams && step.sourceCall?.args) {
-                const positionals = [...step.sourcePositionalParams.entries()].sort(([a], [b]) => a - b)
-                for (const [index, names] of positionals) {
+                const rawPositionals = []
+                MAP_FOR_EACH.call(step.sourcePositionalParams, (names, index) => {
+                    appendOwnArrayItem(rawPositionals, [index, names])
+                })
+                const positionals = sortOwnArray(rawPositionals, (a, b) => a[0] - b[0])
+                for (let p = 0; p < positionals.length; p++) {
+                    const index = positionals[p][0]
+                    const names = denseArray(positionals[p][1])
                     const source = step.sourceCall.args[index]
                     const leadingArgs = call.leadingArgs || []
                     if (index !== leadingArgs.length || source?.type !== 'Color') continue
-                    const unchanged = names.every(key =>
-                        !letCallDeleted.includes(key)
-                        && !letCallEdited.includes(key)
+                    const unchanged = arrayEvery(names, key =>
+                        !arrayIncludes(letCallDeleted, key)
+                        && !arrayIncludes(letCallEdited, key)
                         && Object.hasOwn(call.kwargs, key)
                         && formatValue(call.kwargs[key]) === formatValue(ownProp(step.args, key)))
                     if (!unchanged) continue
-                    call.leadingArgs = [...leadingArgs, source]
-                    for (const key of names) delete call.kwargs[key]
+                    const nextLeading = []
+                    for (let l = 0; l < leadingArgs.length; l++) appendOwnArrayItem(nextLeading, leadingArgs[l])
+                    appendOwnArrayItem(nextLeading, source)
+                    call.leadingArgs = nextLeading
+                    for (let n = 0; n < names.length; n++) delete call.kwargs[names[n]]
                 }
             }
 
@@ -2694,13 +3138,13 @@ function unparsePlans(compiled, overrides, options, cursor) {
             if (!asLetCall && isFromOverride && fromNamespace) {
                 callCode = `from(${fromNamespace}, ${callCode})`
             }
-            currentChain.push(makeChainElement(callCode))
+            appendOwnArrayItem(currentChain, makeChainElement(callCode))
             cursor.index++
         }
 
         // Flush final chain
         if (currentChain.length > 0) {
-            chains.push(currentChain)
+            appendOwnArrayItem(chains, currentChain)
         }
 
         // Join each chain's parts with line break and 2-space indent, including comments
@@ -2716,13 +3160,14 @@ function unparsePlans(compiled, overrides, options, cursor) {
 
                 // Emit leading comments for this element
                 if (elem.leadingComments && elem.leadingComments.length > 0) {
-                    for (const comment of elem.leadingComments) {
+                    for (let c = 0; c < elem.leadingComments.length; c++) {
+                        const comment = elem.leadingComments[c]
                         if (isFirst) {
                             // Comments before first element go on their own line
-                            parts.push(comment)
+                            appendOwnArrayItem(parts, comment)
                         } else {
                             // Comments before chained elements get indented
-                            parts.push(`${baseIndent}${comment}`)
+                            appendOwnArrayItem(parts, `${baseIndent}${comment}`)
                         }
                     }
                 }
@@ -2730,9 +3175,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 // Handle subchain begin
                 if (elem.isSubchainBegin) {
                     if (isFirst) {
-                        parts.push(elem.code)
+                        appendOwnArrayItem(parts, elem.code)
                     } else {
-                        parts.push(`  .${elem.code}`)
+                        appendOwnArrayItem(parts, `  .${elem.code}`)
                     }
                     inSubchain = true
                     continue
@@ -2740,24 +3185,26 @@ function unparsePlans(compiled, overrides, options, cursor) {
 
                 // Handle subchain end
                 if (elem.isSubchainEnd) {
-                    parts.push(`  ${elem.code}`)
+                    appendOwnArrayItem(parts, `  ${elem.code}`)
                     inSubchain = false
                     continue
                 }
 
                 // Emit the code
                 if (isFirst) {
-                    parts.push(elem.code)
+                    appendOwnArrayItem(parts, elem.code)
                 } else if (inSubchain) {
                     // Inside subchain: 4-space indent with dot
-                    parts.push(`    .${elem.code}`)
+                    appendOwnArrayItem(parts, `    .${elem.code}`)
                 } else {
-                    parts.push(`  .${elem.code}`)
+                    appendOwnArrayItem(parts, `  .${elem.code}`)
                 }
             }
-            return parts.join('\n')
+            return joinOwnStrings(parts, '\n')
         }
-        let line = chains.map(joinChainWithComments).join('\n\n')
+        const joinedChains = []
+        for (let c = 0; c < chains.length; c++) appendOwnArrayItem(joinedChains, joinChainWithComments(chains[c]))
+        let line = joinOwnStrings(joinedChains, '\n\n')
 
         // Check if chain already ends with a _write step (chainable writes are now inline)
         const lastStep = planChain[planChain.length - 1]
@@ -2776,12 +3223,12 @@ function unparsePlans(compiled, overrides, options, cursor) {
             line += `\n  .write3d(${tex3d}, ${geo})`
         }
 
-        lines.push(line)
+        appendOwnArrayItem(lines, line)
 
         // Add blank line after chain statement (two line breaks between chains)
         // Don't add after the last plan
         if (planIndex < plans.length - 1) {
-            lines.push('')
+            appendOwnArrayItem(lines, '')
         }
     }
 
@@ -2789,20 +3236,21 @@ function unparsePlans(compiled, overrides, options, cursor) {
     if (plans.length > 0) emitVars(plans.length)
 
     // Add render directive if present (surface name: o0-o7)
-    if (compiled.render) {
-        lines.push('')
-        for (const comment of compiled.renderComments ?? []) lines.push(comment)
-        lines.push(`render(${compiled.render})`)
+    const render = ownProp(compiled, 'render')
+    if (render) {
+        appendOwnArrayItem(lines, '')
+        const renderComments = denseArray(ownProp(compiled, 'renderComments'))
+        for (let i = 0; i < renderComments.length; i++) appendOwnArrayItem(lines, renderComments[i])
+        appendOwnArrayItem(lines, `render(${render})`)
     }
 
     // Add trailing comments if present
-    if (compiled.trailingComments && compiled.trailingComments.length > 0) {
-        for (const comment of compiled.trailingComments) {
-            lines.push(comment)
-        }
+    const trailingComments = denseArray(ownProp(compiled, 'trailingComments'))
+    for (let i = 0; i < trailingComments.length; i++) {
+        appendOwnArrayItem(lines, trailingComments[i])
     }
 
-    return lines.join('\n')
+    return joinOwnStrings(lines, '\n')
 }
 
 /**
