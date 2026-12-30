@@ -3146,7 +3146,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 kwargs: Object.create(null),
                 args: []
             }
-            if (!asLetCall && !isFromOverride) call.sourceCall = ownProp(step, 'sourceCall')
+            if (!asLetCall) call.sourceCall = ownProp(step, 'sourceCall')
             // Carry the validator's source-form sidecar through so the
             // kwarg formatter can round-trip array literals back to
             // `[…]`. Absent for steps that didn't use any source-tagged
