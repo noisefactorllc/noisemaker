@@ -1308,6 +1308,17 @@ export function parse(tokens, options = {}) {
         return t?.type === 'IDENT' && t.lexeme === 'maybe' && afterComments(index + 1)?.type === 'LPAREN'
     }
 
+    function afterCall(index) {
+        let i = nextNonComment(index + 1)
+        let depth = 0
+        for (; i < tokens.length; i++) {
+            const type = tokens[i].type
+            if (type === 'LPAREN') depth++
+            else if (type === 'RPAREN' && --depth === 0) break
+        }
+        return nextNonComment(i + 1)
+    }
+
     // Whether the block after `maybe(...)` at `index` is a chain tail, that
     // is, whether its first token after comments is '.' or a nested maybe tail.
     function maybeBodyIsTail(index) {
@@ -1315,14 +1326,7 @@ export function parse(tokens, options = {}) {
         let level = nesting
         while (isMaybeStart(i)) {
             checkNesting(++level, tokens[i])
-            i = nextNonComment(i + 1)
-            let depth = 0
-            for (; i < tokens.length; i++) {
-                const type = tokens[i].type
-                if (type === 'LPAREN') depth++
-                else if (type === 'RPAREN' && --depth === 0) break
-            }
-            i = nextNonComment(i + 1)
+            i = afterCall(i)
             if (tokens[i]?.type !== 'LBRACE') return false
             i = nextNonComment(i + 1)
         }
@@ -1425,7 +1429,15 @@ export function parse(tokens, options = {}) {
     }
 
     function parseChain(context = 'statement') {
-        const head = parseCall()
+        // A standalone camera uses scene signals. A camera starting an effect
+        // chain still parses its arguments like any other ordinary call.
+        let programCamera = false
+        if (context === 'statement' && nesting === 0 && peek().lexeme === 'camera' &&
+            afterComments(current + 1)?.type === 'LPAREN') {
+            const next = afterCall(current)
+            programCamera = tokens[next]?.type !== 'DOT' && !(isMaybeStart(next) && maybeBodyIsTail(next))
+        }
+        const head = parseCall(programCamera)
         const firstCall = head.type === 'Call' && head.name === 'use' ? toUse(head) : head
         const calls = [firstCall]
         // Comments can appear before the DOT in a chain
@@ -1764,7 +1776,7 @@ export function parse(tokens, options = {}) {
         return node
     }
 
-    function parseCall() {
+    function parseCall(programCamera = false) {
         const nameToken = expect('IDENT', 'Expected identifier')
         // Inline namespace syntax (e.g., nd.noise()) is forbidden
         // If we see a DOT followed by an IDENT followed by LPAREN, that's an error
@@ -1822,7 +1834,7 @@ export function parse(tokens, options = {}) {
         let positionalBeforeBinder = null
         let duplicateBinderKey = null
         const allowMixed = true
-        const isSceneExprCall = nameToken.lexeme === 'scene' || nameToken.lexeme === 'iterate'
+        const isSceneExprCall = programCamera || nameToken.lexeme === 'scene' || nameToken.lexeme === 'iterate'
         const isIterateExprCall = nameToken.lexeme === 'iterate'
         // The comments not yet given to an argument (keepComments).
         collectComments(pending)
