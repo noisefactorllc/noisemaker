@@ -118,7 +118,18 @@ export class SimulationClock {
     /** Keep the grid, pending actions and playback history across a capture. */
     keep() {
         // The live delay record is replaced as a whole when playback advances.
-        const state = { ...this }
+        const state = {
+            _n: this._n,
+            _wasLive: this._wasLive,
+            _liveDelay: this._liveDelay,
+            _anchored: this._anchored,
+            _seekPending: this._seekPending,
+            _editPending: this._editPending,
+            _loops: this._loops,
+            _lastTime: this._lastTime,
+            _lastStep: this._lastStep,
+            _stepsSinceStart: this._stepsSinceStart,
+        }
         return () => { Object.assign(this, state) }
     }
 
@@ -219,8 +230,9 @@ export class SimulationClock {
         const due = target - this._lastStep
         const deltaTime = sameTime ? 0 : (loops - this._loops) + (t - this._lastTime)
 
+        const limit = this.jumpLimit
         if (!Number.isSafeInteger(target) || !Number.isSafeInteger(target + 1) || !Number.isSafeInteger(due) ||
-            due < 0 || due > this.jumpLimit || deltaTime < 0) {
+            due < 0 || due > limit || deltaTime < 0) {
             this._anchor(t)
             result.discontinuity = true
             result.steps.push(this._lastStep)
@@ -239,12 +251,13 @@ export class SimulationClock {
         // Compare elapsed intervals rather than rounded step counts: a steady
         // display can alternate between adjacent counts at the same cadence.
         const interval = deltaTime * this._n
-        if (!live || (this._liveDelay && target - this._liveDelay.tick > this.jumpLimit)) {
+        let previous = live ? this._liveDelay : null
+        if (!live || (previous && target - previous.tick > limit)) {
+            previous = null
             this._liveDelay = null
         }
         let first = this._lastStep + 1
         if (live && due > 1 && interval > 1.5) {
-            const previous = this._liveDelay
             const slowStart = (startingPlayback || this._stepsSinceStart === 1) && interval >= 3 - STEP_EPSILON
             const overloaded = slowStart || (previous !== null && (previous.overloaded ||
                 previous.tick < this._lastStep || interval > previous.interval + 0.5))

@@ -29,16 +29,17 @@ function parseLocation(message) {
 function readErrorMessage(error) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) return null
     try {
+        if (!Object.hasOwn(error, 'message') && !(error instanceof Error)) return null
         const message = error.message
-        return typeof message === 'string' ? message : null
+        return typeof message === 'string' ? message : undefined
     } catch {
-        return null
+        return undefined
     }
 }
 
 function readContextLines(options) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) return undefined
     try {
+        if (!options || typeof options !== 'object' || Array.isArray(options)) return undefined
         return Object.hasOwn(options, 'contextLines') ? options.contextLines : undefined
     } catch {
         return undefined
@@ -106,6 +107,8 @@ export function formatDslError(source, error, options = {}) {
         : 2
 
     const message = readErrorMessage(error)
+    // String(error) can call the same unavailable getter through toString.
+    if (message === undefined) return '[unformattable error]'
     if (message === null) {
         return error ? safeErrorString(error) : 'Unknown error'
     }
@@ -193,7 +196,11 @@ export function formatDslError(source, error, options = {}) {
  * @returns {boolean}
  */
 export function isDslSyntaxError(error) {
-    if (!(error instanceof SyntaxError)) return false
+    try {
+        if (!(error instanceof SyntaxError)) return false
+    } catch {
+        return false
+    }
     const message = readErrorMessage(error)
-    return message !== null && errorLocation(error, undefined, message) !== null
+    return typeof message === 'string' && errorLocation(error, undefined, message) !== null
 }
