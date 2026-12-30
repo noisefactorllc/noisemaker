@@ -81,14 +81,32 @@ export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
 
 export const UNSAFE_CHANNEL_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+    if (proto === Object.prototype) return true
+    if (Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    if (!ctorDesc || typeof ctorDesc.value !== 'function' || ctorDesc.value.prototype !== proto) {
+        return false
+    }
+    const hasOwnDesc = Object.getOwnPropertyDescriptor(proto, 'hasOwnProperty')
+    const toStringDesc = Object.getOwnPropertyDescriptor(proto, 'toString')
+    return Boolean(
+        hasOwnDesc && typeof hasOwnDesc.value === 'function' &&
+        toStringDesc && typeof toStringDesc.value === 'function'
+    )
+}
+
 function readNonObjectProtoProp(obj, key) {
     if (!obj || typeof obj !== 'object') return undefined
+    const seen = new Set()
     let current = obj
-    while (current !== null) {
-        const next = Object.getPrototypeOf(current)
-        if (current !== obj && next === null) break
+    for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH && !seen.has(current); depth++) {
+        seen.add(current)
+        if (current !== obj && isObjectPrototype(current)) break
         if (Object.hasOwn(current, key)) return Reflect.get(current, key, obj)
-        current = next
+        current = Object.getPrototypeOf(current)
     }
     return undefined
 }

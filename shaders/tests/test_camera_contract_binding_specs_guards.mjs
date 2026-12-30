@@ -199,6 +199,40 @@ test('binding-specs.js reads node.getWorldMatrix once, guards Object.prototype, 
     else delete Object.prototype.getWorldMatrix
   }
 
+  // Custom null-prototype methods are retained (singular parent still rejected), while cyclic prototype proxies stay bounded.
+  const nullProtoParent = Object.assign(Object.create(null), {
+    getWorldMatrix() {
+      return new Float32Array(16)
+    }
+  })
+  const nullProtoNode = Object.assign(Object.create(nullProtoParent), {
+    _scale: [0, 1, 1],
+    children: [{}]
+  })
+  assert.throws(
+    () => validateEvaluatedSceneBindings(null, [{ target: nullProtoNode, kind: 'transform', channel: 'scale', index: 0 }]),
+    RangeError
+  )
+
+  // Cross-realm Object.prototype pollution is still excluded.
+  const foreignNode = runInNewContext(`
+    Object.prototype.getWorldMatrix = () => new Float32Array(16);
+    ({ _scale: [1, 1, 1], children: [{}] })
+  `)
+  assert.doesNotThrow(() =>
+    validateEvaluatedSceneBindings(null, [{ target: foreignNode, kind: 'transform', channel: 'scale', index: 0 }])
+  )
+
+  // Cyclic Proxy prototype chains terminate without hanging.
+  const cyclic = new Proxy({ _scale: [1, 1, 1], children: [{}] }, {
+    getPrototypeOf() {
+      return cyclic
+    }
+  })
+  assert.doesNotThrow(() =>
+    validateEvaluatedSceneBindings(null, [{ target: cyclic, kind: 'transform', channel: 'scale', index: 0 }])
+  )
+
   // 2. fog.near and fog.far are read once across scalar binding validation and linear fog plane validation.
   let nearReads = 0
   let farReads = 0
