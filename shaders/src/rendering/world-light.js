@@ -70,6 +70,7 @@ const EMPTY_TREE = new Float32Array(NODES_PER_ROW * 2 * 4)
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
 const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
+const MAP_CLEAR = Map.prototype.clear
 const MAP_KEYS = Map.prototype.keys
 const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
@@ -643,7 +644,7 @@ export class WorldLight {
     for (let step = iter.next(); !step.done; step = iter.next()) {
       appendOwnArrayItem(textureIds, step.value)
     }
-    this._textures.clear()
+    MAP_CLEAR.call(this._textures)
     for (let i = 0; i < textureIds.length; i++) this.backend.destroyTexture(textureIds[i])
     this._lighting.release(releaseProgram)
     this._programs.release(releaseProgram)

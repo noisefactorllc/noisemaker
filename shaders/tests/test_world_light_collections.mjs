@@ -64,6 +64,25 @@ for (const key of ['get', 'set', 'has', 'delete']) {
     })
 }
 
+test('world release destroys each owned texture once after replacing Map clear', () => {
+    const created = []
+    const destroyed = []
+    const world = makeWorld({
+        createTexture(id) { created.push(id) },
+        destroyTexture(id) { destroyed.push(id) }
+    })
+    world._want('target', 16, 8, 'rgba16f')
+    world._want('history', 16, 8, 'rgba16f')
+    assert.deepEqual(created, ['target', 'history'])
+
+    const release = () => without(Map, 'clear', () => world.release(() => {}))
+    release()
+    assert.deepEqual(destroyed, created)
+    assert.equal(world._textures.size, 0)
+    release()
+    assert.deepEqual(destroyed, created)
+})
+
 test('uploaded lighting textures remain tracked on repeated allocations after replacing Map set', () => {
     const uploads = []
     const destroyed = []
