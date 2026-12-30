@@ -37,6 +37,8 @@ import {
 
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
@@ -74,7 +76,7 @@ function readObjectProperty(obj, key) {
   if (!isPlainObject(obj)) return undefined
   if (Object.hasOwn(obj, key)) return obj[key]
   const seen = new Set()
-  seen.add(obj)
+  SET_ADD.call(seen, obj)
   let cur = obj
   for (let depth = 0; depth < MAX_PROTO_DEPTH; depth++) {
     let next
@@ -83,10 +85,10 @@ function readObjectProperty(obj, key) {
     } catch {
       return undefined
     }
-    if (!next || typeof next !== 'object' || seen.has(next) || isObjectPrototype(next)) {
+    if (!next || typeof next !== 'object' || SET_HAS.call(seen, next) || isObjectPrototype(next)) {
       return undefined
     }
-    seen.add(next)
+    SET_ADD.call(seen, next)
     let desc
     try {
       desc = Object.getOwnPropertyDescriptor(next, key)
