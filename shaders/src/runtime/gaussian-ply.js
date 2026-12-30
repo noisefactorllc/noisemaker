@@ -140,22 +140,174 @@ function readFiniteVectorOption(opts, label, defaults) {
     return arr
 }
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset')?.get
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength')?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const DATAVIEW_BUFFER = Object.getOwnPropertyDescriptor(DataView.prototype, 'buffer')?.get
+const DATAVIEW_BYTE_OFFSET = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteOffset')?.get
+const DATAVIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
+const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const MAP_GET = Map.prototype.get
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
+
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
+    }
+    return Boolean(buffer.detached)
+}
+
+function isArrayBuffer(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof ArrayBuffer) return true
+    if (!ARRAY_BUFFER_BYTE_LENGTH) return false
+    try {
+        ARRAY_BUFFER_BYTE_LENGTH.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isMap(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof Map) return true
+    if (!MAP_SIZE) return false
+    try {
+        MAP_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function getAssetEntry(assets, key) {
+    if (isMap(assets)) return MAP_GET.call(assets, key)
+    return typeof assets?.get === 'function' ? assets.get(key) : undefined
+}
+
+function inspectNumericTypedArray(value) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return { match: false }
+    let tag
+    try {
+        tag = TYPED_ARRAY_TAG.call(value)
+    } catch {
+        return { match: false }
+    }
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return { match: false }
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        const buffer = TYPED_ARRAY_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return { match: true, valid: false }
+        return { match: true, valid: true, length: TYPED_ARRAY_LENGTH.call(value) }
+    } catch {
+        return { match: true, valid: false }
+    }
+}
+
+function inspectUint8Array(value) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return { match: false }
+    let tag
+    try {
+        tag = TYPED_ARRAY_TAG.call(value)
+    } catch {
+        return { match: false }
+    }
+    if (tag !== 'Uint8Array') return { match: false }
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        const buffer = TYPED_ARRAY_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return { match: true, valid: false }
+        return {
+            match: true,
+            valid: true,
+            buffer,
+            byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+            byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+        }
+    } catch {
+        return { match: true, valid: false }
+    }
+}
+
+function inspectArrayBufferView(value) {
+    if (!ArrayBuffer.isView(value)) return { match: false }
+    if (TYPED_ARRAY_TAG && TYPED_ARRAY_AT) {
+        let isTyped = false
+        try {
+            isTyped = typeof TYPED_ARRAY_TAG.call(value) === 'string'
+        } catch {
+            isTyped = false
+        }
+        if (isTyped) {
+            try {
+                TYPED_ARRAY_AT.call(value, 0)
+                const buffer = TYPED_ARRAY_BUFFER.call(value)
+                if (isBufferDetached(buffer)) return { match: true, valid: false }
+                return {
+                    match: true,
+                    valid: true,
+                    buffer,
+                    byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+                    byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+                }
+            } catch {
+                return { match: true, valid: false }
+            }
+        }
+    }
+    try {
+        const buffer = DATAVIEW_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return { match: true, valid: false }
+        return {
+            match: true,
+            valid: true,
+            buffer,
+            byteOffset: DATAVIEW_BYTE_OFFSET.call(value),
+            byteLength: DATAVIEW_BYTE_LENGTH.call(value),
+        }
+    } catch {
+        return { match: true, valid: false }
+    }
+}
+
 function readPointTuple(pt, field, length, slot, code = 'invalid-input') {
     const tuple = ownProp(pt, field)
-    if (
-        (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView) &&
-            !(tuple instanceof BigInt64Array) && !(tuple instanceof BigUint64Array))) ||
-        tuple.length !== length
-    ) {
+    const isArray = Array.isArray(tuple)
+    if (isArray) {
+        if (tuple.length !== length) {
+            throw new GaussianPlyError(code, `point ${slot} field '${field}' must be ${length} finite numbers`)
+        }
+        const out = new Array(length)
+        for (let c = 0; c < length; c++) {
+            if (!Object.hasOwn(tuple, c)) {
+                throw new GaussianPlyError(code, `point ${slot} field '${field}[${c}]' must be a finite number`)
+            }
+            const v = tuple[c]
+            if (typeof v !== 'number' || !Number.isFinite(v)) {
+                throw new GaussianPlyError(code, `point ${slot} field '${field}[${c}]' must be a finite number`)
+            }
+            out[c] = v
+        }
+        return out
+    }
+    const inspected = inspectNumericTypedArray(tuple)
+    if (!inspected.match || !inspected.valid || inspected.length !== length) {
         throw new GaussianPlyError(code, `point ${slot} field '${field}' must be ${length} finite numbers`)
     }
-    const isArray = Array.isArray(tuple)
     const out = new Array(length)
     for (let c = 0; c < length; c++) {
-        if (isArray && !Object.hasOwn(tuple, c)) {
-            throw new GaussianPlyError(code, `point ${slot} field '${field}[${c}]' must be a finite number`)
-        }
-        const v = tuple[c]
+        const v = TYPED_ARRAY_AT.call(tuple, c)
         if (typeof v !== 'number' || !Number.isFinite(v)) {
             throw new GaussianPlyError(code, `point ${slot} field '${field}[${c}]' must be a finite number`)
         }
@@ -165,9 +317,19 @@ function readPointTuple(pt, field, length, slot, code = 'invalid-input') {
 }
 
 function toUint8Array(input) {
-    if (input instanceof Uint8Array) return input
-    if (input instanceof ArrayBuffer) return new Uint8Array(input)
-    if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+    if (isArrayBuffer(input)) {
+        if (isBufferDetached(input)) {
+            throw new GaussianPlyError('invalid-input', 'PLY input buffer is detached')
+        }
+        return new Uint8Array(input)
+    }
+    const view = inspectArrayBufferView(input)
+    if (view.match) {
+        if (!view.valid) {
+            throw new GaussianPlyError('invalid-input', 'PLY input buffer is detached')
+        }
+        return new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
+    }
     throw new GaussianPlyError('invalid-input', 'PLY input must be a Uint8Array, ArrayBuffer, or ArrayBufferView')
 }
 
@@ -897,13 +1059,18 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
         throw new GaussianPlyError('invalid-layout-kind', 'package pointAttributeLayout must declare kind "gaussians"')
     }
     const assets = ownProp(loaded, 'assets')
-    const metaBytes = typeof assets?.get === 'function' ? assets.get(GAUSSIAN_SOURCE_METADATA_ASSET) : undefined
-    if (!(metaBytes instanceof Uint8Array)) {
+    const metaBytes = getAssetEntry(assets, GAUSSIAN_SOURCE_METADATA_ASSET)
+    const metaInspected = inspectUint8Array(metaBytes)
+    if (!metaInspected.match) {
         throw new GaussianPlyError('missing-source-metadata', `package is missing '${GAUSSIAN_SOURCE_METADATA_ASSET}'`)
     }
+    if (!metaInspected.valid) {
+        throw new GaussianPlyError('invalid-source-metadata', `'${GAUSSIAN_SOURCE_METADATA_ASSET}' uses a detached buffer`)
+    }
+    const metaView = new Uint8Array(metaInspected.buffer, metaInspected.byteOffset, metaInspected.byteLength)
     let metadata
     try {
-        metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(metaBytes))
+        metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(metaView))
     } catch (error) {
         const detail = typeof error?.message === 'string' ? error.message : describeValue(error)
         throw new GaussianPlyError('invalid-source-metadata', `failed to parse '${GAUSSIAN_SOURCE_METADATA_ASSET}': ${detail}`)
@@ -942,17 +1109,22 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
         if (!isSafePlyAssetPath(assetPath)) {
             throw new GaussianPlyError('invalid-source-asset', `PLY sourceAsset must be a normalized assets/*.ply path, got '${describeValue(assetPath)}'`)
         }
-        const raw = typeof assets?.get === 'function' ? assets.get(assetPath) : undefined
-        if (!(raw instanceof Uint8Array)) {
+        const raw = getAssetEntry(assets, assetPath)
+        const rawInspected = inspectUint8Array(raw)
+        if (!rawInspected.match) {
             throw new GaussianPlyError('missing-source-ply', `package is missing PLY source asset '${assetPath}'`)
         }
-        decodeGaussianPly(raw, {
+        if (!rawInspected.valid) {
+            throw new GaussianPlyError('invalid-input', `PLY source asset '${assetPath}' uses a detached buffer`)
+        }
+        const rawView = new Uint8Array(rawInspected.buffer, rawInspected.byteOffset, rawInspected.byteLength)
+        decodeGaussianPly(rawView, {
             profile,
             inputBudgetBytes: ownProp(options, 'inputBudgetBytes'),
             remainingGpuBudgetBytes: computeRemainingBudget(ownProp(options, 'budget'), ownProp(options, 'remainingGpuBudgetBytes')),
             objectId: objectId ?? 0,
         })
-        plyBytes = new Uint8Array(raw)
+        plyBytes = new Uint8Array(rawView)
     } else {
         const seed = ownProp(metadata, 'seed')
         if (kind !== 'procedural' || !Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {

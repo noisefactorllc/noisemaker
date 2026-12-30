@@ -105,6 +105,44 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
+    }
+    return Boolean(buffer.detached)
+}
+
+function numericTypedArrayLength(value) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return -1
+    let tag
+    try {
+        tag = TYPED_ARRAY_TAG.call(value)
+    } catch {
+        return -1
+    }
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        const buffer = TYPED_ARRAY_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return -1
+        return TYPED_ARRAY_LENGTH.call(value)
+    } catch {
+        return -1
+    }
+}
+
 /**
  * Whether a surface name is a state surface, which keeps its final bindings at
  * the end of a frame (swapBuffers()).
@@ -147,7 +185,8 @@ export function sceneHistoryWriters(draws, passes) {
         history.set(name, { remaining: 0 })
     }
     if (Array.isArray(draws)) {
-        for (let i = 0; i < draws.length; i++) {
+        const drawCount = draws.length
+        for (let i = 0; i < drawCount; i++) {
             if (!Object.hasOwn(draws, i)) continue
             const ir = ownProp(draws[i], 'ir')
             const materials = ownProp(ir, 'materials')
@@ -162,7 +201,8 @@ export function sceneHistoryWriters(draws, passes) {
     }
     if (!history.size) return null
     if (Array.isArray(passes)) {
-        for (let i = 0; i < passes.length; i++) {
+        const passCount = passes.length
+        for (let i = 0; i < passCount; i++) {
             if (!Object.hasOwn(passes, i)) continue
             const pass = passes[i]
             const seen = new Set()
@@ -205,7 +245,8 @@ function requiresSceneSequence(graph) {
     const draws = ownProp(graph, 'sceneDraws')
     if (!Array.isArray(draws)) return false
     let ownCount = 0
-    for (let i = 0; i < draws.length; i++) {
+    const drawCount = draws.length
+    for (let i = 0; i < drawCount; i++) {
         if (!Object.hasOwn(draws, i)) continue
         if (isPlainRecord(draws[i])) {
             ownCount += 1
@@ -452,7 +493,13 @@ function dependencyValueKey(value, active = new Map()) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `[${value.map(item => dependencyValueKey(item, active)).join(',')}]`
+            const len = value.length
+            const parts = new Array(len)
+            for (let i = 0; i < len; i++) {
+                const item = Object.hasOwn(value, i) ? value[i] : undefined
+                parts[i] = dependencyValueKey(item, active)
+            }
+            return `[${parts.join(',')}]`
         } finally {
             active.delete(value)
         }
@@ -461,7 +508,12 @@ function dependencyValueKey(value, active = new Map()) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${dependencyValueKey(value[key], active)}`).join(',')}}`
+            const parts = []
+            for (const key of Object.keys(value).sort()) {
+                if (!Object.prototype.propertyIsEnumerable.call(value, key)) continue
+                parts.push(`${JSON.stringify(key)}:${dependencyValueKey(value[key], active)}`)
+            }
+            return `{${parts.join(',')}}`
         } finally {
             active.delete(value)
         }
@@ -1652,19 +1704,26 @@ export class Pipeline {
      * @returns {object} The pass, or a copy whose rotation is in radians
      */
     _withRotationRadians(pass) {
-        const degrees = pass?.uniforms?.rotation
+        const uniforms = ownProp(pass, 'uniforms')
+        const degrees = ownProp(uniforms, 'rotation')
         let rotation
         if (typeof degrees === 'number') rotation = degrees * Math.PI / 180
-        else if (
-            Array.isArray(degrees) ||
-            (ArrayBuffer.isView(degrees) &&
-                !(degrees instanceof DataView) &&
-                !(typeof BigInt64Array !== 'undefined' && degrees instanceof BigInt64Array) &&
-                !(typeof BigUint64Array !== 'undefined' && degrees instanceof BigUint64Array))
-        ) {
-            rotation = Array.from(degrees, (d) => d * Math.PI / 180)
-        } else return pass
-        return Object.assign({}, pass, { uniforms: Object.assign(Object.create(null), pass.uniforms, { rotation }) })
+        else if (Array.isArray(degrees)) {
+            const len = degrees.length
+            rotation = new Array(len)
+            for (let i = 0; i < len; i++) {
+                const d = Object.hasOwn(degrees, i) ? degrees[i] : undefined
+                rotation[i] = d * Math.PI / 180
+            }
+        } else {
+            const len = numericTypedArrayLength(degrees)
+            if (len < 0) return pass
+            rotation = new Array(len)
+            for (let i = 0; i < len; i++) {
+                rotation[i] = TYPED_ARRAY_AT.call(degrees, i) * Math.PI / 180
+            }
+        }
+        return Object.assign({}, pass, { uniforms: Object.assign(Object.create(null), uniforms, { rotation }) })
     }
 
     /**
