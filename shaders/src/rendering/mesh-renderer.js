@@ -713,7 +713,9 @@ export class MeshRenderer {
       this.lastInstancingStats = null
       return passes
     }
-    if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
+    const getView = camera && camera.getViewMatrix
+    const getProjection = typeof getView === 'function' ? camera.getProjectionMatrix : undefined
+    if (typeof getProjection !== 'function') {
       throw new TypeError('MeshRenderer.buildMeshPasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
     if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 ||
@@ -744,8 +746,8 @@ export class MeshRenderer {
     const viewCount = ownProp(safeOpts, 'viewCount') ?? 1
     const emitters = ownProp(safeOpts, 'emitters') ?? null
     const maxSubmittedVertices = ownProp(safeOpts, 'maxSubmittedVertices')
-    const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
-    const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
+    const viewMatrix = mat4.copy(variant.viewMatrix, Reflect.apply(getView, camera, []))
+    const projMatrix = mat4.copy(variant.projMatrix, Reflect.apply(getProjection, camera, [aspect]))
 
     // Snapshot meshNodes and node.instances once so getter mutations cannot extend loops or desync passes.
     const nodes = new Array(nodeCount)

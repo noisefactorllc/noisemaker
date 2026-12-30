@@ -64,25 +64,28 @@ function snapshotFiniteMat4(value) {
     return out
 }
 
-function assertBackend(backend) {
+function validateBackend(backend) {
     if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
         throw new TypeError('GaussianRenderer requires a backend object')
     }
-    if (!backend.textures || typeof backend.textures.get !== 'function') {
+    const textures = backend.textures
+    if (!textures || typeof textures.get !== 'function') {
         throw new TypeError('GaussianRenderer requires backend.textures Map')
     }
-    if (!backend.capabilities || typeof backend.capabilities !== 'object' || Array.isArray(backend.capabilities)) {
+    const capabilities = backend.capabilities
+    if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) {
         throw new TypeError('GaussianRenderer requires backend.capabilities object')
     }
     if (typeof backend.getName !== 'function' || typeof backend.destroyTexture !== 'function') {
         throw new TypeError('GaussianRenderer requires backend.getName() and backend.destroyTexture()')
     }
-    if (backend.device) {
-        const align = backend.device?.limits?.minUniformBufferOffsetAlignment
-        if (typeof align !== 'number' || !Number.isSafeInteger(align) || align <= 0) {
-            throw new TypeError('GaussianRenderer requires WebGPU device.limits.minUniformBufferOffsetAlignment to be a positive safe integer')
-        }
+    const device = backend.device
+    if (!device) return 0
+    const align = device.limits?.minUniformBufferOffsetAlignment
+    if (typeof align !== 'number' || !Number.isSafeInteger(align) || align <= 0) {
+        throw new TypeError('GaussianRenderer requires WebGPU device.limits.minUniformBufferOffsetAlignment to be a positive safe integer')
     }
+    return align
 }
 
 // The last uniform vector holds the live capacity and the object's first row.
@@ -104,24 +107,25 @@ function cameraBlock() {
  */
 export class GaussianRenderer {
     constructor(backend, resource) {
-        assertBackend(backend)
+        const alignment = validateBackend(backend)
         const resources = Array.isArray(resource)
             ? Array.from({ length: resource.length }, (_, i) => (Object.hasOwn(resource, i) ? resource[i] : undefined))
             : [resource]
         if (!resources.length) throw new RangeError('A Gaussian view requires a point resource')
-        for (const item of resources) {
-            assertGaussianRenderable(item)
-            if (item.budget !== resources[0].budget) throw new Error('Gaussian objects must share a GPU budget')
+        assertGaussianRenderable(resources[0])
+        const budget = resources[0].budget
+        for (let i = 1; i < resources.length; i++) {
+            assertGaussianRenderable(resources[i])
+            if (resources[i].budget !== budget) throw new Error('Gaussian objects must share a GPU budget')
         }
         this.backend = backend
         this.resource = resources.length === 1 ? resources[0] : null
         this.resources = Object.freeze(resources)
-        this.budget = resources[0].budget
+        this.budget = budget
         this.view = mat4.create()
         this.owner = `gaussian_${++nextView}`
         this.camera = cameraBlock()
-        this.uniformStride = backend.device
-            ? alignBytes(this.camera.bytes.byteLength, backend.device.limits.minUniformBufferOffsetAlignment) : 0
+        this.uniformStride = alignment ? alignBytes(this.camera.bytes.byteLength, alignment) : 0
         this.passes = null
         this.storage = null
         this.disposed = false
@@ -243,9 +247,9 @@ export class GaussianRenderer {
     // Use exactly the latched mesh matrices, including the tile sub-frustum.
     renderScene(camera, width, height) {
         if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
-        if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
-            typeof camera.getViewMatrix !== 'function' ||
-            typeof camera.getProjectionMatrix !== 'function') {
+        const getView = camera && typeof camera === 'object' && !Array.isArray(camera) ? camera.getViewMatrix : undefined
+        const getProjection = typeof getView === 'function' ? camera.getProjectionMatrix : undefined
+        if (typeof getProjection !== 'function') {
             throw new TypeError('GaussianRenderer.renderScene requires a camera with getViewMatrix() and getProjectionMatrix()')
         }
         const { near, far } = camera
@@ -262,8 +266,8 @@ export class GaussianRenderer {
         const color = backend.textures.get('scene_lit_color')
         if (!depth || !color || depth.width !== width || depth.height !== height ||
             color.width !== width || color.height !== height) throw new Error('Missing Gaussian scene targets')
-        const view = snapshotFiniteMat4(camera.getViewMatrix())
-        const proj = snapshotFiniteMat4(camera.getProjectionMatrix(width / height))
+        const view = snapshotFiniteMat4(Reflect.apply(getView, camera, []))
+        const proj = snapshotFiniteMat4(Reflect.apply(getProjection, camera, [width / height]))
         if (!view || !proj) {
             throw new TypeError('GaussianRenderer.renderScene requires 16-element finite view and projection matrices')
         }

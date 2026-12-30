@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
+import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { GpuMemoryBudget, computeTextureBytes, computeStagingBufferBytes, measurePipelineBytes } from '../src/runtime/gpu-memory-budget.js'
 import { mat4 } from '../src/scene/math.js'
 
@@ -37,6 +38,61 @@ function mockBackend(extra = {}) {
         ...extra,
     }
 }
+
+function singleReadCamera() {
+    const camera = { near: 0.1, far: 100 }
+    for (const name of ['getViewMatrix', 'getProjectionMatrix']) {
+        let reads = 0
+        Object.defineProperty(camera, name, {
+            get() {
+                assert.equal(++reads, 1, name)
+                return function (aspect) {
+                    assert.equal(this, camera)
+                    assert.equal(aspect, name === 'getProjectionMatrix' ? 2 : undefined)
+                    return mat4.create()
+                }
+            },
+        })
+    }
+    return camera
+}
+
+test('Gaussian scene rendering calls the camera methods it validated', () => {
+    const textures = new Map([
+        ['scene_gbuf_depth', { width: 64, height: 32 }],
+        ['scene_lit_color', { width: 64, height: 32 }],
+    ])
+    const renderer = new GaussianRenderer(mockBackend({ textures }), mockResource())
+    renderer._draw = () => 'drawn'
+    assert.equal(renderer.renderScene(singleReadCamera(), 64, 32), 'drawn')
+    renderer.dispose()
+})
+
+test('mesh rendering calls the camera methods it validated', () => {
+    const renderer = new MeshRenderer(null)
+    const box = { meshType: 'box', meshParams: {}, getWorldMatrix: () => mat4.create() }
+    assert.equal(renderer.buildMeshPasses([box], {}, singleReadCamera(), 64, 32).length, 1)
+})
+
+test('GaussianRenderer keeps the shared budget and alignment it validated', () => {
+    const budget = new GpuMemoryBudget()
+    const resource = mockResource(budget)
+    let budgetReads = 0
+    Object.defineProperty(resource, 'budget', {
+        get() { return ++budgetReads === 1 ? budget : null },
+    })
+    let alignmentReads = 0
+    const limits = {
+        get minUniformBufferOffsetAlignment() { return ++alignmentReads === 1 ? 256 : 1 },
+    }
+    const renderer = new GaussianRenderer(mockBackend({ device: { limits } }), [resource, mockResource(budget)])
+    assert.equal(renderer.budget, budget)
+    assert.equal(renderer.uniformStride, 256)
+    assert.equal(budgetReads, 1)
+    assert.equal(alignmentReads, 1)
+    renderer.dispose()
+    assert.throws(() => new GaussianRenderer(mockBackend(), [mockResource(), mockResource()]), /share a GPU budget/)
+})
 
 test('GaussianRenderer constructor validates backend shape and WebGPU uniform alignment capability', () => {
     const res = mockResource()
