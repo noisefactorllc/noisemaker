@@ -73,6 +73,37 @@ async function expectPlyReject(fn, code) {
     )
 }
 
+test('PLY encoding keeps the declared vertex count when getters shrink or grow the list', () => {
+    const vertex = makeValidRawVertex()
+    const shrinking = [vertex, vertex]
+    Object.defineProperty(shrinking, 0, { get() { shrinking.length = 1; return vertex } })
+    expectPlyError(() => encodeGaussianPly(shrinking), 'invalid-input')
+
+    const growing = [vertex]
+    Object.defineProperty(growing, 0, { get() { growing.push(vertex); return vertex } })
+    assert.deepEqual(encodeGaussianPly(growing), encodeGaussianPly([vertex]))
+})
+
+test('Gaussian array options use validated indices without consulting custom iterators', () => {
+    const vertex = makeValidRawVertex()
+    const center = [1, 2, 3]
+    const propertyOrder = Object.keys(vertex)
+    for (const list of [center, propertyOrder]) {
+        Object.defineProperty(list, Symbol.iterator, { get() { throw new Error('unexpected iterator') } })
+    }
+    assert.deepEqual(encodeGaussianPly([vertex], { propertyOrder }), encodeGaussianPly([vertex]))
+    assert.deepEqual(generateProceduralGaussians({ center }).operatorParams.center, [1, 2, 3])
+    Object.defineProperty(center, 0, { get() { center.length = 1; return 1 } })
+    assert.throws(() => generateProceduralGaussians({ center }), /center must be 3 finite numbers/)
+})
+
+test('Gaussian slot callbacks cannot remove a required point before resource allocation', async () => {
+    const { points } = generateProceduralGaussians({ count: 2 })
+    await expectPlyReject(() => createGaussianPointResource({}, points, {
+        customSlotValues() { points.length = 1 },
+    }), 'invalid-input')
+})
+
 test('normalizeGaussianRawVertex and encodeGaussianPly reject non-object records, non-iterable propertyOrder, missing or non-numeric properties, and Symbol/null-proto formatting without raw TypeError', () => {
     expectPlyError(() => normalizeGaussianRawVertex(null, 0, Symbol('birth')), 'invalid-input')
     expectPlyError(() => normalizeGaussianRawVertex(null, 0, Object.create(null)), 'invalid-input')

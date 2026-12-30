@@ -105,15 +105,12 @@ function clonePlainJsonObject(value, label) {
 function readFiniteVectorOption(opts, label, defaults) {
     const value = ownProp(opts, label)
     if (value === undefined) return [...defaults]
-    if (typeof value === 'string' || !value || typeof value[Symbol.iterator] !== 'function') {
-        throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
-    }
     const arr = []
     if (Array.isArray(value)) {
         if (value.length !== defaults.length) {
             throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
         }
-        for (let i = 0; i < value.length; i++) {
+        for (let i = 0; i < defaults.length; i++) {
             if (!Object.hasOwn(value, i)) {
                 throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
             }
@@ -124,6 +121,9 @@ function readFiniteVectorOption(opts, label, defaults) {
             arr.push(item)
         }
         return arr
+    }
+    if (typeof value === 'string' || !value || typeof value[Symbol.iterator] !== 'function') {
+        throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
     }
     for (const item of value) {
         if (arr.length >= defaults.length) {
@@ -639,32 +639,33 @@ export function decodeGaussianPly(input, options = {}) {
  * @returns {Uint8Array}
  */
 export function encodeGaussianPly(rawVertices, options = {}) {
-    if (!Array.isArray(rawVertices) || rawVertices.length === 0) {
+    const vertexCount = Array.isArray(rawVertices) ? rawVertices.length : 0
+    if (vertexCount === 0) {
         throw new GaussianPlyError('invalid-vertex-count', 'encodeGaussianPly requires a non-empty array of vertices')
     }
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const rawOrder = ownProp(opts, 'propertyOrder')
     let order
     if (rawOrder !== undefined) {
-        if (
-            typeof rawOrder === 'string' ||
-            !rawOrder ||
-            typeof rawOrder[Symbol.iterator] !== 'function'
-        ) {
-            throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
-        }
         order = []
         if (Array.isArray(rawOrder)) {
             if (rawOrder.length !== GAUSSIAN_PLY_PROPERTIES.length) {
                 throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
             }
-            for (let i = 0; i < rawOrder.length; i++) {
+            for (let i = 0; i < GAUSSIAN_PLY_PROPERTIES.length; i++) {
                 if (!Object.hasOwn(rawOrder, i)) {
                     throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
                 }
                 order.push(rawOrder[i])
             }
         } else {
+            if (
+                typeof rawOrder === 'string' ||
+                !rawOrder ||
+                typeof rawOrder[Symbol.iterator] !== 'function'
+            ) {
+                throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
+            }
             for (const name of rawOrder) {
                 if (order.length >= GAUSSIAN_PLY_PROPERTIES.length) {
                     throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
@@ -687,17 +688,17 @@ export function encodeGaussianPly(rawVertices, options = {}) {
     const headerLines = [
         'ply',
         'format binary_little_endian 1.0',
-        `element vertex ${rawVertices.length}`,
+        `element vertex ${vertexCount}`,
         ...order.map(name => `property float ${name}`),
         'end_header',
     ]
     const headerBytes = new TextEncoder().encode(`${headerLines.join('\n')}\n`)
-    const payloadBytes = rawVertices.length * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
+    const payloadBytes = vertexCount * GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX
     const out = new Uint8Array(headerBytes.byteLength + payloadBytes)
     out.set(headerBytes, 0)
     const view = new DataView(out.buffer, headerBytes.byteLength, payloadBytes)
     const fields = Object.create(null)
-    for (let i = 0; i < rawVertices.length; i++) {
+    for (let i = 0; i < vertexCount; i++) {
         const v = Object.hasOwn(rawVertices, i) ? rawVertices[i] : undefined
         if (!v || typeof v !== 'object' || Array.isArray(v)) {
             throw new GaussianPlyError('invalid-input', `raw vertex ${i} must be an object`)
@@ -841,12 +842,12 @@ export function computeGaussianStorageDimensions(count, options = {}) {
     return { width, height }
 }
 
-function pointsToSlotEntries(points, customSlotValues = null) {
+function pointsToSlotEntries(points, count, customSlotValues = null) {
     if (customSlotValues !== undefined && customSlotValues !== null && typeof customSlotValues !== 'function') {
         throw new GaussianPlyError('invalid-slot-value', 'customSlotValues must be a function')
     }
-    const entries = new Array(points.length)
-    for (let slot = 0; slot < points.length; slot++) {
+    const entries = new Array(count)
+    for (let slot = 0; slot < count; slot++) {
         const pt = Object.hasOwn(points, slot) ? points[slot] : undefined
         if (!pt || typeof pt !== 'object' || Array.isArray(pt)) {
             throw new GaussianPlyError('invalid-input', `point ${slot} must be an object`)
@@ -913,13 +914,14 @@ function validateCustomSlotEntries(entries, attributes) {
  * points (from `generateProceduralGaussians` or `decodeGaussianPly`).
  */
 export async function createGaussianPointResource(backend, points, options = {}) {
-    if (!Array.isArray(points) || points.length === 0) {
+    const count = Array.isArray(points) ? points.length : 0
+    if (count === 0) {
         throw new GaussianPlyError('invalid-vertex-count', 'createGaussianPointResource requires at least one point')
     }
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    const entries = pointsToSlotEntries(points, ownProp(opts, 'customSlotValues'))
+    const entries = pointsToSlotEntries(points, count, ownProp(opts, 'customSlotValues'))
     const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
-    const { width, height } = computeGaussianStorageDimensions(points.length, opts)
+    const { width, height } = computeGaussianStorageDimensions(count, opts)
     const objectId = ownProp(opts, 'objectId') ?? entries[0].objectId ?? 0
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
@@ -937,7 +939,7 @@ export async function createGaussianPointResource(backend, points, options = {})
         objectId,
         width,
         height,
-        capacity: ownProp(opts, 'capacity') ?? points.length,
+        capacity: ownProp(opts, 'capacity') ?? count,
         kind: 'gaussians',
         space: ownProp(opts, 'space') ?? 'world',
         localTransform: ownProp(opts, 'localTransform'),
@@ -1035,7 +1037,7 @@ export async function replacePointResourceFromGaussianPly(resource, bytes, optio
 
     // Pre-build and pre-validate all slot entries before staging replacement
     // storage so caller errors never leave a resized empty resource.
-    const entries = pointsToSlotEntries(decoded.points, ownProp(opts, 'customSlotValues'))
+    const entries = pointsToSlotEntries(decoded.points, decoded.count, ownProp(opts, 'customSlotValues'))
     validateCustomSlotEntries(entries, resource.attributes)
 
     const needsResize = width !== resource.width || height !== resource.height || capacity !== resource.capacity
