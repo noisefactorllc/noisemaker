@@ -3229,15 +3229,16 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     // The let supplies what is not written where it is called.
                     if (asLetCall && !key.startsWith('_') && !SET_HAS.call(letCallKeys, key)) continue
 
-                    // Handle surface references
-                    const sourceKwarg = ownProp(step.sourceCall?.kwargs, key)
-                    if (isRecord(value) && value.kind && value.kind !== 'temp') {
-                        call.kwargs[key] = value.name
-                    } else if (value?.kind !== 'temp'
-                        && sourceKwarg?.type === 'Ident'
-                        && safeSetHas(ownProp(options, 'visibleLets'), sourceKwarg.name)
+                    // Preserve live let references (including surface/vol/geo bindings)
+                    // before falling back to resolved resource names.
+                    const sourceArg = ownProp(step.sourceCall?.kwargs, key) ?? positionalSourceArg(step, key)
+                    if (value?.kind !== 'temp'
+                        && sourceArg?.type === 'Ident'
+                        && safeSetHas(ownProp(options, 'visibleLets'), sourceArg.name)
                         && ownProp(step.sourceArgValues, key) === argValueKey(value)) {
-                        call.kwargs[key] = { _varRef: sourceKwarg.name }
+                        call.kwargs[key] = { _varRef: sourceArg.name }
+                    } else if (isRecord(value) && value.kind && value.kind !== 'temp') {
+                        call.kwargs[key] = value.name
                     } else {
                         call.kwargs[key] = value
                     }
@@ -3272,6 +3273,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             // This prevents internal tracking values or stale values from leaking to DSL
             // Exception: internal _ prefixed args like _skip are always allowed
             if (asLetCall) call.keepKeys = letCallKeys
+            const normalizeRef = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
             const overrideKeys = Object.keys(stepOverrides)
             for (let k = 0; k < overrideKeys.length; k++) {
                 const key = overrideKeys[k]
@@ -3283,11 +3285,11 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 // A real in-place edit has already failed the source-value
                 // comparison, so call.kwargs[key] is no longer a _varRef.
                 if (ownProp(call.kwargs, key)?._varRef
-                    && formatValue(value) === formatValue(stepArg)) continue
+                    && formatValue(normalizeRef(value)) === formatValue(normalizeRef(stepArg))) continue
                 // A call of a let's name writes an override only where it
                 // changes the value, and keeps it even at the default.
                 if (asLetCall && !key.startsWith('_') && !SET_HAS.call(letCallKeys, key)) {
-                    if (formatValue(value) === formatValue(stepArg)) continue
+                    if (formatValue(normalizeRef(value)) === formatValue(normalizeRef(stepArg))) continue
                     SET_ADD.call(call.keepKeys, key)
                 }
                 // An override that changes a drawn value replaces its random
@@ -3307,12 +3309,12 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     // Effect definition exists - only include keys that are defined in globals
                     // This handles effects with empty globals (like loopEnd) correctly
                     if (ownProp(specs, key) !== undefined) {
-                        call.kwargs[key] = value
+                        call.kwargs[key] = normalizeRef(value)
                     }
                 } else {
                     // No effect definition available - include all overrides (fallback for unknown effects)
                     // This should rarely happen since getEffectDef is usually provided
-                    call.kwargs[key] = value
+                    call.kwargs[key] = normalizeRef(value)
                 }
             }
 

@@ -4443,13 +4443,6 @@ export function validate(ast, options = {}) {
                             defineOwnProp(sourceArgValues, key, argValueKey(args[key]))
                         }
                     }
-                    if (Object.keys(sourceArgValues).length > 0) {
-                        // A resolved value can lose its let name (notably a
-                        // colour becomes an array). Keep its original value so
-                        // the unparser can preserve an unchanged authored let,
-                        // while still writing a host edit as a literal.
-                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
-                    }
                     const sourceArgs = original.args
                     if (safeArrayLength(sourceArgs) > 0) {
                         const positionalMap = new Map()
@@ -4459,12 +4452,23 @@ export function validate(ast, options = {}) {
                                 if (posIdx !== -1) {
                                     if (!positionalMap.has(posIdx)) positionalMap.set(posIdx, [])
                                     appendOwnArrayItem(positionalMap.get(posIdx), b.def.name)
+                                    if (b.node?.type === 'Ident' && Object.hasOwn(args, b.def.name) && !Object.hasOwn(sourceArgValues, b.def.name)) {
+                                        defineOwnProp(sourceArgValues, b.def.name, argValueKey(args[b.def.name]))
+                                    }
                                 }
                             }
                         }
                         if (positionalMap.size > 0) {
                             Object.defineProperty(step, 'sourcePositionalParams', { __proto__: null, value: positionalMap })
                         }
+                    }
+                    if (Object.keys(sourceArgValues).length > 0) {
+                        // A resolved value can lose its let name (notably a
+                        // colour becomes an array, or a surface/vol/geo binding
+                        // resolves to its target ref). Keep its original value so
+                        // the unparser can preserve an unchanged authored let,
+                        // while still writing a host edit as a literal.
+                        Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                 }
                 appendOwnArrayItem(chain, step)
