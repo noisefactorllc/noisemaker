@@ -2163,6 +2163,12 @@ function formatSourceStatement(node, options = {}, indent = '') {
     const chain = (els) => {
         const denseEls = denseArray(els)
         const head = denseEls[0]
+        if (denseEls.length === 1 && head?.type === 'Call' && head.name === 'camera' && !node.write && !node.write3d) {
+            const snapped = new WeakMap()
+            if (hasSceneComments(head, new Set(), snapped)) {
+                return indent + formatSceneAst(head, indent, ownProp(options, 'searchNamespaces'), new Set(), snapped)
+            }
+        }
         const text = `${indent}${element(head, indent)}`
         if (denseEls.length <= 1) return text
         const rest = []
