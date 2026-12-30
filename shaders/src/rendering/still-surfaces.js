@@ -16,16 +16,24 @@
 
 import { stripShaderComments } from '../runtime/preflight.js'
 
+function stringSet(names) {
+  const set = new Set()
+  for (let i = 0, count = names.length; i < count; i++) {
+    if (Object.hasOwn(names, i)) set.add(names[i])
+  }
+  return set
+}
+
 /** What every program can read about the picture. Compared for each surface, read or not. */
 const PICTURE = Object.freeze(['resolution', 'fullResolution', 'tileOffset', 'renderScale'])
 /** What follows from those. */
-const FROM_PICTURE = new Set([...PICTURE, 'aspect', 'aspectRatio', 'aspectInv', 'invFullResolution'])
+const FROM_PICTURE = stringSet(PICTURE).add('aspect').add('aspectRatio').add('aspectInv').add('invFullResolution')
 
 /**
  * The fields of a pass that draws one full picture from its inputs. With a value in any other
  * field, such as blend or repeat, it may do something else.
  */
-const PLAIN_FIELDS = new Set([
+const PLAIN_FIELDS = stringSet([
   'id', 'name', 'type', 'program', 'entryPoint', 'inputs', 'outputs', 'uniforms', 'uniformSpecs', 'uniformAliases',
   'samplerTypes', 'drawBuffers', 'clear', 'effectKey', 'effectFunc', 'effectNamespace', 'nodeId', 'stateId', 'stepIndex'
 ])

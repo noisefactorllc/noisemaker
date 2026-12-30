@@ -163,9 +163,19 @@ const _builtinDescriptors = [
     { id: 'user',             description: 'User-defined effects' }
 ]
 
-const _namespaces = new Map(
-    _builtinDescriptors.map(d => [d.id, Object.freeze({ id: d.id, description: d.description })])
-)
+function stringSet(names) {
+    const set = new Set()
+    for (let i = 0, count = names.length; i < count; i++) {
+        if (Object.hasOwn(names, i)) set.add(names[i])
+    }
+    return set
+}
+
+const _namespaces = new Map()
+for (let i = 0; i < _builtinDescriptors.length; i++) {
+    const { id, description } = _builtinDescriptors[i]
+    _namespaces.set(id, Object.freeze({ id, description }))
+}
 
 const _builtinIds = new Set(_namespaces.keys())
 
@@ -181,7 +191,7 @@ const _builtinIds = new Set(_namespaces.keys())
  *   undefined   — literal handled by validator's bare-name diagnostic
  */
 const _RESERVED_FUNCTION_NAMES = ['from', 'osc', 'midi', 'audio', 'null', 'undefined']
-const _RESERVED_FUNCTION_SET = new Set(_RESERVED_FUNCTION_NAMES)
+const _RESERVED_FUNCTION_SET = stringSet(_RESERVED_FUNCTION_NAMES)
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
@@ -295,7 +305,7 @@ export const IO_FUNCTIONS = Object.freeze([
     'render3d'   // Render 3D volume to 2D
 ])
 
-const _IO_FUNCTION_SET = new Set(IO_FUNCTIONS)
+const _IO_FUNCTION_SET = stringSet(IO_FUNCTIONS)
 
 /**
  * Live array of valid namespace IDs. Mutated in place by
@@ -339,7 +349,7 @@ export function getNamespaceDescription(namespaceId) {
     return typeof namespaceId === 'string' ? (MAP_GET.call(_namespaces, namespaceId) ?? null) : null
 }
 
-const _RESERVED_OBJECT_KEYS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype'])
+const _RESERVED_OBJECT_KEYS = stringSet(Object.getOwnPropertyNames(Object.prototype)).add('prototype')
 
 /**
  * Register a new effect namespace. Once registered the id is accepted by
@@ -419,16 +429,18 @@ export function unregisterNamespace(id) {
     if (!MAP_HAS.call(_namespaces, id)) return false
     MAP_DELETE.call(_namespaces, id)
     let foundIdx = -1
-    for (let i = 0; i < VALID_NAMESPACES.length; i++) {
+    const count = VALID_NAMESPACES.length
+    for (let i = 0; i < count; i++) {
         if (Object.hasOwn(VALID_NAMESPACES, i) && VALID_NAMESPACES[i] === id) {
             foundIdx = i
             break
         }
     }
     if (foundIdx >= 0) {
-        const lastIdx = VALID_NAMESPACES.length - 1
+        const lastIdx = count - 1
         for (let i = foundIdx; i < lastIdx; i++) {
-            defineOwnIndex(VALID_NAMESPACES, i, VALID_NAMESPACES[i + 1])
+            if (Object.hasOwn(VALID_NAMESPACES, i + 1)) defineOwnIndex(VALID_NAMESPACES, i, VALID_NAMESPACES[i + 1])
+            else delete VALID_NAMESPACES[i]
         }
         VALID_NAMESPACES.length = lastIdx
     }

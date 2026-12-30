@@ -128,11 +128,10 @@ export function formatDslError(source, error, options = {}) {
     const errorCol = loc.col
 
     // Build the formatted output
-    const parts = []
+    let output = ''
     const appendLine = value => {
-        Object.defineProperty(parts, parts.length, {
-            value, writable: true, enumerable: true, configurable: true
-        })
+        if (output) output += '\n'
+        output += value
     }
 
     // Header
@@ -141,7 +140,7 @@ export function formatDslError(source, error, options = {}) {
 
     // A line before the program has no source to show.
     if (errorLine < 1) {
-        return parts.join('\n')
+        return output
     }
 
     // Preserve tab stops under the source without changing the reported column.
@@ -163,7 +162,7 @@ export function formatDslError(source, error, options = {}) {
             appendLine(`  ${lineNum} | ${lines[i - 1]}`)
         }
         appendLine(marker(lineNumWidth, 'end of program'))
-        return parts.join('\n')
+        return output
     }
 
     // Calculate line number width for padding
@@ -192,7 +191,7 @@ export function formatDslError(source, error, options = {}) {
         appendLine(`  ${lineNum} | ${lines[i - 1]}`)
     }
 
-    return parts.join('\n')
+    return output
 }
 
 /**

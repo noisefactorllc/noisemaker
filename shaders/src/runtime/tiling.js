@@ -33,6 +33,9 @@ export {
 }
 
 const SURFACE_REF_PATTERN = /^(o[0-7]|vol[0-7]|geo[0-7]|xyz[0-7]|vel[0-7]|rgba[0-7]|mesh[0-7])$/
+const SURFACE_KINDS = new Set()
+    .add('output').add('source').add('vol').add('geo')
+    .add('xyz').add('vel').add('rgba').add('mesh')
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_BRANCH_DEPTH = 64
 
@@ -355,7 +358,7 @@ function surfaceKeyForRef(ref) {
     const ownKind = Object.hasOwn(ref, 'kind') ? ref.kind : undefined
     if (ownName === 'none') return null
     if (ownKind === 'feedback') return typeof ownName === 'string' ? `feedback:${ownName}` : null
-    if (['output', 'source', 'vol', 'geo', 'xyz', 'vel', 'rgba', 'mesh'].includes(ownKind) && typeof ownName === 'string' && ownName.length > 0) {
+    if (SURFACE_KINDS.has(ownKind) && typeof ownName === 'string' && ownName.length > 0) {
         return ownName
     }
     return null
@@ -798,10 +801,17 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     reason: ownProp(effectDef, 'tilingReason') || `effect '${opLabel}' declares tiling: "none"`
                 })
             } else if (inferred.requiresNone) {
+                const reasons = inferred.reasons
+                let details = ''
+                for (let i = 0, count = safeArrayLength(reasons); i < count; i++) {
+                    if (!Object.hasOwn(reasons, i)) continue
+                    if (details) details += '; '
+                    details += reasons[i]
+                }
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
                     op,
-                    reason: `effect '${opLabel}' declares tiling: "${formatDiagnosticValue(mode)}" but ${inferred.reasons.join('; ')}`
+                    reason: `effect '${opLabel}' declares tiling: "${formatDiagnosticValue(mode)}" but ${details}`
                 })
             } else if (mode === 'overlap') {
                 ownRadius = evaluateSamplingRadiusInner(
