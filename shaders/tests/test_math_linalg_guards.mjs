@@ -109,6 +109,30 @@ test('math.js guards vec/matrix TOCTOU, detached/spoofed views, re-entrant lookA
   assert.deepEqual(nOut, [4, 5, 6])
 })
 
+test('lookAt reads each array-like length once on regular and coincident paths', () => {
+  const once = items => {
+    let reads = 0
+    return { ...items, get length() {
+      assert.equal(++reads, 1)
+      return items.length
+    } }
+  }
+  for (const eye of [[0, 0, 5], [0, 0, 0]]) {
+    const out = once(new Array(16))
+    mat4.lookAt(out, eye, [0, 0, 0], once([0, 1, 0]))
+    const expected = mat4.lookAt(mat4.create(), eye, [0, 0, 0], [0, 1, 0])
+    assert.deepEqual(Array.from(expected, (_, i) => out[i]), [...expected])
+  }
+})
+
+test('matrix buffers reject invalid array-like lengths before writing', () => {
+  for (const length of [16.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    const out = { length }
+    assert.throws(() => mat4.identity(out), TypeError)
+    assert.equal(Object.hasOwn(out, 0), false)
+  }
+})
+
 test('linalg.js stays re-entrant in mat4.lookAt, guards getRotation TOCTOU, and keeps copy/getTranslation/getScaling atomic', () => {
   // 1. mat4.lookAt stays re-entrant when up getter invokes mat4.lookAt.
   const expected = mat4.lookAt(new Float32Array(16), [0, 0, 5], [0, 0, 0], [0, 1, 0])

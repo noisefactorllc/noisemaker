@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { stepAt, bindingOf, compiledRecompileKey, unpinParameter, pinParameter, owningPart, partInstanceCount } from '../src/lang/seeding.js'
+import { runInNewContext } from 'node:vm'
+import { stepAt, visitPlanSteps, setProgramSeed, bindingOf, compiledRecompileKey, unpinParameter, pinParameter, owningPart, partInstanceCount } from '../src/lang/seeding.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 
 const program = step => ({ plans: [{ chain: [step] }] })
@@ -22,6 +23,29 @@ function growing(first, extra) {
     } })
     return items
 }
+
+test('seed lookup, traversal and recompile keys skip buffer views in step lists', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(4))')
+    Object.defineProperty(view, 'op', { get() { assert.fail('read view op') } })
+    const step = { op: 'noise' }
+    const compiled = { plans: [{ chain: [view, step] }] }
+    assert.equal(stepAt(compiled, 0).step, step)
+    assert.equal(stepAt(compiled, 1), null)
+    const seen = []
+    visitPlanSteps(compiled.plans, null, item => seen.push(item))
+    assert.deepEqual(seen, [step])
+    assert.equal(compiledRecompileKey(compiled), compiledRecompileKey(program(step)))
+})
+
+test('program seed and recompile options ignore foreign view records', () => {
+    const view = runInNewContext('new Uint8Array(1)')
+    Object.defineProperty(view, 'getEffect', { get() { assert.fail('read view option') } })
+    const compiled = program({ op: 'noise' })
+    assert.equal(compiledRecompileKey(compiled, view), compiledRecompileKey(compiled))
+    setProgramSeed(view, 17)
+    assert.equal(Object.hasOwn(view, 'seed'), false)
+    assert.equal(compiledRecompileKey(view), null)
+})
 
 test('step lookup ignores new chain entries and plans added by getters', () => {
     assert.equal(stepAt({ plans: [{ chain: growing({}, {}) }] }, 1), null)

@@ -106,7 +106,7 @@ function isNumericBuffer(value, minLength) {
   if (value === null || typeof value !== 'object') return false
   if (ArrayBuffer.isView(value)) return numericViewLength(value) >= minLength
   const length = value.length
-  return typeof length === 'number' && length >= minLength
+  return Number.isSafeInteger(length) && length >= minLength
 }
 
 function assertNumericBuffer(value, minLength, caller, argName) {
@@ -472,10 +472,8 @@ export const mat4 = {
     return out
   },
   lookAt(out, eye, center, up) {
-    assertNumericBuffer(out, 16, 'mat4.lookAt', 'out')
     assertNumericBuffer(eye, 3, 'mat4.lookAt', 'eye')
     assertNumericBuffer(center, 3, 'mat4.lookAt', 'center')
-    assertNumericBuffer(up, 3, 'mat4.lookAt', 'up')
     const isArrEye = Array.isArray(eye), isViewEye = !isArrEye && ArrayBuffer.isView(eye)
     const isArrCenter = Array.isArray(center), isViewCenter = !isArrCenter && ArrayBuffer.isView(center)
     const ex = readAt(eye, isArrEye, isViewEye, 0), ey = readAt(eye, isArrEye, isViewEye, 1), ez = readAt(eye, isArrEye, isViewEye, 2)
@@ -492,7 +490,12 @@ export const mat4 = {
         zz = (ez / scale) - (cz / scale)
       }
     }
-    if (zx === 0 && zy === 0 && zz === 0) return mat4.identity(out)
+    // identity validates out, while resolveViewUp validates up on the other path.
+    if (zx === 0 && zy === 0 && zz === 0) {
+      assertNumericBuffer(up, 3, 'mat4.lookAt', 'up')
+      return mat4.identity(out)
+    }
+    assertNumericBuffer(out, 16, 'mat4.lookAt', 'out')
     const normScratch = new Float64Array(3)
     const viewUpBuf = new Float64Array(3)
     const eyeBuf = new Float64Array([ex, ey, ez])

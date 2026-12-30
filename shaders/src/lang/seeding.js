@@ -30,8 +30,12 @@ function defineOwnDataProp(obj, key, value) {
     })
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 function ownProp(obj, key) {
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj) || (typeof key !== 'string' && typeof key !== 'symbol')) return undefined
+    if (!isRecord(obj) || (typeof key !== 'string' && typeof key !== 'symbol')) return undefined
     return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
@@ -48,7 +52,7 @@ export function stepAt(compiled, stepIndex) {
         for (let stepPos = 0, count = chain.length; stepPos < count; stepPos++) {
             if (!Object.hasOwn(chain, stepPos)) continue
             const step = chain[stepPos]
-            if (!step || typeof step !== 'object' || Array.isArray(step)) continue
+            if (!isRecord(step)) continue
             if (index === stepIndex) return { step, planIndex }
             index++
         }
@@ -63,7 +67,7 @@ export function setProgramSeed(compiled, seed) {
             throw new RangeError(`A seed is a whole number from 0 to 4294967295, got ${formatValue(seed)}`)
         }
     }
-    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return
+    if (!isRecord(compiled)) return
     if (seed === null || seed === undefined) {
         delete compiled.seed
         return
@@ -101,7 +105,7 @@ export function bindingOf(compiled, stepIndex, param) {
 // The top-level `let` of a name that a plan reads: the last one declared
 // before the plan. Only random lets have a source.
 function letFor(compiled, name, planIndex) {
-    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return null
+    if (!isRecord(compiled)) return null
     let found = null
     const rawVars = ownProp(compiled, 'vars')
     const vars = Array.isArray(rawVars) ? rawVars : []
@@ -214,7 +218,7 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
     for (let i = 0; i < planCount; i++) {
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
-        if (!plan || typeof plan !== 'object' || Array.isArray(plan) || seen.has(plan)) continue
+        if (!isRecord(plan) || seen.has(plan)) continue
         seen.add(plan)
         const idx = planIndex === null ? i : planIndex
         const chain = ownProp(plan, 'chain')
@@ -223,7 +227,7 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
             for (let j = 0; j < stepCount; j++) {
                 if (!Object.hasOwn(chain, j)) continue
                 const step = chain[j]
-                if (step && typeof step === 'object' && !Array.isArray(step)) visit(step, idx)
+                if (isRecord(step)) visit(step, idx)
             }
         }
         const thenPlans = ownProp(plan, 'then')
@@ -234,7 +238,7 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
             for (let j = 0; j < branchCount; j++) {
                 if (!Object.hasOwn(elifPlans, j)) continue
                 const branch = elifPlans[j]
-                if (branch && typeof branch === 'object' && !Array.isArray(branch)) visitPlanSteps(ownProp(branch, 'then'), idx, visit, seen)
+                if (isRecord(branch)) visitPlanSteps(ownProp(branch, 'then'), idx, visit, seen)
             }
         }
         const elsePlans = ownProp(plan, 'else')
@@ -605,11 +609,11 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
         for (let stepIdx = 0, count = steps.length; stepIdx < count; stepIdx++) {
             if (!Object.hasOwn(steps, stepIdx)) continue
             const step = steps[stepIdx]
-            if (!step || typeof step !== 'object' || Array.isArray(step) || active.has(step)) continue
+            if (!isRecord(step) || active.has(step)) continue
             active.add(step)
             try {
                 const rawArgs = ownProp(step, 'args')
-                const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) ? rawArgs : {}
+                const args = isRecord(rawArgs) ? rawArgs : {}
                 const read = stepReader(true)
                 const automations = []
                 const subchains = []
@@ -680,7 +684,7 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
         for (let planIdx = 0, count = plans.length; planIdx < count; planIdx++) {
             if (!Object.hasOwn(plans, planIdx)) continue
             const plan = plans[planIdx]
-            if (!plan || typeof plan !== 'object' || Array.isArray(plan) || active.has(plan)) continue
+            if (!isRecord(plan) || active.has(plan)) continue
             active.add(plan)
             try {
                 if (ownProp(plan, 'type') === 'Branch') {
@@ -691,7 +695,7 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                         for (let i = 0, count = planElif.length; i < count; i++) {
                             if (!Object.hasOwn(planElif, i)) continue
                             const branch = planElif[i]
-                            if (branch && typeof branch === 'object' && !Array.isArray(branch)) {
+                            if (isRecord(branch)) {
                                 elifArms.push([ownProp(branch, 'cond'), ownProp(branch, 'then')])
                             }
                         }
@@ -785,7 +789,7 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
  * required even when top-level effect names and scalar uniforms stay the same.
  */
 export function compiledRecompileKey(compiled, options = {}) {
-    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return null
+    if (!isRecord(compiled)) return null
     const getEffect = ownProp(options, 'getEffect')
     const cameraStatement = ownProp(compiled, 'cameraStatement')
     const cameraCall = ownProp(cameraStatement, 'call')
