@@ -2387,16 +2387,13 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
     let signalInput = false
+    let aliasInput = false
     if (allowInputRef && x === null) {
         args[0] = null
     } else if (allowRangeRefs && typeof ownProp(x, '_varRef') === 'string' && ownProp(x, 'type') === 'Call'
         && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
         && hasNumericMapArguments(x, false)) {
-        for (let i = 1; i < args.length; i++) {
-            const range = resolvedReturnVector(args[i])
-            if (ownProp(args[i], '_varRef') || range?.name !== 'vec2' || arraySome(range.args, item => ownProp(item, '_varRef'))) return null
-            args[i] = range
-        }
+        aliasInput = true
         const values = inlineReturnArguments(x, visibleLets, false)
         if (localLets) {
             for (let i = 0; i < values.length; i++) {
@@ -2404,7 +2401,6 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             }
         }
         args[0] = { type: 'Call', name: x.name, args: values, _varRef: allowInputRef ? ownProp(x, '_varRef') : undefined }
-        return { type: 'Call', name: 'map', args }
     } else if ((allowInputRef || allowRangeRefs) && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
         && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
         signalInput = hasNumericMapArguments(x, allowInputRef)
@@ -2427,7 +2423,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const pairedRanges = (typeof ref1 === 'string' || (allowMissing && args[1] === null))
         && (typeof ref2 === 'string' || (allowMissing && args[2] === null))
     const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && (singleWholeRange || pairedRanges)))
-    const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
+    const inlineRanges = allowRangeRefs && (scalarInput || signalInput || aliasInput)
         && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
@@ -2435,6 +2431,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         if (allowMissing && allowWholeRange && args[i] === null) continue
         if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
+            if (aliasInput && !hasNumericMapArguments(args[i], allowMissing)) return null
             const rawRange = denseArray(ownProp(args[i], 'args'))
             const rangeArgs = []
             for (let j = 0; j < rawRange.length; j++) {
@@ -4215,7 +4212,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                                 ? prevArgs[0] === null || ownProp(prevArgs[0], 'type') === 'Number'
                                                 : ownProp(prevArgs[0], 'type') === 'Number' && !ownProp(prevArgs[0], '_varRef')
                                                     && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value'))))
-                                        || signalInput)
+                                        || signalInput || wholeRange(args[0], prevArgs[0]))
                                     && inlineRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2])
                                 const literalSharedInput = args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
                                     && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')

@@ -817,3 +817,74 @@ describe('positional math and noise in paired map range aliases', () => {
         }
     }
 })
+
+describe('signal input aliases and inline scalar map ranges', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        const statement = expr => 'return ' + (key ? '{c: ' + expr + '}' : expr)
+        for (const fn of ['sin', 'snoise']) {
+            const program = body => {
+                const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet w = ' + fn + '(x)\n' + body + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                return compiled
+            }
+            const read = text => {
+                const [input, from, to] = readMapCall(text, key).args
+                assert.equal(input.type, 'Call')
+                assert.equal(input.name, fn)
+                return [input.args[0].value, ...from.args.map(a => a.value), ...to.args.map(a => a.value)]
+            }
+            for (const [from, to] of [['v', '10'], ['0', 'v'], ['v', 'v']]) {
+                const stmt = statement('map(/* input */ w, vec2(/* lower */ ' + from + ', 1), vec2(2, /* upper */ ' + to + '))')
+                const values = (x, v) => [x, from === 'v' ? v : 0, 1, 2, to === 'v' ? v : 10]
+                for (const [name, body] of [
+                    ['active', stmt], ['branch', 'if (true) { ' + stmt + ' }'],
+                    ['skipped', 'maybe(0) { ' + stmt + ' }'], ['skipped part', 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']
+                ]) {
+                    it('keeps ' + label + ' ' + fn + ' with ' + from + ' and ' + to + ' in ' + name + ' returns', () => {
+                        const compiled = program(body)
+                        const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                        const edit = text => text.replace('x = 0.8', 'x = 0.6').replace('v = 0.4', 'v = 0.9')
+                        const live = unparse(compiled)
+                        assert.match(live, /\/\* input \*\/\s*w,/)
+                        assert.deepEqual(read(edit(live)), values(0.6, 0.9))
+                        const saved = save()
+                        assert.deepEqual(read(saved), values(0.8, 0.4))
+                        assert.deepEqual(read(edit(save('v'))), values(0.8, 0.9))
+                        assert.deepEqual(read(edit(save('x'))), values(0.6, 0.4))
+                        assert.deepEqual(read(edit(save('x', 'w'))), values(0.6, 0.4))
+                        for (const marker of ['/* input */', '/* lower */', '/* upper */']) assert.equal(saved.split(marker).length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        if (name === 'active') assert.deepEqual(read(unparse({ ...stripSources(compiled), vars: [] })), values(0.8, 0.4))
+                    })
+                }
+            }
+            const call = statement('map(w, vec2(v, 1), vec2(2, v))')
+            it('keeps ' + label + ' ' + fn + ' input and range conflicts independent', () => {
+                const part = 'part p { if (true) { ' + call + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = decl => unparse({ ...program(part + decl + '\nuse(p, _id: "last")'), vars: [] })
+                assert.deepEqual(read(shared('')), [0.8, 0.4, 1, 2, 0.4])
+                assert.match(shared('let w = ' + fn + '(0.7)'), /map\(w, vec2\(0\.4, 1\), vec2\(2, 0\.4\)\)/)
+                assert.ok(shared('let v = 0.3').includes('map(' + fn + '(0.8), vec2(v, 1), vec2(2, v))'))
+            })
+            it('avoids capture of ' + label + ' ' + fn + ' arguments by local declarations', () => {
+                const shadow = program('if (true) { let x = 0.2\nlet v = 0.9\n' + call + ' }')
+                const saved = unparse({ ...shadow, vars: shadow.vars.filter(item => item.name === 'x') })
+                assert.deepEqual(read(saved), [0.8, 0.9, 1, 2, 0.9])
+                const local = program('if (true) { let w = ' + fn + '(0.3)\n' + call + ' }')
+                assert.deepEqual(read(unparse({ ...local, vars: [] })), [0.3, 0.4, 1, 2, 0.4])
+            })
+            it('excludes malformed ranges paired with ' + label + ' ' + fn + ' input aliases', () => {
+                const sparse = program(call)
+                const value = findReturnPlan(sparse).value
+                delete (key ? value.properties[key] : value).args[1].args[1]
+                assert.match(unparse({ ...sparse, vars: [] }), /map\(w, /)
+                for (const range of ['vec2(v)', 'vec3(v, 1, 2)', 'vec2(x: v, y: 1)', 'vec2(v, 1 / 0)', 'vec2(v, midi(channel: 3))']) {
+                    const compiled = program(statement('map(w, ' + range + ', vec2(2, v))'))
+                    assert.match(unparse({ ...compiled, vars: [] }), /map\(w, /)
+                }
+            })
+        }
+    }
+})
