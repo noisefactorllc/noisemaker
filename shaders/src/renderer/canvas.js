@@ -151,6 +151,21 @@ function ownProp(obj, key) {
     return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function safeArrayLength(array) {
+    if (!Array.isArray(array)) return -1
+    const length = array.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true
+    })
+}
+
 function isLocaleCode(value) {
     return typeof value === 'string' && /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/.test(value)
 }
@@ -1786,7 +1801,7 @@ export class CanvasRenderer {
             const idx = inFlight.indexOf(tracked)
             if (idx !== -1) inFlight.splice(idx, 1)
         }
-        inFlight.push(tracked)
+        appendOwnArrayItem(inFlight, tracked)
         tracked.then(cleanup, cleanup)
         backend?.trackPendingFrameWork?.(tracked)
         return tracked
@@ -2055,7 +2070,7 @@ export class CanvasRenderer {
                 this._sceneImage = undefined
                 clock.tick(timeMs)
             }
-            restore.push(this._keepScenePhase(tree, bindings))
+            appendOwnArrayItem(restore, this._keepScenePhase(tree, bindings))
             this._setScenePhase(normalizedTime, tree, bindings)
             await renderer.render(tree, clock, SCENE_COLOR_TEXTURE, this._tileRegion, null, previousSurface)
             return ownsFrame()
@@ -2953,13 +2968,13 @@ export class CanvasRenderer {
         const entries = ownProp(graph, 'sceneDraws')
         const draws = []
         if (entries == null) {
-            draws.push(prepare(ownProp(graph, 'sceneIR'), null))
+            appendOwnArrayItem(draws, prepare(ownProp(graph, 'sceneIR'), null))
         } else {
-            if (!Array.isArray(entries)) throw new TypeError('Expected an array of scene draws')
-            const count = entries.length
+            const count = safeArrayLength(entries)
+            if (count < 0) throw new TypeError('Expected an array of scene draws')
             for (let i = 0; i < count; i++) {
                 const draw = ownProp(entries, i)
-                draws.push(prepare(ownProp(draw, 'ir'), draw))
+                appendOwnArrayItem(draws, prepare(ownProp(draw, 'ir'), draw))
             }
         }
         return { graph, generation, clock: new Clock(), draws }
@@ -3488,8 +3503,8 @@ export class CanvasRenderer {
                 const parts = effectId.split('/')
                 if (parts.length === 2) {
                     const func = typeof entry.func === 'string' && entry.func ? entry.func : parts[1]
-                    starterNames.push(func)
-                    starterNames.push(`${parts[0]}.${func}`)
+                    appendOwnArrayItem(starterNames, func)
+                    appendOwnArrayItem(starterNames, `${parts[0]}.${func}`)
                 }
             }
         }
@@ -3706,12 +3721,12 @@ export class CanvasRenderer {
                 const stagePath = `glsl/${prog}.glsl`
                 if (!seenStages.has(stagePath)) {
                     seenStages.add(stagePath)
-                    shaderPromises.push(
+                    appendOwnArrayItem(shaderPromises,
                         fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
                             .then((res) => {
                                 if (!res) return
                                 shaderBucket.glsl = res.text
-                                stageEntries.push({ stagePath, language: 'glsl', program: prog, key: 'glsl', source: res.text })
+                                appendOwnArrayItem(stageEntries, { stagePath, language: 'glsl', program: prog, key: 'glsl', source: res.text })
                             })
                     )
                 }
@@ -3721,12 +3736,12 @@ export class CanvasRenderer {
                     const stagePath = `glsl/${prog}.vert`
                     if (!seenStages.has(stagePath)) {
                         seenStages.add(stagePath)
-                        shaderPromises.push(
+                        appendOwnArrayItem(shaderPromises,
                             fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
                                 .then((res) => {
                                     if (!res) return
                                     shaderBucket.vertex = res.text
-                                    stageEntries.push({ stagePath, language: 'glsl', program: prog, key: 'vertex', source: res.text })
+                                    appendOwnArrayItem(stageEntries, { stagePath, language: 'glsl', program: prog, key: 'vertex', source: res.text })
                                 })
                         )
                     }
@@ -3736,12 +3751,12 @@ export class CanvasRenderer {
                     const stagePath = `glsl/${prog}.frag`
                     if (!seenStages.has(stagePath)) {
                         seenStages.add(stagePath)
-                        shaderPromises.push(
+                        appendOwnArrayItem(shaderPromises,
                             fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
                                 .then((res) => {
                                     if (!res) return
                                     shaderBucket.fragment = res.text
-                                    stageEntries.push({ stagePath, language: 'glsl', program: prog, key: 'fragment', source: res.text })
+                                    appendOwnArrayItem(stageEntries, { stagePath, language: 'glsl', program: prog, key: 'fragment', source: res.text })
                                 })
                         )
                     }
@@ -3754,12 +3769,12 @@ export class CanvasRenderer {
                 const stagePath = `wgsl/${prog}.wgsl`
                 if (!seenStages.has(stagePath)) {
                     seenStages.add(stagePath)
-                    shaderPromises.push(
+                    appendOwnArrayItem(shaderPromises,
                         fetchStageBytes(`${basePath}/${stagePath}`, declaredIncludes.length > 0)
                             .then((res) => {
                                 if (!res) return
                                 shaderBucket.wgsl = res.text
-                                stageEntries.push({ stagePath, language: 'wgsl', program: prog, key: 'wgsl', source: res.text })
+                                appendOwnArrayItem(stageEntries, { stagePath, language: 'wgsl', program: prog, key: 'wgsl', source: res.text })
                             })
                     )
                 }
@@ -3768,7 +3783,7 @@ export class CanvasRenderer {
 
         const sharedFileMap = new Map()
         for (const incPath of declaredIncludes) {
-            shaderPromises.push(
+            appendOwnArrayItem(shaderPromises,
                 fetchStageBytes(`${this._basePath}/${incPath}`, true)
                     .then((res) => { sharedFileMap.set(incPath, res.bytes) })
             )
@@ -3996,7 +4011,7 @@ export class CanvasRenderer {
             visited.add(value)
             for (const [key, child] of Object.entries(value)) {
                 if (reserved.includes(key)) fail(`reserved metadata key ${key}`)
-                if (child && typeof child === 'object') pending.push(child)
+                if (child && typeof child === 'object') appendOwnArrayItem(pending, child)
             }
         }
         if (namespace !== undefined && namespace !== 'user') fail('namespace must be user')
@@ -4076,9 +4091,12 @@ export class CanvasRenderer {
                         const ext = stageKey === 'vertex' ? '.vert' : stageKey === 'fragment' ? '.frag' : `.${lang}`
                         const stagePath = `${lang}/${prog}${ext}`
                         const scanned = scanIncludeDirectives(src, lang, stagePath)
-                        rawDiags.push(...scanned.diagnostics)
+                        const diagnostics = scanned.diagnostics
+                        for (let i = 0, count = safeArrayLength(diagnostics); i < count; i++) {
+                            if (Object.hasOwn(diagnostics, i)) appendOwnArrayItem(rawDiags, diagnostics[i])
+                        }
                         for (const d of scanned.directives) {
-                            rawDiags.push({
+                            appendOwnArrayItem(rawDiags, {
                                 code: 'undeclared-include',
                                 path: stagePath,
                                 message: `${stagePath}:${d.lineNumber}: ${d.target} is not declared in definition.json includes`,
@@ -4204,7 +4222,7 @@ export class CanvasRenderer {
             }
             if (instance.starter) targetStore.starterOps.add(`user.${func}`)
             targetStore.instances.add(instance)
-            targetStore.functions.push(func)
+            appendOwnArrayItem(targetStore.functions, func)
             return effect
         }
         // Portable effects belong to user.*; preserve a built-in's bare lookup.
@@ -4384,7 +4402,7 @@ export class CanvasRenderer {
                 const func = opName.slice(5)
                 const memberId = funcToEffectId.get(func)
                 if (!memberId || !declaredIds.has(memberId)) {
-                    diagnostics.push({
+                    appendOwnArrayItem(diagnostics, {
                         code: 'undeclared-dependency',
                         path: 'composition.effectIds',
                         message: `composition step uses ${opName} without declaring it in composition.effectIds`,
@@ -4398,7 +4416,7 @@ export class CanvasRenderer {
             const knownInManifest = Object.hasOwn(manifest, slashOp) || byNsFunc.has(slashOp)
             const knownRegistered = Boolean(getEffect(opName) || getEffect(slashOp))
             if (!knownInManifest && !knownRegistered) {
-                diagnostics.push({
+                appendOwnArrayItem(diagnostics, {
                     code: 'unknown-effect',
                     path: 'composition.dsl',
                     message: `composition step references unknown effect ${opName}`,
@@ -4407,7 +4425,7 @@ export class CanvasRenderer {
         }
         for (const effectId of declaredIds) {
             if (!usedIds.has(effectId)) {
-                diagnostics.push({
+                appendOwnArrayItem(diagnostics, {
                     code: 'unused-dependency',
                     path: 'composition.effectIds',
                     message: `declared effect ${effectId} is not used by composition.dsl`,
@@ -4426,7 +4444,7 @@ export class CanvasRenderer {
                     )
                     : null
                 if (!matchingStep || !effectDef || typeof effectDef.externalTexture !== 'string' || !effectDef.externalTexture) {
-                    diagnostics.push({
+                    appendOwnArrayItem(diagnostics, {
                         code: 'unbound-media',
                         path: `composition.media/${entry.id}`,
                         message: `media binding "${entry.id}" does not match a step with an externalTexture effect`,
@@ -4557,11 +4575,18 @@ export class CanvasRenderer {
             return
         }
         const mediaEntries = workspace.composition.media
-        if (!Array.isArray(mediaEntries) || mediaEntries.length === 0) return
+        const entryCount = safeArrayLength(mediaEntries)
+        if (entryCount <= 0) return
 
         const mediaSteps = this.getMediaSteps()
         const resolved = []
-        for (const entry of mediaEntries) {
+        for (let i = 0; i < entryCount; i++) {
+            const entry = ownProp(mediaEntries, i)
+            if (!isRecord(entry)) {
+                const error = new Error(`Invalid composition media binding at index ${i}`)
+                error.code = 'invalid-media-asset'
+                throw error
+            }
             const asset = Object.hasOwn(workspace.assets || {}, entry.asset) ? workspace.assets[entry.asset] : null
             if (!asset || asset.encoding !== 'binary' || !isImageBytes(asset.data)) {
                 const error = new Error(`Composition media asset "${entry.asset}" for "${entry.id}" must be PNG, JPEG, GIF, or WebP binary bytes`)
@@ -4574,13 +4599,13 @@ export class CanvasRenderer {
                 error.code = 'unbound-media'
                 throw error
             }
-            resolved.push({ entry, asset, step })
+            appendOwnArrayItem(resolved, { entry, asset, step })
         }
 
         const decoded = []
         for (const item of resolved) {
             const bitmap = await createImageBitmap(new Blob([item.asset.data]))
-            decoded.push({ ...item, bitmap })
+            appendOwnArrayItem(decoded, { ...item, bitmap })
         }
 
         const stepParameterValues = {}
@@ -4687,9 +4712,9 @@ export class CanvasRenderer {
         const starterNames = []
 
         if (func) {
-            starterNames.push(func)
+            appendOwnArrayItem(starterNames, func)
             if (namespace) {
-                starterNames.push(`${namespace}.${func}`)
+                appendOwnArrayItem(starterNames, `${namespace}.${func}`)
             }
         }
 
@@ -5075,7 +5100,7 @@ export class CanvasRenderer {
             if (choicesToRegister && Object.keys(choicesToRegister).length > 0) {
                 // Synchronously update enums (async merge deferred)
                 this._pendingEnumMerges = this._pendingEnumMerges || []
-                this._pendingEnumMerges.push(choicesToRegister)
+                appendOwnArrayItem(this._pendingEnumMerges, choicesToRegister)
             }
 
             // Register as starter op if applicable
@@ -5370,18 +5395,20 @@ export class CanvasRenderer {
         if (json === null || typeof json !== 'object' || Array.isArray(json)) {
             throw new TypeError('glTF JSON must be an object')
         }
-        const buffers = json.buffers === undefined ? [] : json.buffers
-        if (!Array.isArray(buffers)) {
+        const declared = ownProp(json, 'buffers')
+        const buffers = declared === undefined ? [] : declared
+        const count = safeArrayLength(buffers)
+        if (count < 0) {
             throw new TypeError('glTF buffers must be an array')
         }
         const resolved = []
 
-        for (let index = 0; index < buffers.length; index++) {
-            const buffer = buffers[index]
+        for (let index = 0; index < count; index++) {
+            const buffer = ownProp(buffers, index)
             if (buffer === null || typeof buffer !== 'object' || Array.isArray(buffer)) {
                 throw new TypeError(`glTF buffer ${index} must be an object`)
             }
-            const uri = buffer.uri
+            const uri = ownProp(buffer, 'uri')
             if (uri !== undefined && typeof uri !== 'string') {
                 throw new TypeError(`glTF buffer ${index} uri must be a string`)
             }
@@ -5389,11 +5416,12 @@ export class CanvasRenderer {
                 // A uri-less buffer is the GLB BIN chunk, which a JSON glTF
                 // does not have. Zero-fill so accessors read as zeros rather
                 // than throwing on a null chunk.
-                const byteLength = buffer.byteLength === undefined ? 0 : buffer.byteLength
+                const size = ownProp(buffer, 'byteLength')
+                const byteLength = size === undefined ? 0 : size
                 if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
                     throw new RangeError(`glTF buffer ${index} byteLength must be a non-negative safe integer`)
                 }
-                resolved.push(new ArrayBuffer(byteLength))
+                appendOwnArrayItem(resolved, new ArrayBuffer(byteLength))
                 continue
             }
 
@@ -5405,7 +5433,7 @@ export class CanvasRenderer {
                 const binary = atob(uri.slice(comma + 1))
                 const bytes = new Uint8Array(binary.length)
                 for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-                resolved.push(bytes.buffer)
+                appendOwnArrayItem(resolved, bytes.buffer)
                 continue
             }
 
@@ -5417,7 +5445,7 @@ export class CanvasRenderer {
             if (!response.ok) {
                 throw new Error(`Failed to fetch glTF buffer "${uri}": ${response.status}`)
             }
-            resolved.push(await response.arrayBuffer())
+            appendOwnArrayItem(resolved, await response.arrayBuffer())
         }
 
         return resolved
@@ -5667,21 +5695,23 @@ export class CanvasRenderer {
                     }
                     const parsed = parseHexRgb(value)
                     if (parsed) return parsed
-                    if (Array.isArray(spec.default) && spec.default.length >= 3) {
+                    const defaultColor = ownProp(spec, 'default')
+                    if (safeArrayLength(defaultColor) >= 3) {
                         const fallback = []
                         let validFallback = true
                         for (let i = 0; i < 3; i++) {
-                            if (!Object.hasOwn(spec.default, i) || typeof spec.default[i] !== 'number' || !Number.isFinite(spec.default[i])) {
+                            const component = ownProp(defaultColor, i)
+                            if (!Number.isFinite(component)) {
                                 validFallback = false
                                 break
                             }
-                            fallback.push(spec.default[i])
+                            appendOwnArrayItem(fallback, component)
                         }
                         if (validFallback) {
                             return fallback
                         }
                     }
-                    const defaultParsed = parseHexRgb(spec.default)
+                    const defaultParsed = parseHexRgb(defaultColor)
                     if (defaultParsed) return defaultParsed
                     return [0, 0, 0]
                 }
@@ -5724,11 +5754,14 @@ export class CanvasRenderer {
         this._uniformBindingFunc = effect?.instance?.func
         this._uniformBindingNamespace = effect?.instance?.namespace || effect?.namespace
 
-        if (!this._pipeline || !this._pipeline.graph || !Array.isArray(this._pipeline.graph.passes)) {
+        const passes = this._pipeline?.graph?.passes
+        const count = safeArrayLength(passes)
+        if (count < 0) {
             return
         }
 
-        if (!effect || !effect.instance || !effect.instance.globals) {
+        const globals = effect?.instance?.globals
+        if (!globals) {
             return
         }
 
@@ -5736,31 +5769,35 @@ export class CanvasRenderer {
         // Pass definitions map { shaderVarName: paramName } when the shader variable
         // differs from the DSL param name (e.g. GLSL builtins like mix, smooth, layout)
         const bridges = new Map()
-        if (Array.isArray(effect.instance.passes)) {
-            for (const passDef of effect.instance.passes) {
-                if (!passDef || typeof passDef !== 'object' || !passDef.uniforms || typeof passDef.uniforms !== 'object') continue
-                for (const [shaderName, paramRef] of Object.entries(passDef.uniforms)) {
-                    if (shaderName === paramRef) continue
-                    if (!bridges.has(paramRef)) bridges.set(paramRef, new Set())
-                    bridges.get(paramRef).add(shaderName)
-                }
+        const definitions = effect.instance.passes
+        const definitionCount = safeArrayLength(definitions)
+        for (let i = 0; i < definitionCount; i++) {
+            const uniforms = ownProp(ownProp(definitions, i), 'uniforms')
+            if (!isRecord(uniforms)) continue
+            for (const [shaderName, paramRef] of Object.entries(uniforms)) {
+                if (shaderName === paramRef) continue
+                if (!bridges.has(paramRef)) bridges.set(paramRef, new Set())
+                bridges.get(paramRef).add(shaderName)
             }
         }
 
-        this._pipeline.graph.passes.forEach((pass, index) => {
-            if (!this._isEffectPass(pass, effect)) return
+        for (let index = 0; index < count; index++) {
+            const pass = ownProp(passes, index)
+            if (!this._isEffectPass(pass, effect)) continue
+            const uniforms = ownProp(pass, 'uniforms')
+            if (!isRecord(uniforms)) continue
 
-            for (const [paramName, spec] of Object.entries(effect.instance.globals)) {
+            for (const [paramName, spec] of Object.entries(globals)) {
                 if (!spec || typeof spec !== 'object' || spec.type === 'surface') continue
-                if (!pass.uniforms || typeof pass.uniforms !== 'object') continue
-                const uniformName = typeof spec.uniform === 'string' && spec.uniform ? spec.uniform : paramName
+                const alias = spec.uniform
+                const uniformName = typeof alias === 'string' && alias ? alias : paramName
 
                 // Direct match: uniform name exists as key in pass.uniforms
-                if (Object.hasOwn(pass.uniforms, uniformName)) {
+                if (Object.hasOwn(uniforms, uniformName)) {
                     if (!this._uniformBindings.has(paramName)) {
                         this._uniformBindings.set(paramName, [])
                     }
-                    this._uniformBindings.get(paramName).push({
+                    appendOwnArrayItem(this._uniformBindings.get(paramName), {
                         passIndex: index,
                         uniformName
                     })
@@ -5771,11 +5808,11 @@ export class CanvasRenderer {
                 const paramBridges = bridges.get(paramName)
                 if (paramBridges) {
                     for (const shaderName of paramBridges) {
-                        if (Object.hasOwn(pass.uniforms, shaderName)) {
+                        if (Object.hasOwn(uniforms, shaderName)) {
                             if (!this._uniformBindings.has(paramName)) {
                                 this._uniformBindings.set(paramName, [])
                             }
-                            this._uniformBindings.get(paramName).push({
+                            appendOwnArrayItem(this._uniformBindings.get(paramName), {
                                 passIndex: index,
                                 uniformName: shaderName
                             })
@@ -5783,7 +5820,7 @@ export class CanvasRenderer {
                     }
                 }
             }
-        })
+        }
     }
 
     /**
