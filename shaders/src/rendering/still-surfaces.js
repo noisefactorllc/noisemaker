@@ -15,6 +15,7 @@
  */
 
 import { stripShaderComments } from '../runtime/preflight.js'
+import { isVectorLike } from '../scene/node.js'
 
 /** What every program can read about the picture. Compared for each surface, read or not. */
 const PICTURE = Object.freeze(['resolution', 'fullResolution', 'tileOffset', 'renderScale'])
@@ -51,10 +52,8 @@ function ownProp(obj, key) {
   return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-function hasOwnVec2(vec) {
-  return (Array.isArray(vec) && Object.hasOwn(vec, 0) && Object.hasOwn(vec, 1)) ||
-    (ArrayBuffer.isView(vec) && !(vec instanceof DataView) &&
-      !(vec instanceof BigInt64Array) && !(vec instanceof BigUint64Array) && vec.length >= 2)
+function component(vec, index) {
+  return isVectorLike(vec) && Object.hasOwn(vec, index) ? vec[index] : undefined
 }
 
 /** The same of a WGSL program. The values of a struct count one by one. */
@@ -77,8 +76,9 @@ function namesInWGSL(source, layout) {
           for (let i = 0; i < entries.length; i++) {
             if (!Object.hasOwn(entries, i)) return null
             const entry = entries[i]
-            if (!isRecord(entry) || !Object.hasOwn(entry, 'name') || typeof entry.name !== 'string' || !entry.name) return null
-            names.push(entry.name)
+            const field = ownProp(entry, 'name')
+            if (typeof field !== 'string' || !field) return null
+            names.push(field)
           }
         } else if (entries === layout) names.push(...Object.keys(layout))
         else return null
@@ -113,13 +113,14 @@ export function programReads(program) {
 
 /** Puts a plain value on a list. Returns false for one that can change by itself, such as an oscillator. */
 function putPlain(list, value) {
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') {
+  if (Number.isFinite(value) || typeof value === 'boolean' || typeof value === 'string') {
     list.push(value)
     return true
   }
-  if (!Array.isArray(value) && (!ArrayBuffer.isView(value) || typeof value.length !== 'number')) return false
-  list.push(value.length)
-  for (let i = 0; i < value.length; i++) {
+  if (!isVectorLike(value)) return false
+  const length = value.length
+  list.push(length)
+  for (let i = 0; i < length; i++) {
     if (!Object.hasOwn(value, i) || !putPlain(list, value[i])) return false
   }
   return true
@@ -196,7 +197,13 @@ export class StillSurfaces {
     now.push(width, height)
     for (const name of PICTURE) if (!putPlain(now, globalUniforms?.[name])) return false
     for (const { pass } of programs) {
-      for (const key in pass.uniforms) if (Object.hasOwn(pass.uniforms, key) && !putPlain(now, pass.uniforms[key])) return false
+      const uniforms = ownProp(pass, 'uniforms')
+      const keys = isRecord(uniforms) ? Object.getOwnPropertyNames(uniforms) : []
+      now.push(keys.length)
+      for (const key of keys) {
+        now.push(key)
+        if (!putPlain(now, ownProp(uniforms, key))) return false
+      }
     }
     return true
   }
@@ -270,20 +277,25 @@ export class KeptMeans {
    */
   due(column, surface, uvScale, uvOffset, frameState) {
     if (!Number.isSafeInteger(column) || column < 0) return true
-    if (!hasOwnVec2(uvScale) || !hasOwnVec2(uvOffset)) return true
+    const width = component(uvScale, 0), height = component(uvScale, 1)
+    const left = component(uvOffset, 0), bottom = component(uvOffset, 1)
+    if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(left) || !Number.isFinite(bottom)) {
+      delete this._columns[column]
+      return true
+    }
     const version = this._still?.version(surface) ?? 0
     const frame = this._still?.frame
     const extended = frameState?.globalUniforms?.u_extendedColor ?? 0
     const held = Object.hasOwn(this._columns, column) ? this._columns[column] : (this._columns[column] = { takes: 0 })
     if (version === 0 || held.version !== version || held.extended !== extended ||
-      held.width !== uvScale[0] || held.height !== uvScale[1] || held.left !== uvOffset[0] || held.bottom !== uvOffset[1]) {
+      held.width !== width || held.height !== height || held.left !== left || held.bottom !== bottom) {
       // Copies, because a signal writes into the same list in every frame.
       held.version = version
       held.extended = extended
-      held.width = uvScale[0]
-      held.height = uvScale[1]
-      held.left = uvOffset[0]
-      held.bottom = uvOffset[1]
+      held.width = width
+      held.height = height
+      held.left = left
+      held.bottom = bottom
       held.takes = 0
     }
     if (held.takes >= TAKES) return false

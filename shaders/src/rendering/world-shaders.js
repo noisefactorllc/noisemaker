@@ -460,7 +460,10 @@ uniform highp sampler2D u_hitNormal;
 ${GRID_GLSL}${more}`
 }
 
-function guideWGSL(view, { uniforms = '', guide = true, more = '' } = {}) {
+function guideWGSL(view, options) {
+  const uniforms = Object.hasOwn(options, 'uniforms') ? options.uniforms : ''
+  const guide = Object.hasOwn(options, 'guide') ? options.guide : true
+  const more = Object.hasOwn(options, 'more') ? options.more : ''
   return `struct GiUniforms {
 ${guideSource(view, 'fields')}  u_giOrigin: vec4f,
 ${GRID_FIELDS_WGSL}${uniforms}}

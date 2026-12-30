@@ -124,6 +124,32 @@ test('mesh material defaults stay finite when packed into instance records', () 
     assert.deepEqual([...valid.slice(40, 44)], [-1, 2, 3, -4])
 })
 
+test('world light skips inherited nodes and flags and snapshots instance lists', () => {
+    const node = { meshType: 'box', getWorldMatrix: () => ID_MAT }
+    const sparse = Object.setPrototypeOf(new Array(1), Object.create(Array.prototype, { 0: { value: node } }))
+    assert.equal(new WorldBodies().collect(sparse).count, 0)
+    let reads = 0
+    const mesh = { ...node, get instances() { return ++reads === 1 ? [{}] : [] } }
+    const flags = Object.setPrototypeOf(new Array(1), Object.create(Array.prototype, { 0: { value: true } }))
+    const result = new WorldBodies().collect([mesh], () => ({ emission: 2 }), { copies: () => flags })
+    assert.equal(reads, 1)
+    assert.equal(result.count, 1)
+    assert.equal(result.table[20], 2)
+})
+
+test('world light rejects float texture overflow before publishing table or tree', () => {
+    const world = ID_MAT.slice()
+    const node = { meshType: 'box', getWorldMatrix: () => world }
+    const bodies = new WorldBodies().collect([node], () => ({ emission: 2 }))
+    const table = bodies.table.slice()
+    const nodes = bodies.nodes.slice()
+    assert.throws(() => bodies.collect([node], () => ({ emission: 1e39 })), RangeError)
+    world[12] = 3.4028234663852886e38
+    assert.throws(() => bodies.collect([node], () => ({ emission: 3 })), RangeError)
+    assert.deepEqual(bodies.table, table)
+    assert.deepEqual(bodies.nodes, nodes)
+})
+
 test('world and shadow copies reject sparse instance records like the draw planner', () => {
     const entry = makeEntry({ instances: new Array(1) })
     const node = { ...entry.node, meshType: 'box', instances: entry.instances, scale: [1, 1, 1] }

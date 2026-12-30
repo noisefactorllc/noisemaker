@@ -96,6 +96,44 @@ await test('packed and byte layouts report uniform names and reject incomplete e
     assert.equal(programReads({ wgsl, uniformLayout: { type: 'byte' } }), null)
 })
 
+await test('packed WGSL field names are sampled once', () => {
+    let reads = 0
+    const wgsl = 'struct U { data: vec4f, } var<uniform> u: U;'
+    const uniformLayout = [{ get name() { return ++reads === 1 ? 'time' : 'resolution' } }]
+    assert.deepEqual([...programReads({ wgsl, uniformLayout })], ['time'])
+    assert.equal(reads, 1)
+})
+
+await test('surface comparisons include uniform names and nonenumerable values', () => {
+    const p = pipeline()
+    const still = new StillSurfaces(p)
+    const pass = p.graph.passes[0]
+    const { color } = pass.uniforms
+    pass.uniforms = { size: 1, tilt: 2, color }
+    const first = still.version('o1')
+    pass.uniforms = { tilt: 1, size: 2, color }
+    assert.ok(still.version('o1') > first)
+    Object.defineProperty(pass.uniforms, 'size', { enumerable: false })
+    const second = still.version('o1')
+    pass.uniforms.size = 3
+    assert.ok(still.version('o1') > second)
+    pass.uniforms.size = NaN
+    assert.equal(still.version('o1'), 0)
+})
+
+await test('invalid UV values discard the mean previously held in that column', () => {
+    for (const invalid of [null, [Infinity, 1], new BigInt64Array([1n, 1n])]) {
+        const still = { version: () => 1, frame: 0 }
+        const means = new KeptMeans(still)
+        const due = scale => {
+            still.frame++
+            return means.due(0, 'o1', scale, [0, 0], {})
+        }
+        assert.deepEqual([[1, 1], [1, 1], [1, 1], invalid, [1, 1]].map(due), [true, true, true, true, true])
+        assert.deepEqual([invalid, invalid, invalid, invalid].map(due), [true, true, true, true])
+    }
+})
+
 await test('surface comparisons reject DataView and skip inherited uniforms', () => {
     const p = pipeline()
     const uniforms = p.graph.passes[0].uniforms

@@ -584,6 +584,31 @@ test('the grid stands still during the loop, and only a value from outside moves
     assert.ok(seen.size > 3 && seen.size < 30, `${seen.size} grids in 200 frames`)
 })
 
+test('world WGSL ignores inherited guide options', () => {
+    const view = guideView('wgsl')
+    const generate = () => [
+        worldJoinShader('wgsl', view, 'none'),
+        worldGatherShader('wgsl', view, false),
+        worldSpreadShader('wgsl', view, false),
+    ]
+    const expected = generate()
+    const properties = { guide: false, more: 'unexpected extra', uniforms: 'unexpected fields' }
+    const saved = Object.getOwnPropertyDescriptors(Object.prototype)
+    let actual
+    try {
+        for (const [key, value] of Object.entries(properties)) {
+            Object.defineProperty(Object.prototype, key, { value, writable: true, configurable: true })
+        }
+        actual = generate()
+    } finally {
+        for (const key of Object.keys(properties)) {
+            if (Object.hasOwn(saved, key)) Object.defineProperty(Object.prototype, key, saved[key])
+            else delete Object.prototype[key]
+        }
+    }
+    assert.deepEqual(actual.map((source, index) => source === expected[index]), [true, true, true])
+})
+
 test('world guide shaders accept only own source strings without reading getters', () => {
     for (const [lang, key, build] of [
         ['glsl', 'functions', view => worldGatherShader('glsl', view, false)],

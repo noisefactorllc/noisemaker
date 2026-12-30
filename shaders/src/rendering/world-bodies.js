@@ -120,6 +120,12 @@ function solid(m, half) {
   return false
 }
 
+function checkTexture(data, length) {
+  for (let i = 0; i < length; i++) {
+    if (!Number.isFinite(data[i])) throw new RangeError('World light data must fit a finite float texture')
+  }
+}
+
 /** Whether two stretches of numbers differ, and copies the first over the second. */
 function take(from, to, length) {
   let differs = false
@@ -174,30 +180,33 @@ export class WorldBodies {
     const before = this.count
     this.count = 0
     for (let i = 0; i < meshNodes.length; i++) {
-      const node = meshNodes[i]
+      const node = own(meshNodes, i)
       if (!node || node.deform || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
       const material = materialOf && materialOf(node)
       const baseSurface = material && meanSurfaceKey(material)
       const mean = baseSurface ? meanOf(baseSurface) : -1
       const matrix = node.getWorldMatrix()
-      if (!Array.isArray(node.instances)) {
+      const instances = own(node, 'instances')
+      if (!Array.isArray(instances)) {
         mat4.copy(this._world, matrix)
         this._add(material, null, mean, emitters !== null && emitters.has(node))
         continue
       }
       const lights = emitters !== null ? emitters.copies(node) : undefined
-      for (let k = 0; k < node.instances.length; k++) {
-        const record = instanceRecordAt(node.instances, k, node.id)
+      for (let k = 0; k < instances.length; k++) {
+        const record = instanceRecordAt(instances, k, node.id)
         const indexPath = record.indexPath ?? [k]
         composeWorldMatrix(this._world, matrix, record, node.id, indexPath)
         const surface = material && meanSurfaceKey(material, record)
         this._add(material, record, surface === baseSurface ? mean : surface ? meanOf(surface) : -1,
-          Boolean(lights?.[k]), node.id, indexPath)
+          Boolean(lights && own(lights, k)), node.id, indexPath)
       }
     }
     if (!materialOf) return this
     const nodes = this.nodeCount
     this._plant()
+    checkTexture(this._table, this.count * BODY_VALUES)
+    checkTexture(this._nodes, this.nodeCount * NODE_VALUES)
     const table = take(this._table, this.table, this.count * BODY_VALUES)
     const tree = take(this._nodes, this.nodes, this.nodeCount * NODE_VALUES)
     this.changed = table || tree || before !== this.count || nodes !== this.nodeCount

@@ -52,6 +52,7 @@ export class GiLightingPrograms {
     this._backend = backend
     this._name = name
     this.id = `${name}@${generation}`
+    this._initialVariant = null
     this._variants = new Map()
     this._plans = new WeakMap()
     this._shadowed = false
@@ -80,7 +81,10 @@ export class GiLightingPrograms {
       return false
     }
 
-    const id = cache.size || plan.pending.size ? `${this._name}@${GiLightingPrograms.nextGeneration()}` : this.id
+    // A retry can reuse the initial ID, but a different in-flight layout cannot.
+    const first = this._initialVariant ??= { count, shadowed, id: this.id }
+    const id = !cache.size && first.count === count && first.shadowed === shadowed
+      ? first.id : `${this._name}@${GiLightingPrograms.nextGeneration()}`
     batch.specs.set(id, { fragment: source(), perBindingUniforms: true, targets })
     plan.pending.set(count, id)
     if (plan.pending.size === 1) batch.accept.push(() => this._install(plan))

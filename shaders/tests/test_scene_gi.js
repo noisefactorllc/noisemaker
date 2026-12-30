@@ -75,6 +75,16 @@ function lightingBatch() {
     return { lighting, programs, released, plan, install, select }
 }
 
+test('independent GI batches reserve different program IDs before either installs', () => {
+    const { plan, install, select } = lightingBatch()
+    const one = plan([1])
+    const two = plan([2])
+    install(one)
+    install(two)
+    assert.equal(select(1).fragment, 'lights 1')
+    assert.equal(select(2).fragment, 'lights 2')
+})
+
 test('a GI batch assigns distinct light counts once and selects them without rebuilding', () => {
     for (const shadowed of [false, true]) {
         const { lighting, programs, plan, install, select } = lightingBatch()
