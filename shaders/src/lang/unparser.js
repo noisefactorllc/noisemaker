@@ -2945,7 +2945,11 @@ function unparsePlans(compiled, overrides, options, cursor) {
 
             // Handle subchain end marker - ends a subchain block
             if (step.builtin && step.op === '_subchain_end') {
-                appendOwnArrayItem(currentChain, { code: '}', isSubchainEnd: true })
+                appendOwnArrayItem(currentChain, {
+                    code: '}',
+                    isSubchainEnd: true,
+                    leadingComments: denseArray(ownProp(step, 'leadingComments'))
+                })
                 inSubchain = false
                 cursor.index++
                 continue

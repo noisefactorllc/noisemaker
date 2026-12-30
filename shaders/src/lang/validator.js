@@ -3294,7 +3294,8 @@ export function validate(ast, options = {}) {
 
                     // Process the subchain body by recursively calling processChain
                     // This reuses all the existing argument resolution and validation logic
-                    current = processChain(original.body, current, { chainSplitOrigins })
+                    const body = original.body
+                    current = processChain(body, current, { chainSplitOrigins })
 
                     // Add subchain end marker
                     const endIdx = tempIndex++
@@ -3307,6 +3308,11 @@ export function validate(ast, options = {}) {
                         from: current,
                         temp: endIdx,
                         builtin: true
+                    }
+                    // The body's trailing comments belong immediately before the closing brace.
+                    const trailing = Array.isArray(body) && Object.getOwnPropertyDescriptor(body, 'trailingComments')?.value
+                    if (Array.isArray(trailing)) {
+                        Object.defineProperty(endStep, 'leadingComments', { __proto__: null, value: trailing })
                     }
                     appendOwnArrayItem(chain, endStep)
                     current = endIdx
