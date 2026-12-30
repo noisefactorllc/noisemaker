@@ -46,7 +46,11 @@ function ownProp(obj, key) {
  */
 export const WORM_TRACE_SLICE_MS = 8
 
-const now = () => (globalThis.performance?.now ? globalThis.performance.now() : Date.now())
+function now() {
+    const clock = globalThis.performance
+    const measure = clock?.now
+    return typeof measure === 'function' ? applyMethod(measure, clock, []) : Date.now()
+}
 
 /**
  * Give the event loop one turn. Browsers clamp nested zero-delay timers, so a
@@ -54,17 +58,18 @@ const now = () => (globalThis.performance?.now ? globalThis.performance.now() : 
  * @returns {Promise<void>}
  */
 function yieldToEventLoop() {
-    if (typeof globalThis.MessageChannel !== 'function') {
+    const Channel = globalThis.MessageChannel
+    if (typeof Channel !== 'function') {
         return new Promise(resolve => setTimeout(resolve, 0))
     }
     return new Promise(resolve => {
-        const channel = new globalThis.MessageChannel()
-        channel.port1.onmessage = () => {
-            channel.port1.close?.()
-            channel.port2.close?.()
+        const { port1, port2 } = new Channel()
+        port1.onmessage = () => {
+            port1.close?.()
+            port2.close?.()
             resolve()
         }
-        channel.port2.postMessage(null)
+        port2.postMessage(null)
     })
 }
 
@@ -124,7 +129,7 @@ function valueNoiseField(w, h, freq, rng) {
     const gw = Math.ceil(safeFreq) + 2
     const gh = Math.ceil(safeFreq) + 2
     const grid = new Float32Array(gw * gh)
-    for (let i = 0; i < grid.length; i++) grid[i] = rng.float()
+    for (let i = 0, count = grid.length; i < count; i++) grid[i] = rng.float()
 
     const field = new Float32Array(safeW * safeH)
     for (let y = 0; y < safeH; y++) {
@@ -288,6 +293,7 @@ export async function traceWorms(ctx, opts) {
     ctx.lineWidth = safeLineWidth
 
     // Trace each worm
+    let progressCanvas
     for (let w = 0; w < count; w++) {
         if (checkCancelled()) return
 
@@ -329,7 +335,10 @@ export async function traceWorms(ctx, opts) {
             wy = newY
         }
 
-        if (w % 3 === 0 && reportProgress) reportProgress(ctx.canvas)
+        if (w % 3 === 0 && reportProgress) {
+            if (w === 0) progressCanvas = ctx.canvas
+            reportProgress(progressCanvas)
+        }
         // The last worm's turn is the final one below, after the final upload,
         // so no upload can follow a turn without a cancellation check.
         if (w < count - 1 && now() - sliceStart >= WORM_TRACE_SLICE_MS) await endSlice()
@@ -337,6 +346,6 @@ export async function traceWorms(ctx, opts) {
 
     // Upload the final drawing, and give the event loop a turn before the
     // caller starts its next layer.
-    if (reportProgress) reportProgress(ctx.canvas)
+    if (reportProgress) reportProgress(progressCanvas)
     await endSlice()
 }
