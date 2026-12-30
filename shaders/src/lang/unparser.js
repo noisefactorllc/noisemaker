@@ -2363,13 +2363,11 @@ function resolvedMixColorCall(node) {
     if (typeof ref === 'string' && arrayEvery(args, arg => arg?.type === 'Number')) return { ...call, _varRef: ref }
     const isDependentSignal = item => item?.type === 'Call' && ownProp(item, '_varRef')
         && arraySome(item.args, child => child?.type === 'Call' && ownProp(child, '_varRef'))
-    const hasAlias = arraySome(args, arg => arg?.type === 'Call'
-        && (ownProp(arg, '_varRef') || arraySome(arg.args, isDependentSignal)))
     const validArg = arg => arg && (arg.type === 'Number'
         || (ownProp(arg, '_varRef') ? hasNumericMapArguments(arg, false, true)
             : hasNumericMapArguments(arg, false, 'positional')
                 && arrayEvery(arg.args, item => item?.type === 'Number' || isDependentSignal(item))))
-    return typeof ref === 'string' && hasAlias && arrayEvery(args, validArg)
+    return typeof ref === 'string' && arrayEvery(args, validArg)
         ? { ...call, _varRef: ref } : null
 }
 

@@ -336,7 +336,7 @@ describe('detached math arguments within positional colorMix color components in
             ['automation inside math direct', 'let m = midi(channel: 3)\nreturn colorMix(rgb(sin(m), 0, 1), #ffffff, 0.5)', /sin\(m\)/],
             ['automation direct channel in rgb', 'let m = midi(channel: 3)\nreturn colorMix(rgb(m, 0, 1), #ffffff, 0.5)', /rgb\(m, 0, 1\)/],
             ['deeper aliased math inside rgb', 'let v = 0.4\nlet s = sin(cos(v))\nreturn colorMix(rgb(s, 0, 1), #ffffff, 0.5)', /rgb\(s, 0, 1\)/],
-            ['aliased rgb operand', 'let v = 0.4\nlet col = rgb(sin(v), 0, 1)\nreturn colorMix(col, #ffffff, 0.5)', /colorMix\(col,/],
+            ['deeper aliased rgb operand', 'let v = 0.4\nlet col = rgb(sin(cos(v)), 0, 1)\nreturn colorMix(col, #ffffff, 0.5)', /colorMix\(col,/],
             ['aliased colorMix direct', 'let v = 0.4\nlet m = colorMix(rgb(sin(v), 0, 1), #ffffff, 0.5)\nreturn m', /return m/],
             ['aliased colorMix inline', 'let v = 0.4\nlet m = colorMix(rgb(sin(v), 0, 1), #ffffff, 0.5)\nreturn { c: m }', /c: m/]
         ]
@@ -867,6 +867,88 @@ describe('detached whole scalar color constructors in colorMix returns', () => {
                 mutate((inline ? root.properties.c : root).args[0])
                 assert.match(unparse({ ...compiled, vars: [] }), /colorMix\(a, #ffffff, 0\.5\)/i)
             }
+        })
+    }
+})
+
+describe('whole colorMix endpoints with positional signals on scalar inputs', () => {
+    const colors = 'let a = rgb(sin(x), 1, v)\nlet b = rgb(0, snoise(1, v), 1)'
+    const program = (body, defs = colors) => {
+        const compiled = compile(['search synth', 'let x = 0.8', 'let v = 0.4', defs, body, 'render(o0)'].join('\n'))
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+
+    it('expands a single aliased rgb operand opposite a literal color', () => {
+        const source = 'search synth\nlet v = 0.4\nlet col = rgb(sin(v), 0, 1)\nreturn colorMix(col, #ffffff, 0.5)\nrender(o0)'
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /colorMix\(rgb\(sin\(0\.4\), 0, 1\), #ffffff, 0\.5\)/)
+        assert.equal(unparse(compile(saved)), saved)
+    })
+
+    for (const inline of [false, true]) {
+        const mode = inline ? 'inline' : 'direct'
+        const read = text => readColorMix(text, inline ? 'c' : null)
+        const expr = 'colorMix(/* from */ a, /* to */ b, x)'
+        const stmt = 'return ' + (inline ? '{ c: ' + expr + ' }' : expr)
+        const check = saved => {
+            const [a, b, amount] = read(saved).args
+            assert.equal(a.type, 'Call')
+            assert.equal(b.type, 'Call')
+            assert.equal(a.args[0].name, 'sin')
+            assert.equal(a.args[0].args[0].value, 0.8)
+            assert.equal(a.args[2].value, 0.4)
+            assert.equal(b.args[1].name, 'snoise')
+            assert.deepEqual(b.args[1].args.map(arg => arg.value), [1, 0.4])
+            assert.equal(amount.value, 0.8)
+        }
+        it('reopens ' + mode + ' scalar signals on both endpoints after removing lets', () => {
+            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }']) {
+                const original = program(body)
+                const saved = unparse({ ...original, vars: [] })
+                check(saved)
+                assert.match(saved, /\/\* from \*\/\s*rgb\(sin\(0\.8\), 1, 0\.4\),\s*\/\* to \*\/\s*rgb\(0, snoise\(1, 0\.4\), 1\)/)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+            }
+        })
+        it('keeps literal inputs and scalar references in ' + mode + ' rgba and hsl endpoints', () => {
+            const pair = 'let a = rgba(max(0, x), 0, 1, 1)\nlet b = hsl(0, cos(0.3), 1)'
+            const saved = unparse({ ...program(stmt, pair), vars: [] })
+            assert.match(saved, /rgba\(max\(0, 0\.8\), 0, 1, 1\),\s*\/\* to \*\/\s*hsl\(0, cos\(0\.3\), 1\)/)
+            assert.equal(unparse(compile(saved)), saved)
+        })
+        it('respects edits, partial visibility and local shadows in ' + mode + ' signals', () => {
+            const original = program(stmt)
+            const live = read(unparse(original).replace('v = 0.4', 'v = 0.7'))
+            assert.equal(live.args[1].args[1].args[1].value, 0.7)
+            const partial = unparse({ ...original, vars: original.vars.filter(item => item.name !== 'b') })
+            assert.match(partial, /\/\* from \*\/\s*a,\s*\/\* to \*\/\s*rgb\(0, snoise\(1, v\), 1\)/)
+            const stripped = { ...stripSources(original), vars: [] }
+            check(unparse(stripped))
+            assert.match(unparse(stripped, {}, { visibleLets: ['x'] }), /rgb\(sin\(x\), 1, 0\.4\)/)
+            const shadow = program('if (true) { let v = 0.9\n' + stmt + ' }')
+            check(unparse({ ...shadow, vars: shadow.vars.filter(item => item.name === 'v') }))
+        })
+        it('compares ' + mode + ' endpoints independently across skipped and active uses', () => {
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "one") }\n'
+            const shared = defs => unparse({ ...program(part + defs + '\nuse(p, _id: "two")'), vars: [] })
+            check(shared(colors))
+            const changed = shared('let b = rgb(0, snoise(2, v), 1)')
+            assert.match(changed, /rgb\(sin\(0\.8\), 1, 0\.4\),\s*\/\* to \*\/\s*b\b/)
+        })
+        it('leaves malformed and deeper ' + mode + ' endpoints unresolved', () => {
+            for (const call of ['sin(x: x)', 'sin(x, 1)', 'cos(sin(x))', 'sin(1 / 0)']) {
+                const compiled = program(stmt, colors.replace('sin(x)', call))
+                assert.match(unparse({ ...compiled, vars: [] }), /\/\* from \*\/\s*a\b/)
+            }
+            const sparse = program(stmt)
+            const value = findReturnPlan(sparse).value
+            delete (inline ? value.properties.c : value).args[1].args[1].args[0]
+            assert.match(unparse({ ...sparse, vars: [] }), /\/\* to \*\/\s*b\b/)
         })
     }
 })
