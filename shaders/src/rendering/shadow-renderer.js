@@ -29,18 +29,39 @@ const MAX_SHADOW_LIGHTING_PROGRAMS = 8
 const MESH_PROGRAM = 'scene_mesh_gbuf'
 const VOLUME_PROGRAM = 'scene_volume_gbuf'
 
+const MAP_KEYS = Map.prototype.keys
+const MAP_VALUES = Map.prototype.values
+const MAP_ENTRIES = Map.prototype.entries
+const SET_VALUES = Set.prototype.values
+
+function appendOwnArrayItem(list, value) {
+  Object.defineProperty(list, list.length, {
+    __proto__: null,
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
 const mapTexture = slot => `scene_shadow_map_${slot}`
-const SLOTS = Object.freeze(Array.from({ length: MAX_SHADOWED_LIGHTS }, (_, slot) => Object.freeze({
-  texture: mapTexture(slot),
-  outputs: Object.freeze({ color: mapTexture(slot) }),
-  passId: `scene_shadow_pass_${slot}`,
-  side: `u_shadowSide${slot}`,
-  over: `u_shadowOver${slot}`,
-  depth: `u_shadowDepth${slot}`,
-  from: `u_shadowFrom${slot}`,
-  map: `u_shadowMap${slot}`,
-  input: `u_shadowTexture${slot}`
-})))
+const SLOTS = (() => {
+  const slots = []
+  for (let slot = 0; slot < MAX_SHADOWED_LIGHTS; slot++) {
+    appendOwnArrayItem(slots, Object.freeze({
+      texture: mapTexture(slot),
+      outputs: Object.freeze({ color: mapTexture(slot) }),
+      passId: `scene_shadow_pass_${slot}`,
+      side: `u_shadowSide${slot}`,
+      over: `u_shadowOver${slot}`,
+      depth: `u_shadowDepth${slot}`,
+      from: `u_shadowFrom${slot}`,
+      map: `u_shadowMap${slot}`,
+      input: `u_shadowTexture${slot}`
+    }))
+  }
+  return Object.freeze(slots)
+})()
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const MAX_ARRAY_LENGTH = 0xffffffff
@@ -83,6 +104,7 @@ function setOwnProperty(target, key, value) {
     target[key] = value
   } else {
     Object.defineProperty(target, key, {
+      __proto__: null,
       value,
       writable: true,
       enumerable: true,
@@ -234,11 +256,10 @@ export class ShadowRenderer {
     /** The programs that draw a map. */
     this._casters = { mesh: own('mesh'), copies: own('copies'), volume: own('volume') }
     /** The programs that fill a G-buffer and read the maps, by the ordinary ones that they stand in for. */
-    this._receivers = new Map([
-      [MESH_PROGRAM, own('receiver_mesh')],
-      [INSTANCED_MESH_PROGRAM, own('receiver_copies')],
-      [VOLUME_PROGRAM, own('receiver_volume')]
-    ])
+    this._receivers = new Map()
+    this._receivers.set(MESH_PROGRAM, own('receiver_mesh'))
+    this._receivers.set(INSTANCED_MESH_PROGRAM, own('receiver_copies'))
+    this._receivers.set(VOLUME_PROGRAM, own('receiver_volume'))
     /** The program of a lighting pass in a scene with shadows and without gi(). */
     this.lightingProgram = null
     /** Bounded cache of shadow lighting programs, keyed by light count. */
@@ -247,18 +268,22 @@ export class ShadowRenderer {
     /** What is compiled. */
     this._programs = new OwnPrograms(backend)
     this._boxes = new CasterBoxes()
-    this._maps = SLOTS.map(slot => ({
-      slot,
-      view: new ShadowView(),
-      camera: new LightCamera(`__${slot.texture}_camera__`),
-      created: false,
-      // What the shaders read of it, in one block for all passes of a frame.
-      side: [0, 0, 0, 0],
-      over: [0, 0, 0, 0],
-      depth: [0, 0, 0, 0],
-      from: [0, 0, 0, 0],
-      read: [0, 0, 0, 0]
-    }))
+    this._maps = []
+    for (let i = 0; i < SLOTS.length; i++) {
+      const slot = SLOTS[i]
+      appendOwnArrayItem(this._maps, {
+        slot,
+        view: new ShadowView(),
+        camera: new LightCamera(`__${slot.texture}_camera__`),
+        created: false,
+        // What the shaders read of it, in one block for all passes of a frame.
+        side: [0, 0, 0, 0],
+        over: [0, 0, 0, 0],
+        depth: [0, 0, 0, 0],
+        from: [0, 0, 0, 0],
+        read: [0, 0, 0, 0]
+      })
+    }
     /** The maps of the frame. */
     this.count = 0
     /** The light of each map, or -1. */
@@ -313,7 +338,7 @@ export class ShadowRenderer {
     this.lightingProgram = id
     const evictLimit = Math.max(0, this._lightingPrograms.size - MAX_SHADOW_LIGHTING_PROGRAMS)
     for (let i = 0; i < evictLimit && this._lightingPrograms.size > MAX_SHADOW_LIGHTING_PROGRAMS; i++) {
-      const oldestCount = this._lightingPrograms.keys().next().value
+      const oldestCount = MAP_KEYS.call(this._lightingPrograms).next().value
       const oldest = this._lightingPrograms.get(oldestCount)
       this._lightingPrograms.delete(oldestCount)
       if (oldest && oldest.id !== id) {
@@ -369,7 +394,12 @@ export class ShadowRenderer {
       [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
     ]
     for (let i = 0; i < programs.length; i++) {
-      const [id, needed, vertex, fragment, output] = programs[i]
+      const spec = programs[i]
+      const id = spec[0]
+      const needed = spec[1]
+      const vertex = spec[2]
+      const fragment = spec[3]
+      const output = spec[4]
       if (!needed || this._programs.has(id) || batch.specs.has(id)) continue
       this._programs.plan(batch, id, wgsl
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
@@ -424,8 +454,15 @@ export class ShadowRenderer {
     if (plan.pending.size === 1) {
       // A later tree may need the oldest live program. Protect it only on install.
       appendAccept(batch.accept, () => {
-        for (const count of plan.cached) this._touchLightingProgram(count)
-        for (const [count, program] of plan.pending) this._registerLightingProgram(count, program)
+        const cachedIter = SET_VALUES.call(plan.cached)
+        for (let step = cachedIter.next(); !step.done; step = cachedIter.next()) {
+          this._touchLightingProgram(step.value)
+        }
+        const pendingIter = MAP_ENTRIES.call(plan.pending)
+        for (let step = pendingIter.next(); !step.done; step = pendingIter.next()) {
+          const pair = step.value
+          this._registerLightingProgram(pair[0], pair[1])
+        }
       })
     }
   }
@@ -636,9 +673,10 @@ export class ShadowRenderer {
       attempt(() => this.backend.destroyTexture(map.slot.texture))
     }
     const entries = []
-    this._lightingPrograms.forEach(entry => {
-      entries[entries.length] = entry
-    })
+    const entryIter = MAP_VALUES.call(this._lightingPrograms)
+    for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
+      appendOwnArrayItem(entries, step.value)
+    }
     this._lightingPrograms.clear()
     this.lightingProgram = null
     if (release && entries.length > 0) {

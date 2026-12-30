@@ -280,15 +280,26 @@ const resolveWGSL = scene => `
 `
 
 function pass(inputs, glsl, wgsl) {
+    let glslUniforms = ''
+    let wgslBindings = ''
+    for (let i = 0; i < inputs.length; i++) {
+        const name = inputs[i]
+        if (i > 0) {
+            glslUniforms += '\n'
+            wgslBindings += '\n'
+        }
+        glslUniforms += `uniform sampler2D ${name};`
+        wgslBindings += `@group(0) @binding(${i}) var ${name}: texture_2d<f32>;`
+    }
     return {
         inputs,
         glsl: `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-${inputs.map(name => `uniform sampler2D ${name};`).join('\n')}
+${glslUniforms}
 ${glsl}`,
-        wgsl: inputs.map((name, i) => `@group(0) @binding(${i}) var ${name}: texture_2d<f32>;`).join('\n') + wgsl,
+        wgsl: wgslBindings + wgsl,
     }
 }
 

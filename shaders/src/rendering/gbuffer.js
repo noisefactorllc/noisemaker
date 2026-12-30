@@ -61,7 +61,12 @@ export function gBufferFormats(shadowed) {
 export function geometryTargets(shadowed, volume = false) {
   const formats = gBufferFormats(shadowed)
   // A mirrored transform reverses winding. Planar reflections turn culling off.
-  return (volume ? ['front'] : ['back', 'front', 'none']).map(cullMode => ({ formats, depth: true, cullMode }))
+  if (volume) return [{ formats, depth: true, cullMode: 'front' }]
+  return [
+    { formats, depth: true, cullMode: 'back' },
+    { formats, depth: true, cullMode: 'front' },
+    { formats, depth: true, cullMode: 'none' }
+  ]
 }
 
 export class GBufferConfig {
@@ -194,8 +199,18 @@ const SSAO_KERNEL = [
   [-0.7815, 0.1483, 0.3467], [-0.3624, 0.7847, 0.4212], [0.2569, -0.8093, 0.5252]
 ]
 
-const SSAO_KERNEL_GLSL = SSAO_KERNEL.map(v => `vec3(${v.join(', ')})`).join(',\n  ')
-const SSAO_KERNEL_WGSL = SSAO_KERNEL.map(v => `vec3f(${v.join(', ')})`).join(',\n  ')
+function formatKernel(ctor) {
+  let out = ''
+  for (let i = 0; i < SSAO_KERNEL.length; i++) {
+    if (i > 0) out += ',\n  '
+    const v = SSAO_KERNEL[i]
+    out += `${ctor}(${v[0]}, ${v[1]}, ${v[2]})`
+  }
+  return out
+}
+
+const SSAO_KERNEL_GLSL = formatKernel('vec3')
+const SSAO_KERNEL_WGSL = formatKernel('vec3f')
 
 // ---------------------------------------------------------------------------
 // GLSL shaders

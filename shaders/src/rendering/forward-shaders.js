@@ -17,6 +17,30 @@ export function forwardBlendState(blendMode) {
   throw new RangeError('Expected forward blend mode "alpha" or "add"')
 }
 
+const FOG_SCALAR_UNIFORMS = Object.freeze([
+  'u_fogMode', 'u_fogDistanceMode', 'u_fogNear', 'u_fogFar', 'u_fogDensity'
+])
+
+function formatGlslUniforms(fields) {
+  let out = ''
+  for (let i = 0; i < fields.length; i++) {
+    if (i > 0) out += '\n'
+    const field = fields[i]
+    out += `uniform ${field[1]} ${field[0]};`
+  }
+  return out
+}
+
+function formatWgslFields(fields) {
+  let out = ''
+  for (let i = 0; i < fields.length; i++) {
+    if (i > 0) out += '\n'
+    const field = fields[i]
+    out += `  ${field[0]}: ${field[2]},`
+  }
+  return out
+}
+
 // Keep the per-binding WebGPU material and WebGL uniforms in lockstep.
 function materialFields(instanced, hasSurface, hasFog) {
   const fields = []
@@ -34,8 +58,8 @@ function materialFields(instanced, hasSurface, hasFog) {
   }
   if (hasFog) {
     appendField(['u_fogColor', 'vec3', 'vec3f'])
-    for (const name of ['u_fogMode', 'u_fogDistanceMode', 'u_fogNear', 'u_fogFar', 'u_fogDensity']) {
-      appendField([name, 'float', 'f32'])
+    for (let i = 0; i < FOG_SCALAR_UNIFORMS.length; i++) {
+      appendField([FOG_SCALAR_UNIFORMS[i], 'float', 'f32'])
     }
   }
   if (hasSurface) appendField(['u_extendedColor', 'float', 'f32'])
@@ -79,7 +103,7 @@ function fragmentGLSL(fields, instanced, hasSurface, hasFog, alpha) {
   return `#version 300 es
 precision highp float;
 
-${fields.map(([name, type]) => `uniform ${type} ${name};`).join('\n')}
+${formatGlslUniforms(fields)}
 uniform highp sampler2D u_depth;
 ${hasSurface ? `uniform highp sampler2D u_albedoTexture;
 ${SCENE_SURFACE_GLSL}` : ''}
@@ -109,7 +133,7 @@ function fragmentWGSL(fields, instanced, hasSurface, hasFog, alpha) {
   // explicit mip level for surface reads after the non-uniform discard.
   const binding = instanced ? 5 : 4
   return `struct ForwardMaterial {
-${fields.map(([name, , type]) => `  ${name}: ${type},`).join('\n')}
+${formatWgslFields(fields)}
 }
 
 @group(0) @binding(${binding}) var<uniform> material: ForwardMaterial;
