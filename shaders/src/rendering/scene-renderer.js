@@ -34,7 +34,141 @@ import {
   reflectPointAcrossPlane,
   viewUp
 } from '../scene/math.js'
-import { isVectorLike } from '../scene/node.js'
+
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const typedArrayByteLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength').get
+const typedArrayAt = TYPED_ARRAY_PROTO.at
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+  return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isObjectPrototype(proto) {
+  if (!proto || typeof proto !== 'object') return false
+  if (proto === Object.prototype) return true
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  if (parent !== null) return false
+  try {
+    const hasOwnDesc = Object.getOwnPropertyDescriptor(proto, 'hasOwnProperty')
+    const toStringDesc = Object.getOwnPropertyDescriptor(proto, 'toString')
+    return typeof hasOwnDesc?.value === 'function' && typeof toStringDesc?.value === 'function'
+  } catch {
+    return false
+  }
+}
+
+function readObjectProperty(obj, key) {
+  if (!isPlainObject(obj)) return undefined
+  if (Object.hasOwn(obj, key)) return obj[key]
+  const seen = new Set([obj])
+  let cur = obj
+  for (let depth = 0; depth < MAX_PROTO_DEPTH; depth++) {
+    let next
+    try {
+      next = Object.getPrototypeOf(cur)
+    } catch {
+      return undefined
+    }
+    if (!next || typeof next !== 'object' || seen.has(next) || isObjectPrototype(next)) {
+      return undefined
+    }
+    seen.add(next)
+    let desc
+    try {
+      desc = Object.getOwnPropertyDescriptor(next, key)
+    } catch {
+      return undefined
+    }
+    if (desc) {
+      return typeof desc.get === 'function' ? Reflect.apply(desc.get, obj, []) : desc.value
+    }
+    cur = next
+  }
+  return undefined
+}
+
+function safeArrayLength(arr) {
+  if (!Array.isArray(arr)) return 0
+  const len = arr.length
+  return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+}
+
+function numericViewLength(value) {
+  if (!ArrayBuffer.isView(value)) return -1
+  let tag
+  try {
+    tag = typedArrayTag.call(value)
+  } catch {
+    return -1
+  }
+  if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+  try {
+    const byteLength = typedArrayByteLength.call(value)
+    if (!Number.isSafeInteger(byteLength) || byteLength < 0) return -1
+    const len = typedArrayLength.call(value)
+    if (!Number.isSafeInteger(len) || len < 0) return -1
+    return len
+  } catch {
+    return -1
+  }
+}
+
+function setOwnProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
+function appendOwnArrayItem(arr, value) {
+  setOwnProperty(arr, arr.length, value)
+}
+
+function readTable(backend, field) {
+  const table = readObjectProperty(backend, field)
+  if (!isPlainObject(table)) return null
+  const get = readObjectProperty(table, 'get')
+  const del = readObjectProperty(table, 'delete')
+  return {
+    table,
+    get: typeof get === 'function' ? get : null,
+    del: typeof del === 'function' ? del : null
+  }
+}
+
+function readSceneTreeMethods(sceneTree) {
+  if (!isPlainObject(sceneTree)) return null
+  const getMeshNodes = readObjectProperty(sceneTree, 'getMeshNodes')
+  const getVolumeNodes = readObjectProperty(sceneTree, 'getVolumeNodes')
+  if (typeof getMeshNodes !== 'function' || typeof getVolumeNodes !== 'function') return null
+  return { getMeshNodes, getVolumeNodes }
+}
+
+function hasBinding(bindings, target, channel) {
+  const len = safeArrayLength(bindings)
+  for (let i = 0; i < len; i++) {
+    if (!Object.hasOwn(bindings, i)) continue
+    const b = bindings[i]
+    if (!isPlainObject(b)) continue
+    if (ownProp(b, 'target') === target && ownProp(b, 'channel') === channel) return true
+  }
+  return false
+}
 
 const GBUF_TEXTURES = [
   { id: 'scene_gbuf_albedo_metallic', format: 'rgba16f' },
@@ -288,7 +422,7 @@ function lightUniformKeys(index) {
       cosOuter: `${prefix}.cosOuter`,
       falloff: `${prefix}.falloff`
     }
-    LIGHT_UNIFORM_KEYS[index] = keys
+    setOwnProperty(LIGHT_UNIFORM_KEYS, index, keys)
   }
   return keys
 }
@@ -311,21 +445,37 @@ const ZERO_LIGHT_COLOR = Object.freeze([0, 0, 0])
 const DEFAULT_LIGHT_DIRECTION = Object.freeze([0, -1, 0])
 
 function safeLightDirection(dir) {
-  if (!dir || typeof dir !== 'object' || !(dir.length >= 3)) return DEFAULT_LIGHT_DIRECTION
-  const view = ArrayBuffer.isView(dir)
-  if (view && !isVectorLike(dir)) {
-    return DEFAULT_LIGHT_DIRECTION
-  }
-  if (!view && (!Object.hasOwn(dir, 0) || !Object.hasOwn(dir, 1) || !Object.hasOwn(dir, 2))) {
-    return DEFAULT_LIGHT_DIRECTION
-  }
+  if (!dir || typeof dir !== 'object') return DEFAULT_LIGHT_DIRECTION
   let x, y, z
-  try {
-    x = Number(dir[0])
-    y = Number(dir[1])
-    z = Number(dir[2])
-  } catch {
-    return DEFAULT_LIGHT_DIRECTION
+  if (ArrayBuffer.isView(dir)) {
+    if (numericViewLength(dir) < 3) return DEFAULT_LIGHT_DIRECTION
+    try {
+      x = Number(typedArrayAt.call(dir, 0))
+      y = Number(typedArrayAt.call(dir, 1))
+      z = Number(typedArrayAt.call(dir, 2))
+    } catch {
+      return DEFAULT_LIGHT_DIRECTION
+    }
+  } else {
+    let len
+    try {
+      len = dir.length
+    } catch {
+      return DEFAULT_LIGHT_DIRECTION
+    }
+    if (!Number.isSafeInteger(len) || len < 3) return DEFAULT_LIGHT_DIRECTION
+    if (!Object.hasOwn(dir, 0) || !Object.hasOwn(dir, 1) || !Object.hasOwn(dir, 2)) {
+      return DEFAULT_LIGHT_DIRECTION
+    }
+    try {
+      x = Number(dir[0])
+      if (!Object.hasOwn(dir, 1)) return DEFAULT_LIGHT_DIRECTION
+      y = Number(dir[1])
+      if (!Object.hasOwn(dir, 2)) return DEFAULT_LIGHT_DIRECTION
+      z = Number(dir[2])
+    } catch {
+      return DEFAULT_LIGHT_DIRECTION
+    }
   }
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
     return DEFAULT_LIGHT_DIRECTION
@@ -339,7 +489,7 @@ function safeLightDirection(dir) {
     const len = Math.hypot(x, y, z)
     return len > 0 && Number.isFinite(len) ? [x / len, y / len, z / len] : DEFAULT_LIGHT_DIRECTION
   }
-  return view ? dir : [x, y, z]
+  return [x, y, z]
 }
 
 /** The main G-buffer's targets, for the nothing-drew clear. */
@@ -350,31 +500,54 @@ const GBUF_OUTPUTS = Object.freeze({
   color3: 'scene_gbuf_depth'
 })
 
-/** Hoisted out of `meshNodes.find(...)`, which built a closure every frame. */
-const IS_PLANAR_REFLECTOR = node => Boolean(node && node.planarReflection)
+/** Hoisted out of planar reflector scans, checking own property only. */
+const IS_PLANAR_REFLECTOR = node => Boolean(ownProp(node, 'planarReflection'))
+
+function readProbeSettings(settings) {
+  if (!isPlainObject(settings)) return null
+  const position = Object.hasOwn(settings, 'reflectionProbe') ? settings.reflectionProbe : undefined
+  const reflectionProbeSize = Object.hasOwn(settings, 'reflectionProbeSize') ? settings.reflectionProbeSize : undefined
+  const size = reflectionProbeSize ?? 128
+  if (!Array.isArray(position) || position.length !== 3 || !Number.isFinite(size)) return null
+  if (!Object.hasOwn(position, 0) || !Object.hasOwn(position, 1) || !Object.hasOwn(position, 2)) return null
+  const x = position[0]
+  if (!Number.isFinite(x) || !Object.hasOwn(position, 1)) return null
+  const y = position[1]
+  if (!Number.isFinite(y) || !Object.hasOwn(position, 2)) return null
+  const z = position[2]
+  if (!Number.isFinite(z)) return null
+  return { x, y, z, size }
+}
 
 /** Whether the settings ask for a reflection probe, at a place and of a size that can be drawn. */
 function asksForProbe(settings) {
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false
-  const position = Object.hasOwn(settings, 'reflectionProbe') ? settings.reflectionProbe : undefined
-  const reflectionProbeSize = Object.hasOwn(settings, 'reflectionProbeSize') ? settings.reflectionProbeSize : undefined
-  if (!Array.isArray(position) || position.length !== 3 || !Number.isFinite(reflectionProbeSize ?? 128)) return false
-  for (let i = 0; i < 3; i++) {
-    if (!Object.hasOwn(position, i) || !Number.isFinite(position[i])) return false
-  }
-  return true
+  return readProbeSettings(settings) !== null
 }
 
 function partitionMeshes(nodes, materials) {
+  const len = safeArrayLength(nodes)
+  const hasMaterials = isPlainObject(materials)
   let split = null
-  for (let i = 0; i < nodes.length; i++) {
+  for (let i = 0; i < len; i++) {
+    if (!Object.hasOwn(nodes, i)) continue
     const node = nodes[i]
-    const material = node && Object.hasOwn(materials, node.materialId) && materials[node.materialId]
-    if (material && Object.hasOwn(material, 'blend') && material.blend) {
-      split ??= { opaque: nodes.slice(0, i), forward: [] }
-      split.forward.push(node)
+    const materialId = ownProp(node, 'materialId')
+    const material = hasMaterials &&
+      (typeof materialId === 'string' || typeof materialId === 'number') &&
+      Object.hasOwn(materials, materialId)
+      ? materials[materialId]
+      : undefined
+    if (isPlainObject(material) && Object.hasOwn(material, 'blend') && material.blend) {
+      if (!split) {
+        const opaque = []
+        for (let j = 0; j < i; j++) {
+          if (Object.hasOwn(nodes, j)) appendOwnArrayItem(opaque, nodes[j])
+        }
+        split = { opaque, forward: [] }
+      }
+      appendOwnArrayItem(split.forward, node)
     } else if (split) {
-      split.opaque.push(node)
+      appendOwnArrayItem(split.opaque, node)
     }
   }
   return split
@@ -384,7 +557,48 @@ function forwardId(instanced, surface, fog, mode) {
   return `scene_forward_${mode}_${Number(instanced)}${Number(surface)}${Number(fog)}`
 }
 
-const HAS_INSTANCES = node => Boolean(node && Array.isArray(node.instances) && node.instances.length > 0)
+const HAS_INSTANCES = node => {
+  const instances = ownProp(node, 'instances')
+  return Array.isArray(instances) && safeArrayLength(instances) > 0
+}
+
+function findPlanarReflector(nodes) {
+  const len = safeArrayLength(nodes)
+  for (let i = 0; i < len; i++) {
+    if (!Object.hasOwn(nodes, i)) continue
+    const node = nodes[i]
+    if (IS_PLANAR_REFLECTOR(node)) return node
+  }
+  return null
+}
+
+function hasAnyInstances(nodes) {
+  const len = safeArrayLength(nodes)
+  for (let i = 0; i < len; i++) {
+    if (!Object.hasOwn(nodes, i)) continue
+    if (HAS_INSTANCES(nodes[i])) return true
+  }
+  return false
+}
+
+function hasAnyNonInstancedMesh(nodes) {
+  const len = safeArrayLength(nodes)
+  for (let i = 0; i < len; i++) {
+    if (!Object.hasOwn(nodes, i)) continue
+    const node = nodes[i]
+    if (node && !HAS_INSTANCES(node)) return true
+  }
+  return false
+}
+
+function hasAnyShadowCaster(lights) {
+  const len = safeArrayLength(lights)
+  for (let i = 0; i < len; i++) {
+    if (!Object.hasOwn(lights, i)) continue
+    if (castsShadow(lights[i])) return true
+  }
+  return false
+}
 
 /**
  * Colour-attachment bytes per sample, by texture format.
@@ -416,17 +630,19 @@ function textureSpec(tex, width, height, shaderLang, shadowed) {
 }
 
 function createSceneTexture(backend, created, id, spec, cube = false) {
-  const previous = backend.textures?.get?.(id)
+  const texTable = readTable(backend, 'textures')
+  const previous = texTable?.get ? Reflect.apply(texTable.get, texTable.table, [id]) : undefined
   try {
     if (cube) backend.createCubeTexture(id, spec)
     else backend.createTexture(id, spec)
   } catch (error) {
     // Include a newly registered target in rollback even if initialization failed.
-    const current = backend.textures?.get?.(id)
-    if (current && current !== previous) created.push(id)
+    const afterTable = readTable(backend, 'textures')
+    const current = afterTable?.get ? Reflect.apply(afterTable.get, afterTable.table, [id]) : undefined
+    if (current && current !== previous) appendOwnArrayItem(created, id)
     throw error
   }
-  created.push(id)
+  appendOwnArrayItem(created, id)
 }
 
 /**
@@ -486,24 +702,37 @@ let generations = 0
  */
 const MAX_DIRECT_LIGHTING_PROGRAMS = 8
 
-function specsEqual(a, b) {
+function specsEqual(a, b, seen = null) {
   if (Object.is(a, b)) return true
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
   const aArr = Array.isArray(a)
   if (aArr !== Array.isArray(b)) return false
+  if (!seen) seen = new WeakMap()
+  let seenForA = seen.get(a)
+  if (seenForA?.has(b)) return true
+  if (!seenForA) {
+    seenForA = new Set()
+    seen.set(a, seenForA)
+  }
+  seenForA.add(b)
   if (aArr) {
-    if (a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) {
-      if (Object.hasOwn(a, i) !== Object.hasOwn(b, i)) return false
-      if (!specsEqual(a[i], b[i])) return false
+    const lenA = a.length
+    const lenB = b.length
+    if (!Number.isSafeInteger(lenA) || lenA < 0 || lenA > MAX_ARRAY_LENGTH || lenA !== lenB) return false
+    for (let i = 0; i < lenA; i++) {
+      const hasA = Object.hasOwn(a, i)
+      const hasB = Object.hasOwn(b, i)
+      if (hasA !== hasB) return false
+      if (hasA && !specsEqual(a[i], b[i], seen)) return false
     }
     return true
   }
   const keysA = Object.keys(a)
   const keysB = Object.keys(b)
   if (keysA.length !== keysB.length) return false
-  for (const key of keysA) {
-    if (!Object.hasOwn(b, key) || !specsEqual(a[key], b[key])) return false
+  for (let i = 0; i < keysA.length; i++) {
+    const key = keysA[i]
+    if (!Object.hasOwn(a, key) || !Object.hasOwn(b, key) || !specsEqual(a[key], b[key], seen)) return false
   }
   return true
 }
@@ -526,29 +755,37 @@ function collectPreviousSurfaces(environment, meshNodes, forwardNodes, materials
     if (!names) names = new Set()
     names.add(surface)
   }
-  if (environment?.previousFrame === true) {
-    add(environment.surface)
+  if (ownProp(environment, 'previousFrame') === true) {
+    add(ownProp(environment, 'surface'))
   }
-  const hasMaterials = materials && typeof materials === 'object'
-  for (const list of [meshNodes, forwardNodes]) {
-    if (!Array.isArray(list)) continue
-    for (let i = 0; i < list.length; i++) {
+  const hasMaterials = isPlainObject(materials)
+  const lists = [meshNodes, forwardNodes]
+  for (let l = 0; l < lists.length; l++) {
+    const list = lists[l]
+    const listLen = safeArrayLength(list)
+    for (let i = 0; i < listLen; i++) {
+      if (!Object.hasOwn(list, i)) continue
       const node = list[i]
-      if (!node) continue
-      const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-        (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
-      const rawMat = (hasValidMatId && hasMaterials && Object.hasOwn(materials, node.materialId))
-        ? materials[node.materialId]
+      if (!isPlainObject(node)) continue
+      const materialId = ownProp(node, 'materialId')
+      const hasValidMatId = (typeof materialId === 'string' && materialId.length > 0) ||
+        (typeof materialId === 'number' && Number.isFinite(materialId))
+      const rawMat = (hasValidMatId && hasMaterials && Object.hasOwn(materials, materialId))
+        ? materials[materialId]
         : undefined
-      const mat = (rawMat && typeof rawMat === 'object') ? rawMat : null
-      const nodeSurface = typeof mat?.albedoSurface === 'string' && mat.albedoSurface.length > 0
-        ? mat.albedoSurface
+      const mat = isPlainObject(rawMat) ? rawMat : null
+      const rawAlbedoSurface = mat ? ownProp(mat, 'albedoSurface') : undefined
+      const nodeSurface = typeof rawAlbedoSurface === 'string' && rawAlbedoSurface.length > 0
+        ? rawAlbedoSurface
         : null
-      const nodePrevious = nodeSurface !== null && mat.previousFrame === true
-      if (Array.isArray(node.instances)) {
-        for (let k = 0; k < node.instances.length; k++) {
-          const record = node.instances[k]
-          if (!record || typeof record !== 'object') continue
+      const nodePrevious = nodeSurface !== null && ownProp(mat, 'previousFrame') === true
+      const instances = ownProp(node, 'instances')
+      if (Array.isArray(instances)) {
+        const instLen = safeArrayLength(instances)
+        for (let k = 0; k < instLen; k++) {
+          if (!Object.hasOwn(instances, k)) continue
+          const record = instances[k]
+          if (!isPlainObject(record)) continue
           const rawRecSurface = Object.hasOwn(record, 'albedoSurface') ? record.albedoSurface : undefined
           const recSurface = rawRecSurface !== undefined
             ? (typeof rawRecSurface === 'string' && rawRecSurface.length > 0 ? rawRecSurface : null)
@@ -1001,9 +1238,8 @@ export class SceneRenderer {
 
   async _renderFrame(sceneTree, clock, target, tileRegion, cameraOverride, previousSurface = null) {
     if (!this._initialized || !this.backend) return
-    if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree) ||
-        typeof sceneTree.getMeshNodes !== 'function' ||
-        typeof sceneTree.getVolumeNodes !== 'function') {
+    const treeMethods = readSceneTreeMethods(sceneTree)
+    if (!treeMethods) {
       throw new TypeError('SceneRenderer.render requires a SceneTree')
     }
 
@@ -1047,13 +1283,16 @@ export class SceneRenderer {
     const extended = target !== 'screen' && this.pipeline?.graph?.gamut === 'p3'
     let meshNodes, volumeNodes, lights, settings, materials
     for (;;) {
-      const meshes = sceneTree.getMeshNodes()
-      const volumes = sceneTree.getVolumeNodes()
+      const meshes = Reflect.apply(treeMethods.getMeshNodes, sceneTree, [])
+      const volumes = Reflect.apply(treeMethods.getVolumeNodes, sceneTree, [])
       meshNodes = Array.isArray(meshes) ? meshes : []
       volumeNodes = Array.isArray(volumes) ? volumes : []
-      lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
-      settings = sceneTree.settings || {}
-      materials = sceneTree.materials || {}
+      const rawLights = readObjectProperty(sceneTree, 'lights')
+      lights = Array.isArray(rawLights) ? rawLights : []
+      const rawSettings = readObjectProperty(sceneTree, 'settings')
+      settings = isPlainObject(rawSettings) ? rawSettings : {}
+      const rawMaterials = readObjectProperty(sceneTree, 'materials')
+      materials = isPlainObject(rawMaterials) ? rawMaterials : {}
       const batch = this._plan(sceneTree, null, extended, cameraOverride === this._cubeExportCamera, meshNodes, volumeNodes)
       if (!batch.specs.size && !batch.extend.length) {
         this._accept(batch.accept)
@@ -1071,7 +1310,7 @@ export class SceneRenderer {
     const reflStrength = settings.reflections ?? 1
     const probeActive = reflStrength > 0 && this._prepareReflectionProbe(settings)
     if (probeActive) this._ensureReflectionProbeResources(this._resolvedProbeSize)
-    const shadowed = lights.some(castsShadow)
+    const shadowed = hasAnyShadowCaster(lights)
     const giNode = sceneTree.gi ?? null
     const giActive = giNode !== null && giNode.intensity > 0
     if (this._giSequenceTrees && !this._giSequenceTrees.has(sceneTree)) this._giSequenceTrees = null
@@ -1224,11 +1463,13 @@ export class SceneRenderer {
       this._surfaceNamesScratch = previousNames
     }
 
-    const environment = sceneTree.environment
-    const environmentIsPrevious = environment?.previousFrame === true
+    const rawEnv = readObjectProperty(sceneTree, 'environment')
+    const environment = isPlainObject(rawEnv) ? rawEnv : null
+    const environmentSurface = environment ? ownProp(environment, 'surface') : undefined
+    const environmentIsPrevious = ownProp(environment, 'previousFrame') === true
     let previousEnvironmentId = null
     try {
-      if (environmentIsPrevious && (typeof environment.surface !== 'string' || environment.surface.length === 0)) {
+      if (environmentIsPrevious && (typeof environmentSurface !== 'string' || environmentSurface.length === 0)) {
         throw new Error('Previous-frame environment requires a surface name')
       }
       const requiredPrevious = collectPreviousSurfaces(environment, meshNodes, split?.forward, materials)
@@ -1241,14 +1482,15 @@ export class SceneRenderer {
           if (typeof texId !== 'string' || texId.length === 0) {
             throw new Error(`Previous-frame surface '${name}' is unavailable`)
           }
-          const tex = this.backend.textures?.get?.(texId)
+          const texTable = readTable(this.backend, 'textures')
+          const tex = texTable?.get ? Reflect.apply(texTable.get, texTable.table, [texId]) : undefined
           if (!tex) {
             throw new Error(`Previous-frame surface '${name}' texture '${texId}' is unavailable`)
           }
           const key = surfaceBindingKey(name, true)
           surfaces[key] = tex
           currentNames[count++] = key
-          if (environmentIsPrevious && environment.surface === name) {
+          if (environmentIsPrevious && environmentSurface === name) {
             previousEnvironmentId = texId
           }
         }
@@ -1266,11 +1508,12 @@ export class SceneRenderer {
     const environmentSourceId = environment
       ? (environmentIsPrevious
         ? previousEnvironmentId
-        : this.pipeline?.surfaces?.get(environment.surface)?.read)
+        : this.pipeline?.surfaces?.get(environmentSurface)?.read)
       : null
-    const source = environmentSourceId ? this.backend.textures?.get?.(environmentSourceId) : null
+    const envTexTable = environmentSourceId ? readTable(this.backend, 'textures') : null
+    const source = envTexTable?.get ? Reflect.apply(envTexTable.get, envTexTable.table, [environmentSourceId]) : null
     const environmentBindingKey = environment
-      ? surfaceBindingKey(environment.surface, environmentIsPrevious)
+      ? surfaceBindingKey(environmentSurface, environmentIsPrevious)
       : null
     this._filteredEnvReady = false
     if (source) {
@@ -1382,17 +1625,19 @@ export class SceneRenderer {
     const reflStrength = settings.reflections ?? 1
     const aspect = width / height
     const reflector = reflStrength > 0
-      ? meshNodes.find(IS_PLANAR_REFLECTOR)
+      ? findPlanarReflector(meshNodes)
       : null
     const planarActive = Boolean(
       reflector && this._preparePlanarReflection(reflector, camera, aspect)
     )
+    const envSurface = environment ? ownProp(environment, 'surface') : undefined
+    const envPrevious = ownProp(environment, 'previousFrame') === true
     const envTexture = environment
       ? (this._filteredEnvReady
         ? FILTERED_ENV_TEXTURE
-        : `global_${surfaceBindingKey(environment.surface, environment.previousFrame === true)}`)
+        : `global_${surfaceBindingKey(envSurface, envPrevious)}`)
       : 'scene_albedo_fallback'
-    const envIntensity = environment ? (environment.intensity ?? 1) : 0
+    const envIntensity = environment ? (ownProp(environment, 'intensity') ?? 1) : 0
     const ambient = settings.ambient ?? 0.1
     // One reused buffer behind both defaults — see _ambientColor.
     const ambientColor = this._ambientColor
@@ -1663,16 +1908,34 @@ export class SceneRenderer {
       const passes = this.meshRenderer.buildMeshPasses(forward, materials, camera, width, height, {
         passId: 'scene_forward', planeCoverage: false, outputs: { color: present.inputs.u_texture }
       })
-      for (const pass of passes) {
-        const { blend } = materials[forward[pass.forwardIndex].materialId]
-        const instanced = pass.instanceCount !== undefined
-        pass.program = deformProgram(forwardId(instanced, Boolean(pass.inputs.u_albedoTexture), Boolean(fog), blend.mode), pass.deform)
+      const passLen = safeArrayLength(passes)
+      const forwardLen = safeArrayLength(forward)
+      for (let i = 0; i < passLen; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        if (!isPlainObject(pass)) continue
+        const forwardIndex = ownProp(pass, 'forwardIndex')
+        if (!Number.isSafeInteger(forwardIndex) || forwardIndex < 0 || forwardIndex >= forwardLen || !Object.hasOwn(forward, forwardIndex)) continue
+        const forwardNode = forward[forwardIndex]
+        const materialId = ownProp(forwardNode, 'materialId')
+        const mat = isPlainObject(materials) &&
+          (typeof materialId === 'string' || typeof materialId === 'number') &&
+          Object.hasOwn(materials, materialId)
+          ? materials[materialId]
+          : null
+        const blend = ownProp(mat, 'blend')
+        if (!isPlainObject(blend)) continue
+        const instanced = ownProp(pass, 'instanceCount') !== undefined
+        const deform = ownProp(pass, 'deform')
+        const blendMode = ownProp(blend, 'mode')
+        const passInputs = ownProp(pass, 'inputs')
+        pass.program = deformProgram(forwardId(instanced, Boolean(ownProp(passInputs, 'u_albedoTexture')), Boolean(fog), blendMode), deform)
         pass.drawBuffers = 1
         pass.inputs.u_depth = 'scene_gbuf_depth'
-        pass.blend = forwardBlendState(blend.mode)
+        pass.blend = forwardBlendState(blendMode)
         pass.depthWrite = false
         pass.clear = false
-        if (!instanced) pass.uniforms.u_opacity = blend.opacity
+        if (!instanced) pass.uniforms.u_opacity = ownProp(blend, 'opacity')
         pass.uniforms.u_extendedColor = frameState.globalUniforms.u_extendedColor
         if (fog) {
           for (const key of ['u_fogMode', 'u_fogDistanceMode', 'u_fogColor', 'u_fogNear', 'u_fogFar', 'u_fogDensity']) {
@@ -1778,13 +2041,19 @@ export class SceneRenderer {
   // Winding is a property of the complete world matrix. An animated scale
   // on a parent or a repeat can change it without another compile request.
   _collectWindingModes(nodes, bindings, reflections, mesh, copies) {
-    const mirrored = reflections && nodes.some(IS_PLANAR_REFLECTOR)
+    const nodeLen = safeArrayLength(nodes)
+    const bindingLen = safeArrayLength(bindings)
+    const mirrored = reflections && findPlanarReflector(nodes) !== null
     const instanceWorld = mat4.create()
     let hasMesh = false
     let hasCopies = false
-    for (const node of nodes) {
-      if (!node) continue
-      const instanced = HAS_INSTANCES(node)
+    for (let n = 0; n < nodeLen; n++) {
+      if (!Object.hasOwn(nodes, n)) continue
+      const node = nodes[n]
+      if (!isPlainObject(node)) continue
+      const rawInstances = ownProp(node, 'instances')
+      const instanceLen = Array.isArray(rawInstances) ? safeArrayLength(rawInstances) : 0
+      const instanced = instanceLen > 0
       const modes = instanced ? copies : mesh
       if (instanced) hasCopies = true
       else hasMesh = true
@@ -1792,9 +2061,25 @@ export class SceneRenderer {
         modes.add('none')
         continue
       }
-      if (bindings?.length) {
-        for (let p = node; p; p = p.parent) {
-          if (bindings.some(b => b.channel === 'scale' && (b.target === p || b.target === p.replication))) {
+      if (bindingLen > 0) {
+        const seenParents = new Set()
+        for (let p = node; isPlainObject(p) && !seenParents.has(p); p = readObjectProperty(p, 'parent')) {
+          seenParents.add(p)
+          const replication = ownProp(p, 'replication')
+          let scaleDriven = false
+          for (let bi = 0; bi < bindingLen; bi++) {
+            if (!Object.hasOwn(bindings, bi)) continue
+            const b = bindings[bi]
+            if (!isPlainObject(b)) continue
+            if (ownProp(b, 'channel') === 'scale') {
+              const target = ownProp(b, 'target')
+              if (target === p || (replication !== undefined && target === replication)) {
+                scaleDriven = true
+                break
+              }
+            }
+          }
+          if (scaleDriven) {
             modes.add('front')
             modes.add('back')
             break
@@ -1803,19 +2088,24 @@ export class SceneRenderer {
       }
       if (!instanced) {
         if (!modes.has('back') || !modes.has('front')) {
-          const world = node.getWorldMatrix()
+          const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+          const world = typeof getWorldMatrix === 'function' ? Reflect.apply(getWorldMatrix, node, []) : null
           modes.add(world && determinant3x3(world) < 0 ? 'front' : 'back')
         }
         continue
       }
       // An instance can disable culling even after both winding directions are known.
-      const world = node.getWorldMatrix()
-      for (let i = 0; i < node.instances.length && modes.size < 3; i++) {
-        const instance = node.instances[i]
-        if (!instance || !Object.hasOwn(node.instances, i)) continue
-        const mode = Object.hasOwn(instance, 'cullMode') ? instance.cullMode : undefined
-        const indexPath = Array.isArray(instance.indexPath) ? instance.indexPath : [i]
-        composeWorldMatrix(instanceWorld, world, instance, node.id, indexPath)
+      const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+      const world = typeof getWorldMatrix === 'function' ? Reflect.apply(getWorldMatrix, node, []) : null
+      const nodeId = ownProp(node, 'id')
+      for (let i = 0; i < instanceLen && modes.size < 3; i++) {
+        if (!Object.hasOwn(rawInstances, i)) continue
+        const instance = rawInstances[i]
+        if (!isPlainObject(instance)) continue
+        const mode = ownProp(instance, 'cullMode')
+        const rawIndexPath = ownProp(instance, 'indexPath')
+        const indexPath = Array.isArray(rawIndexPath) ? rawIndexPath : [i]
+        composeWorldMatrix(instanceWorld, world, instance, nodeId, indexPath)
         modes.add(effectiveCullMode(mode, instanceWorld))
       }
     }
@@ -1945,7 +2235,7 @@ export class SceneRenderer {
    */
   async prepareSequence(entries, extended, cube = false) {
     const count = Array.isArray(entries) ? entries.length : 0
-    if (!Number.isSafeInteger(count) || count < 1) {
+    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_ARRAY_LENGTH) {
       throw new TypeError('SceneRenderer.prepareSequence requires a non-empty array of prepared scenes')
     }
     const validated = []
@@ -1958,16 +2248,14 @@ export class SceneRenderer {
         throw new TypeError('SceneRenderer.prepareSequence entry requires a tree')
       }
       const tree = entry.tree
-      if (!tree || typeof tree !== 'object' || Array.isArray(tree) ||
-          typeof tree.getMeshNodes !== 'function' ||
-          typeof tree.getVolumeNodes !== 'function') {
+      if (!readSceneTreeMethods(tree)) {
         throw new TypeError('SceneRenderer.prepareSequence requires valid SceneTree instances')
       }
       const bindings = Object.hasOwn(entry, 'bindings') ? entry.bindings : null
       if (bindings !== null && bindings !== undefined && !Array.isArray(bindings)) {
         throw new TypeError('SceneRenderer.prepareSequence bindings must be an array or null')
       }
-      validated.push({ tree, bindings: bindings ?? null })
+      appendOwnArrayItem(validated, { tree, bindings: bindings ?? null })
     }
     if (validated.length === 1) {
       return this.prepare(validated[0].tree, validated[0].bindings, extended, cube)
@@ -1996,10 +2284,11 @@ export class SceneRenderer {
   }
 
   _collectTreeSpecs(tree, bindings, extended, nodes, split, volumeNodes, shadowed) {
-    const volumes = volumeNodes.length > 0
-    const meshes = nodes.some(node => node && !HAS_INSTANCES(node))
-    const settings = tree.settings || {}
-    const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
+    const volumes = safeArrayLength(volumeNodes) > 0
+    const meshes = hasAnyNonInstancedMesh(nodes)
+    const rawSettings = readObjectProperty(tree, 'settings')
+    const settings = isPlainObject(rawSettings) ? rawSettings : {}
+    const driven = (target, channel) => hasBinding(bindings, target, channel)
     const reflections = (settings.reflections ?? 1) > 0 || driven(settings, 'reflections')
     const specs = this._baseSpecs(this.gbufferConfig, {
       meshes: meshes && !shadowed, volumes: volumes && !shadowed,
@@ -2008,14 +2297,18 @@ export class SceneRenderer {
       reflections
     })
     if (!shadowed) {
-      for (const node of nodes) {
-        if (!node?.deform) continue
+      const nodeLen = safeArrayLength(nodes)
+      for (let i = 0; i < nodeLen; i++) {
+        if (!Object.hasOwn(nodes, i)) continue
+        const node = nodes[i]
+        const deform = ownProp(node, 'deform')
+        if (!deform) continue
         const instanced = HAS_INSTANCES(node)
-        const id = deformProgram(instanced ? INSTANCED_MESH_PROGRAM : 'scene_mesh_gbuf', node.deform)
+        const id = deformProgram(instanced ? INSTANCED_MESH_PROGRAM : 'scene_mesh_gbuf', deform)
         if (this._basePrograms.has(id) || specs.has(id)) continue
         const lang = this._shaderLang
         specs.set(id, {
-          ...deformVertexStage(lang, node.deform, instanced),
+          ...deformVertexStage(lang, deform, instanced),
           fragment: instanced ? this.gbufferConfig.getInstancedMeshFragmentShader(lang) : this.gbufferConfig.getMeshFragmentShader(lang),
           targets: geometryTargets(false)
         })
@@ -2023,17 +2316,28 @@ export class SceneRenderer {
     }
     if (split) {
       const hasFog = Boolean(tree.fog)
-      for (const node of split.forward) {
-        const material = tree.materials[node.materialId]
+      const rawMaterials = readObjectProperty(tree, 'materials')
+      const materials = isPlainObject(rawMaterials) ? rawMaterials : {}
+      const forwardLen = safeArrayLength(split.forward)
+      for (let i = 0; i < forwardLen; i++) {
+        if (!Object.hasOwn(split.forward, i)) continue
+        const node = split.forward[i]
+        const materialId = ownProp(node, 'materialId')
+        const material = (typeof materialId === 'string' || typeof materialId === 'number') && Object.hasOwn(materials, materialId)
+          ? materials[materialId]
+          : null
+        const blend = ownProp(material, 'blend')
+        if (!isPlainObject(blend)) continue
         const instanced = HAS_INSTANCES(node)
-        const hasSurface = Boolean(material.albedoSurface)
-        const blendMode = material.blend.mode
-        const id = deformProgram(forwardId(instanced, hasSurface, hasFog, blendMode), node.deform)
+        const hasSurface = Boolean(ownProp(material, 'albedoSurface'))
+        const blendMode = ownProp(blend, 'mode')
+        const deform = ownProp(node, 'deform')
+        const id = deformProgram(forwardId(instanced, hasSurface, hasFog, blendMode), deform)
         if (this._basePrograms.has(id) || specs.has(id)) continue
         const shader = buildForwardMeshShaders({ instanced, hasSurface, hasFog, blendMode })
         specs.set(id, {
           ...shader[this._shaderLang],
-          ...(node.deform && deformVertexStage(this._shaderLang, node.deform, instanced, false, true)),
+          ...(deform && deformVertexStage(this._shaderLang, deform, instanced, false, true)),
           targets: ['back', 'front', 'none'].map(cullMode => ({
             formats: ['rgba16f'], cullMode, blend: shader.blend, depthWrite: shader.depthWrite
           }))
@@ -2044,7 +2348,7 @@ export class SceneRenderer {
   }
 
   _lightingNeeds(tree, bindings) {
-    const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
+    const driven = (target, channel) => hasBinding(bindings, target, channel)
     const indirect = tree.gi
     const variable = indirect && driven(indirect, 'intensity')
     const useGi = indirect && (indirect.intensity > 0 || variable)
@@ -2080,14 +2384,15 @@ export class SceneRenderer {
       const rawNodes = tree.getMeshNodes() || []
       const volumeNodes = tree.getVolumeNodes() || []
       const lights = Array.isArray(tree.lights) ? tree.lights : []
-      const shadowed = lights.some(castsShadow)
+      const shadowed = hasAnyShadowCaster(lights)
       const needs = this._lightingNeeds(tree, bindings)
       layout = includeGiLayout(layout, tree.gi, shadowed, needs.useGi)
-      const lightCount = Math.max(lights.length, 1)
+      const lightCount = Math.max(safeArrayLength(lights), 1)
       if (needs.direct && !shadowed) distinctLightCounts.add(lightCount)
-      const split = partitionMeshes(rawNodes, tree.materials || {})
+      const rawMaterials = readObjectProperty(tree, 'materials')
+      const split = partitionMeshes(rawNodes, isPlainObject(rawMaterials) ? rawMaterials : {})
       const opaqueNodes = split ? split.opaque : rawNodes
-      const copies = opaqueNodes.some(HAS_INSTANCES)
+      const copies = hasAnyInstances(opaqueNodes)
       plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed, needs })
     }
     if (distinctLightCounts.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
@@ -2194,12 +2499,14 @@ export class SceneRenderer {
   }
 
   _plan(tree, bindings, extended, cube, nodes, volumeNodes) {
-    const split = partitionMeshes(nodes, tree.materials || {})
+    const rawMaterials = readObjectProperty(tree, 'materials')
+    const split = partitionMeshes(nodes, isPlainObject(rawMaterials) ? rawMaterials : {})
     if (split) nodes = split.opaque
-    const lights = Array.isArray(tree.lights) ? tree.lights : []
-    const count = Math.max(lights.length, 1)
-    const shadowed = lights.some(castsShadow)
-    const copies = nodes.some(HAS_INSTANCES)
+    const rawLights = readObjectProperty(tree, 'lights')
+    const lights = Array.isArray(rawLights) ? rawLights : []
+    const count = Math.max(safeArrayLength(lights), 1)
+    const shadowed = hasAnyShadowCaster(lights)
+    const copies = hasAnyInstances(nodes)
     const { driven, useGi, direct } = this._lightingNeeds(tree, bindings)
     const indirect = tree.gi
     const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
@@ -2314,10 +2621,20 @@ export class SceneRenderer {
 
   /** Run the passes that fill a G-buffer. In a scene with shadows they read the maps. */
   _fill(passes, frameState, shadows) {
-    for (const pass of passes) {
+    if (!Array.isArray(passes)) return
+    const len = passes.length
+    if (!Number.isSafeInteger(len) || len < 0 || len > MAX_ARRAY_LENGTH) return
+    for (let i = 0; i < len; i++) {
+      if (!Object.hasOwn(passes, i)) continue
+      const pass = passes[i]
+      if (!isPlainObject(pass)) continue
       if (shadows) shadows.receive(pass)
-      else if (pass.deform) pass.program = deformProgram(pass.program, pass.deform)
-      else if (pass.program === INSTANCED_MESH_PROGRAM) pass.program = this._instancedMeshProgram
+      else {
+        const deform = ownProp(pass, 'deform')
+        const program = ownProp(pass, 'program')
+        if (deform) pass.program = deformProgram(program, deform)
+        else if (program === INSTANCED_MESH_PROGRAM) pass.program = this._instancedMeshProgram
+      }
     }
     this.backend.executePasses(passes, frameState)
   }
@@ -2377,9 +2694,12 @@ export class SceneRenderer {
   }
 
   _prepareReflectionProbe(settings) {
-    if (!asksForProbe(settings)) return false
-    for (let i = 0; i < 3; i++) this._probePosition[i] = settings.reflectionProbe[i]
-    this._resolvedProbeSize = Math.min(512, Math.max(16, Math.round(settings.reflectionProbeSize ?? 128)))
+    const probe = readProbeSettings(settings)
+    if (!probe) return false
+    this._probePosition[0] = probe.x
+    this._probePosition[1] = probe.y
+    this._probePosition[2] = probe.z
+    this._resolvedProbeSize = Math.min(512, Math.max(16, Math.round(probe.size)))
     return true
   }
 
@@ -2534,16 +2854,18 @@ export class SceneRenderer {
    * @param {SceneTree} sceneTree - Scene to export, at the time of the export
    */
   checkCubemapBudget(sceneTree) {
-    if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree) ||
-        typeof sceneTree.getMeshNodes !== 'function' ||
-        typeof sceneTree.getVolumeNodes !== 'function') {
+    const treeMethods = readSceneTreeMethods(sceneTree)
+    if (!treeMethods) {
       throw new TypeError('SceneRenderer.checkCubemapBudget requires a SceneTree')
     }
-    if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances(undefined, undefined, true)
-    const meshNodes = sceneTree.getMeshNodes()
+    if (readObjectProperty(sceneTree, 'hasReplicateNodes')) {
+      const expand = readObjectProperty(sceneTree, 'expandReplicatedInstances')
+      if (typeof expand === 'function') Reflect.apply(expand, sceneTree, [undefined, undefined, true])
+    }
+    const meshNodes = Reflect.apply(treeMethods.getMeshNodes, sceneTree, [])
     const vertices = this.meshRenderer.countInstancedVertices(meshNodes)
     if (vertices === 0) return
-    const { face, frame } = this._countCubemapViews(sceneTree, meshNodes)
+    const { face, frame } = this._countCubemapViews(sceneTree, meshNodes, treeMethods.getVolumeNodes)
     if (vertices * face <= DEFAULT_MAX_SUBMITTED_VERTICES) return
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
@@ -2553,20 +2875,25 @@ export class SceneRenderer {
   }
 
   /** The views of the first face of an export, and of a normal frame that captures the whole probe. */
-  _countCubemapViews(sceneTree, meshNodes) {
-    const settings = sceneTree.settings || {}
-    const lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
+  _countCubemapViews(sceneTree, meshNodes, getVolumeNodes = null) {
+    const rawSettings = readObjectProperty(sceneTree, 'settings')
+    const settings = isPlainObject(rawSettings) ? rawSettings : {}
+    const rawLights = readObjectProperty(sceneTree, 'lights')
+    const lights = Array.isArray(rawLights) ? rawLights : []
     const reflects = (settings.reflections ?? 1) > 0
-    const reflector = reflects ? meshNodes.find(IS_PLANAR_REFLECTOR) : null
+    const reflector = reflects ? findPlanarReflector(meshNodes) : null
     let views = 1
     if (reflector && this._takeReflectorPlane(reflector)) views++
     if (reflects && asksForProbe(settings)) views += CUBE_FACES.length
-    if (lights.some(castsShadow)) {
+    if (hasAnyShadowCaster(lights)) {
       const shadows = this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
-      shadows.prepare(lights, meshNodes, sceneTree.getVolumeNodes(), this.meshRenderer)
+      const volumeGetter = typeof getVolumeNodes === 'function' ? getVolumeNodes : readObjectProperty(sceneTree, 'getVolumeNodes')
+      const volumeNodes = typeof volumeGetter === 'function' ? Reflect.apply(volumeGetter, sceneTree, []) : []
+      shadows.prepare(lights, meshNodes, volumeNodes, this.meshRenderer)
       views += shadows.count
     }
-    const gi = sceneTree.gi && sceneTree.gi.intensity > 0 ? sceneTree.gi : null
+    const giNode = readObjectProperty(sceneTree, 'gi')
+    const gi = isPlainObject(giNode) && giNode.intensity > 0 ? giNode : null
     return { face: views + (!gi ? 0 : gi.mode === 'world' ? 1 : CUBE_DIRECTIONS), frame: views + (gi ? 1 : 0) }
   }
 
@@ -2845,7 +3172,7 @@ export class SceneRenderer {
     // directional light so WebGL2 overwrites any previous light's uniforms
     // and WebGPU never evaluates a zeroed point-light slot at the origin.
     const lightList = Array.isArray(lights) ? lights : []
-    const lightCount = lightList.length
+    const lightCount = safeArrayLength(lightList)
     if (lightCount === 0) {
       const keys = lightUniformKeys(0)
       uniforms[keys.position] = DEFAULT_LIGHT_POSITION
@@ -2860,7 +3187,7 @@ export class SceneRenderer {
       for (let i = 0; i < lightCount; i++) {
         const light = Object.hasOwn(lightList, i) ? lightList[i] : undefined
         const keys = lightUniformKeys(i)
-        if (!light || typeof light !== 'object' || Array.isArray(light)) {
+        if (!isPlainObject(light)) {
           uniforms[keys.position] = DEFAULT_LIGHT_POSITION
           uniforms[keys.color] = ZERO_LIGHT_COLOR
           uniforms[keys.intensity] = 0
@@ -2871,15 +3198,22 @@ export class SceneRenderer {
           uniforms[keys.falloff] = 0
           continue
         }
-        uniforms[keys.position] = light.worldPosition ?? light.position ?? DEFAULT_LIGHT_POSITION
-        uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
-        const { intensity, lightType } = light
+        const worldPos = readObjectProperty(light, 'worldPosition')
+        const pos = worldPos ?? readObjectProperty(light, 'position')
+        uniforms[keys.position] = pos ?? DEFAULT_LIGHT_POSITION
+        uniforms[keys.color] = readObjectProperty(light, 'color') || DEFAULT_LIGHT_COLOR
+        const intensity = readObjectProperty(light, 'intensity')
+        const lightType = readObjectProperty(light, 'lightType')
         uniforms[keys.intensity] = Number.isFinite(intensity) ? intensity : 1
         uniforms[keys.lightType] = typeof lightType === 'string' && Object.hasOwn(LIGHT_TYPE_CODE, lightType)
           ? LIGHT_TYPE_CODE[lightType]
           : 0
-        uniforms[keys.direction] = safeLightDirection(light.worldDirection ?? light.direction)
-        const { angle, penumbra, falloff } = light
+        const worldDir = readObjectProperty(light, 'worldDirection')
+        const dir = worldDir ?? readObjectProperty(light, 'direction')
+        uniforms[keys.direction] = safeLightDirection(dir)
+        const angle = readObjectProperty(light, 'angle')
+        const penumbra = readObjectProperty(light, 'penumbra')
+        const falloff = readObjectProperty(light, 'falloff')
         const rawAngle = Number.isFinite(angle) ? angle : 45
         const rawPenumbra = Number.isFinite(penumbra) ? penumbra : 0.1
         const angleRad = Math.min(Math.max(rawAngle, 0), 180) * Math.PI / 180
@@ -2927,9 +3261,9 @@ export class SceneRenderer {
   _hasLightingProgram(count) {
     const entry = this._lightingPrograms.get(count)
     if (!entry) return false
-    const programs = this.backend?.programs
-    return typeof programs?.get !== 'function' ||
-      (entry.program !== undefined && entry.program === programs.get(entry.id))
+    const programs = readTable(this.backend, 'programs')
+    return !programs?.get ||
+      (entry.program !== undefined && entry.program === Reflect.apply(programs.get, programs.table, [entry.id]))
   }
 
   _registerLightingProgram(count, id) {
@@ -2940,10 +3274,13 @@ export class SceneRenderer {
         try { this._releaseProgram(prev.id) } catch { /* best-effort cleanup */ }
       }
     }
-    this._lightingPrograms.set(count, { id, program: this.backend?.programs?.get?.(id) })
+    const programs = readTable(this.backend, 'programs')
+    const compiled = programs?.get ? Reflect.apply(programs.get, programs.table, [id]) : undefined
+    this._lightingPrograms.set(count, { id, program: compiled })
     this._lightingProgram = id
     this._lastLightCount = count
-    while (this._lightingPrograms.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
+    let evictBudget = this._lightingPrograms.size
+    while (this._lightingPrograms.size > MAX_DIRECT_LIGHTING_PROGRAMS && evictBudget-- > 0) {
       const oldestCount = this._lightingPrograms.keys().next().value
       const oldest = this._lightingPrograms.get(oldestCount)
       this._lightingPrograms.delete(oldestCount)
@@ -3032,15 +3369,16 @@ export class SceneRenderer {
   }
 
   _releaseProgram(id) {
-    const programs = this.backend?.programs
+    const programs = readTable(this.backend, 'programs')
     if (!programs) return
-    if (typeof programs.get === 'function') {
-      const program = programs.get(id)
+    if (programs.get) {
+      const program = Reflect.apply(programs.get, programs.table, [id])
       if (!program) return
-      programs.delete?.(id)
-      this.backend.releaseProgram?.(program)
-    } else if (typeof programs.delete === 'function') {
-      programs.delete(id)
+      if (programs.del) Reflect.apply(programs.del, programs.table, [id])
+      const releaseProgram = readObjectProperty(this.backend, 'releaseProgram')
+      if (typeof releaseProgram === 'function') Reflect.apply(releaseProgram, this.backend, [program])
+    } else if (programs.del) {
+      Reflect.apply(programs.del, programs.table, [id])
     }
   }
 
