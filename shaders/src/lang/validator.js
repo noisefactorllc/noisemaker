@@ -206,7 +206,7 @@ export function clamp(value, min, max) {
 // the node's other fields.
 const KEPT_COMMENTS = [
     'commentsBefore', 'commentsAtEnd', 'leadingComments', 'trailingComments', '_choiceLiteral',
-    '_positionalBeforeBinder', '_duplicateBinderKey', '_outerBinderNames', '_sourceExpr'
+    '_positionalBeforeBinder', '_duplicateBinderKey', '_outerBinderNames', '_sourceExpr', 'hasAlpha'
 ]
 function carrySourceInfo(from, to) {
     if (!from || typeof from !== 'object' || !to || typeof to !== 'object' || from === to) return to

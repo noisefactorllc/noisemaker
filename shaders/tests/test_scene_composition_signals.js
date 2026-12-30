@@ -16,7 +16,7 @@ import { waveViews } from './helpers/scene-studies.mjs'
 import { seamFrameTime } from '../../scripts/lib/loop-seam.mjs'
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
 
-import { compile } from '../src/lang/index.js'
+import { compile, unparse } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { compileProgramCamera, compileScene, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
@@ -446,6 +446,28 @@ describe('native signals in scene fields', () => {
         near(rgb('colorMix([4, 2, 0], #fff, amount: -1)'), [4, 2, 0])
         near(rgb('colorMix(#fff, #808080, amount: 2)'), Array(3).fill(0.2158605))
         near(rgb('colorMix([4, 2, 0], #fff, amount: time)', 0.5), [2.5, 1.5, 0.5])
+    })
+
+    test('colorMix keeps explicit alpha invalid through let substitution and saves', () => {
+        for (const [declaration, expression] of [
+            ['', 'colorMix(#ff0000ff, #fff)'],
+            ['let shade = #ff0000ff', 'colorMix(shade, #fff)'],
+            ['let tone = colorMix(#ff0000ff, #fff)', 'tone']
+        ]) {
+            const source = `search synth
+${declaration}
+scene(background: ${expression}, mesh("box")).write(o0)
+render(o0)`
+            const program = compile(source)
+            assert.throws(() => compileScene(program), /Unsupported scene value 'Color'/)
+            const saved = unparse(program)
+            assert.match(saved, /#ff0000ff/)
+            assert.throws(() => compileScene(compile(saved)), /Unsupported scene value 'Color'/)
+
+            const rgb = compile(source.replace('#ff0000ff', '#ff0000'))
+            assert.deepEqual(compileScene(rgb).settings.background, [1, 0.5, 0.5])
+            assert.deepEqual(compileScene(compile(unparse(rgb))).settings.background, [1, 0.5, 0.5])
+        }
     })
 
     test('HSL saturation survives near-black and near-white scene colors', () => {

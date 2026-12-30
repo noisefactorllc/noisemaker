@@ -832,7 +832,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 return formatNumber(ownProp(node, 'value'))
             }
             case 'Color':
-                return formatColorLiteral(ownProp(node, 'value'))
+                return formatColorLiteral(ownProp(node, 'value'), node)
             default:
                 // Returning '' here spliced the node out of the emitted source —
                 // `intensity: audio(...)` became `intensity: )` — silently
@@ -899,7 +899,7 @@ function ownArrayEntries(arr, length) {
     return out
 }
 
-function formatColorLiteral(components) {
+function formatColorLiteral(components, node) {
     const hex = (v) => {
         const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
         return Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
@@ -914,7 +914,7 @@ function formatColorLiteral(components) {
     const b = arr.length > 2 ? arr[2] : 0
     const a = arr.length >= 4 && typeof arr[3] === 'number' && Number.isFinite(arr[3]) ? arr[3] : 1
     const base = `#${hex(r)}${hex(g)}${hex(b)}`
-    return a >= 1 ? base : `${base}${hex(a)}`
+    return a >= 1 && ownProp(node, 'hasAlpha') !== true ? base : `${base}${hex(a)}`
 }
 
 function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD) {
@@ -1600,13 +1600,13 @@ function unparseCall(call, options = {}) {
         const valueType = ownProp(value, 'type')
         const valueData = ownProp(value, 'value')
         // A hex colour written as a positional argument in a let's call.
-        if (valueType === 'Color' && Array.isArray(valueData)) return formatColorLiteral(valueData)
+        if (valueType === 'Color' && Array.isArray(valueData)) return formatColorLiteral(valueData, value)
         if (valueType === 'Member') {
             const bare = bareMemberName(value, spec ?? safeMapGet(slots, value))
             if (bare !== undefined) return bare
         }
         if (ownProp(options, 'letArguments') && valueType) {
-            if (valueType === 'Color') return formatColorLiteral(valueData)
+            if (valueType === 'Color') return formatColorLiteral(valueData, value)
             return formatLetExpr(value, options, spec ?? safeMapGet(slots, value))
         }
         return formatValue(value, spec, options, sourceForm)
@@ -1869,7 +1869,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
         }
         case 'Color': {
             const value = ownProp(expr, 'value')
-            return Array.isArray(value) ? formatColorLiteral(value) : formatValue(expr, null, options)
+            return Array.isArray(value) ? formatColorLiteral(value, expr) : formatValue(expr, null, options)
         }
         case 'Number': {
             const sourceExpr = ownProp(expr, '_sourceExpr')

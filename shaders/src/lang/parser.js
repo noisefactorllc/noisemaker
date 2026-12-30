@@ -2149,8 +2149,15 @@ export function parse(tokens, options = {}) {
                     b = parseInt(hex.slice(4, 6), 16)
                     a = parseInt(hex.slice(6, 8), 16) / 255
                 }
-                return {type: 'Color', value: [r / 255, g / 255, b / 255, a], loc: locOf(token),
-                    ...(sceneExprDepth && hex.length === 8 ? { hasAlpha: true } : {})}
+                const color = {type: 'Color', value: [r / 255, g / 255, b / 255, a], loc: locOf(token)}
+                // A let can feed colorMix later. An explicit opaque alpha is
+                // still an alpha channel, even though its value defaults to one.
+                if (hex.length === 8 && (sceneExprDepth || letContext)) {
+                    Object.defineProperty(color, 'hasAlpha', {
+                        __proto__: null, value: true, enumerable: sceneExprDepth > 0, configurable: true, writable: true
+                    })
+                }
+                return color
             }
             case 'LBRACKET': {
                 // Array literal — comma-separated arg expressions, used as
