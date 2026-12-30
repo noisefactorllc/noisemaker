@@ -2411,10 +2411,10 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const pairedRanges = (typeof ref1 === 'string' && typeof ref2 === 'string')
         || (allowInputRef && visibleLets !== null && args[1] === null && args[2] === null)
     const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && (singleWholeRange || pairedRanges)))
-    const opposite = allowWholeRange && singleWholeRange && !literalInput
+    const opposite = allowWholeRange && singleWholeRange
         ? resolvedReturnVector(ref1 ? args[2] : args[1]) : null
-    const allowRangeComponents = allowRangeRefs && (literalInput
-        || (opposite?.name === 'vec2' && arrayEvery(opposite.args, arg => !ownProp(arg, '_varRef'))))
+    const oppositeLiteral = opposite?.name === 'vec2' && arrayEvery(opposite.args, arg => !ownProp(arg, '_varRef'))
+    const allowRangeComponents = allowRangeRefs && (literalInput || oppositeLiteral)
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
         && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
@@ -2445,6 +2445,39 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                 }
             }
             args[i] = { type: 'Call', name: 'vec2', args: rangeArgs }
+            continue
+        }
+        if (ref && allowRangeRefs && literalInput && singleWholeRange && oppositeLiteral
+            && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
+            && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
+            const keepChildRef = refName => typeof refName === 'string'
+                && (visibleLets === null || (safeSetHas(visibleLets, refName) && !safeSetHas(localLets, refName)))
+            const rawWhole = denseArray(ownProp(args[i], 'args'))
+            const wholeArgs = []
+            for (let j = 0; j < rawWhole.length; j++) {
+                const component = rawWhole[j]
+                const componentRef = ownProp(component, '_varRef')
+                const value = ownProp(component, 'value')
+                if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
+                    appendOwnArrayItem(wholeArgs, keepChildRef(componentRef) ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
+                } else if (!componentRef && ownProp(component, 'type') === 'Call'
+                    && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+                    && hasNumericMapArguments(component, false)) {
+                    const rawCompArgs = denseArray(ownProp(component, 'args'))
+                    const compArgs = []
+                    for (let k = 0; k < rawCompArgs.length; k++) {
+                        const argItem = rawCompArgs[k]
+                        const argRef = ownProp(argItem, '_varRef')
+                        const argVal = ownProp(argItem, 'value')
+                        appendOwnArrayItem(compArgs, keepChildRef(argRef) ? { type: 'Number', value: argVal, _varRef: argRef } : { type: 'Number', value: argVal })
+                    }
+                    appendOwnArrayItem(wholeArgs, { type: 'Call', name: component.name, args: compArgs })
+                } else {
+                    return null
+                }
+            }
+            const wholeRange = { type: 'Call', name: 'vec2', args: wholeArgs }
+            args[i] = allowInputRef && typeof ref === 'string' ? { ...wholeRange, _varRef: ref } : wholeRange
             continue
         }
         const range = resolvedReturnVector(args[i])
@@ -2743,14 +2776,23 @@ function applyReturnComponents(result, components, visible, options) {
                     changed = true
                 } else if (range) {
                     const localLets = ownProp(options, 'localLets')
+                    const keepChildRef = refName => typeof refName === 'string' && safeSetHas(visible, refName) && !safeSetHas(localLets, refName)
+                    const stripRef = item => {
+                        const itemRef = ownProp(item, '_varRef')
+                        return typeof itemRef === 'string' && !keepChildRef(itemRef) ? { ...item, _varRef: undefined } : item
+                    }
                     const rangeArgs = denseArray(entry.args)
                     const nextArgs = []
                     for (let j = 0; j < rangeArgs.length; j++) {
                         const item = rangeArgs[j]
-                        const itemRef = ownProp(item, '_varRef')
-                        const keepRef = typeof itemRef === 'string' && safeSetHas(visible, itemRef) && !safeSetHas(localLets, itemRef)
-                        appendOwnArrayItem(nextArgs, typeof itemRef === 'string' && !keepRef
-                            ? { ...item, _varRef: undefined } : item)
+                        if (item?.type === 'Call' && !ownProp(item, '_varRef')) {
+                            const callArgs = denseArray(item.args)
+                            const nextCallArgs = []
+                            for (let k = 0; k < callArgs.length; k++) appendOwnArrayItem(nextCallArgs, stripRef(callArgs[k]))
+                            appendOwnArrayItem(nextArgs, { ...item, args: nextCallArgs })
+                        } else {
+                            appendOwnArrayItem(nextArgs, stripRef(item))
+                        }
                     }
                     args[i] = { ...entry, args: nextArgs, commentsBefore: commentsBefore(arg) }
                     changed = true

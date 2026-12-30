@@ -329,7 +329,7 @@ describe('detached math arguments in positional vec2 ranges of direct and inline
             ['non-finite NaN inline', 'let v = 0 / 0\nreturn { c: map(0.5, vec2(0, 1), vec2(0, cos(v))) }', /cos\(v\)/],
             ['automation inside math direct', 'let m = midi(channel: 3)\nreturn map(0.5, vec2(sin(m), 1), vec2(0, 1))', /sin\(m\)/],
             ['aliased math inside range', 'let v = 0.4\nlet s = sin(v)\nreturn map(0.5, vec2(s, 1), vec2(0, 1))', /vec2\(s, 1\)/],
-            ['aliased vec2 range', 'let v = 0.4\nlet r = vec2(sin(v), 1)\nreturn map(0.5, r, vec2(0, 1))', /map\(0\.5, r,/],
+            ['deeper aliased vec2 range', 'let v = 0.4\nlet r = vec2(abs(sin(v)), 1)\nreturn map(0.5, r, vec2(0, 1))', /map\(0\.5, r,/],
             ['aliased map direct', 'let v = 0.4\nlet m = map(0.5, vec2(sin(v), 1), vec2(0, 1))\nreturn m', /return m/],
             ['aliased map inline', 'let v = 0.4\nlet m = map(0.5, vec2(sin(v), 1), vec2(0, 1))\nreturn { c: m }', /c: m/],
             ['non-finite map input inline', 'let a = 1 / 0\nlet v = 0.4\nreturn { c: map(a, vec2(sin(v), 1), vec2(0, 1)) }', /sin\(v\)/]
