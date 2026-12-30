@@ -43,7 +43,10 @@ export function displaySupportsP3(env = globalThis) {
  */
 export function webgpuConfiguredColorSpace(context) {
     try {
-        return context?.getConfiguration?.()?.colorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
+        const getConfiguration = context?.getConfiguration
+        if (typeof getConfiguration !== 'function') return SRGB
+        const actual = Reflect.apply(getConfiguration, context, [])
+        return isRecord(actual) && actual.colorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
     } catch {
         return SRGB
     }
@@ -52,11 +55,14 @@ export function webgpuConfiguredColorSpace(context) {
 function canvasConfigure(context) {
     try {
         const configure = context?.configure
-        return typeof configure === 'function' ? configure.bind(context) : null
+        return typeof configure === 'function' ? (config) => Reflect.apply(configure, context, [config]) : null
     } catch {
         return null
     }
 }
+
+const COLOR_OUTPUT_OVERRIDDEN_KEYS = new Set(['colorSpace'])
+const COLOR_OUTPUT_P3_OVERRIDDEN_KEYS = new Set(['colorSpace', 'toneMapping'])
 
 /**
  * Configure a WebGPU canvas for Display P3 with standard tone mapping, and
@@ -70,7 +76,10 @@ function canvasConfigure(context) {
 export function configureWebGPUColorOutput(context, configuration, fallback = undefined) {
     const configure = canvasConfigure(context)
     if (!configure || !isRecord(configuration)) return SRGB
-    const base = { ...configuration }
+    const base = cloneRecordWithout(
+        configuration,
+        fallback === undefined ? COLOR_OUTPUT_OVERRIDDEN_KEYS : COLOR_OUTPUT_P3_OVERRIDDEN_KEYS
+    )
     const resolvedFallback = fallback === undefined ? { ...base, colorSpace: SRGB } : fallback
     try {
         configure({ ...base, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } })
@@ -110,8 +119,8 @@ function ownProp(obj, key) {
 
 function cloneRecordWithout(record, excluded) {
     const out = {}
-    for (const key of Object.keys(record)) {
-        if (excluded.has(key)) continue
+    for (const key of Reflect.ownKeys(record)) {
+        if (excluded.has(key) || !Object.prototype.propertyIsEnumerable.call(record, key)) continue
         Object.defineProperty(out, key, {
             value: record[key],
             writable: true,
@@ -142,34 +151,49 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
     const opts = isRecord(options) ? options : {}
     const rawRequested = ownProp(opts, 'requested')
     const requested = rawRequested === undefined ? SRGB : rawRequested
-    const rawEnv = ownProp(opts, 'env')
-    const env = rawEnv === undefined ? globalThis : rawEnv
-    const toneMapping = ownProp(opts, 'toneMapping')
     const configure = canvasConfigure(context)
     if (!configure) {
         return { colorOutput: SRGB, configuration }
     }
-    if (requested === DISPLAY_P3 && displaySupportsP3(env)) {
-        const config = isRecord(configuration) ? configuration : null
-        const usage = ownProp(config, 'usage') ?? RENDER_ATTACHMENT
-        if (!config || !Number.isInteger(usage) || usage < 0 || usage > 0xffffffff) {
-            configure(configuration)
-            return { colorOutput: SRGB, configuration }
-        }
-        const wide = { ...cloneRecordWithout(config, WIDE_OVERRIDDEN_KEYS), format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
-        const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
-        for (const mode of modes) {
-            const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
-            try {
-                configure(candidate)
-                // WebIDL silently ignores unsupported dictionary members.
-                const actual = context.getConfiguration?.()
-                if (actual?.colorSpace === DISPLAY_P3 && actual.format === P3_CANVAS_FORMAT &&
-                    (mode === 'standard' || actual.toneMapping?.mode === 'extended')) {
-                    return { colorOutput: DISPLAY_P3, configuration: candidate }
+    if (requested === DISPLAY_P3) {
+        const rawEnv = ownProp(opts, 'env')
+        const env = rawEnv === undefined ? globalThis : rawEnv
+        if (displaySupportsP3(env)) {
+            const config = isRecord(configuration) ? configuration : null
+            const usage = ownProp(config, 'usage') ?? RENDER_ATTACHMENT
+            if (!config || !Number.isInteger(usage) || usage < 0 || usage > 0xffffffff) {
+                configure(configuration)
+                return { colorOutput: SRGB, configuration }
+            }
+            const toneMapping = ownProp(opts, 'toneMapping')
+            const wide = { ...cloneRecordWithout(config, WIDE_OVERRIDDEN_KEYS), format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
+            const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
+            let hasGetConfiguration = false
+            let getConfiguration
+            for (const mode of modes) {
+                const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
+                try {
+                    configure(candidate)
+                    // WebIDL silently ignores unsupported dictionary members.
+                    if (!hasGetConfiguration) {
+                        hasGetConfiguration = true
+                        getConfiguration = context.getConfiguration
+                    }
+                    const actual = typeof getConfiguration === 'function'
+                        ? Reflect.apply(getConfiguration, context, [])
+                        : undefined
+                    if (isRecord(actual) && actual.colorSpace === DISPLAY_P3 && actual.format === P3_CANVAS_FORMAT) {
+                        if (mode === 'standard') {
+                            return { colorOutput: DISPLAY_P3, configuration: candidate }
+                        }
+                        const actualToneMapping = actual.toneMapping
+                        if (isRecord(actualToneMapping) && actualToneMapping.mode === 'extended') {
+                            return { colorOutput: DISPLAY_P3, configuration: candidate }
+                        }
+                    }
+                } catch {
+                    // Try the next configuration, ending with the original sRGB canvas.
                 }
-            } catch {
-                // Try the next configuration, ending with the original sRGB canvas.
             }
         }
     }
@@ -184,7 +208,10 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
  */
 export function gamutQuery(env = globalThis) {
     try {
-        return env?.matchMedia?.('(color-gamut: p3)') ?? null
+        const matchMedia = env?.matchMedia
+        return typeof matchMedia === 'function'
+            ? (Reflect.apply(matchMedia, env, ['(color-gamut: p3)']) ?? null)
+            : null
     } catch {
         return null
     }
@@ -197,7 +224,7 @@ export function gamutQuery(env = globalThis) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGL2ColorOutput(gl) {
-    if (typeof gl !== 'object' || gl === null || !('drawingBufferColorSpace' in gl)) return SRGB
+    if (!isRecord(gl) || !('drawingBufferColorSpace' in gl)) return SRGB
     try {
         gl.drawingBufferColorSpace = DISPLAY_P3
         return gl.drawingBufferColorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
@@ -246,13 +273,20 @@ const RGBA16F = 0x881A
  * @returns {boolean}
  */
 function setDrawingBufferFormat(gl, format) {
+    if (!isRecord(gl)) return false
     try {
-        if (typeof gl.drawingBufferStorage !== 'function') return false
-        if (format === RGBA16F && !gl.getExtension?.('EXT_color_buffer_float')) return false
+        const drawingBufferStorage = gl.drawingBufferStorage
+        if (typeof drawingBufferStorage !== 'function') return false
+        if (format === RGBA16F) {
+            const getExtension = gl.getExtension
+            if (typeof getExtension !== 'function' || !Reflect.apply(getExtension, gl, ['EXT_color_buffer_float'])) {
+                return false
+            }
+        }
         // drawingBufferStorage() clears the buffer, so a buffer already in the
         // format is not made again: a reused context keeps its last frame.
         if (gl.drawingBufferFormat === format) return true
-        gl.drawingBufferStorage(format, gl.drawingBufferWidth, gl.drawingBufferHeight)
+        Reflect.apply(drawingBufferStorage, gl, [format, gl.drawingBufferWidth, gl.drawingBufferHeight])
         return gl.drawingBufferFormat === format
     } catch {
         return false
@@ -279,11 +313,13 @@ export function configureWebGL2Canvas(gl, options = {}) {
     const opts = isRecord(options) ? options : {}
     const rawRequested = ownProp(opts, 'requested')
     const requested = rawRequested === undefined ? SRGB : rawRequested
-    const rawEnv = ownProp(opts, 'env')
-    const env = rawEnv === undefined ? globalThis : rawEnv
-    if (requested === DISPLAY_P3 && displaySupportsP3(env) && configureWebGL2ColorOutput(gl) === DISPLAY_P3 &&
-        setDrawingBufferFormat(gl, RGBA16F)) {
-        return DISPLAY_P3
+    if (requested === DISPLAY_P3) {
+        const rawEnv = ownProp(opts, 'env')
+        const env = rawEnv === undefined ? globalThis : rawEnv
+        if (displaySupportsP3(env) && configureWebGL2ColorOutput(gl) === DISPLAY_P3 &&
+            setDrawingBufferFormat(gl, RGBA16F)) {
+            return DISPLAY_P3
+        }
     }
     restoreWebGL2Canvas(gl)
     return SRGB
@@ -297,7 +333,7 @@ export function configureWebGL2Canvas(gl, options = {}) {
  * @param {WebGL2RenderingContext} gl
  */
 export function restoreWebGL2Canvas(gl) {
-    if (typeof gl !== 'object' || gl === null) return
+    if (!isRecord(gl)) return
     try {
         if (!('drawingBufferColorSpace' in gl)) return
         if (gl.drawingBufferColorSpace !== SRGB) {
@@ -335,14 +371,17 @@ export function resolveColorOutput(options = {}) {
     const opts = isRecord(options) ? options : {}
     const rawRequested = ownProp(opts, 'requested')
     const requested = rawRequested === undefined ? SRGB : rawRequested
-    const backend = ownProp(opts, 'backend')
+    if (requested !== DISPLAY_P3) return SRGB
     const rawEnv = ownProp(opts, 'env')
     const env = rawEnv === undefined ? globalThis : rawEnv
-    const gl = ownProp(opts, 'gl')
-    const context = ownProp(opts, 'context')
-    const configuration = ownProp(opts, 'configuration')
-    if (requested !== DISPLAY_P3 || !displaySupportsP3(env)) return SRGB
-    if (backend === 'webgpu') return context && configuration ? configureWebGPUColorOutput(context, configuration) : SRGB
-    if (backend === 'webgl2') return configureWebGL2ColorOutput(gl)
+    if (!displaySupportsP3(env)) return SRGB
+    const backend = ownProp(opts, 'backend')
+    if (backend === 'webgpu') {
+        const context = ownProp(opts, 'context')
+        if (!context) return SRGB
+        const configuration = ownProp(opts, 'configuration')
+        return configuration ? configureWebGPUColorOutput(context, configuration) : SRGB
+    }
+    if (backend === 'webgl2') return configureWebGL2ColorOutput(ownProp(opts, 'gl'))
     return SRGB
 }
