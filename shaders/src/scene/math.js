@@ -236,11 +236,12 @@ export function lookAtMatrix(out, eye, center, up) {
   const e = snapshotVec(eye, 3, 'lookAtMatrix eye')
   const c = snapshotVec(center, 3, 'lookAtMatrix center')
   const u = snapshotVec(up, 3, 'lookAtMatrix up')
-  const lookEye = vec3.fromValues(e[0], e[1], e[2])
-  const lookCenter = vec3.fromValues(c[0], c[1], c[2])
-  const lookUp = vec3.fromValues(u[0], u[1], u[2])
+  // Keep Float32 input precision and conversion order on the private snapshots.
+  for (let i = 0; i < 3; i++) e[i] = Math.fround(e[i])
+  for (let i = 0; i < 3; i++) c[i] = Math.fround(c[i])
+  for (let i = 0; i < 3; i++) u[i] = Math.fround(u[i])
   prepareOutBuffer(out, 16)
-  mat4.lookAt(out, lookEye, lookCenter, lookUp)
+  mat4.lookAt(out, e, c, u)
   return out
 }
 
