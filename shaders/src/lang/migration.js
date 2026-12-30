@@ -105,8 +105,8 @@ const MODE_NAMES = ['flat', 'ortho', 'perspective']
  * (-1, 2, -1)/√6, to +Y.
  */
 const ISO_MATRIX = (() => {
-    const back = [1, 1, 1].map(v => v / Math.sqrt(3))
-    const up = [-1, 2, -1].map(v => v / Math.sqrt(6))
+    const back = mapOwnArray([1, 1, 1], v => v / Math.sqrt(3))
+    const up = mapOwnArray([-1, 2, -1], v => v / Math.sqrt(6))
     const right = cross(up, back)
     return [right, up, back]
 })()
@@ -198,7 +198,7 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-const ARRAY_JOIN = Array.prototype.join
+const ARRAY_SORT = Array.prototype.sort
 
 function safeArrayLength(value) {
     if (!Array.isArray(value)) return 0
@@ -220,6 +220,88 @@ function* ownArrayItems(list) {
 
 function appendOwnArrayItems(list, items) {
     for (const item of ownArrayItems(items)) appendOwnArrayItem(list, item)
+}
+
+function mapOwnArray(array, transform) {
+    const count = safeArrayLength(array)
+    const out = new Array(count)
+    for (let i = 0; i < count; i++) {
+        if (!Object.hasOwn(array, i)) continue
+        Object.defineProperty(out, i, {
+            __proto__: null, value: transform(array[i], i), writable: true, enumerable: true, configurable: true
+        })
+    }
+    return out
+}
+
+function forEachOwnArray(array, visit) {
+    for (let i = 0, count = safeArrayLength(array); i < count; i++) {
+        if (Object.hasOwn(array, i)) visit(array[i], i)
+    }
+}
+
+function filterOwnArray(array, test) {
+    const out = []
+    for (const item of ownArrayItems(array)) {
+        if (test(item)) appendOwnArrayItem(out, item)
+    }
+    return out
+}
+
+function someOwnArray(array, test) {
+    for (let i = 0, count = safeArrayLength(array); i < count; i++) {
+        if (Object.hasOwn(array, i) && test(array[i], i)) return true
+    }
+    return false
+}
+
+function everyOwnArray(array, test) {
+    return !someOwnArray(array, (value, i) => !test(value, i))
+}
+
+function findOwnItem(array, test) {
+    for (const item of ownArrayItems(array)) {
+        if (test(item)) return item
+    }
+}
+
+function ownIndexOf(array, value) {
+    for (let i = 0, count = safeArrayLength(array); i < count; i++) {
+        if (Object.hasOwn(array, i) && array[i] === value) return i
+    }
+    return -1
+}
+
+function includesOwnItem(array, value) {
+    return ownIndexOf(array, value) !== -1
+}
+
+function joinOwnArray(array, separator) {
+    let text = ''
+    for (let i = 0, count = safeArrayLength(array); i < count; i++) {
+        if (i > 0) text += separator
+        const value = Object.hasOwn(array, i) ? array[i] : undefined
+        if (value != null) text += String(value)
+    }
+    return text
+}
+
+function copyArrayRange(array, start, end = Infinity) {
+    const count = safeArrayLength(array)
+    const limit = end < 0 ? count + end : Math.min(count, end)
+    const out = []
+    for (let i = start; i < limit; i++) {
+        appendOwnArrayItem(out, Object.hasOwn(array, i) ? array[i] : undefined)
+    }
+    return out
+}
+
+// These working lists are dense and internal. Keep the relative order of survivors.
+function removeItem(list, item) {
+    const index = ownIndexOf(list, item)
+    if (index === -1) return
+    for (let i = index + 1; i < list.length; i++) list[i - 1] = list[i]
+    list.length--
 }
 
 function programLists(program) {
@@ -325,7 +407,7 @@ export function migrate(source, options = {}) {
         }
         return matches
     }
-    rules.sort((a, b) => Number(b.pragmaFirst) - Number(a.pragmaFirst) || a.revision - b.revision)
+    ARRAY_SORT.call(rules, (a, b) => Number(b.pragmaFirst) - Number(a.pragmaFirst) || a.revision - b.revision)
     for (const { entry: rule, revision: ruleRevision } of ownArrayItems(rules)) {
         const ruleName = ownProp(rule, 'name')
         const ruleApply = ownOrSubclassProp(rule, 'apply')
@@ -552,7 +634,7 @@ class Source {
         this.text = text
         this.tokens = lex(text)
         this.byLoc = new Map()
-        this.tokens.forEach((t, i) => {
+        forEachOwnArray(this.tokens, (t, i) => {
             if (t.type !== 'COMMENT') this.byLoc.set(`${t.line}:${t.col}`, i)
         })
     }
@@ -647,7 +729,7 @@ function rebuildArgs(src, span, { remove = new Set(), set = new Map(), add = [] 
     const openEnd = src.end(span.open)
     const closeStart = src.start(span.close)
     if (texts.length === 0) return '()'
-    if (itemCount === 0) return `(${ARRAY_JOIN.call(texts, ', ')})`
+    if (itemCount === 0) return `(${joinOwnArray(texts, ', ')})`
     const first = span.items[0]
     const last = span.items[itemCount - 1]
     const prefix = text.slice(openEnd, src.start(first.lead))
@@ -659,7 +741,7 @@ function rebuildArgs(src, span, { remove = new Set(), set = new Map(), add = [] 
     } else if (prefix.includes('\n')) {
         separator = `,\n${indentOf(prefix)}`
     }
-    return `(${prefix}${ARRAY_JOIN.call(texts, separator)}${suffix})`
+    return `(${prefix}${joinOwnArray(texts, separator)}${suffix})`
 }
 
 function indentOf(whitespace) {
@@ -697,8 +779,8 @@ export function formatEndpoint(value) {
     return text === '-0' ? '0' : text
 }
 
-const vec3Text = (parts) => `vec3(${parts.join(', ')})`
-const arrayText = (v) => `[${v.map(formatNumber).join(', ')}]`
+const vec3Text = (parts) => `vec3(${joinOwnArray(parts, ', ')})`
+const arrayText = (v) => `[${joinOwnArray(mapOwnArray(v, formatNumber), ', ')}]`
 
 function cross(a, b) {
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -706,7 +788,7 @@ function cross(a, b) {
 
 function normalize(v) {
     const length = Math.hypot(v[0], v[1], v[2])
-    return v.map(c => c / length)
+    return mapOwnArray(v, c => c / length)
 }
 
 // Rows of R = Rz·Ry·Rx, from X, then Y, then Z degrees.
@@ -751,19 +833,19 @@ function eulerDegrees(m) {
         x = Math.atan2(-m[1][2], m[1][1])
         z = 0
     }
-    return [x, y, z].map(r => {
+    return mapOwnArray([x, y, z], r => {
         const d = r * DEG
         const wrapped = ((d % 360) + 360) % 360
         return Math.abs(wrapped - 360) < 1e-9 ? 0 : wrapped
     })
 }
 
-const apply3 = (m, v) => m.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
-const matmul3 = (a, b) => a.map(row => [0, 1, 2].map(c => row[0] * b[0][c] + row[1] * b[1][c] + row[2] * b[2][c]))
+const apply3 = (m, v) => mapOwnArray(m, row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
+const matmul3 = (a, b) => mapOwnArray(a, row => mapOwnArray([0, 1, 2], c => row[0] * b[0][c] + row[1] * b[1][c] + row[2] * b[2][c]))
 
 // ------------------------------------------------------- values and bindings
 
-const DESCRIPTORS = new Set(['Oscillator', 'Midi', 'Audio'])
+const DESCRIPTORS = new Set(ownArrayItems(['Oscillator', 'Midi', 'Audio']))
 const OSC_KINDS = freezeTable({
     sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise1d: 5, noise2d: 6
 })
@@ -873,7 +955,7 @@ export function migrateCamera(text) {
     const topLevel = new Set(ownArrayItems(ast.vars ?? []))
     const unpaired = [...ownArrayItems(letDefs)]
     const lets = []
-    src.tokens.forEach((t, index) => {
+    forEachOwnArray(src.tokens, (t, index) => {
         if (t.type !== 'LET') return
         const nameIndex = src.next(index)
         const name = src.tokens[nameIndex]?.lexeme
@@ -889,10 +971,10 @@ export function migrateCamera(text) {
             const at = src.indexAt(d.expr?.loc)
             return at !== undefined && at >= exprIndex && at <= last
         }
-        const candidates = unpaired.filter(d => d.name === name && topLevel.has(d) === (block === null))
-        const def = candidates.find(within) ?? candidates.find(d => !d.expr?.loc)
+        const candidates = filterOwnArray(unpaired, d => d.name === name && topLevel.has(d) === (block === null))
+        const def = findOwnItem(candidates, within) ?? findOwnItem(candidates, d => !d.expr?.loc)
         if (!def) return
-        unpaired.splice(unpaired.indexOf(def), 1)
+        removeItem(unpaired, def)
         appendOwnArrayItem(lets, { def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
     })
     // Whether a let is defined before an offset, outside its own value.
@@ -904,11 +986,11 @@ export function migrateCamera(text) {
     // declares it once, before it. AMBIGUOUS when the rules cannot tell which
     // let it reads, null when no let has that name.
     const letFor = (name, offset, inBlock) => {
-        const named = lets.filter(l => l.name === name)
+        const named = filterOwnArray(lets, l => l.name === name)
         if (!named.length) return null
         if (inBlock) return named.length === 1 && before(named[0], offset) ? named[0] : AMBIGUOUS
-        const visible = named.filter(l => before(l, offset))
-        if (visible.some(l => l.block)) return AMBIGUOUS
+        const visible = filterOwnArray(named, l => before(l, offset))
+        if (someOwnArray(visible, l => l.block)) return AMBIGUOUS
         return visible.length ? visible[visible.length - 1] : null
     }
     const letAtToken = (name, at) => letFor(name, src.start(at), blockOf(at) !== null)
@@ -929,20 +1011,20 @@ export function migrateCamera(text) {
             if (!l || l === AMBIGUOUS || seen.has(l)) return null
             const value = readValue(l.def.expr, l.exprIndex, new Set(ownArrayItems([...seen, l])))
             if (!value) return null
-            if (inline && value.kind === 'descriptor' && value.lets.some(k => letAtToken(k.name, at) !== k)) return null
+            if (inline && value.kind === 'descriptor' && someOwnArray(value.lets, k => letAtToken(k.name, at) !== k)) return null
             return { ...value, via: l, lets: [l, ...ownArrayItems(value.lets)] }
         }
         if (!DESCRIPTORS.has(node.type)) return null
         const span = src.args(at)
-        if (!span || span.items.some(item => !item.name)) return null
-        const typeItem = span.items.find(item => item.name === 'type')
+        if (!span || someOwnArray(span.items, item => !item.name)) return null
+        const typeItem = findOwnItem(span.items, item => item.name === 'type')
         if (typeItem && node.oscType?.type === 'Ident' && !Object.hasOwn(OSC_KINDS, node.oscType.name) &&
             letAtToken(node.oscType.name, typeItem.value) !== null) return null
-        if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
+        if (node.oscType && !includesOwnItem(['Ident', 'Member', 'Number'], node.oscType.type)) return null
         const fields = {}
         const read = []
         for (const field of ownArrayItems(['min', 'max', 'speed', 'offset', 'seed'])) {
-            const item = span.items.find(i => i.name === field)
+            const item = findOwnItem(span.items, i => i.name === field)
             if (!item) continue
             const value = readValue(node[field], item.value, seen, field === 'min' || field === 'max')
             if (!value) return null
@@ -960,8 +1042,8 @@ export function migrateCamera(text) {
         if (!span) continue
         const meta = RENDERERS[call.name]
         const r = { call, span, index, start: src.start(index), line: call.loc.line, ...meta }
-        r.items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
-        const positional = span.items.filter(i => !i.name).length
+        r.items = new Map(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => [i.name, i])))
+        const positional = filterOwnArray(span.items, i => !i.name).length
         if (r.items.has('rotation') || r.items.has('translation')) {
             appendOwnArrayItem(report, { kind: 'skipped', renderer: r.id, line: r.line, note: 'The renderer already takes rotation and translation, so the camera rules leave it as written.' })
             continue
@@ -972,7 +1054,7 @@ export function migrateCamera(text) {
         }
         appendOwnArrayItem(renderers, r)
     }
-    renderers.sort((a, b) => a.start - b.start)
+    ARRAY_SORT.call(renderers, (a, b) => a.start - b.start)
 
     // The scene camera, if the program has a scene.
     const scene = sceneCamera(scenes, src, report, edits, (name, at) => {
@@ -1043,7 +1125,7 @@ export function migrateCamera(text) {
         } else {
             if (vm.kind === 'default') r.mode = 'flat'
             else if (vm.kind === 'enum' && vm.value in VIEW_MODES) r.mode = vm.value
-            else if (vm.kind === 'literal' && [0, 1, 2].includes(Math.round(vm.value))) r.mode = MODE_NAMES[Math.round(vm.value)]
+            else if (vm.kind === 'literal' && includesOwnItem([0, 1, 2], Math.round(vm.value))) r.mode = MODE_NAMES[Math.round(vm.value)]
             else if (isBound(vm)) {
                 r.mode = 'bound'
                 const { 0: lo, 1: hi } = intervalOf(vm.value)
@@ -1063,12 +1145,12 @@ export function migrateCamera(text) {
         const isometric = r.kind === 'landscape' && r.mode !== 'perspective'
         const read = isometric ? ['zoom'] : r.kind === 'landscape' ? [...ownArrayItems(CAMERA_INPUTS), 'zoom']
             : r.kind === 'billboard' ? [...ownArrayItems(CAMERA_INPUTS), ...ownArrayItems(DISTANCES)] : CAMERA_INPUTS
-        const unreadable = read.find(name => ['other', 'enum'].includes(input(r, name).kind)) ??
+        const unreadable = findOwnItem(read, name => includesOwnItem(['other', 'enum'], input(r, name).kind)) ??
             (r.kind !== 'landscape' && r.viewModeInput.kind === 'other' ? 'viewMode' : null) ??
             (r.kind !== 'landscape' && r.viewModeInput.kind === 'enum' && !(r.viewModeInput.value in VIEW_MODES) ? 'viewMode' : null)
         if (unreadable) {
             appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: unreadable, value: src.valueText(r.items.get(unreadable)), note: 'The camera rules cannot read this value, so the renderer is left as written.' })
-            renderers.splice(renderers.indexOf(r), 1)
+            removeItem(renderers, r)
         }
     }
     if (!renderers.length) {
@@ -1081,19 +1163,19 @@ export function migrateCamera(text) {
     const cameraLets = (i) => {
         if (i.kind === 'let') return i.let.block ? null : [i.let]
         const read = i.value.lets
-        if (read.some(l => l.block)) return null
-        const after = Math.max(-1, ...ownArrayItems(read.map(l => l.end)))
-        return read.every(l => letFor(l.name, after, false) === l) ? read : null
+        if (someOwnArray(read, l => l.block)) return null
+        const after = Math.max(-1, ...ownArrayItems(mapOwnArray(read, l => l.end)))
+        return everyOwnArray(read, l => letFor(l.name, after, false) === l) ? read : null
     }
     // The renderer that sets F gives its binding to the camera statement,
     // which is written at the top level. A binding the top level cannot read
     // leaves that renderer as written, and F comes from the next one.
     if (!scene && !cameraStatements.length) {
         for (;;) {
-            const first = renderers.find(r => r.canPerspective)
+            const first = findOwnItem(renderers, r => r.canPerspective)
             if (!first || !isBound(first.fov) || cameraLets(first.fov)) break
             appendOwnArrayItem(report, { kind: 'unsupported', renderer: first.id, line: first.line, input: 'fieldOfView', value: src.valueText(first.fov.item), note: 'The field of view reads a let that the program camera, at the top level, cannot read, so the renderer is left as written.' })
-            renderers.splice(renderers.indexOf(first), 1)
+            removeItem(renderers, first)
         }
         if (!renderers.length) {
             return { source: applyEdits(parseable, edits, text, header), report }
@@ -1102,10 +1184,10 @@ export function migrateCamera(text) {
 
     // F: the field of view of the first renderer that can draw in perspective,
     // in program order, or 60.
-    const fRenderer = renderers.find(r => r.canPerspective) ?? null
+    const fRenderer = findOwnItem(renderers, r => r.canPerspective) ?? null
     const fInput = fRenderer ? fRenderer.fov : { kind: 'default' }
     const F0 = legacyFov(atTimeZero(fInput, LEGACY.fieldOfView))
-    const perspectiveCount = renderers.filter(r => r.canPerspective).length
+    const perspectiveCount = filterOwnArray(renderers, r => r.canPerspective).length
 
     // Bindings that a rule converts: each use records the remap it needs.
     const letUses = new Map()
@@ -1156,7 +1238,7 @@ export function migrateCamera(text) {
                 appendOwnArrayItem(report, { kind: 'dropped', renderer: r.id, line: r.line, input: 'viewMode', value: src.valueText(r.viewModeInput.item), note: 'A bound landscape view mode does not compile in 1.x, so the program takes the isometric view.' })
             }
             for (const name of ownArrayItems(CAMERA_INPUTS)) drop(name, 'The input has no effect in the isometric view.')
-            rotation = ISOMETRIC_ROTATION.map(formatNumber)
+            rotation = mapOwnArray(ISOMETRIC_ROTATION, formatNumber)
             translation = ['0', '0', '0']
             const zl = input(r, 'zoom')
             if (written('zoom')) w.remove.add('zoom')
@@ -1164,12 +1246,12 @@ export function migrateCamera(text) {
             light = lightOf(r, input(r, 'lightDirection'), ISO_MATRIX)
             appendOwnArrayItem(report, entry(2, r, 'viewMode', 'ortho', 'The isometric view keeps 1.x framing at aspect 0.866 and wider, and is narrower than 1.x on narrower outputs.'))
         } else {
-            rotation = ['rotateX', 'rotateY', 'rotateZ'].map(name => {
+            rotation = mapOwnArray(['rotateX', 'rotateY', 'rotateZ'], name => {
                 const i = input(r, name)
                 if (!isBound(i)) return formatNumber(valueOf(i, LEGACY[name]) * DEG)
                 return bindingText(i, remapOf(DEG, 0, LEGACY[name], RANGE.rotation), 'rotation', 'Rotation', r)
             })
-            translation = ['posX', 'posY', 'posZ'].map(name => {
+            translation = mapOwnArray(['posX', 'posY', 'posZ'], name => {
                 const i = input(r, name)
                 if (!isBound(i)) return formatNumber(valueOf(i, LEGACY[name]) / 40)
                 return bindingText(i, remapOf(1 / 40, 0, LEGACY[name], RANGE.translation), 'translation', 'Translation', r)
@@ -1224,21 +1306,21 @@ export function migrateCamera(text) {
 
         // Under a scene's camera: the content transform composes with it.
         if (scene) {
-            const bound = isometric ? [] : [['rotation', ['rotateX', 'rotateY', 'rotateZ']], ['translation', ['posX', 'posY', 'posZ']]]
-                .map(({ 0: target, 1: names }) => [target, names.filter(name => isBound(input(r, name)))])
-                .filter(({ 1: names }) => names.length)
+            const bound = isometric ? [] : filterOwnArray(mapOwnArray([['rotation', ['rotateX', 'rotateY', 'rotateZ']], ['translation', ['posX', 'posY', 'posZ']]],
+                ({ 0: target, 1: names }) => [target, filterOwnArray(names, name => isBound(input(r, name)))]),
+                ({ 1: names }) => names.length)
             if (bound.length) {
                 for (const { 0: target, 1: names } of ownArrayItems(bound)) {
-                    appendOwnArrayItem(report, entry(5, r, target, names.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                    appendOwnArrayItem(report, entry(5, r, target, joinOwnArray(mapOwnArray(names, name => `${name}: ${src.valueText(r.items.get(name))}`), ', '),
                         "The renderer keeps its own bindings, and its framing follows the scene's camera."))
                 }
             } else {
-                const R = rotationMatrix(rotation.map(Number))
+                const R = rotationMatrix(mapOwnArray(rotation, Number))
                 const composed = matmul3(scene.basis, R)
-                const t = translation.map(Number)
-                const moved = apply3(scene.basis, [t[0], t[1], t[2] - MIGRATED_CAMERA.pos[2]]).map((v, k) => v + scene.pos[k])
-                rotation = eulerDegrees(composed).map(formatNumber)
-                translation = moved.map(v => {
+                const t = mapOwnArray(translation, Number)
+                const moved = mapOwnArray(apply3(scene.basis, [t[0], t[1], t[2] - MIGRATED_CAMERA.pos[2]]), (v, k) => v + scene.pos[k])
+                rotation = mapOwnArray(eulerDegrees(composed), formatNumber)
+                translation = mapOwnArray(moved, v => {
                     if (v < RANGE.translation.min || v > RANGE.translation.max) {
                         appendOwnArrayItem(report, entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
                         return formatNumber(Math.min(RANGE.translation.max, Math.max(RANGE.translation.min, v)))
@@ -1253,7 +1335,7 @@ export function migrateCamera(text) {
             const notes = []
             if (isometric) appendOwnArrayItem(notes, "The isometric view's geometry output changes: its depth scale and origin, and the frame of its normals.")
             if (scene) appendOwnArrayItem(notes, "In a scene program the landscape's geometry normals are in the world frame.")
-            appendOwnArrayItem(report, entry(7, r, 'viewMode', isometric ? 'ortho' : 'perspective', notes.join(' ')))
+            appendOwnArrayItem(report, entry(7, r, 'viewMode', isometric ? 'ortho' : 'perspective', joinOwnArray(notes, ' ')))
         }
 
         appendOwnArrayItems(w.add, [['rotation', rotation], ['translation', translation], ['zoom', zoom]])
@@ -1279,7 +1361,7 @@ export function migrateCamera(text) {
     // is folded at its value at time 0.
     function zoomOf(r, factors, fold) {
         let k = fold
-        const bound = factors.filter(f => isBound(f.input))
+        const bound = filterOwnArray(factors, f => isBound(f.input))
         for (const f of ownArrayItems(factors)) if (!isBound(f.input)) k *= valueOf(f.input, f.spec)
         if (bound.length === 0) {
             if (k < RANGE.zoom.min || k > RANGE.zoom.max) {
@@ -1291,7 +1373,7 @@ export function migrateCamera(text) {
         // A perspective landscape with both bound: zoom keeps its binding.
         let keep = bound[bound.length - 1]
         if (bound.length > 1) {
-            for (const f of ownArrayItems(bound.slice(0, -1))) {
+            for (const f of ownArrayItems(copyArrayRange(bound, 0, -1))) {
                 const v = atTimeZero(f.input, f.spec)
                 k *= v
                 appendOwnArrayItem(report, entry(4, r, f.input.name, v, `Both zoom and viewScale are bound, so viewScale is folded at its value at time 0, ${formatNumber(v)}.`))
@@ -1307,26 +1389,28 @@ export function migrateCamera(text) {
             if (!node) return null
             const parts = node.type === 'ArrayLiteral' ? node.elements
                 : node.type === 'Call' && node.name === 'vec3' ? node.args : null
-            if (!parts || parts.length !== 3 || parts.some(p => p.type !== 'Number' && !(p.type === 'Unary' && p.arg?.type === 'Number'))) return null
-            return parts.map(p => p.type === 'Number' ? p.value : -p.arg.value)
+            if (!parts || parts.length !== 3 || someOwnArray(parts, p => p.type !== 'Number' && !(p.type === 'Unary' && p.arg?.type === 'Number'))) return null
+            return mapOwnArray(parts, p => p.type === 'Number' ? p.value : -p.arg.value)
         }
         const value = i.kind === 'default' ? [...ownArrayItems(LEGACY.lightDirection.default)] : literalOf(i.node)
         if (!value) {
             if (rotate) appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
             return { text: src.valueText(i.item), literal: false }
         }
-        if (!rotate) return { text: vec3Text(value.map(formatNumber)), literal: true }
+        if (!rotate) return { text: vec3Text(mapOwnArray(value, formatNumber)), literal: true }
         // The shader replaces a near-zero vector with (0, 1, 0), at binary32.
         const f32 = Math.fround
         const squared = f32(f32(f32(value[0]) * f32(value[0])) + f32(f32(value[1]) * f32(value[1])) + f32(f32(value[2]) * f32(value[2])))
         const direction = squared <= f32(1e-6) ? [0, 1, 0] : normalize(value)
-        return { text: vec3Text(apply3(rotate, direction).map(formatNumber)), literal: true }
+        return { text: vec3Text(mapOwnArray(apply3(rotate, direction), formatNumber)), literal: true }
     }
 
     // The lets that a converted input reads. A let read with one conversion
     // is remapped in place; a let read with different conversions, or also
     // read as written, is copied into one let for each conversion.
-    const letNames = new Set(ownArrayItems(idents.map(n => n.name).concat(lets.map(l => l.name))))
+    const letNames = new Set()
+    for (const ident of ownArrayItems(idents)) letNames.add(ident.name)
+    for (const binding of ownArrayItems(lets)) letNames.add(binding.name)
     for (const t of ownArrayItems(src.tokens)) if (t.type === 'IDENT') letNames.add(t.lexeme)
     for (const { 0: bound, 1: uses } of letUses) {
         const descriptorIndex = bound.exprIndex
@@ -1338,8 +1422,8 @@ export function migrateCamera(text) {
             appendOwnArrayItem(list, use)
             groups.set(textOf, list)
         }
-        const convertedIdents = new Set(ownArrayItems(uses.map(u => u.input.node)))
-        const readAsWritten = idents.some(n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
+        const convertedIdents = new Set(ownArrayItems(mapOwnArray(uses, u => u.input.node)))
+        const readAsWritten = someOwnArray(idents, n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
         const inPlace = !readAsWritten && groups.size === 1
         for (const { 0: textOf, 1: list } of groups) {
             if (textOf === original) {
@@ -1368,7 +1452,7 @@ export function migrateCamera(text) {
 
     for (const r of ownArrayItems(renderers)) {
         const w = r.write
-        const add = w.add.map(({ 0: name, 1: value }) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
+        const add = mapOwnArray(w.add, ({ 0: name, 1: value }) => [name, Array.isArray(value) ? vec3Text(mapOwnArray(value, resolve)) : resolve(value)])
         const text = rebuildArgs(src, r.span, { remove: w.remove, set: w.set, add })
         appendOwnArrayItem(edits, { start: src.start(r.span.open), end: src.end(r.span.close), text })
     }
@@ -1380,7 +1464,10 @@ export function migrateCamera(text) {
         const fov = resolve(cameraFov)
         const statement = `camera(pos: ${arrayText(MIGRATED_CAMERA.pos)}, target: ${arrayText(MIGRATED_CAMERA.target)}, up: ${arrayText(MIGRATED_CAMERA.up)}, fov: ${fov}, height: ${MIGRATED_CAMERA.height})`
         const read = typeof cameraFov === 'string' && fRenderer && isBound(fInput) ? cameraLets(fInput) : []
-        const latest = read.length ? read.reduce((a, b) => (b.end > a.end ? b : a)) : null
+        let latest = null
+        for (const binding of ownArrayItems(read)) {
+            if (!latest || binding.end > latest.end) latest = binding
+        }
         if (cameraAfter !== null || latest) {
             const at = cameraAfter ?? latest.end
             appendOwnArrayItem(edits, { start: at, end: at, text: `\n${statement}` })
@@ -1396,9 +1483,9 @@ export function migrateCamera(text) {
 
 // Built-in namespaces at revision 1, before port-to-core namespace moves. None
 // of the other seven built-in namespaces holds any of the five moved leaf names.
-const BUILTIN_PRE_MOVE_NAMESPACES = new Set([
+const BUILTIN_PRE_MOVE_NAMESPACES = new Set(ownArrayItems([
     'synth', 'filter', 'mixer', 'render', 'points', 'synth3d', 'filter3d', 'classicNoisedeck'
-])
+]))
 
 // Keep earlier migrations' search order frozen at their own catalog.
 function migrationBuiltin(ns, revision) {
@@ -1662,7 +1749,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
         if (!span) return
 
         if (node.namespace?.fromOverride) {
-            const move = candidates.find(m => m.fromNs === node.namespace.name)
+            const move = findOwnItem(candidates, m => m.fromNs === node.namespace.name)
             if (!move) return
             const nsSpan = fromNamespaceSpan(src.tokens, callIndex)
             if (!nsSpan) return
@@ -1687,7 +1774,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
         let matched = null
         let fromIdx = Infinity
         for (const move of ownArrayItems(candidates)) {
-            const idx = searchOrder.indexOf(move.fromNs)
+            const idx = ownIndexOf(searchOrder, move.fromNs)
             if (idx !== -1 && idx < fromIdx) {
                 fromIdx = idx
                 matched = move
@@ -1695,9 +1782,9 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
         }
         if (!matched) return
 
-        const hasCustomBeforeFrom = searchOrder.slice(0, fromIdx).some(ns => !migrationBuiltin(ns, revision))
-        const toIdx = searchOrder.indexOf(matched.toNs)
-        const hasCustomBeforeTo = toIdx !== -1 && searchOrder.slice(0, toIdx).some(ns => !migrationBuiltin(ns, revision))
+        const hasCustomBeforeFrom = someOwnArray(copyArrayRange(searchOrder, 0, fromIdx), ns => !migrationBuiltin(ns, revision))
+        const toIdx = ownIndexOf(searchOrder, matched.toNs)
+        const hasCustomBeforeTo = toIdx !== -1 && someOwnArray(copyArrayRange(searchOrder, 0, toIdx), ns => !migrationBuiltin(ns, revision))
 
         if (!hasCustomBeforeFrom) {
             if (toIdx !== -1 && !hasCustomBeforeTo && matched.fromLeaf === matched.toLeaf) {
@@ -1717,7 +1804,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
                 note: `Migrated ${matched.from} to ${matched.to}.`
             })
         } else if (toIdx === -1 && matched.fromLeaf === matched.toLeaf) {
-            if (!appendNamespaces.includes(matched.toNs)) {
+            if (!includesOwnItem(appendNamespaces, matched.toNs)) {
                 appendOwnArrayItem(appendNamespaces, matched.toNs)
             }
             appendOwnArrayItem(report, {
@@ -1732,7 +1819,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
 
     if (appendNamespaces.length && header.search?.last !== undefined && header.search.last >= 0) {
         const at = src.end(header.search.last)
-        appendOwnArrayItem(edits, { start: at, end: at, text: `, ${appendNamespaces.join(', ')}` })
+        appendOwnArrayItem(edits, { start: at, end: at, text: `, ${joinOwnArray(appendNamespaces, ', ')}` })
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -1969,7 +2056,7 @@ const DISCRETE_INT_TARGETS = freezeTable({
 // through each standard enum slot. Registered signatures take precedence.
 // The value of color.hsv is 2, which means srgb on noise and hsv on bitwise.
 function colorSlots(preceding, choices = { mono: 0, rgb: 1 }) {
-    return [...ownArrayItems(preceding.map(name => ({ name }))), { name: 'colorMode', choices }]
+    return [...ownArrayItems(mapOwnArray(preceding, name => ({ name }))), { name: 'colorMode', choices }]
 }
 
 const STANDARD_SLOTS = freezeTable({
@@ -2061,7 +2148,7 @@ function migrateDiscreteInts(text) {
             const prevTok = previousSignificant(src.tokens, callIndex)
             const isChainHead = prevTok?.type !== 'DOT'
             if (isChainHead && lets.has(node.name)) return
-            if (!searchOrder.includes(target.ns)) return
+            if (!includesOwnItem(searchOrder, target.ns)) return
         }
 
         // Mirror validator.js bindArguments: collect keyword-filled canonical slots first,
@@ -2073,7 +2160,7 @@ function migrateDiscreteInts(text) {
             const canonical = (aliasMap && Object.hasOwn(aliasMap, item.name) && aliasMap[item.name]) || item.name
             kwSlots.add(canonical)
         }
-        const unfilledSlots = target.argNames.filter((name) => !kwSlots.has(name))
+        const unfilledSlots = filterOwnArray(target.argNames, (name) => !kwSlots.has(name))
 
         let posIndex = 0
         for (const item of ownArrayItems(span.items)) {
@@ -2088,7 +2175,7 @@ function migrateDiscreteInts(text) {
                 astArg = node.args?.[currentPos]
             }
             if (!paramName) continue
-            const paramSpec = target.params.find((p) => p.param === paramName) || null
+            const paramSpec = findOwnItem(target.params, (p) => p.param === paramName) || null
             if (!paramSpec) continue
 
             if (!astArg || astArg.type !== 'Number') continue
@@ -2136,16 +2223,16 @@ function removeArgumentRuns(src, span, removed, edits) {
     for (let i = 0; i < itemCount; i++) {
         const first = items[i]
         if (!removed.has(first)) continue
-        const prev = items[i - 1]
+        const prev = i > 0 ? items[i - 1] : undefined
         while (i + 1 < itemCount && removed.has(items[i + 1])) i++
-        const next = items[i + 1]
+        const next = i + 1 < itemCount ? items[i + 1] : undefined
         if (next) appendOwnArrayItem(edits, { start: src.start(first.lead), end: src.start(next.lead), text: '' })
         else if (prev) {
             const start = src.start(previousSignificant(src.tokens, first.lead, true))
             appendOwnArrayItem(edits, { start, end: src.end(items[i].last), text: '' })
         } else appendOwnArrayItem(edits, { start: src.end(span.open), end: src.start(span.close), text: '' })
     }
-    return span.items.filter(item => !removed.has(item))
+    return filterOwnArray(span.items, item => !removed.has(item))
 }
 
 /**
@@ -2216,7 +2303,7 @@ function migrateInputTextures(text, { renamesFor, revision }) {
         if (!matchedNs) return
 
         const paramMap = nsMap.get(matchedNs)
-        const presentNames = new Set(ownArrayItems(span.items.filter(item => item.name).map(item => item.name)))
+        const presentNames = new Set(ownArrayItems(mapOwnArray(filterOwnArray(span.items, item => item.name), item => item.name)))
 
         const removed = new Set()
         for (const item of ownArrayItems(span.items)) {
@@ -2247,8 +2334,8 @@ function migrateInputTextures(text, { renamesFor, revision }) {
 // The parser binds positionals to the slots that no keyword filled, even
 // when a keyword lies between two positionals. Use the saved call's layout.
 function positionalNames(span, order, renames = new Map()) {
-    const filled = new Set(ownArrayItems(span.items.map(i => renames.get(i.name) ?? i.name)))
-    return order.filter(key => !filled.has(renames.get(key) ?? key))
+    const filled = new Set(ownArrayItems(mapOwnArray(span.items, i => renames.get(i.name) ?? i.name)))
+    return filterOwnArray(order, key => !filled.has(renames.get(key) ?? key))
 }
 
 // Tiles stored turns. Literal values become degrees. Automation endpoints
@@ -2275,9 +2362,10 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
         const order = value.type === 'Oscillator' ? ['type', 'min', 'max', 'speed', 'offset', 'seed']
             : value.type === 'Midi' ? ['channel', 'mode', 'min', 'max', 'sensitivity'] : ['band', 'min', 'max']
         const open = positionalNames(span, order)
+        let nextPosition = 0
         const fields = {}
         for (const arg of ownArrayItems(span.items)) {
-            const name = arg.name ?? open.shift()
+            const name = arg.name ?? (nextPosition < open.length ? open[nextPosition++] : undefined)
             if (name !== 'min' && name !== 'max') continue
             arg.name = name
             fields[name] = read(value[name])
@@ -2322,7 +2410,9 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
                 if (Math.min(...ownArrayItems(numbers)) < 0.5) return null
                 // At half a turn either sign is exact. Keep this interval
                 // continuous on the negative side of the signed range.
-                for (const { 0: i, 1: n } of numbers.entries()) if (n === 0.5) edits[i].text = '-180'
+                forEachOwnArray(numbers, (n, i) => {
+                    if (n === 0.5) edits[i].text = '-180'
+                })
             }
         }
         return applyEdits(src.valueText(item), edits, '', {})
@@ -2333,8 +2423,8 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
 // Revision 12 converts Tiles' turn inputs to degrees and retires the
 // VJ band controls. Only backdrop is a direct input rename.
 function migrateCollectionInputs(text, { renamesFor, revision }) {
-    const tileInputs = new Map(ownArrayItems(Object.entries(TILE_TURN_INPUTS).map(({ 0: to, 1: from }) => [from, to])))
-    const moved = new Map(ownArrayItems(renamesFor('renameEffect', 11).map(e => [e.from, e.to])))
+    const tileInputs = new Map(ownArrayItems(mapOwnArray(Object.entries(TILE_TURN_INPUTS), ({ 0: to, 1: from }) => [from, to])))
+    const moved = new Map(ownArrayItems(mapOwnArray(renamesFor('renameEffect', 11), e => [e.from, e.to])))
     const targets = new Map()
     for (const original of ownArrayItems(TILE_TURN_OPS)) {
         const op = moved.get(original) ?? original
@@ -2363,8 +2453,8 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
         while (node?.type === 'Ident') {
             if (seen.has(node)) return null
             seen.add(node)
-            const owners = [...infoByDecl.values()].filter(info => info.identUses.includes(node) ||
-                info.aliases.some(alias => alias.expr === node))
+            const owners = filterOwnArray([...infoByDecl.values()], info => includesOwnItem(info.identUses, node) ||
+                someOwnArray(info.aliases, alias => alias.expr === node))
             if (owners.length !== 1 || owners[0].overriddenByUse) return null
             node = owners[0].node.expr
         }
@@ -2382,16 +2472,16 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
                 if (decl.expr?.type === 'Ident' || decl.expr?.type === 'Call') continue
                 for (const call of ownArrayItems(info.calls)) valueCalls.add(call.node)
                 for (const alias of ownArrayItems(collectTransitiveAliases(decl))) {
-                    for (const call of infoByDecl.get(alias).calls) valueCalls.add(call.node)
+                    for (const call of ownArrayItems(infoByDecl.get(alias).calls)) valueCalls.add(call.node)
                 }
             }
         }
         return valueCalls.has(node)
     }
 
-    const retired = (ns, key) => ns === 'vj' && ['bass', 'mid', 'treble'].includes(key)
+    const retired = (ns, key) => ns === 'vj' && includesOwnItem(['bass', 'mid', 'treble'], key)
     const rewriteArguments = (node, span, matchedNs, name, paramMap, slots) => {
-        const presentNames = new Set(ownArrayItems(span.items.filter(item => item.name).map(item => item.name)))
+        const presentNames = new Set(ownArrayItems(mapOwnArray(filterOwnArray(span.items, item => item.name), item => item.name)))
         const removed = new Set()
         let pos = 0
 
@@ -2486,14 +2576,14 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
         // positionals append and use their own index unless one of the
         // written calls mixed positional arguments and keywords.
         const analysis = letBindings()
-        const mixed = items => items.some(item => item.name) && items.some(item => !item.name)
+        const mixed = items => someOwnArray(items, item => item.name) && someOwnArray(items, item => !item.name)
         const uses = [{ node, span, slots, mixed: mixed(span.items), stillMixed: mixed(kept) }]
         // Each partial binding can enqueue further calls in this local worklist.
         for (let index = 0; index < uses.length; index++) {
             const use = uses[index]
             const decl = analysis.bindingOfExpr.get(use.node)
             if (!decl || !analysis.hasAnyCalls(decl)) continue
-            const count = use.span.items.filter(arg => !arg.name).length
+            const count = filterOwnArray(use.span.items, arg => !arg.name).length
             for (const alias of ownArrayItems([decl, ...ownArrayItems(analysis.collectTransitiveAliases(decl))])) {
                 const info = analysis.infoByDecl.get(alias)
                 const fail = () => appendOwnArrayItem(report, {
@@ -2510,19 +2600,19 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
                     const combined = { items: [...ownArrayItems(use.span.items), ...ownArrayItems(call.span.items)] }
                     const isMixed = use.mixed || mixed(call.span.items)
                     const merged = isMixed ? positionalNames(combined, order, paramMap) : order
-                    if (use.slots.slice(0, count).some((slot, i) => slot !== merged[i])) {
+                    if (someOwnArray(copyArrayRange(use.slots, 0, count), (slot, i) => slot !== merged[i])) {
                         fail()
                         continue
                     }
-                    const retained = rewriteArguments(call.node, call.span, matchedNs, node.name, paramMap, merged.slice(count))
+                    const retained = rewriteArguments(call.node, call.span, matchedNs, node.name, paramMap, copyArrayRange(merged, count))
                     const stillMixed = use.stillMixed || mixed(retained)
                     // Removing the only keyword from one side of a partial
                     // application can switch the compiler back to indexing.
                     if (isMixed && !stillMixed) {
                         const keep = key => !retired(matchedNs, key)
-                        const indexed = order.filter(keep)
-                        const occupied = merged.slice(0, count + call.node.args.length).filter(keep)
-                        if (occupied.some((slot, i) => slot !== indexed[i])) {
+                        const indexed = filterOwnArray(order, keep)
+                        const occupied = filterOwnArray(copyArrayRange(merged, 0, count + call.node.args.length), keep)
+                        if (someOwnArray(occupied, (slot, i) => slot !== indexed[i])) {
                             fail()
                             continue
                         }
@@ -2533,12 +2623,12 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
         }
     })
 
-    if (report.some(item => item.kind === 'failed')) return { source: text, report, failed: true }
+    if (someOwnArray(report, item => item.kind === 'failed')) return { source: text, report, failed: true }
     return { source: applyEdits(parseable, edits, text, header), report }
 }
 
 function signedEulerDegrees(m) {
-    return eulerDegrees(m).map(d => {
+    return mapOwnArray(eulerDegrees(m), d => {
         const s = d > 180 ? d - 360 : d
         return Math.abs(s) < 1e-9 ? 0 : s
     })
@@ -2573,8 +2663,8 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
     const kw = node.kwargs ?? {}
     const nodeIndex = src.indexAt(node.loc)
     const nodeSpan = nodeIndex === undefined ? null : src.args(nodeIndex)
-    const items = new Map(ownArrayItems((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i])))
-    let unreadable = !nodeSpan || nodeSpan.items.some(i => !i.name) ? 'camera' : null
+    const items = new Map(ownArrayItems(mapOwnArray(filterOwnArray((nodeSpan?.items ?? []), i => i.name), i => [i.name, i])))
+    let unreadable = !nodeSpan || someOwnArray(nodeSpan.items, i => !i.name) ? 'camera' : null
     const valueOf = name => {
         const v = kw[name]
         return v?.type === 'Ident' ? letValue(v.name, items.get(name)?.value) : v
@@ -2584,8 +2674,8 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
         if (kw[name] === undefined) return fallback
         const v = valueOf(name)
         const parts = v?.type === 'ArrayLiteral' ? v.elements : v?.type === 'Call' && v.name === 'vec3' ? v.args : null
-        const values = parts?.length === 3 ? parts.map(number) : null
-        if (!values || values.some(Number.isNaN)) {
+        const values = parts?.length === 3 ? mapOwnArray(parts, number) : null
+        if (!values || someOwnArray(values, Number.isNaN)) {
             unreadable ??= name
             return fallback
         }
@@ -2617,7 +2707,7 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
     }
     const m = viewMatrix(new Float64Array(16), { pos, target, up })
     const axes = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]]
-    const basis = [0, 1, 2].map(row => [axes[0][row], axes[1][row], axes[2][row]])
+    const basis = mapOwnArray([0, 1, 2], row => [axes[0][row], axes[1][row], axes[2][row]])
     return { node, pos, target, up, fov, fovBound, height, basis, items }
 }
 
@@ -2680,7 +2770,7 @@ export function migrateMeshAndLitCamera(text) {
     const topLevel = new Set(ownArrayItems(ast.vars ?? []))
     const unpaired = [...ownArrayItems(letDefs)]
     const lets = []
-    src.tokens.forEach((t, index) => {
+    forEachOwnArray(src.tokens, (t, index) => {
         if (t.type !== 'LET') return
         const nameIndex = src.next(index)
         const name = src.tokens[nameIndex]?.lexeme
@@ -2693,19 +2783,19 @@ export function migrateMeshAndLitCamera(text) {
             const at = src.indexAt(d.expr?.loc)
             return at !== undefined && at >= exprIndex && at <= last
         }
-        const candidates = unpaired.filter(d => d.name === name && topLevel.has(d) === (block === null))
-        const def = candidates.find(within) ?? candidates.find(d => !d.expr?.loc)
+        const candidates = filterOwnArray(unpaired, d => d.name === name && topLevel.has(d) === (block === null))
+        const def = findOwnItem(candidates, within) ?? findOwnItem(candidates, d => !d.expr?.loc)
         if (!def) return
-        unpaired.splice(unpaired.indexOf(def), 1)
+        removeItem(unpaired, def)
         appendOwnArrayItem(lets, { def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
     })
     const before = (l, offset) => l.start < offset && !(offset >= src.start(l.exprIndex) && offset < l.end)
     const letFor = (name, offset, inBlock) => {
-        const named = lets.filter(l => l.name === name)
+        const named = filterOwnArray(lets, l => l.name === name)
         if (!named.length) return null
         if (inBlock) return named.length === 1 && before(named[0], offset) ? named[0] : AMBIGUOUS
-        const visible = named.filter(l => before(l, offset))
-        if (visible.some(l => l.block)) return AMBIGUOUS
+        const visible = filterOwnArray(named, l => before(l, offset))
+        if (someOwnArray(visible, l => l.block)) return AMBIGUOUS
         return visible.length ? visible[visible.length - 1] : null
     }
     const letAtToken = (name, at) => letFor(name, src.start(at), blockOf(at) !== null)
@@ -2719,20 +2809,20 @@ export function migrateMeshAndLitCamera(text) {
             if (!l || l === AMBIGUOUS || seen.has(l)) return null
             const value = readValue(l.def.expr, l.exprIndex, new Set(ownArrayItems([...seen, l])))
             if (!value) return null
-            if (inline && value.kind === 'descriptor' && value.lets.some(k => letAtToken(k.name, at) !== k)) return null
+            if (inline && value.kind === 'descriptor' && someOwnArray(value.lets, k => letAtToken(k.name, at) !== k)) return null
             return { ...value, via: l, lets: [l, ...ownArrayItems(value.lets)] }
         }
         if (!DESCRIPTORS.has(node.type)) return null
         const span = src.args(at)
-        if (!span || span.items.some(item => !item.name)) return null
-        const typeItem = span.items.find(item => item.name === 'type')
+        if (!span || someOwnArray(span.items, item => !item.name)) return null
+        const typeItem = findOwnItem(span.items, item => item.name === 'type')
         if (typeItem && node.oscType?.type === 'Ident' && !Object.hasOwn(OSC_KINDS, node.oscType.name) &&
             letAtToken(node.oscType.name, typeItem.value) !== null) return null
-        if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
+        if (node.oscType && !includesOwnItem(['Ident', 'Member', 'Number'], node.oscType.type)) return null
         const fields = {}
         const read = []
         for (const field of ownArrayItems(['min', 'max', 'speed', 'offset', 'seed'])) {
-            const item = span.items.find(i => i.name === field)
+            const item = findOwnItem(span.items, i => i.name === field)
             if (!item) continue
             const value = readValue(node[field], item.value, seen, field === 'min' || field === 'max')
             if (!value) return null
@@ -2820,14 +2910,14 @@ export function migrateMeshAndLitCamera(text) {
         if (index === undefined) continue
         const span = src.args(index)
         if (!span) continue
-        const items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
-        const hasNew = ['offset', 'rotation', 'translation', 'zoom'].some(k => items.has(k))
-        const hasLegacy = MESH_LEGACY_INPUTS.some(k => items.has(k))
+        const items = new Map(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => [i.name, i])))
+        const hasNew = someOwnArray(['offset', 'rotation', 'translation', 'zoom'], k => items.has(k))
+        const hasLegacy = someOwnArray(MESH_LEGACY_INPUTS, k => items.has(k))
         if (hasNew && !hasLegacy) {
             appendOwnArrayItem(report, { kind: 'skipped', renderer: 'render/meshRender', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
             continue
         }
-        const positional = span.items.filter(i => !i.name).length
+        const positional = filterOwnArray(span.items, i => !i.name).length
         if (positional > 1) {
             return failM3('render/meshRender', call.loc.line, 'positional', String(positional),
                 'meshRender positional camera/transform argument',
@@ -2835,7 +2925,7 @@ export function migrateMeshAndLitCamera(text) {
         }
         appendOwnArrayItem(meshRenderers, { call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/meshRender', kind: 'mesh' })
     }
-    meshRenderers.sort((a, b) => a.start - b.start)
+    ARRAY_SORT.call(meshRenderers, (a, b) => a.start - b.start)
 
     const litRenderers = []
     for (const call of ownArrayItems(litCalls)) {
@@ -2843,14 +2933,14 @@ export function migrateMeshAndLitCamera(text) {
         if (index === undefined) continue
         const span = src.args(index)
         if (!span) continue
-        const items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
-        const hasNew = ['rotation', 'translation', 'zoom'].some(k => items.has(k))
+        const items = new Map(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => [i.name, i])))
+        const hasNew = someOwnArray(['rotation', 'translation', 'zoom'], k => items.has(k))
         const hasLegacy = items.has('cameraPosition')
         if (hasNew && !hasLegacy) {
             appendOwnArrayItem(report, { kind: 'skipped', renderer: 'render/renderLit3d', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
             continue
         }
-        const positional = span.items.filter(i => !i.name).length
+        const positional = filterOwnArray(span.items, i => !i.name).length
         if (positional > 5) {
             return failM3('render/renderLit3d', call.loc.line, 'cameraPosition', String(positional),
                 'cameraPosition -> rigid model transform and image zoom',
@@ -2858,7 +2948,7 @@ export function migrateMeshAndLitCamera(text) {
         }
         appendOwnArrayItem(litRenderers, { call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/renderLit3d', kind: 'lit3d' })
     }
-    litRenderers.sort((a, b) => a.start - b.start)
+    ARRAY_SORT.call(litRenderers, (a, b) => a.start - b.start)
 
     if (!meshRenderers.length && !litRenderers.length) {
         return { source: text, report }
@@ -2879,7 +2969,7 @@ export function migrateMeshAndLitCamera(text) {
                 if (index === undefined) continue
                 const span = src.args(index)
                 if (!span) continue
-                const items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
+                const items = new Map(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => [i.name, i])))
                 const meta = RENDERERS[call.name]
                 const r = { call, span, items, ...meta }
                 const vm = input(r, 'viewMode')
@@ -2935,7 +3025,7 @@ export function migrateMeshAndLitCamera(text) {
             }
             camPos = literal
         }
-        const ro = camPos.map(v => v * LIT3D_LEGACY.cameraPosition.scale)
+        const ro = mapOwnArray(camPos, v => v * LIT3D_LEGACY.cameraPosition.scale)
         const dist = Math.hypot(ro[0], ro[1], ro[2])
         if (dist < 0.001) {
             return failM3(
@@ -3038,9 +3128,9 @@ export function migrateMeshAndLitCamera(text) {
             if (r.items.has('lightDirection')) w.remove.add('lightDirection')
 
             const composed = matmul3(cam.basis, r.view.basis)
-            const rotation = eulerDegrees(composed).map(formatNumber)
-            const moved = apply3(cam.basis, [0, 0, -r.view.d]).map((v, k) => v + cam.pos[k])
-            const translation = moved.map(v => {
+            const rotation = mapOwnArray(eulerDegrees(composed), formatNumber)
+            const moved = mapOwnArray(apply3(cam.basis, [0, 0, -r.view.d]), (v, k) => v + cam.pos[k])
+            const translation = mapOwnArray(moved, v => {
                 if (v < RANGE.translation.min || v > RANGE.translation.max) {
                     appendOwnArrayItem(report, entry(6, r, 'translation', v, 'The migrated translation is outside ±100 world units, so it is clamped.'))
                     return formatNumber(Math.min(RANGE.translation.max, Math.max(RANGE.translation.min, v)))
@@ -3065,7 +3155,7 @@ export function migrateMeshAndLitCamera(text) {
                 const f32 = Math.fround
                 const sq = f32(f32(f32(rawLight[0]) * f32(rawLight[0])) + f32(f32(rawLight[1]) * f32(rawLight[1])) + f32(f32(rawLight[2]) * f32(rawLight[2])))
                 const dir = sq <= f32(1e-6) ? [0, 1, 0] : normalize(rawLight)
-                lightText = vec3Text(apply3(composed, dir).map(formatNumber))
+                lightText = vec3Text(mapOwnArray(apply3(composed, dir), formatNumber))
             } else {
                 appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
                 lightText = src.valueText(lightItem)
@@ -3123,20 +3213,20 @@ export function migrateMeshAndLitCamera(text) {
                 if (r.call.kwargs?.[name]) removedNodes.add(r.call.kwargs[name])
             }
 
-            const offset = ['offsetX', 'offsetY', 'offsetZ'].map(name => {
+            const offset = mapOwnArray(['offsetX', 'offsetY', 'offsetZ'], name => {
                 const i = input(r, name)
                 if (!isBound(i)) return formatNumber(valueOf(i, MESH_LEGACY[name]))
                 return bindingText(i, remapOf(1, 0, MESH_LEGACY[name], MESH_RANGE.offset), 'offset', 'Offset', r)
             })
 
-            let rotation = ['rotateX', 'rotateY', 'rotateZ'].map(name => {
+            let rotation = mapOwnArray(['rotateX', 'rotateY', 'rotateZ'], name => {
                 const i = input(r, name)
                 if (!isBound(i)) return formatNumber(-valueOf(i, MESH_LEGACY[name]))
                 return bindingText(i, remapOf(-1, 0, MESH_LEGACY[name], MESH_RANGE.rotation), 'rotation', 'Rotation', r)
             })
 
             let translation = [
-                ...ownArrayItems(['posX', 'posY'].map(name => {
+                ...ownArrayItems(mapOwnArray(['posX', 'posY'], name => {
                     const i = input(r, name)
                     if (!isBound(i)) return formatNumber(valueOf(i, MESH_LEGACY[name]))
                     return bindingText(i, remapOf(1, 0, MESH_LEGACY[name], MESH_RANGE.translation), 'translation', 'Translation', r)
@@ -3163,8 +3253,8 @@ export function migrateMeshAndLitCamera(text) {
             }
 
             if (composeWithCamera) {
-                const boundRot = ['rotateX', 'rotateY', 'rotateZ'].filter(name => isBound(input(r, name)))
-                const boundPos = ['posX', 'posY'].filter(name => isBound(input(r, name)))
+                const boundRot = filterOwnArray(['rotateX', 'rotateY', 'rotateZ'], name => isBound(input(r, name)))
+                const boundPos = filterOwnArray(['posX', 'posY'], name => isBound(input(r, name)))
                 if (boundRot.length || boundPos.length) {
                     if (isOnAxisCamera) {
                         let z = camPos[2] - 10
@@ -3173,32 +3263,32 @@ export function migrateMeshAndLitCamera(text) {
                             z = Math.min(MESH_RANGE.translation.max, Math.max(MESH_RANGE.translation.min, z))
                         }
                         translation[2] = formatNumber(z)
-                        appendOwnArrayItem(report, entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
+                        appendOwnArrayItem(report, entry(7, r, 'translation', `vec3(${joinOwnArray(translation, ', ')})`,
                             'render/meshRender is composed 10 units in front of the existing program camera to preserve 1.x orthographic framing and depth range.'))
                     } else {
                         if (boundRot.length) {
-                            appendOwnArrayItem(report, entry(5, r, 'rotation', boundRot.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                            appendOwnArrayItem(report, entry(5, r, 'rotation', joinOwnArray(mapOwnArray(boundRot, name => `${name}: ${src.valueText(r.items.get(name))}`), ', '),
                                 'The renderer keeps its own bindings, and its framing follows the program camera.'))
                         }
                         if (boundPos.length) {
-                            appendOwnArrayItem(report, entry(5, r, 'translation', boundPos.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                            appendOwnArrayItem(report, entry(5, r, 'translation', joinOwnArray(mapOwnArray(boundPos, name => `${name}: ${src.valueText(r.items.get(name))}`), ', '),
                                 'The renderer keeps its own bindings, and its framing follows the program camera.'))
                         }
                     }
                 } else {
-                    const R = rotationMatrix(rotation.map(Number))
+                    const R = rotationMatrix(mapOwnArray(rotation, Number))
                     const composed = matmul3(camBasis, R)
-                    const t = translation.map(Number)
-                    const moved = apply3(camBasis, [t[0], t[1], t[2] - 10]).map((v, k) => v + camPos[k])
-                    rotation = signedEulerDegrees(composed).map(formatNumber)
-                    translation = moved.map(v => {
+                    const t = mapOwnArray(translation, Number)
+                    const moved = mapOwnArray(apply3(camBasis, [t[0], t[1], t[2] - 10]), (v, k) => v + camPos[k])
+                    rotation = mapOwnArray(signedEulerDegrees(composed), formatNumber)
+                    translation = mapOwnArray(moved, v => {
                         if (v < MESH_RANGE.translation.min || v > MESH_RANGE.translation.max) {
                             appendOwnArrayItem(report, entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
                             return formatNumber(Math.min(MESH_RANGE.translation.max, Math.max(MESH_RANGE.translation.min, v)))
                         }
                         return formatNumber(v)
                     })
-                    appendOwnArrayItem(report, entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
+                    appendOwnArrayItem(report, entry(7, r, 'translation', `vec3(${joinOwnArray(translation, ', ')})`,
                         'render/meshRender is composed 10 units in front of the existing program camera to preserve 1.x orthographic framing and depth range.'))
                 }
             }
@@ -3209,7 +3299,9 @@ export function migrateMeshAndLitCamera(text) {
     }
 
     // Remap or copy shared lets by the program-camera migration rules.
-    const letNames = new Set(ownArrayItems(idents.map(n => n.name).concat(lets.map(l => l.name))))
+    const letNames = new Set()
+    for (const ident of ownArrayItems(idents)) letNames.add(ident.name)
+    for (const binding of ownArrayItems(lets)) letNames.add(binding.name)
     for (const t of ownArrayItems(src.tokens)) if (t.type === 'IDENT') letNames.add(t.lexeme)
     for (const { 0: bound, 1: uses } of letUses) {
         const descriptorIndex = bound.exprIndex
@@ -3221,8 +3313,8 @@ export function migrateMeshAndLitCamera(text) {
             appendOwnArrayItem(list, use)
             groups.set(textOf, list)
         }
-        const convertedIdents = new Set(ownArrayItems(uses.map(u => u.input.node)))
-        const readAsWritten = idents.some(n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
+        const convertedIdents = new Set(ownArrayItems(mapOwnArray(uses, u => u.input.node)))
+        const readAsWritten = someOwnArray(idents, n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
         const inPlace = !readAsWritten && groups.size === 1
         for (const { 0: textOf, 1: list } of groups) {
             if (textOf === original) {
@@ -3246,7 +3338,7 @@ export function migrateMeshAndLitCamera(text) {
 
     for (const r of ownArrayItems([...ownArrayItems(litRenderers), ...ownArrayItems(meshRenderers)])) {
         const w = r.write
-        const add = w.add.map(({ 0: name, 1: value }) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
+        const add = mapOwnArray(w.add, ({ 0: name, 1: value }) => [name, Array.isArray(value) ? vec3Text(mapOwnArray(value, resolve)) : resolve(value)])
         const rewritten = rebuildArgs(src, r.span, { remove: w.remove, set: w.set, add })
         appendOwnArrayItem(edits, { start: src.start(r.span.open), end: src.end(r.span.close), text: rewritten })
     }
@@ -3283,10 +3375,10 @@ const CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS = Object.freeze([
     'paletteOffset', 'paletteAmp', 'paletteFreq', 'palettePhase'
 ])
 
-const CLASSIC_NOISE_PALETTE_PARAMS = new Set([
+const CLASSIC_NOISE_PALETTE_PARAMS = new Set(ownArrayItems([
     'palette', 'cyclePalette', 'rotatePalette', 'repeatPalette',
     'paletteMode', 'paletteOffset', 'paletteAmp', 'paletteFreq', 'palettePhase'
-])
+]))
 
 const PALETTE_NAME_BY_INDEX = (() => {
     const map = new Map()
@@ -3332,24 +3424,24 @@ function isCallSkipped(bound) {
     return skipEntry?.astArg?.type === 'Boolean' && skipEntry.astArg.value === true
 }
 
-const CLASSIC_NOISE_UNSAFE_CALL_PARAMS = new Set([
+const CLASSIC_NOISE_UNSAFE_CALL_PARAMS = new Set(ownArrayItems([
     'xScale', 'yScale', 'refractMode', 'refractAmt', 'kaleido', 'metric',
     'colorMode', ...CLASSIC_NOISE_PALETTE_PARAMS
-])
-const CLASSIC_NOISE_INT_CALL_PARAMS = new Map([['speed', { min: -100, max: 100 }]])
-const CLASSIC_SHAPES_UNSAFE_CALL_PARAMS = new Set([...CLASSIC_NOISE_PALETTE_PARAMS])
-const CLASSIC_SHAPES_INT_CALL_PARAMS = new Map([
+]))
+const CLASSIC_NOISE_INT_CALL_PARAMS = new Map(ownArrayItems([['speed', { min: -100, max: 100 }]]))
+const CLASSIC_SHAPES_UNSAFE_CALL_PARAMS = new Set(ownArrayItems([...CLASSIC_NOISE_PALETTE_PARAMS]))
+const CLASSIC_SHAPES_INT_CALL_PARAMS = new Map(ownArrayItems([
     ['speedA', { min: -100, max: 100 }],
     ['speedB', { min: -100, max: 100 }]
-])
-const CLASSIC_CELL_NOISE_UNSAFE_CALL_PARAMS = new Set([
+]))
+const CLASSIC_CELL_NOISE_UNSAFE_CALL_PARAMS = new Set(ownArrayItems([
     'smooth', 'colorMode', 'tex', 'texInfluence', 'texIntensity',
     ...CLASSIC_NOISE_PALETTE_PARAMS
-])
-const CLASSIC_CELL_NOISE_INT_CALL_PARAMS = new Map([
+]))
+const CLASSIC_CELL_NOISE_INT_CALL_PARAMS = new Map(ownArrayItems([
     ['speed', { min: 0, max: 5 }],
     ['seed', { min: 1, max: 100 }]
-])
+]))
 
 function bindingsOfEnvEntry(entry) {
     if (!entry) return []
@@ -3629,11 +3721,11 @@ function analyzeClassicLetBindings(ast, src) {
     const collectTransitiveAliases = (decl) => {
         const visited = new Set(ownArrayItems([decl]))
         const queue = [...ownArrayItems(infoByDecl.get(decl)?.aliases ?? [])]
-        while (queue.length) {
-            const alias = queue.shift()
+        for (let head = 0; head < queue.length; head++) {
+            const alias = queue[head]
             if (visited.has(alias)) continue
             visited.add(alias)
-            for (const next of infoByDecl.get(alias)?.aliases ?? []) appendOwnArrayItem(queue, next)
+            for (const next of ownArrayItems(infoByDecl.get(alias)?.aliases ?? [])) appendOwnArrayItem(queue, next)
         }
         visited.delete(decl)
         return [...visited]
@@ -3753,7 +3845,7 @@ function planClassicLetTarget(analysis, src, targetNode, chainSteps, {
 }
 
 function editsOverlap(edits) {
-    const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
+    const sorted = ARRAY_SORT.call(mapOwnArray(edits, (e, k) => ({ ...e, k })), (a, b) => b.start - a.start || b.k - a.k)
     let last = Infinity
     for (const e of ownArrayItems(sorted)) {
         if (e.end > last) return true
@@ -3789,10 +3881,10 @@ function migrateMergeClassicNoise(text) {
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
-    const classicIdx = searchOrder.indexOf('classicNoisedeck')
-    const synthIdx = searchOrder.indexOf('synth')
-    const filterIdx = searchOrder.indexOf('filter')
-    const hasCustomBefore = (idx) => idx !== -1 && searchOrder.slice(0, idx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+    const classicIdx = ownIndexOf(searchOrder, 'classicNoisedeck')
+    const synthIdx = ownIndexOf(searchOrder, 'synth')
+    const filterIdx = ownIndexOf(searchOrder, 'filter')
+    const hasCustomBefore = (idx) => idx !== -1 && someOwnArray(copyArrayRange(searchOrder, 0, idx), ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
     const canBareSynth = synthIdx !== -1 && !hasCustomBefore(synthIdx)
     const canBareFilter = filterIdx !== -1 && !hasCustomBefore(filterIdx)
 
@@ -3838,7 +3930,7 @@ function migrateMergeClassicNoise(text) {
 
     const formatFilterStep = (name, argsList, skipped = false) => {
         const finalArgs = skipped ? [...ownArrayItems(argsList), '_skip: true'] : argsList
-        const callText = `${name}(${finalArgs.join(', ')})`
+        const callText = `${name}(${joinOwnArray(finalArgs, ', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
@@ -3848,8 +3940,8 @@ function migrateMergeClassicNoise(text) {
 
         // Bind both keyword and positional arguments to classicNoisedeck/noise's
         // canonical parameter slots.
-        const kwNames = new Set(ownArrayItems(span.items.filter(i => i.name).map(i => i.name)))
-        const unfilled = CLASSIC_NOISE_ARG_NAMES.filter(name => !kwNames.has(name))
+        const kwNames = new Set(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => i.name)))
+        const unfilled = filterOwnArray(CLASSIC_NOISE_ARG_NAMES, name => !kwNames.has(name))
         const bound = new Map()
         const itemParamNames = new Map()
         let posIdx = 0
@@ -4166,7 +4258,7 @@ function migrateMergeClassicNoise(text) {
         if (argTexts.length === 0) {
             rebuiltArgs = '()'
         } else if (span.items.length === 0) {
-            rebuiltArgs = `(${argTexts.join(', ')})`
+            rebuiltArgs = `(${joinOwnArray(argTexts, ', ')})`
         } else {
             const first = span.items[0]
             const last = span.items[span.items.length - 1]
@@ -4179,10 +4271,10 @@ function migrateMergeClassicNoise(text) {
             } else if (prefix.includes('\n')) {
                 separator = `,\n${indentOf(prefix)}`
             }
-            rebuiltArgs = `(${prefix}${argTexts.join(separator)}${suffix})`
+            rebuiltArgs = `(${prefix}${joinOwnArray(argTexts, separator)}${suffix})`
         }
 
-        const chainSuffix = chainSteps.join('')
+        const chainSuffix = joinOwnArray(chainSteps, '')
         const letPlan = planClassicLetTarget(letAnalysis, src, node, chainSteps, {
             effectName: 'classicNoisedeck/noise',
             unsafeParams: CLASSIC_NOISE_UNSAFE_CALL_PARAMS,
@@ -4229,7 +4321,7 @@ function migrateMergeClassicNoise(text) {
             from: 'classicNoisedeck.noise',
             to: 'synth.noise',
             note: chainSteps.length
-                ? `Merged classicNoisedeck.noise into synth.noise with chained ${chainSteps.join('')}.`
+                ? `Merged classicNoisedeck.noise into synth.noise with chained ${joinOwnArray(chainSteps, '')}.`
                 : 'Merged classicNoisedeck.noise into synth.noise.'
         })
     }
@@ -4244,7 +4336,7 @@ function migrateMergeClassicNoise(text) {
 
 // ---------------------------------------------- Revision 7: retired classic effects
 
-const RETIRED_CLASSIC_EFFECTS = new Set(['caustic', 'moodscape', 'noise3d', 'splat'])
+const RETIRED_CLASSIC_EFFECTS = new Set(ownArrayItems(['caustic', 'moodscape', 'noise3d', 'splat']))
 
 /**
  * Give a 1.x program that calls a retired `classicNoisedeck` effect
@@ -4270,10 +4362,10 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
-    const classicIdx = searchOrder.indexOf('classicNoisedeck')
-    const synth3dIdx = searchOrder.indexOf('synth3d')
+    const classicIdx = ownIndexOf(searchOrder, 'classicNoisedeck')
+    const synth3dIdx = ownIndexOf(searchOrder, 'synth3d')
     const hasCustomBeforeClassic = classicIdx !== -1 &&
-        searchOrder.slice(0, classicIdx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+        someOwnArray(copyArrayRange(searchOrder, 0, classicIdx), ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
 
     const matches = []
     walkWithLets(ast, (node, lets) => {
@@ -4298,7 +4390,7 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
 
     if (!matches.length) return { source: text, report: [] }
 
-    const uniqueEffects = [...new Set(ownArrayItems(matches.map(m => m.effect)))]
+    const uniqueEffects = [...new Set(ownArrayItems(mapOwnArray(matches, m => m.effect)))]
     if (from > 0 || (header.pragma && !header.pragma.legacy)) {
         const reason = from > 0
             ? `carries earlier 2.x migration revision ${from}`
@@ -4306,7 +4398,7 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
         return {
             source: text,
             failed: true,
-            report: matches.map(m => ({
+            report: mapOwnArray(matches, m => ({
                 kind: 'failed',
                 effect: m.effect,
                 line: m.line,
@@ -4318,7 +4410,7 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
     return {
         source: writeShadersPragma(text, '1'),
         pragma: true,
-        report: matches.map(m => ({
+        report: mapOwnArray(matches, m => ({
             kind: 'pragma',
             version: '1',
             effect: m.effect,
@@ -4362,10 +4454,10 @@ function migrateMergeClassicShapes(text) {
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
-    const classicIdx = searchOrder.indexOf('classicNoisedeck')
-    const synthIdx = searchOrder.indexOf('synth')
-    const filterIdx = searchOrder.indexOf('filter')
-    const hasCustomBefore = (idx) => idx !== -1 && searchOrder.slice(0, idx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+    const classicIdx = ownIndexOf(searchOrder, 'classicNoisedeck')
+    const synthIdx = ownIndexOf(searchOrder, 'synth')
+    const filterIdx = ownIndexOf(searchOrder, 'filter')
+    const hasCustomBefore = (idx) => idx !== -1 && someOwnArray(copyArrayRange(searchOrder, 0, idx), ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
     const canBareSynth = synthIdx !== -1 && !hasCustomBefore(synthIdx)
     const canBareFilter = filterIdx !== -1 && !hasCustomBefore(filterIdx)
 
@@ -4410,7 +4502,7 @@ function migrateMergeClassicShapes(text) {
 
     const formatFilterStep = (name, argsList, skipped = false) => {
         const finalArgs = skipped ? [...ownArrayItems(argsList), '_skip: true'] : argsList
-        const callText = `${name}(${finalArgs.join(', ')})`
+        const callText = `${name}(${joinOwnArray(finalArgs, ', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
@@ -4418,8 +4510,8 @@ function migrateMergeClassicShapes(text) {
         const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
         const line = node.loc?.line ?? 1
 
-        const kwNames = new Set(ownArrayItems(span.items.filter(i => i.name).map(i => i.name)))
-        const unfilled = CLASSIC_SHAPES_ARG_NAMES.filter(name => !kwNames.has(name))
+        const kwNames = new Set(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => i.name)))
+        const unfilled = filterOwnArray(CLASSIC_SHAPES_ARG_NAMES, name => !kwNames.has(name))
         const bound = new Map()
         const itemParamNames = new Map()
         let posIdx = 0
@@ -4592,7 +4684,7 @@ function migrateMergeClassicShapes(text) {
         if (argTexts.length === 0) {
             rebuiltArgs = '()'
         } else if (span.items.length === 0) {
-            rebuiltArgs = `(${argTexts.join(', ')})`
+            rebuiltArgs = `(${joinOwnArray(argTexts, ', ')})`
         } else {
             const first = span.items[0]
             const last = span.items[span.items.length - 1]
@@ -4605,10 +4697,10 @@ function migrateMergeClassicShapes(text) {
             } else if (prefix.includes('\n')) {
                 separator = `,\n${indentOf(prefix)}`
             }
-            rebuiltArgs = `(${prefix}${argTexts.join(separator)}${suffix})`
+            rebuiltArgs = `(${prefix}${joinOwnArray(argTexts, separator)}${suffix})`
         }
 
-        const chainSuffix = chainSteps.join('')
+        const chainSuffix = joinOwnArray(chainSteps, '')
         const letPlan = planClassicLetTarget(letAnalysis, src, node, chainSteps, {
             effectName: 'classicNoisedeck/shapes',
             unsafeParams: CLASSIC_SHAPES_UNSAFE_CALL_PARAMS,
@@ -4654,7 +4746,7 @@ function migrateMergeClassicShapes(text) {
             from: 'classicNoisedeck.shapes',
             to: 'synth.shape',
             note: chainSteps.length
-                ? `Merged classicNoisedeck.shapes into synth.shape with chained ${chainSteps.join('')}.`
+                ? `Merged classicNoisedeck.shapes into synth.shape with chained ${joinOwnArray(chainSteps, '')}.`
                 : 'Merged classicNoisedeck.shapes into synth.shape.'
         })
     }
@@ -4709,10 +4801,10 @@ function migrateMergeClassicCellNoise(text) {
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
-    const classicIdx = searchOrder.indexOf('classicNoisedeck')
-    const synthIdx = searchOrder.indexOf('synth')
-    const filterIdx = searchOrder.indexOf('filter')
-    const hasCustomBefore = (idx) => idx !== -1 && searchOrder.slice(0, idx).some(ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
+    const classicIdx = ownIndexOf(searchOrder, 'classicNoisedeck')
+    const synthIdx = ownIndexOf(searchOrder, 'synth')
+    const filterIdx = ownIndexOf(searchOrder, 'filter')
+    const hasCustomBefore = (idx) => idx !== -1 && someOwnArray(copyArrayRange(searchOrder, 0, idx), ns => !BUILTIN_PRE_MOVE_NAMESPACES.has(ns))
     const canBareSynth = synthIdx !== -1 && !hasCustomBefore(synthIdx)
     const canBareFilter = filterIdx !== -1 && !hasCustomBefore(filterIdx)
 
@@ -4757,7 +4849,7 @@ function migrateMergeClassicCellNoise(text) {
 
     const formatFilterStep = (name, argsList, skipped = false) => {
         const finalArgs = skipped ? [...ownArrayItems(argsList), '_skip: true'] : argsList
-        const callText = `${name}(${finalArgs.join(', ')})`
+        const callText = `${name}(${joinOwnArray(finalArgs, ', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
@@ -4767,8 +4859,8 @@ function migrateMergeClassicCellNoise(text) {
 
         // Bind both keyword and positional arguments to classicNoisedeck/cellNoise's
         // canonical parameter slots.
-        const kwNames = new Set(ownArrayItems(span.items.filter(i => i.name).map(i => i.name)))
-        const unfilled = CLASSIC_CELL_NOISE_ARG_NAMES.filter(name => !kwNames.has(name))
+        const kwNames = new Set(ownArrayItems(mapOwnArray(filterOwnArray(span.items, i => i.name), i => i.name)))
+        const unfilled = filterOwnArray(CLASSIC_CELL_NOISE_ARG_NAMES, name => !kwNames.has(name))
         const bound = new Map()
         const itemParamNames = new Map()
         let posIdx = 0
@@ -5021,7 +5113,7 @@ function migrateMergeClassicCellNoise(text) {
         if (argTexts.length === 0) {
             rebuiltArgs = '()'
         } else if (span.items.length === 0) {
-            rebuiltArgs = `(${argTexts.join(', ')})`
+            rebuiltArgs = `(${joinOwnArray(argTexts, ', ')})`
         } else {
             const first = span.items[0]
             const last = span.items[span.items.length - 1]
@@ -5034,10 +5126,10 @@ function migrateMergeClassicCellNoise(text) {
             } else if (prefix.includes('\n')) {
                 separator = `,\n${indentOf(prefix)}`
             }
-            rebuiltArgs = `(${prefix}${argTexts.join(separator)}${suffix})`
+            rebuiltArgs = `(${prefix}${joinOwnArray(argTexts, separator)}${suffix})`
         }
 
-        const chainSuffix = chainSteps.join('')
+        const chainSuffix = joinOwnArray(chainSteps, '')
         const letPlan = planClassicLetTarget(letAnalysis, src, node, chainSteps, {
             effectName: 'classicNoisedeck/cellNoise',
             unsafeParams: CLASSIC_CELL_NOISE_UNSAFE_CALL_PARAMS,
@@ -5083,7 +5175,7 @@ function migrateMergeClassicCellNoise(text) {
             from: 'classicNoisedeck.cellNoise',
             to: 'synth.cell',
             note: chainSteps.length
-                ? `Merged classicNoisedeck.cellNoise into synth.cell with chained ${chainSteps.join('')}.`
+                ? `Merged classicNoisedeck.cellNoise into synth.cell with chained ${joinOwnArray(chainSteps, '')}.`
                 : 'Merged classicNoisedeck.cellNoise into synth.cell.'
         })
     }
@@ -5104,16 +5196,19 @@ const AMBIGUOUS = Symbol('ambiguous')
 function bracePairs(tokens) {
     const pairs = []
     const open = []
-    tokens.forEach((t, i) => {
+    forEachOwnArray(tokens, (t, i) => {
         if (t.type === 'LBRACE') appendOwnArrayItem(open, i)
-        else if (t.type === 'RBRACE' && open.length) appendOwnArrayItem(pairs, { open: open.pop(), close: i })
+        else if (t.type === 'RBRACE' && open.length) {
+            appendOwnArrayItem(pairs, { open: open[open.length - 1], close: i })
+            open.length--
+        }
     })
     return pairs
 }
 
-const OPENERS = new Set(['LBRACKET', 'LBRACE', 'LPAREN'])
-const CLOSERS = new Set(['RBRACKET', 'RBRACE', 'RPAREN'])
-const OPERATORS = new Set(['PLUS', 'MINUS', 'STAR', 'SLASH', 'PERCENT'])
+const OPENERS = new Set(ownArrayItems(['LBRACKET', 'LBRACE', 'LPAREN']))
+const CLOSERS = new Set(ownArrayItems(['RBRACKET', 'RBRACE', 'RPAREN']))
+const OPERATORS = new Set(ownArrayItems(['PLUS', 'MINUS', 'STAR', 'SLASH', 'PERCENT']))
 
 // The last token of the value that starts at token `i`, as the parser reads a
 // let's value: operands joined by + - * and /. In a part's body, a `.` that
@@ -5160,7 +5255,7 @@ function remapText(src, v, remap, target, r, report) {
     const set = new Map()
     const add = []
     for (const { 0: field, 1: fallback } of ownArrayItems([['min', 0], ['max', 1]])) {
-        const item = span.items.find(i => i.name === field)
+        const item = findOwnItem(span.items, i => i.name === field)
         const child = v.fields[field]
         if (child?.kind === 'descriptor') {
             set.set(field, remapText(src, child, remap, target, r, report))
@@ -5198,8 +5293,8 @@ function sceneCamera(scenes, src, report, edits, letValue) {
     const kw = node?.kwargs ?? {}
     const nodeIndex = node ? src.indexAt(node.loc) : undefined
     const nodeSpan = nodeIndex === undefined ? null : src.args(nodeIndex)
-    const items = new Map(ownArrayItems((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i])))
-    let unreadable = node && (!nodeSpan || nodeSpan.items.some(i => !i.name)) ? 'camera' : null
+    const items = new Map(ownArrayItems(mapOwnArray(filterOwnArray((nodeSpan?.items ?? []), i => i.name), i => [i.name, i])))
+    let unreadable = node && (!nodeSpan || someOwnArray(nodeSpan.items, i => !i.name)) ? 'camera' : null
     const valueOf = name => {
         const v = kw[name]
         return v?.type === 'Ident' ? letValue(v.name, items.get(name)?.value) : v
@@ -5209,8 +5304,8 @@ function sceneCamera(scenes, src, report, edits, letValue) {
         if (kw[name] === undefined) return fallback
         const v = valueOf(name)
         const parts = v?.type === 'ArrayLiteral' ? v.elements : v?.type === 'Call' && v.name === 'vec3' ? v.args : null
-        const values = parts?.length === 3 ? parts.map(number) : null
-        if (!values || values.some(Number.isNaN)) {
+        const values = parts?.length === 3 ? mapOwnArray(parts, number) : null
+        if (!values || someOwnArray(values, Number.isNaN)) {
             unreadable ??= name
             return fallback
         }
@@ -5228,12 +5323,12 @@ function sceneCamera(scenes, src, report, edits, letValue) {
         const item = items.get(unreadable)
         return { node, unreadable, text: item ? src.valueText(item) : undefined }
     }
-    if (node && pos.every((v, k) => v === target[k])) {
+    if (node && everyOwnArray(pos, (v, k) => v === target[k])) {
         const span = nodeSpan
         if (span) {
             const set = new Map(ownArrayItems([['pos', '[0, 0, 0]'], ['target', '[0, 0, -1]']]))
             const add = []
-            const names = new Set(ownArrayItems(span.items.map(i => i.name)))
+            const names = new Set(ownArrayItems(mapOwnArray(span.items, i => i.name)))
             if (!names.has('pos')) appendOwnArrayItem(add, ['pos', '[0, 0, 0]'])
             if (!names.has('target')) appendOwnArrayItem(add, ['target', '[0, 0, -1]'])
             if (names.has('up')) set.set('up', '[0, 1, 0]')
@@ -5248,7 +5343,7 @@ function sceneCamera(scenes, src, report, edits, letValue) {
     const m = viewMatrix(new Float64Array(16), { pos, target, up })
     // Column-major: the view rotation's rows are the camera axes.
     const axes = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]]
-    const basis = [0, 1, 2].map(row => [axes[0][row], axes[1][row], axes[2][row]])
+    const basis = mapOwnArray([0, 1, 2], row => [axes[0][row], axes[1][row], axes[2][row]])
     return { node, pos, target, up, fov, basis }
 }
 
@@ -5270,7 +5365,7 @@ function walk(node, visit) {
 // Blanking the pragma preserves offsets. Apply edits to the original so an
 // insertion earlier in the header moves the pragma with the rest of the text.
 function applyEdits(parseable, edits, original, header) {
-    const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
+    const sorted = ARRAY_SORT.call(mapOwnArray(edits, (e, k) => ({ ...e, k })), (a, b) => b.start - a.start || b.k - a.k)
     let text = header.pragma ? original : parseable
     let last = Infinity
     for (const e of ownArrayItems(sorted)) {
