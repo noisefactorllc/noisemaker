@@ -140,8 +140,10 @@ function normalizeSearchOrder(optionsOrder, compiledOrder) {
         : (Array.isArray(compiledOrder) ? compiledOrder : null)
     if (!raw) return []
     const out = []
-    for (let i = 0; i < raw.length; i++) {
-        if (Object.hasOwn(raw, i) && typeof raw[i] === 'string') out.push(raw[i])
+    for (let i = 0, count = raw.length; i < count; i++) {
+        if (!Object.hasOwn(raw, i)) continue
+        const namespace = raw[i]
+        if (typeof namespace === 'string') out.push(namespace)
     }
     return out
 }
@@ -180,7 +182,8 @@ function defineOwnDataProp(obj, key, value) {
 function findStepByIndex(compiled, stepIndex) {
     let location = null
     visitCompiledSteps(compiled?.plans, ({ plan, topPlanIndex, chainIndex, step }) => {
-        if (!location && !step.builtin && step.temp === stepIndex) {
+        if (!location && !ownProp(step, 'builtin') && Object.hasOwn(step, 'op') &&
+            Object.hasOwn(step, 'temp') && step.temp === stepIndex) {
             location = { plan, planIndex: topPlanIndex, chainIndex, step }
         }
     })
@@ -598,7 +601,7 @@ const META_KWARG_NAMES = new Set(['_id', '_skip', '_seed', '_drawOp'])
 function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set()) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
-    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+    for (let planIndex = 0, count = plans.length; planIndex < count; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
         if (!isRecord(plan) || seen.has(plan)) continue
@@ -606,7 +609,7 @@ function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set
         const topIdx = topPlanIndex === null ? planIndex : topPlanIndex
         const chain = ownProp(plan, 'chain')
         if (Array.isArray(chain)) {
-            for (let chainIndex = 0; chainIndex < chain.length; chainIndex++) {
+            for (let chainIndex = 0, chainLength = chain.length; chainIndex < chainLength; chainIndex++) {
                 if (!Object.hasOwn(chain, chainIndex)) continue
                 const step = chain[chainIndex]
                 if (isRecord(step)) {
@@ -617,7 +620,7 @@ function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set
         visitCompiledSteps(ownProp(plan, 'then'), callback, topIdx, seen)
         const branches = ownProp(plan, 'elif')
         if (Array.isArray(branches)) {
-            for (let i = 0; i < branches.length; i++) {
+            for (let i = 0, branchCount = branches.length; i < branchCount; i++) {
                 if (!Object.hasOwn(branches, i)) continue
                 visitCompiledSteps(ownProp(branches[i], 'then'), callback, topIdx, seen)
             }
@@ -2032,22 +2035,23 @@ export function listSteps(compiled, options = {}) {
     const steps = []
 
     visitCompiledSteps(plans, ({ topPlanIndex: planIndex, chainIndex, step }) => {
-        const isStarter = checkIsStarter(step.op, searchOrder)
-        const builtin = isBuiltinOp(step.op)
-        const isStarterPosition = chainIndex === 0
-            || (isStarter && (step.from === null || step.from === undefined))
+        if (!Object.hasOwn(step, 'op')) return
+        const effectName = step.op
+        const isStarter = checkIsStarter(effectName, searchOrder)
+        const builtin = isBuiltinOp(effectName)
+        const isStarterPosition = chainIndex === 0 || (isStarter && ownProp(step, 'from') == null)
 
         steps.push({
-            stepIndex: step.temp,
+            stepIndex: ownProp(step, 'temp'),
             planIndex,
             chainIndex,
-            effectName: step.op,
+            effectName,
             kind: builtin ? 'builtin' : 'effect',
             isStarter,
             isStarterPosition,
             canReplaceWithStarter: !builtin && (isStarterPosition || allowInlineStarters),
             canReplaceWithNonStarter: !builtin && !isStarterPosition,
-            args: step.args || {}
+            args: ownProp(step, 'args') || {}
         })
     })
 

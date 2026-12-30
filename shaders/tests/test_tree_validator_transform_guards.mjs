@@ -123,6 +123,57 @@ test('transform listSteps, replaceEffect, and predictReplacement reject Array co
     assert.deepEqual(pred.arguments.unknown, [])
 })
 
+test('transform lists each original scene step with the same op it classified', () => {
+    let reads = 0
+    const extra = { chain: [{ op: 'filter.blur', temp: 9 }] }
+    const chain = [{
+        temp: 0,
+        get op() {
+            if (++reads === 1) {
+                chain.push(extra.chain[0])
+                plans.push(extra)
+                return '_scene.scene'
+            }
+            return 'filter.blur'
+        },
+    }]
+    const plans = [{ chain }]
+    const steps = listSteps({ plans })
+    assert.deepEqual(steps.map(s => [s.effectName, s.kind]), [['_scene.scene', 'builtin']])
+    assert.equal(reads, 1)
+})
+
+test('transform ignores branches and namespaces appended while walking their original entries', () => {
+    const searchOrder = ['synth']
+    let reads = 0
+    Object.defineProperty(searchOrder, 0, {
+        get() {
+            reads++
+            searchOrder.push('appended')
+            return 'synth'
+        },
+    })
+    const elif = [{
+        get then() {
+            elif.push({ then: [{ chain: [{ op: 'extra', temp: 2 }] }] })
+            return [{ chain: [{ op: 'noise', temp: 1 }] }]
+        },
+    }]
+    const steps = listSteps({ plans: [{ elif }] }, { searchOrder })
+    assert.deepEqual(steps.map(s => s.stepIndex), [1])
+    assert.equal(reads, 1)
+})
+
+test('transform ignores inherited step identity and arguments in listings and replacement lookup', () => {
+    const inherited = Object.create({ op: '_scene.scene', temp: 9 })
+    const own = Object.assign(Object.create({ args: { leaked: true } }), { op: 'filter.blur', temp: 1 })
+    const compiled = { plans: [{ chain: [inherited, own] }] }
+    const steps = listSteps(compiled)
+    assert.deepEqual(steps.map(s => [s.stepIndex, s.args]), [[1, {}]])
+    assert.match(getCompatibleReplacements(compiled, 9).error, /Step with index 9 not found/)
+    assert.match(replaceEffect(compiled, 9, 'filter.blur').error, /Step with index 9 not found/)
+})
+
 test('transform ignores sparse searchOrder holes under Array.prototype pollution', () => {
     const compiled = { plans: [{ chain: [
         { op: '_scene.scene', temp: 0, args: { _ast: { type: 'Call', name: 'scene', args: [] } } },
