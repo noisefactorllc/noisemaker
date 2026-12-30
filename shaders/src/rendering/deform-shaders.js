@@ -1,7 +1,79 @@
 import { GBufferConfig } from './gbuffer.js'
-import { hasOwnVec3Elements, ownOption } from '../scene/node.js'
+import { ownOption } from '../scene/node.js'
 import { latticeOffset, snoise } from '../scene/signal-noise.js'
 import { SIGNAL_GLSL, SIGNAL_WGSL } from '../scene/signal-shaders.js'
+
+const MAX_ARRAY_LENGTH = 0xffffffff
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
+const typedArrayByteLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength').get
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
+const typedArrayAt = TYPED_ARRAY_PROTO.at
+const arrayBufferDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get ?? null
+
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+  return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function numericViewLength(value) {
+  if (!ArrayBuffer.isView(value)) return -1
+  let tag
+  try {
+    tag = typedArrayTag.call(value)
+  } catch {
+    return -1
+  }
+  if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+  try {
+    if (arrayBufferDetached) {
+      const buf = typedArrayBuffer.call(value)
+      if (arrayBufferDetached.call(buf) === true) return -1
+    }
+    const byteLength = typedArrayByteLength.call(value)
+    if (!Number.isSafeInteger(byteLength) || byteLength < 0) return -1
+    const len = typedArrayLength.call(value)
+    return Number.isSafeInteger(len) && len >= 0 ? len : -1
+  } catch {
+    return -1
+  }
+}
+
+function readVec3(value, exactThree) {
+  if (!value || typeof value !== 'object') return null
+  if (ArrayBuffer.isView(value)) {
+    const len = numericViewLength(value)
+    if (exactThree ? len !== 3 : len < 3) return null
+    try {
+      return [
+        f(typedArrayAt.call(value, 0)),
+        f(typedArrayAt.call(value, 1)),
+        f(typedArrayAt.call(value, 2))
+      ]
+    } catch {
+      return null
+    }
+  }
+  if (!Array.isArray(value)) return null
+  let len
+  try {
+    len = value.length
+  } catch {
+    return null
+  }
+  if (!Number.isSafeInteger(len) || len > MAX_ARRAY_LENGTH || (exactThree ? len !== 3 : len < 3)) return null
+  if (!Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) || !Object.hasOwn(value, 2)) return null
+  const x = f(value[0])
+  if (!Object.hasOwn(value, 1)) return null
+  const y = f(value[1])
+  if (!Object.hasOwn(value, 2)) return null
+  const z = f(value[2])
+  return [x, y, z]
+}
 
 const geometry = new GBufferConfig(1, 1)
 export const DEFORM_MODES = Object.freeze({
@@ -26,7 +98,9 @@ function validate(mode, seed) {
 
 function unit(v, fallback) {
   const d = dot(v, v)
-  return d > 1e-18 && d < 1e30 ? v.map(x => x / Math.sqrt(d)) : fallback
+  if (!(d > 1e-18 && d < 1e30)) return fallback
+  const inv = Math.sqrt(d)
+  return [v[0] / inv, v[1] / inv, v[2] / inv]
 }
 
 // Object space, +Y up. A positive twist rotates +Z toward +X. Bend
@@ -36,10 +110,13 @@ export function deformVertex(mode, position, normal, options = {}) {
   const seed = ownOption(options, 'seed', 0)
   const heightMap = ownOption(options, 'heightMap')
   validate(mode, seed)
-  if (!hasOwnVec3Elements(position) || position.length !== 3) throw new RangeError('Expected XYZ coordinates')
-  const p = [f(position[0]), f(position[1]), f(position[2])]
-  if (!p.every(Number.isFinite)) throw new RangeError('Expected finite float32 XYZ coordinates')
-  const n = hasOwnVec3Elements(normal) ? unit([f(normal[0]), f(normal[1]), f(normal[2])], Y) : Y
+  const p = readVec3(position, true)
+  if (!p) throw new RangeError('Expected XYZ coordinates')
+  if (!Number.isFinite(p[0]) || !Number.isFinite(p[1]) || !Number.isFinite(p[2])) {
+    throw new RangeError('Expected finite float32 XYZ coordinates')
+  }
+  const rawNormal = readVec3(normal, false)
+  const n = rawNormal ? unit(rawNormal, Y) : Y
   const k = f(ownOption(options, 'strength') ?? 0)
   const frequency = f(ownOption(options, 'frequency') ?? 1)
   const phase = f(ownOption(options, 'phase') ?? 0)
@@ -76,8 +153,8 @@ export function deformVertex(mode, position, normal, options = {}) {
         ? snoise(a * frequency, b * frequency, c * frequency, seed)
         : f(heightMap(clampUV(a * frequency + 0.5), clampUV(c * frequency + 0.5)))
       const slope = axis => {
-        const hi = height(p.map((v, i) => f(v + axis[i] * step)))
-        const lo = height(p.map((v, i) => f(v - axis[i] * step)))
+        const hi = height([f(p[0] + axis[0] * step), f(p[1] + axis[1] * step), f(p[2] + axis[2] * step)])
+        const lo = height([f(p[0] - axis[0] * step), f(p[1] - axis[1] * step), f(p[2] - axis[2] * step)])
         return k * (hi - lo) / (2 * step)
       }
       q = [x, f(y + f(k * height(p))), z]
@@ -90,17 +167,27 @@ export function deformVertex(mode, position, normal, options = {}) {
   // Transform the oriented area, preserving mirrored winding. A collapsed
   // frame retains its incoming normal instead of normalizing a zero vector.
   const cx = cross(dy, dz), cy = cross(dz, dx), cz = cross(dx, dy)
-  const area = cx.map((v, i) => n[0] * v + n[1] * cy[i] + n[2] * cz[i])
-  const valid = q.every(v => Number.isFinite(f(v)))
+  const area = [
+    n[0] * cx[0] + n[1] * cy[0] + n[2] * cz[0],
+    n[0] * cx[1] + n[1] * cy[1] + n[2] * cz[1],
+    n[0] * cx[2] + n[1] * cy[2] + n[2] * cz[2]
+  ]
+  const valid = Number.isFinite(f(q[0])) && Number.isFinite(f(q[1])) && Number.isFinite(f(q[2]))
   const result = valid && Math.abs(dot(dx, cx)) > 1e-9 ? unit(area, n) : n
-  return { position: new Float32Array(valid ? q : p), normal: new Float32Array(result) }
+  const posOut = new Float32Array(3)
+  const srcPos = valid ? q : p
+  posOut[0] = srcPos[0]; posOut[1] = srcPos[1]; posOut[2] = srcPos[2]
+  const normOut = new Float32Array(3)
+  normOut[0] = result[0]; normOut[1] = result[1]; normOut[2] = result[2]
+  return { position: posOut, normal: normOut }
 }
 
 // Scene noise seeds are static. Fold the shared hash into the lattice
 // offset at generation time, leaving the canonical simplex math intact.
 function noiseSource(wgsl, seed) {
   const source = wgsl ? SIGNAL_WGSL : SIGNAL_GLSL
-  const shift = latticeOffset(seed).map(v => v + 'u').join(', ')
+  const off = latticeOffset(seed)
+  const shift = `${off[0]}u, ${off[1]}u, ${off[2]}u`
   const line = wgsl ? 'let offsets = vec3u(' : 'uvec3 shift = uvec3('
   const result = source.replace(/^[ \t]*(?:let offsets|uvec3 shift) = .*nm_hash_uvec2.*;$/m,
     '    ' + line + shift + ');')
@@ -114,9 +201,11 @@ function helpers(mode, wgsl, seed) {
   const local = wgsl ? 'let' : 'vec3'
   const variable = wgsl ? 'var' : 'vec3'
   const u = wgsl ? 'uniforms.' : ''
-  const params = ['u_deformStrength']
-  if (DEFORM_MODES[mode].includes('frequency')) params.push('u_deformFrequency')
-  if (DEFORM_MODES[mode].includes('phase')) params.push('u_deformPhase')
+  const params = mode === 'wave'
+    ? ['u_deformStrength', 'u_deformFrequency', 'u_deformPhase']
+    : (mode === 'noise' || mode === 'heightMap')
+      ? ['u_deformStrength', 'u_deformFrequency']
+      : ['u_deformStrength']
   let field = ''
   let body
   if (mode === 'twist' || mode === 'bend') {
@@ -202,13 +291,20 @@ function insert(source, anchor, replacement) {
 // The mode and the noise seed change the shader source. Other parameters
 // are uniforms or texture inputs and only separate draws, not programs.
 export function deformProgram(base, deform) {
-  if (!deform) return base
-  const mode = deform.mode
-  return `${base}_deform_${mode}${mode === 'noise' ? '_' + deform.seed : ''}`
+  if (!isPlainObject(deform)) return base
+  const mode = ownProp(deform, 'mode')
+  if (mode === undefined) return base
+  return `${base}_deform_${mode}${mode === 'noise' ? '_' + ownProp(deform, 'seed') : ''}`
 }
 
 export function deformVertexStage(lang, deform, instanced, shadows = false, topDown = false) {
-  const source = buildDeformVertexShader(lang, deform.mode, { instanced, shadows, topDown, seed: deform.seed })
+  const mode = ownProp(deform, 'mode')
+  const opts = { instanced, shadows, topDown }
+  if (mode === 'noise') {
+    const seed = ownProp(deform, 'seed')
+    if (seed !== undefined) opts.seed = seed
+  }
+  const source = buildDeformVertexShader(lang, mode, opts)
   return lang === 'wgsl' ? { vertexWGSL: source, perBindingUniforms: true } : { vertex: source }
 }
 
@@ -225,14 +321,22 @@ export function buildDeformVertexShader(language, mode, options = {}) {
   const { params, code } = helpers(mode, wgsl, seed)
   let source = instanced ? geometry.getInstancedMeshVertexShader(language, shadows, topDown) : geometry.getMeshVertexShader(language, shadows, topDown)
   if (wgsl) {
-    const fields = params.map(name => '  ' + name + ': f32,').join('\n')
+    let fields = ''
+    for (let i = 0; i < params.length; i++) {
+      if (i > 0) fields += '\n'
+      fields += `  ${params[i]}: f32,`
+    }
     source = insert(source, '  u_meshTexWidth: i32,', '  u_meshTexWidth: i32,\n' + fields)
     source = insert(source, '@vertex', code + '\n@vertex')
     source = insert(source, '  let worldPos =', '  let deformed = nm_deform(pos, norm);\n  let worldPos =')
     source = insert(source, 'vec4f(pos, 1.0)', 'vec4f(deformed.position, 1.0)')
     return insert(source, 'vec4f(norm, 0.0)', 'vec4f(deformed.normal, 0.0)')
   }
-  const fields = params.map(name => 'uniform float ' + name + ';').join('\n')
+  let fields = ''
+  for (let i = 0; i < params.length; i++) {
+    if (i > 0) fields += '\n'
+    fields += `uniform float ${params[i]};`
+  }
   source = insert(source, 'void main()', fields + '\n' + code + '\nvoid main()')
   source = insert(source, '  vec4 worldPos =', '  Deformed deformed = nm_deform(position, normal);\n  vec4 worldPos =')
   source = insert(source, 'vec4(position, 1.0)', 'vec4(deformed.position, 1.0)')

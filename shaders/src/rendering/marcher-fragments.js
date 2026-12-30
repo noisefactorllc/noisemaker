@@ -827,7 +827,10 @@ fn shadeVoxel(p: vec3<f32>, rd: vec3<f32>, n: vec3<f32>, voxel: vec3<i32>) -> ve
 }`,
 })
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+
 function formatFragmentKey(key) {
+  if (typeof key === 'symbol') return key.toString()
   try {
     return String(key)
   } catch {
@@ -849,16 +852,20 @@ function joinFragments(fragments, keys) {
   if (!Array.isArray(keys)) {
     throw new TypeError('Marcher fragment keys must be an array of strings')
   }
-  const parts = []
   const count = keys.length
+  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_ARRAY_LENGTH) {
+    throw new TypeError('Marcher fragment keys must be an array of strings')
+  }
+  let out = ''
   for (let i = 0; i < count; i++) {
     const key = Object.hasOwn(keys, i) ? keys[i] : undefined
     if (typeof key !== 'string' || !Object.hasOwn(fragments, key)) {
       throw new Error(`Unknown marcher fragment: ${formatFragmentKey(key)}`)
     }
-    parts.push(fragments[key])
+    if (i > 0) out += '\n\n'
+    out += fragments[key]
   }
-  return parts.join('\n\n')
+  return out
 }
 
 /**
