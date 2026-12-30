@@ -2272,7 +2272,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
                         } else {
                             nodeArgs[j] = range || mixCall || componentAlias
-                                ? { ...entry, args: componentAlias || (mixCall && j < 2) ? visibleReturnArguments(entry, visibleLets, options) : entry.args,
+                                ? { ...entry, args: visibleReturnArguments(entry, visibleLets, options),
                                     _varRef: undefined, commentsBefore: commentsBefore(arg) }
                                 : { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         }
@@ -2375,7 +2375,7 @@ function resolvedReturnColorMix(resolved, inline = false, visibleLets = null, lo
     const ref = ownProp(args[2], '_varRef')
     if (!inline && ref) return null
     const amount = ownProp(args[2], 'value')
-    const alias = inline && resolvedSignalAlias(args[2], visibleLets, localLets)
+    const alias = inline && resolvedSignalAlias(args[2], visibleLets, localLets, true)
     const signal = inline && !ref && ownProp(args[2], 'type') === 'Call'
         && isNumericReturnSignal(args[2], safeArrayLength(ownProp(args[2], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
     const colors = inline && [resolvedMixColorCall(args[0]), resolvedMixColorCall(args[1])]
@@ -2418,7 +2418,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
     let signalInput = false
-    const aliasInput = allowRangeRefs && resolvedSignalAlias(x, visibleLets, localLets)
+    const aliasInput = allowRangeRefs && resolvedSignalAlias(x, visibleLets, localLets, true)
     if (allowInputRef && x === null) {
         args[0] = null
     } else if (aliasInput) {
@@ -2690,7 +2690,7 @@ function colorMixReturnOperands(call, resolved, prior) {
         const positionalMix = count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
         const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
         const alias = positionalMix && typeof ref === 'string' && ownProp(component, '_varRef') === ref
-            && resolvedSignalAlias(component, null, null)
+            && resolvedSignalAlias(component, null, null, true)
         if (alias && (!prior || (previous?.type === 'Call' && argValueKey(previous) === argValueKey(alias)))) {
             appendOwnArrayItem(positional, alias)
         } else if (positionalMix
@@ -2742,8 +2742,7 @@ function applyColorMixReturnOperands(expression, operands, visible, options) {
                     if (arg.type === 'Ident') continue
                     args[i] = { type: 'Ident', name: ref, commentsBefore: commentsBefore(arg) }
                 } else {
-                    const values = i < 2 ? visibleReturnArguments(operand, visible, options)
-                        : inlineReturnArguments(operand, visible, false, ownProp(options, 'localLets'))
+                    const values = visibleReturnArguments(operand, visible, options)
                     args[i] = { type: 'Call', name: operand.name, args: values, commentsBefore: commentsBefore(arg) }
                 }
                 argsChanged = true
