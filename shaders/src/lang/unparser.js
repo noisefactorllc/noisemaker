@@ -2069,7 +2069,7 @@ function returnColorComponents(value) {
     return components && arrayEvery(components, Number.isFinite) ? components : null
 }
 
-function resolvedReturnObject(resolved, visibleLets, direct = false, allowVectorFields = false) {
+function resolvedReturnObject(resolved, visibleLets, direct = false) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
     if (!isRecord(raw)) return null
@@ -2078,17 +2078,17 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, allowVector
     for (let i = 0; i < entries.length; i++) {
         const [key, node] = entries[i]
         const type = ownProp(node, 'type')
-        if (allowVectorFields && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
+        if (direct && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
             const vector = resolvedReturnVector(node)
             if (!vector) return null
             for (let j = 0; j < vector.args.length; j++) {
                 const component = vector.args[j]
                 const ref = ownProp(component, '_varRef')
-                if (typeof ref === 'string' && !safeSetHas(visibleLets, ref)) {
-                    vector.args[j] = { type: 'Number', value: ownProp(component, 'value') }
-                }
+                const value = ownProp(component, 'value')
+                vector.args[j] = typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+                    ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
             }
-            properties[key] = vector
+            properties[key] = visibleLets === null ? { ...vector, _varRef: ownProp(node, '_varRef') } : vector
             continue
         }
         const rawValue = ownProp(node, 'value')
@@ -2105,8 +2105,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, allowVector
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets, allowVectorFields = false) {
-    const normalized = resolvedReturnObject(resolved, visibleLets, true, allowVectorFields)
+function returnObjectExpression(expression, resolved, visibleLets) {
+    const normalized = resolvedReturnObject(resolved, visibleLets, true)
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
@@ -3789,7 +3789,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         } else if (detachedRef && resolvedType === 'Object') {
             text = `return ${formatLetBinding(resolvedReturnObject(resolved, visibleLets) ?? value, options)}`
         } else if (resolvedType === 'Object' && value?.type === 'Object' && !ref && isNativeSet(visibleLets)) {
-            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets, true), options)}`
+            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets), options)}`
         } else if (detachedRef && resolvedType === 'ArrayLiteral') {
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {

@@ -585,3 +585,67 @@ describe('direct color constructor components in compiled returns', () => {
         }
     })
 })
+
+describe('direct vector properties in structured returns', () => {
+    for (const [scope, body] of [
+        ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'],
+        ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it(`retains a detached ${scope} vector property without losing edits`, () => {
+            const statement = 'return /* result */ {/* position */ pos: v, enabled: true /* end */}'
+            const read = source => {
+                const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(active.diagnostics, [])
+                const fields = findReturnPlan(active).value.properties
+                assert.equal(fields.pos.type, 'Call')
+                assert.equal(fields.enabled.value, true)
+                return fields.pos.args.map(arg => arg.value)
+            }
+            for (const tail of [[2], [0, -1], [0.5, 0.25, 1]]) {
+                const name = `vec${tail.length + 1}`
+                const literal = `${name}(x, ${tail.join(', ')})`
+                const compiled = compile(`search synth\nlet x = 1\nlet v = ${literal}\n${body.replace('RETURN', statement)}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const live = unparse(compiled)
+                assert.deepEqual(read(live.replace(literal, 'vec2(8, 9)')), [8, 9])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'x') })
+                assert.deepEqual(read(partial.replace('x = 1', 'x = 3')), [3, ...tail])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved), [1, ...tail])
+                for (const comment of ['/* result */', '/* position */', '/* end */']) assert.equal(saved.split(comment).length, 2)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('preserves local vectors and only restores fields shared across all part uses', () => {
+        const local = compile('search synth\nlet v = vec2(0, 0)\nmaybe(1) { let v = vec2(1, 2)\nreturn {pos: v} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /pos: v\b/)
+        const edited = compile(saved.replace('vec2(1, 2)', 'vec2(4, 5)'))
+        assert.deepEqual(edited.diagnostics, [])
+        assert.equal(findReturnPlan(edited).value.properties.pos.args[0].value, 4)
+        const save = value => {
+            const compiled = compile(`search synth
+let v = vec2(1, 2)
+let n = 3
+part p { if (true) { return {pos: v, count: n} } }
+maybe(0) { use(p, _id: "skipped") }
+let v = ${value}
+use(p, _id: "active")
+render(o0)`)
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save('vec2(1, 2)'), /pos: vec2\(1, 2\), count: 3/)
+        assert.match(save('vec2(1, 4)'), /pos: v, count: 3/)
+    })
+})
