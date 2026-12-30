@@ -113,7 +113,10 @@ function loopBoxesOf(sceneIR, meshes) {
 }
 import { writeBoundVectorComponents, writeUniformAliases } from '../runtime/uniform-aliases.js'
 
+const SET_ADD = Set.prototype.add
+const SET_FOR_EACH = Set.prototype.forEach
 const SET_HAS = Set.prototype.has
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 
 // Re-export for convenience
 export { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager }
@@ -2230,7 +2233,8 @@ export class CanvasRenderer {
     _keepPreparedView(prepared) {
         const camera = this._camera
         const fields = { ...programCameraState(camera) }
-        const writes = Array.from(Set.prototype.values.call(programCameraWrites(camera)))
+        const writes = []
+        SET_FOR_EACH.call(programCameraWrites(camera), key => appendOwnArrayItem(writes, key))
         const literals = this._cameraLiteralPending
         const previous = (prepared.previousView ??= new ViewContext(camera))
         previous.copyFrom(this._view)
@@ -2241,15 +2245,15 @@ export class CanvasRenderer {
             // Never undo a host edit made during the draw. Overrides consumed
             // by the failed sample still belong to the next successful one.
             const recent = programCameraWrites(camera)
-            for (const key of Set.prototype.values.call(recent)) delete fields[key]
+            SET_FOR_EACH.call(recent, key => { delete fields[key] })
             try {
                 commitProgramCamera(camera, fields)
             } catch (error) {
                 // A new target can coincide with the old position. Keep the
                 // host's valid camera in that case, without masking a draw error.
-                if (!recent.size || !(error instanceof RangeError)) throw error
+                if (!SET_SIZE.call(recent) || !(error instanceof RangeError)) throw error
             }
-            for (const key of ownItems(writes)) recent.add(key)
+            for (const key of ownItems(writes)) SET_ADD.call(recent, key)
         }
     }
 
