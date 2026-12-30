@@ -11,7 +11,7 @@ import { MIGRATION_REVISION } from '../src/lang/migration-entries.js'
 import { withOpsMap } from '../src/lang/ops.js'
 import { parse } from '../src/lang/parser.js'
 import { RandomCallError, resolveRandom } from '../src/lang/randomize.js'
-import { predictReplacement } from '../src/lang/transform.js'
+import { getCompatibleReplacements, predictReplacement, replaceEffect } from '../src/lang/transform.js'
 import { unparse } from '../src/lang/unparser.js'
 import { withStarterOps } from '../src/lang/validator.js'
 
@@ -466,4 +466,57 @@ test('parser rejects prototype-inherited tokens and ignores inherited diagnostic
 test('draws joinKey omits segments that format to empty strings', () => {
     assert.equal(joinKey('a', { toString: () => '' }, 'b'), 'a/b')
     assert.equal(joinKey('', null, undefined, 'x', 0), 'x/0')
+})
+
+function withInheritedArraySetter(fn) {
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, '0', original)
+        else delete Array.prototype[0]
+        Array.prototype.length = length
+    }
+}
+
+test('lexer keeps the first token and its position under inherited array setters', () => {
+    const [first] = withInheritedArraySetter(() => lex('render(o0)'))
+    assert.equal(first.type, 'RENDER')
+    assert.deepEqual(first.position, { line: 1, column: 1, start: 0, end: 6 })
+})
+
+for (const source of ['(a + b)', '`value ${a + b}`']) {
+    test('arrow delimiters own their stack slots in ' + source, () => {
+        const result = withInheritedArraySetter(() => scanArrowSource(source + ', next', 0, assert.fail))
+        assert.deepEqual(result, { end: source.length, hasContent: true })
+    })
+}
+
+test('transform preserves compatible replacement order and preflight under inherited array setters', () => {
+    const program = { plans: [{ chain: [{ op: 'synth.solid', temp: 0 }, { op: 'filter.blur', temp: 1 }] }] }
+    withOpsMap({ 'filter.blur': { args: [] }, 'filter.invert': { args: [] } }, () => {
+        const result = withInheritedArraySetter(() => getCompatibleReplacements(program, 1, { preflight: true }))
+        assert.equal(result.success, true)
+        assert.deepEqual(result.compatible, ['filter.blur', 'filter.invert'])
+        assert.deepEqual(result.blocked, [])
+    })
+})
+
+test('transform replaces a shared let without losing its individual uses to inherited slots', () => {
+    const ops = { 'synth.noise': { name: 'noise', args: [] }, 'synth.solid': { name: 'solid', args: [] } }
+    withOpsMap(ops, () => withStarterOps(new Set(Object.keys(ops)), () => {
+        const source = 'search synth\nlet base = noise()\nbase().write(o0)\nbase().write(o1)\nrender(o1)'
+        const original = compile(source)
+        assert.deepEqual(original.diagnostics, [])
+        const step = original.plans[0].chain[0].temp
+        const result = withInheritedArraySetter(() => replaceEffect(original, step, 'synth.solid'))
+        assert.equal(result.success, true, result.error)
+        assert.deepEqual(result.program.plans.map(plan => plan.chain[0].op), ['synth.solid', 'synth.solid'])
+        assert.equal(original.plans[0].chain[0].op, 'synth.noise')
+    }))
 })

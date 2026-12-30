@@ -22,6 +22,13 @@ export const RESERVED_KEYWORDS = Object.freeze({
     subchain: 'SUBCHAIN'
 })
 
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        __proto__: null,
+        value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
 // Walk the JavaScript expression once for both delimiter matching and draw checks.
 // With a diagnostic callback, a top-level delimiter belongs to the surrounding DSL.
 export function scanArrowSource(src, start, fail, visit) {
@@ -76,7 +83,7 @@ export function scanArrowSource(src, start, fail, visit) {
                 if (src[j] === '\\' && j + 1 < src.length) {
                     j += src[j + 1] === '\r' && src[j + 2] === '\n' ? 3 : 2
                 } else if (quote === '`' && src[j] === '$' && src[j + 1] === '{') {
-                    stack.push({ open: '{', close: '}', offset: j + 1, template: true, control: false })
+                    appendOwnArrayItem(stack, { open: '{', close: '}', offset: j + 1, template: true, control: false })
                     interpolation = true
                     token('{', true)
                     j += 2
@@ -118,7 +125,7 @@ export function scanArrowSource(src, start, fail, visit) {
             continue
         }
         if (c === '(' || c === '[' || c === '{') {
-            stack.push({
+            appendOwnArrayItem(stack, {
                 open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j,
                 template: false, control: c === '(' && controlHead
             })
@@ -188,7 +195,7 @@ export function lex(src) {
             value: { line: startLine, column: startColumn, start: i, end },
             enumerable: false
         })
-        tokens.push(token)
+        appendOwnArrayItem(tokens, token)
     }
 
     // A failure can start inside a token that has not been emitted.

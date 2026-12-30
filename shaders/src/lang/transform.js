@@ -693,7 +693,7 @@ function collectAstCalls(root, out, seen = new Set()) {
         }
         return
     }
-    if (ownProp(root, 'type') === 'Call') out.push(root)
+    if (ownProp(root, 'type') === 'Call') appendOwnArrayItem(out, root)
     for (const key of Object.keys(root)) {
         if (key === 'loc' || !Object.hasOwn(root, key)) continue
         collectAstCalls(root[key], out, seen)
@@ -749,7 +749,7 @@ function collectUsesForPart(compiled, partName) {
             return
         }
         if (ownProp(node, 'type') === 'Use' && useTargetsPart(node, partName)) {
-            uses.push(node)
+            appendOwnArrayItem(uses, node)
         }
         for (const key of Object.keys(node)) {
             if (key === 'loc' || !Object.hasOwn(node, key)) continue
@@ -897,7 +897,7 @@ function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, u
         if (!fromKeyword && splatParams && splatParams.has(def.name)) {
             if (splatUseIdx !== null) {
                 if (!result.has(splatUseIdx)) result.set(splatUseIdx, [])
-                result.get(splatUseIdx).push(def.name)
+                appendOwnArrayItem(result.get(splatUseIdx), def.name)
             }
             continue
         }
@@ -908,7 +908,7 @@ function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, u
             if (consumedIdx >= declPos.length) {
                 const useIdx = consumedIdx - declPos.length
                 if (!result.has(useIdx)) result.set(useIdx, [])
-                result.get(useIdx).push(def.name)
+                appendOwnArrayItem(result.get(useIdx), def.name)
             }
         }
     }
@@ -971,7 +971,7 @@ function findProducerChainInPlan(plan, tailTemp) {
         visited.add(cursor)
         const entry = stepsByTemp.get(cursor)
         if (!entry) break
-        ordered.push(entry)
+        appendOwnArrayItem(ordered, entry)
         cursor = entry.step.from
     }
     ordered.reverse()
@@ -991,14 +991,14 @@ function matchCallInLetExpr(expr, targetStep, chainOffset) {
             for (let i = 0; i < expr.chain.length; i++) {
                 const el = expr.chain[i]
                 if (el?.type === 'Call' && el.loc?.line === loc.line && el.loc?.col === loc.col) {
-                    locMatches.push({ callNode: el, chainOffset: i })
+                    appendOwnArrayItem(locMatches, { callNode: el, chainOffset: i })
                 }
             }
             if (locMatches.length === 1) return locMatches[0]
         }
         const callEntries = []
         for (let i = 0; i < expr.chain.length; i++) {
-            if (expr.chain[i]?.type === 'Call') callEntries.push({ callNode: expr.chain[i], chainOffset: i })
+            if (expr.chain[i]?.type === 'Call') appendOwnArrayItem(callEntries, { callNode: expr.chain[i], chainOffset: i })
         }
         if (chainOffset >= 0 && chainOffset < callEntries.length) {
             return callEntries[chainOffset]
@@ -1249,7 +1249,7 @@ function rebuildReplacedStep(prevStep, {
         for (const def of specArgs) {
             if (authoredCanonical.has(def.name) &&
                 (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
-                authoredInputs.push(def.name)
+                appendOwnArrayItem(authoredInputs, def.name)
             }
         }
         if (authoredInputs.length > 0) {
@@ -1535,7 +1535,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                         useLabel: `let '${v.name}' calling '${v.expr.name}(...)'${formatLocSuffix(v.expr)}`
                     }
                     downstreamByName.set(v.name, entry)
-                    downstreamCallNodes.push(entry)
+                    appendOwnArrayItem(downstreamCallNodes, entry)
                     governedLetNames.add(v.name)
                 }
             }
@@ -1558,7 +1558,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 if (!isDirectLetCall && !isAliasCall) return
                 if (!stepInDeclScope(topIdx, s)) return
                 seenSteps.add(s)
-                letStepUpdates.push({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s, mode: isDirectLetCall ? 'letCall' : 'identAlias' })
+                appendOwnArrayItem(letStepUpdates, { plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s, mode: isDirectLetCall ? 'letCall' : 'identAlias' })
             })
         }
 
@@ -1581,7 +1581,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 const entry = producerChain[entryIdx]
                 if (!entry || seenSteps.has(entry.step) || entry.step.builtin || isBuiltinOp(entry.step.op)) continue
                 seenSteps.add(entry.step)
-                letStepUpdates.push({
+                appendOwnArrayItem(letStepUpdates, {
                     plan,
                     topPlanIndex: topIdx,
                     chainIndex: entry.chainIndex,
@@ -1611,7 +1611,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 while (downstreamByName.has(cur) && !guard.has(cur)) {
                     guard.add(cur)
                     const entry = downstreamByName.get(cur)
-                    chain.push(entry)
+                    appendOwnArrayItem(chain, entry)
                     cur = entry.parentName
                 }
                 chain.reverse()
@@ -1625,8 +1625,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 const newKw = { ...canonicalProvided }
                 for (const ds of dsChain) {
                     if (Array.isArray(ds.useCall.args)) {
-                        oldPos.push(...ds.useCall.args)
-                        newPos.push(...ds.useCall.args)
+                        for (const arg of ds.useCall.args) appendOwnArrayItem(oldPos, arg)
+                        for (const arg of ds.useCall.args) appendOwnArrayItem(newPos, arg)
                     }
                     if (ds.useCall.kwargs) {
                         for (const [k, v] of Object.entries(ds.useCall.kwargs)) defineOwnDataProp(oldKw, k, v)
@@ -1649,7 +1649,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
                 for (const key of Object.keys(useKwargs)) {
                     if (META_KWARG_NAMES.has(key)) {
-                        preservedKwargKeys.push(key)
+                        appendOwnArrayItem(preservedKwargKeys, key)
                         continue
                     }
                     if (!acceptedNewArgs.has(key)) {
@@ -1658,7 +1658,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                         }
                     }
                     const canonicalKey = Object.hasOwn(aliases, key) ? aliases[key] : key
-                    preservedKwargKeys.push(canonicalKey)
+                    appendOwnArrayItem(preservedKwargKeys, canonicalKey)
                 }
 
                 if (usePosArgs.length > 0) {
@@ -1743,7 +1743,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         const { part, callNode } = target
         visitCompiledSteps(compiled.plans, ({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s }) => {
             if (!s.builtin && s.sourceCall === callNode) {
-                partStepUpdates.push({ plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s })
+                appendOwnArrayItem(partStepUpdates, { plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s })
             }
         })
         for (const item of partStepUpdates) {
@@ -1761,7 +1761,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             for (const key of Object.keys(useNode.kwargs || {})) {
                 if (META_KWARG_NAMES.has(key)) continue
                 if (!passedPartArgs.has(key)) passedPartArgs.set(key, [])
-                passedPartArgs.get(key).push(useNode)
+                appendOwnArrayItem(passedPartArgs.get(key), useNode)
             }
         }
 
@@ -2196,9 +2196,9 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
             predictOptions
         ))
         if (isStarter) {
-            starters.push(opName)
+            appendOwnArrayItem(starters, opName)
         } else {
-            nonStarters.push(opName)
+            appendOwnArrayItem(nonStarters, opName)
         }
     }
 
@@ -2210,9 +2210,9 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
             const ok = []
             for (const name of names) {
                 if (predictions[name].issues.length > 0) {
-                    blocked.push({ effect: name, issues: predictions[name].issues })
+                    appendOwnArrayItem(blocked, { effect: name, issues: predictions[name].issues })
                 } else {
-                    ok.push(name)
+                    appendOwnArrayItem(ok, name)
                 }
             }
             return ok
