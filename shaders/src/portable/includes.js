@@ -90,9 +90,29 @@ export function includeLanguageOf(includePath) {
     return null
 }
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
+
+function isByteArray(value) {
+    return typedArrayTag.call(value) === 'Uint8Array'
+}
+
+function includeFiles(options) {
+    const files = ownProp(options, 'fileMap')
+    if (!files) return new Map()
+    try {
+        // Check the Map internal slot even when the package came from another realm.
+        Map.prototype.has.call(files, undefined)
+        return files
+    } catch {
+        return new Map()
+    }
+}
+
 function decodeUtf8(bytes) {
     if (typeof bytes === 'string') return bytes
-    if (!(bytes instanceof Uint8Array) || bytes.buffer?.detached) return null
+    if (!isByteArray(bytes) || bytes.buffer?.detached) return null
     try {
         return DECODER.decode(bytes)
     } catch {
@@ -101,7 +121,7 @@ function decodeUtf8(bytes) {
 }
 
 function encodeUtf8(value) {
-    if (value instanceof Uint8Array) return value
+    if (isByteArray(value)) return value
     return ENCODER.encode(safeText(value))
 }
 
@@ -245,7 +265,7 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
     const isIncluded = rawIsIncluded === undefined ? false : rawIsIncluded
     const text = decodeUtf8(source)
     if (text === null) {
-        const diagnostics = source instanceof Uint8Array
+        const diagnostics = isByteArray(source)
             ? [diagnostic('invalid-encoding', stagePath, `${safeText(stagePath)} must be valid UTF-8`)]
             : []
         return { lines: [], directives: [], diagnostics }
@@ -340,10 +360,8 @@ export function resolveStageIncludes(options = {}) {
     const language = rawLanguage === undefined ? '' : rawLanguage
     const rawDeclaredIncludes = ownProp(options, 'declaredIncludes')
     const declaredIncludes = rawDeclaredIncludes === undefined ? [] : rawDeclaredIncludes
-    const rawFileMap = ownProp(options, 'fileMap')
-    const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
     const declaredList = Array.isArray(declaredIncludes) ? declaredIncludes : []
-    const files = fileMap instanceof Map ? fileMap : new Map()
+    const files = includeFiles(options)
     const declaredSet = new Set()
     for (let i = 0; i < declaredList.length; i++) {
         if (Object.hasOwn(declaredList, i)) declaredSet.add(declaredList[i])
@@ -444,12 +462,10 @@ export function resolvePackageIncludes(options = {}) {
     const stageEntries = rawStageEntries === undefined ? [] : rawStageEntries
     const rawDeclaredIncludes = ownProp(options, 'declaredIncludes')
     const declaredIncludes = rawDeclaredIncludes === undefined ? [] : rawDeclaredIncludes
-    const rawFileMap = ownProp(options, 'fileMap')
-    const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
     const entries = Array.isArray(stageEntries) ? stageEntries : []
     const diagnostics = []
     const declaredList = validateDeclaredIncludes(declaredIncludes, diagnostics)
-    const files = fileMap instanceof Map ? fileMap : new Map()
+    const files = includeFiles(options)
     const declaredSet = new Set(declaredList)
     const reachedAny = new Set()
     const expandedByStagePath = new Map()
@@ -537,7 +553,7 @@ export function sha256Hex(chunks) {
             throw new TypeError(`sha256Hex chunk at index ${i} must be an attached Uint8Array`)
         }
         const c = chunks[i]
-        if (!(c instanceof Uint8Array) || c.buffer?.detached) {
+        if (!isByteArray(c) || c.buffer?.detached) {
             throw new TypeError(`sha256Hex chunk at index ${i} must be an attached Uint8Array`)
         }
         totalBytes += c.byteLength
@@ -630,9 +646,7 @@ export function computeStageIncludeDigest(options = {}) {
     const sourceBytes = rawSourceBytes === undefined ? new Uint8Array(0) : rawSourceBytes
     const rawReachable = ownProp(options, 'reachableIncludes')
     const reachableIncludes = rawReachable === undefined ? [] : rawReachable
-    const rawFileMap = ownProp(options, 'fileMap')
-    const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
-    const files = fileMap instanceof Map ? fileMap : new Map()
+    const files = includeFiles(options)
     const deps = Array.isArray(reachableIncludes) ? reachableIncludes : []
     const chunks = [ENCODER.encode(INCLUDE_DIGEST_DOMAIN)]
     const stagePathBytes = encodeUtf8(typeof stagePath === 'string' ? stagePath : '')

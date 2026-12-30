@@ -1,6 +1,7 @@
 import { scanIncludeDirectives } from '../src/portable/includes.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
     compareUtf8Bytes,
@@ -152,6 +153,26 @@ test('swapGraph rejects array pipelines and tolerates thrown errors with throwin
     } finally {
         console.error = origError
     }
+})
+
+test('shader includes accept byte views and file maps from another realm', () => {
+    const stagePath = 'glsl/main.glsl'
+    const path = 'shared/a.glsl'
+    const encoder = new TextEncoder()
+    const source = encoder.encode('#include "shared/a.glsl"\nvoid main() {}')
+    const shared = encoder.encode('float a;')
+    const local = new Map([[path, shared]])
+    const expected = computeStageIncludeDigest({ stagePath, sourceBytes: source, reachableIncludes: [path], fileMap: local })
+    const [sourceBytes, fileMap, invalid] = runInNewContext(`[
+        new Uint8Array(source), new Map([[path, new Uint8Array(shared)]]), new Uint8Array([0xc3, 0x28])
+    ]`, { source, path, shared })
+    const stageEntries = [{ stagePath, source: sourceBytes, language: 'glsl' }]
+    const result = resolvePackageIncludes({ stageEntries, declaredIncludes: [path], fileMap })
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.expandedByStagePath.get(stagePath), 'float a;\nvoid main() {}')
+    assert.deepEqual(result.reachableByStagePath.get(stagePath), [path])
+    assert.equal(computeStageIncludeDigest({ stagePath, sourceBytes, reachableIncludes: [path], fileMap }), expected)
+    assert.equal(scanIncludeDirectives(invalid, 'glsl', stagePath).diagnostics[0].code, 'invalid-encoding')
 })
 
 test('invalid UTF-8 stage bytes produce a path diagnostic during scanning and expansion', () => {
