@@ -353,7 +353,16 @@ export function parse(tokens, options = {}) {
     const RANDOM_FUNCTIONS = nameSet(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
     let sceneExprDepth = 0
     let iterateExprDepth = 0
-    let conditionExprDepth = 0
+    let controlExprDepth = 0
+
+    function parseControlExpr(comments) {
+        controlExprDepth++
+        try {
+            return parseAdditive(comments)
+        } finally {
+            controlExprDepth--
+        }
+    }
     const isDeferred = (node) => node && (node.type === 'Random' || node.type === 'Binary' || node.type === 'Unary' ||
         (sceneExprDepth > 0 && (node.type === 'Call' || node.type === 'Ident' || node.type === 'Member' ||
             (node.type === 'Number' && !Number.isFinite(node.value)))))
@@ -1244,7 +1253,7 @@ export function parse(tokens, options = {}) {
             const comments = collectComments()
             expect('LPAREN', "Expect '('")
             collectComments(comments)
-            const probability = parseAdditive(comments)
+            const probability = parseControlExpr(comments)
             collectComments(comments)
             expect('RPAREN', "Expect ')'")
             collectComments(comments)
@@ -1260,13 +1269,7 @@ export function parse(tokens, options = {}) {
                     collectComments(comments)
                     expect('LPAREN', "Expect '('")
                     collectComments(comments)
-                    conditionExprDepth++
-                    let condition
-                    try {
-                        condition = parseAdditive(comments)
-                    } finally {
-                        conditionExprDepth--
-                    }
+                    const condition = parseControlExpr(comments)
                     collectComments(comments)
                     expect('RPAREN', "Expect ')'")
                     return {condition, then: parseBlock(comments)}
@@ -1296,7 +1299,7 @@ export function parse(tokens, options = {}) {
                 const before = collectComments()
                 if (SET_HAS.call(exprStartTokens, expressionTokenType())) {
                     for (const comment of ownArrayItems(before)) appendOwnArrayItem(leadingComments, comment)
-                    const value = parseAdditive(leadingComments)
+                    const value = parseControlExpr(leadingComments)
                     return {type: 'Return', value}
                 }
                 current = savedPos
@@ -1369,7 +1372,7 @@ export function parse(tokens, options = {}) {
         const comments = collectComments()
         expect('LPAREN', "Expect '('")
         collectComments(comments)
-        const probability = parseAdditive(comments)
+        const probability = parseControlExpr(comments)
         collectComments(comments)
         expect('RPAREN', "Expect ')'")
         collectComments(comments)
@@ -2040,8 +2043,8 @@ export function parse(tokens, options = {}) {
     }
 
     function parseArg(comments) {
-        // Let and condition arguments retain annotations without enabling scene-only signal arithmetic.
-        const expr = parseAdditive(sceneExprDepth > 0 || letContext || conditionExprDepth > 0 ? comments : undefined)
+        // Let and control-expression arguments retain annotations without enabling scene-only signal arithmetic.
+        const expr = parseAdditive(sceneExprDepth > 0 || letContext || controlExprDepth > 0 ? comments : undefined)
         const nextTok = sceneExprDepth > 0 ? afterComments(current) : null
         if (nextTok?.type === 'EQUAL') {
             const target = expr?.type === 'Member'
