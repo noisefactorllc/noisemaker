@@ -932,7 +932,8 @@ export function validate(ast, options = {}) {
     // Collect ids while the part's use path is active. Keep the validator's
     // string ids separate from the literal nodes consumed by the scene compiler.
     const sceneIdSteps = new Map()
-    function registerSceneIds(step) {
+    const cameraIdSteps = []
+    function collectSceneIds(root, temp) {
         const signals = []
         function visit(node) {
             if (!node || typeof node !== 'object') return
@@ -942,12 +943,16 @@ export function validate(ast, options = {}) {
                 } else {
                     const args = {}
                     elementId(node.kwargs._id, node, args)
-                    if (MAP_HAS.call(elementIdRecords, args)) appendOwnArrayItem(signals, { args, temp: step.temp })
+                    if (MAP_HAS.call(elementIdRecords, args)) appendOwnArrayItem(signals, { args, temp })
                 }
             }
             for (const child of ownArrayItems(Object.values(node))) visit(child)
         }
-        visit(step.args._ast)
+        visit(root)
+        return signals
+    }
+    function registerSceneIds(step) {
+        const signals = collectSceneIds(step.args._ast, step.temp)
         if (signals.length) MAP_SET.call(sceneIdSteps, step, signals)
     }
 
@@ -970,6 +975,7 @@ export function validate(ast, options = {}) {
             visit(node.else)
             visit(node.body)
         }
+        for (const signal of ownArrayItems(cameraIdSteps)) appendOwnArrayItem(steps, signal)
         visit(plans)
         const byId = new Map()
         // Ids inside a part body are a namespace of their own for each use
@@ -4530,6 +4536,9 @@ export function validate(ast, options = {}) {
                 varsBefore: stmt.varsBefore ?? 0,
                 partsBefore: stmt.partsBefore ?? 0
             }
+        }
+        for (const signal of ownArrayItems(collectSceneIds(resolved, tempIndex - 0.5))) {
+            appendOwnArrayItem(cameraIdSteps, signal)
         }
     }
 
