@@ -510,20 +510,27 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
   }
   if (!isView) {
     // Gradients and adjacent cells must use the same samples as the threshold test.
-    const samples = []
+    const samples = Object.create(null)
     for (let i = 0; i < expectedLength; i++) {
       const value = Object.hasOwn(field, i) ? field[i] : undefined
       if (typeof value !== 'number') {
         throw new TypeError(`marchingCubes field[${i}] must be a number`)
       }
-      samples.push(value)
+      samples[i] = value
     }
     field = samples
   }
 
-  const positions = []
-  const normals = []
-  const indices = []
+  // Inherited numeric setters must not intercept field samples or mesh writes.
+  const positions = { __proto__: null, length: 0 }
+  const normals = { __proto__: null, length: 0 }
+  const indices = { __proto__: null, length: 0 }
+
+  // Each cell rewrites all corners and every edge referenced by its triangle row.
+  const cornerValues = new Float64Array(8)
+  const cornerPositions = Object.create(null)
+  const edgeVertices = Object.create(null)
+  const edgeNormals = Object.create(null)
 
   const idx = (x, y, z) => z * xRes * yRes + y * xRes + x
 
@@ -532,7 +539,6 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
     for (let y = 0; y < yRes - 1; y++) {
       for (let x = 0; x < xRes - 1; x++) {
         // Get field values at the 8 corners of this cube
-        const cornerValues = new Array(8)
         for (let c = 0; c < 8; c++) {
           const cx = x + cornerOffsets[c][0]
           const cy = y + cornerOffsets[c][1]
@@ -552,7 +558,6 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
         if (edgeTable[cubeIndex] === 0) continue
 
         // Compute positions of corners in normalized coordinates [-0.5, 0.5]
-        const cornerPositions = new Array(8)
         for (let c = 0; c < 8; c++) {
           const cx = x + cornerOffsets[c][0]
           const cy = y + cornerOffsets[c][1]
@@ -565,8 +570,6 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
         }
 
         // Compute vertex positions along intersected edges
-        const edgeVertices = new Array(12)
-        const edgeNormals = new Array(12)
         for (let e = 0; e < 12; e++) {
           if (edgeTable[cubeIndex] & (1 << e)) {
             const [c0, c1] = edgeCorners[e]
@@ -622,8 +625,8 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
             if (!n2) n2 = fallback
           }
 
-          positions.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2])
-          normals.push(n0[0], n0[1], n0[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2])
+          Array.prototype.push.call(positions, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2])
+          Array.prototype.push.call(normals, n0[0], n0[1], n0[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2])
 
           // Reversed relative to the table order. Bourke's triangle table,
           // paired with the `value < threshold` inside test above, lists each
@@ -633,7 +636,7 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
           // order culls the exterior of every face. Every primitive in
           // primitives.js — and the OBJ parser — is wound the other way, and
           // this is the one packing path they all share.
-          indices.push(baseIndex, baseIndex + 2, baseIndex + 1)
+          Array.prototype.push.call(indices, baseIndex, baseIndex + 2, baseIndex + 1)
         }
       }
     }
