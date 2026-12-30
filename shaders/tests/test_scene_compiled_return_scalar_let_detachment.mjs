@@ -1587,7 +1587,7 @@ describe('detached direct aliases of positional numeric and color calls', () => 
         })
     }
     it('retains unsupported calls and incomplete numeric inputs', () => {
-        for (const expr of ['sin(cos(v))', 'rgb(sin(x), 0, 1)', 'map(x, vec2(0, 1), vec2(2, 3))', 'colorMix(#000000, #ffffff, v)']) {
+        for (const expr of ['sin(cos(v))', 'rgb(cos(sin(x)), 0, 1)', 'map(x, vec2(0, 1), vec2(2, 3))', 'colorMix(#000000, #ffffff, v)']) {
             const compiled = program(defs + 'let a = ' + expr + '\nreturn a\nrender(o0)')
             assert.match(unparse({ ...compiled, vars: [] }), /return a\b/)
         }

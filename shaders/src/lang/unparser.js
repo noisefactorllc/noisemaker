@@ -2212,7 +2212,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const [key, node] = entries[i]
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
-        if (direct && typeof ref === 'string' && propValue?.type === 'Call' && isReturnVectorCall(propValue, safeArrayLength(propValue.args))
+        if (direct && typeof ref === 'string' && propValue?.type === 'Call'
+            && (isReturnVectorCall(propValue, safeArrayLength(propValue.args)) || isReturnColorCall(propValue, safeArrayLength(propValue.args)))
             && arraySome(propValue.args, arg => arg?.type === 'Call')
             && ownProp(ownProp(ownProp(resolved, 'properties'), key), '_varRef') !== ref) {
             properties[key] = node
@@ -2356,13 +2357,14 @@ function resolvedReturnNumericCall(resolved, allowDirectCall = false, expectedRe
     const name = ownProp(resolved, 'name')
     const args = ownArrayEntries(ownProp(resolved, 'args'))
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
-    if (vector && allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
+    const color = isReturnColorCall({ name }, args.length)
+    if ((vector || color) && allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
         if (typeof expectedRef !== 'string' || ownProp(resolved, '_varRef') !== expectedRef) return null
         const components = inlineReturnArguments(resolved, null, true)
         return arrayEvery(components, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false)))
             ? { type: 'Call', name, args: components } : null
     }
-    if (!vector && !(allowDirectCall && (isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnColorCall({ name }, args.length)))) return null
+    if (!vector && !(allowDirectCall && (color || isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY)))) return null
     if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
     return { type: 'Call', name, args }
 }
