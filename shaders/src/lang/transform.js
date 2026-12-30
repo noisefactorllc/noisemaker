@@ -25,10 +25,10 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
     if (obj instanceof Map) {
         const cloned = new Map()
         clones.set(obj, cloned)
-        for (const [k, v] of obj.entries()) {
+        for (const { 0: k, 1: v } of obj.entries()) {
             cloned.set(deepClone(k, clones, reads), deepClone(v, clones, reads))
         }
-        for (const key of Reflect.ownKeys(obj)) {
+        for (const key of ownArrayItems(Reflect.ownKeys(obj))) {
             const descriptor = Object.getOwnPropertyDescriptor(obj, key)
             if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones, reads)
             Object.defineProperty(cloned, key, descriptor)
@@ -41,7 +41,7 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
         for (const v of obj.values()) {
             cloned.add(deepClone(v, clones, reads))
         }
-        for (const key of Reflect.ownKeys(obj)) {
+        for (const key of ownArrayItems(Reflect.ownKeys(obj))) {
             const descriptor = Object.getOwnPropertyDescriptor(obj, key)
             if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones, reads)
             Object.defineProperty(cloned, key, descriptor)
@@ -71,7 +71,7 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
     // Clone the values traversed during lookup, including getter-backed links.
     // Unvisited accessors and private statement-order metadata retain their descriptors.
     const fields = reads?.get(obj)
-    for (const key of Reflect.ownKeys(obj)) {
+    for (const key of ownArrayItems(Reflect.ownKeys(obj))) {
         const descriptor = Object.getOwnPropertyDescriptor(obj, key)
         if (!descriptor) continue
         if (fields?.has(key) && !Object.hasOwn(descriptor, 'value')) {
@@ -93,7 +93,7 @@ function deepClone(obj, clones = new WeakMap(), reads = null) {
  * Several are defined non-configurable by validator.js, so replaceEffect()
  * rebuilds the step object omitting these keys rather than calling `delete`.
  */
-const STALE_REPLACED_STEP_FIELDS = new Set([
+const STALE_REPLACED_STEP_FIELDS = new Set(ownArrayItems([
     'randomSources',
     'inheritedSeeds',
     'authoredSeeds',
@@ -112,7 +112,7 @@ const STALE_REPLACED_STEP_FIELDS = new Set([
     'pinnedSeeds',
     'occurrence',
     'keyName'
-])
+]))
 
 /**
  * Whether an op is a compiler-emitted builtin rather than a user effect.
@@ -125,7 +125,6 @@ function isBuiltinOp(op) {
     return typeof op === 'string' && op.startsWith('_')
 }
 
-const ARRAY_MAP = Array.prototype.map
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -149,6 +148,72 @@ function copyOwnArray(value) {
 
 function appendOwnArrayItem(list, item) {
     defineOwnDataProp(list, list.length, item)
+}
+
+function* ownArrayItems(array) {
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) yield array[i]
+    }
+}
+
+function mapOwnArray(array, project) {
+    const count = safeArrayLength(array)
+    const out = new Array(Math.max(0, count))
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) defineOwnDataProp(out, i, project(array[i]))
+    }
+    return out
+}
+
+function joinOwnArray(array, separator, project = String) {
+    let result = ''
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (i > 0) result += separator
+        if (Object.hasOwn(array, i)) result += project(array[i])
+    }
+    return result
+}
+
+function combineArrays(first, second) {
+    const combined = copyOwnArray(first)
+    const offset = combined.length
+    const count = safeArrayLength(second)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(second, i)) defineOwnDataProp(combined, offset + i, second[i])
+    }
+    if (count > 0) combined.length = offset + count
+    return combined
+}
+
+function someOwnItem(array, test) {
+    for (const item of ownArrayItems(array)) {
+        if (test(item)) return true
+    }
+    return false
+}
+
+function matchingNames(names, test) {
+    const out = []
+    for (const name of names) {
+        if (test(name)) appendOwnArrayItem(out, name)
+    }
+    return out
+}
+
+function sameNames(left, right) {
+    if (left.length !== right.length) return false
+    for (let i = 0; i < left.length; i++) {
+        if (left[i] !== right[i]) return false
+    }
+    return true
+}
+
+function reverseChain(chain) {
+    const out = []
+    for (let i = chain.length - 1; i >= 0; i--) appendOwnArrayItem(out, chain[i])
+    return out
 }
 
 function ownProp(obj, key) {
@@ -361,10 +426,10 @@ function collectAcceptedArgNames(spec, instance, aliases) {
         if (typeof defName === 'string' && defName) accepted.add(defName)
     }
     if (isRecord(instance?.globals)) {
-        for (const key of Object.keys(instance.globals)) accepted.add(key)
+        for (const key of ownArrayItems(Object.keys(instance.globals))) accepted.add(key)
     }
-    for (const name of Object.keys(aliases)) accepted.add(name)
-    for (const name of Object.values(aliases)) accepted.add(name)
+    for (const name of ownArrayItems(Object.keys(aliases))) accepted.add(name)
+    for (const name of ownArrayItems(Object.values(aliases))) accepted.add(name)
     return accepted
 }
 
@@ -394,9 +459,9 @@ function predictBackendSupport(instance, resolvedName, manifest) {
     const namespace = typeof instance.namespace === 'string' && instance.namespace
         ? instance.namespace
         : resolvedStr.split('.')[0]
-    const candidates = [instance.name, instance.func, resolvedStr.split('.').pop()]
+    const candidates = [instance.name, instance.func, resolvedStr.slice(resolvedStr.lastIndexOf('.') + 1)]
     let entry = null
-    for (const displayName of candidates) {
+    for (const displayName of ownArrayItems(candidates)) {
         if (typeof displayName !== 'string' || !displayName) continue
         const manifestKey = `${namespace}/${displayName}`
         if (Object.hasOwn(manifest, manifestKey) && isRecord(manifest[manifestKey])) {
@@ -416,7 +481,7 @@ function predictBackendSupport(instance, resolvedName, manifest) {
         if (!isRecord(table)) return false
         if (programs.length === 0) return undefined
         let hits = 0
-        for (const program of programs) {
+        for (const program of ownArrayItems(programs)) {
             if (Object.hasOwn(table, program)) hits++
         }
         if (hits === 0) return false
@@ -440,8 +505,8 @@ function predictSamplerTopology(instance) {
         const pass = passes[i]
         const inputs = ownProp(pass, 'inputs')
         if (!isRecord(inputs)) continue
-        for (const value of Object.values(inputs)) {
-            if (typeof value === 'string' && !passInputs.includes(value)) {
+        for (const value of ownArrayItems(Object.values(inputs))) {
+            if (typeof value === 'string' && !someOwnItem(passInputs, item => item === value)) {
                 appendOwnArrayItem(passInputs, value)
             }
         }
@@ -527,7 +592,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     const provided = isRecord(newArgs) ? newArgs : {}
     const resolveAlias = (key) => (Object.hasOwn(aliases, key) ? aliases[key] : key)
     const providedCanonical = new Set()
-    for (const key of Object.keys(provided)) {
+    for (const key of ownArrayItems(Object.keys(provided))) {
         const canonical = resolveAlias(key)
         providedCanonical.add(canonical)
         if (META_KWARG_NAMES.has(key)) continue
@@ -546,11 +611,11 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         }
     }
     if (isRecord(instance?.globals)) {
-        for (const [key, def] of Object.entries(instance.globals)) {
+        for (const { 0: key, 1: def } of ownArrayItems(Object.entries(instance.globals))) {
             if (isRecord(def) && !knownDefs.has(key)) knownDefs.set(key, def)
         }
     }
-    for (const [key, def] of knownDefs) {
+    for (const { 0: key, 1: def } of knownDefs) {
         if (ownProp(def, 'default') === undefined && !providedCanonical.has(key)) {
             appendOwnArrayItem(prediction.arguments.missing, key)
         }
@@ -558,12 +623,12 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     if (prediction.arguments.unknown.length > 0) {
         appendOwnArrayItem(prediction.issues, {
             dimension: 'arguments',
-            message: `Unknown argument(s) for '${effectLabel}': ${prediction.arguments.unknown.join(', ')}`
+            message: `Unknown argument(s) for '${effectLabel}': ${joinOwnArray(prediction.arguments.unknown, ', ')}`
         })
     }
 
     // Type and range checks
-    for (const [key, value] of Object.entries(provided)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(provided))) {
         const canonical = resolveAlias(key)
         if (canonical !== key && Object.hasOwn(provided, canonical)) continue
         const def = knownDefs.get(canonical)
@@ -586,10 +651,10 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         const defChoices = ownProp(def, 'choices')
         if (isRecord(defChoices) && typeof value === 'number' && Number.isFinite(value)) {
             const allowed = []
-            for (const choice of Object.values(defChoices)) {
+            for (const choice of ownArrayItems(Object.values(defChoices))) {
                 if (choice !== null) appendOwnArrayItem(allowed, choice)
             }
-            if (!allowed.includes(value)) {
+            if (!someOwnItem(allowed, item => item === value)) {
                 appendOwnArrayItem(prediction.ranges, { arg: canonical, value, choices: allowed })
             }
         }
@@ -597,18 +662,18 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     if (prediction.types.length > 0) {
         appendOwnArrayItem(prediction.issues, {
             dimension: 'types',
-            message: ARRAY_MAP.call(prediction.types, t => `Argument '${t.arg}' for '${effectLabel}' expects ${formatValue(t.expected)}, got ${t.actual}`).join('; ')
+            message: joinOwnArray(prediction.types, '; ', t => `Argument '${t.arg}' for '${effectLabel}' expects ${formatValue(t.expected)}, got ${t.actual}`)
         })
     }
     if (prediction.ranges.length > 0) {
         appendOwnArrayItem(prediction.issues, {
             dimension: 'ranges',
-            message: ARRAY_MAP.call(prediction.ranges, r => {
+            message: joinOwnArray(prediction.ranges, '; ', r => {
                 if (r.choices) {
-                    return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} is not one of ${ARRAY_MAP.call(r.choices, formatValue).join(', ')}`
+                    return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} is not one of ${joinOwnArray(r.choices, ', ', formatValue)}`
                 }
                 return `Argument '${r.arg}' for '${effectLabel}' value ${r.value} outside range [${formatValue(r.min)}, ${formatValue(r.max)}]`
-            }).join('; ')
+            })
         })
     }
 
@@ -629,7 +694,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
     return prediction
 }
 
-const META_KWARG_NAMES = new Set(['_id', '_skip', '_seed', '_drawOp'])
+const META_KWARG_NAMES = new Set(ownArrayItems(['_id', '_skip', '_seed', '_drawOp']))
 
 function readStepField(obj, key) {
     return Array.isArray(obj) && typeof key === 'number' ? obj[key] : ownProp(obj, key)
@@ -672,12 +737,12 @@ function containsAstNode(root, target, read, seen = new Set()) {
     if (seen.has(root)) return false
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0, count = root.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(root); i < count; i++) {
             if (Object.hasOwn(root, i) && containsAstNode(read(root, i), target, read, seen)) return true
         }
         return false
     }
-    for (const key of Object.keys(root)) {
+    for (const key of ownArrayItems(Object.keys(root))) {
         if (key === 'loc' || !Object.hasOwn(root, key)) continue
         if (containsAstNode(read(root, key), target, read, seen)) return true
     }
@@ -688,13 +753,13 @@ function collectAstCalls(root, out, seen = new Set()) {
     if (!root || typeof root !== 'object' || seen.has(root)) return
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0, count = root.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(root); i < count; i++) {
             if (Object.hasOwn(root, i)) collectAstCalls(root[i], out, seen)
         }
         return
     }
     if (ownProp(root, 'type') === 'Call') appendOwnArrayItem(out, root)
-    for (const key of Object.keys(root)) {
+    for (const key of ownArrayItems(Object.keys(root))) {
         if (key === 'loc' || !Object.hasOwn(root, key)) continue
         collectAstCalls(root[key], out, seen)
     }
@@ -704,7 +769,7 @@ function collectIdentNames(root, out, excludeNode = null, seen = new Set()) {
     if (!root || typeof root !== 'object' || root === excludeNode || seen.has(root)) return
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0, count = root.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(root); i < count; i++) {
             if (Object.hasOwn(root, i)) collectIdentNames(root[i], out, excludeNode, seen)
         }
         return
@@ -714,7 +779,7 @@ function collectIdentNames(root, out, excludeNode = null, seen = new Set()) {
         if (typeof name === 'string') out.add(name)
         return
     }
-    for (const key of Object.keys(root)) {
+    for (const key of ownArrayItems(Object.keys(root))) {
         if (key === 'loc' || !Object.hasOwn(root, key)) continue
         collectIdentNames(root[key], out, excludeNode, seen)
     }
@@ -728,7 +793,7 @@ function useTargetsPart(useNode, partName) {
     if (targetType === 'Ident') return ownProp(target, 'name') === partName
     const targetArgs = ownProp(target, 'args')
     if (targetType === 'Random' && ownProp(target, 'fn') === 'pick' && Array.isArray(targetArgs)) {
-        for (let i = 0, count = targetArgs.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(targetArgs); i < count; i++) {
             if (!Object.hasOwn(targetArgs, i)) continue
             const arg = targetArgs[i]
             if (ownProp(arg, 'type') === 'Ident' && ownProp(arg, 'name') === partName) return true
@@ -743,7 +808,7 @@ function collectUsesForPart(compiled, partName) {
         if (!node || typeof node !== 'object' || seen.has(node)) return
         seen.add(node)
         if (Array.isArray(node)) {
-            for (let i = 0, count = node.length; i < count; i++) {
+            for (let i = 0, count = safeArrayLength(node); i < count; i++) {
                 if (Object.hasOwn(node, i)) walk(node[i], seen)
             }
             return
@@ -751,7 +816,7 @@ function collectUsesForPart(compiled, partName) {
         if (ownProp(node, 'type') === 'Use' && useTargetsPart(node, partName)) {
             appendOwnArrayItem(uses, node)
         }
-        for (const key of Object.keys(node)) {
+        for (const key of ownArrayItems(Object.keys(node))) {
             if (key === 'loc' || !Object.hasOwn(node, key)) continue
             walk(node[key], seen)
         }
@@ -761,20 +826,20 @@ function collectUsesForPart(compiled, partName) {
     const planList = Array.isArray(planOrder)
         ? planOrder
         : (Array.isArray(plans) ? plans : [])
-    for (let i = 0, count = planList.length; i < count; i++) {
+    for (let i = 0, count = safeArrayLength(planList); i < count; i++) {
         if (!Object.hasOwn(planList, i)) continue
         const source = ownProp(planList[i], 'source')
         if (source) walk(source)
     }
     const parts = ownProp(compiled, 'parts')
     if (Array.isArray(parts)) {
-        for (let i = 0, count = parts.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(parts); i < count; i++) {
             if (Object.hasOwn(parts, i)) walk(parts[i])
         }
     }
     const vars = ownProp(compiled, 'vars')
     if (Array.isArray(vars)) {
-        for (let i = 0, count = vars.length; i < count; i++) {
+        for (let i = 0, count = safeArrayLength(vars); i < count; i++) {
             if (Object.hasOwn(vars, i)) walk(ownProp(vars[i], 'expr'))
         }
     }
@@ -797,7 +862,7 @@ function formatAstArgPreview(node) {
             return formatValue(ownProp(node, 'name'))
         case 'Member': {
             const path = ownProp(node, 'path')
-            return Array.isArray(path) ? path.map(formatValue).join('.') : '[member]'
+            return Array.isArray(path) ? joinOwnArray(path, '.', formatValue) : '[member]'
         }
         case 'Color': {
             const hex = ownProp(node, 'hex')
@@ -830,7 +895,7 @@ function isWrittenMixedAst(args, kwargs) {
 function canonicalizeKwargsMap(rawKwargs, aliases) {
     const out = Object.create(null)
     if (!rawKwargs || typeof rawKwargs !== 'object') return out
-    for (const [key, value] of Object.entries(rawKwargs)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(rawKwargs))) {
         const canonical = Object.hasOwn(aliases, key) ? aliases[key] : key
         if (canonical !== key && Object.hasOwn(rawKwargs, canonical)) continue
         out[canonical] = value
@@ -847,16 +912,16 @@ function canonicalizeKwargsMap(rawKwargs, aliases) {
  */
 function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, useKwargs, aliases) {
     const result = new Map()
-    if (!Array.isArray(usePosArgs) || usePosArgs.length === 0) return result
+    if (safeArrayLength(usePosArgs) <= 0) return result
 
     const declPos = Array.isArray(declPosArgs) ? declPosArgs : []
-    const positionals = [...declPos, ...usePosArgs]
+    const positionals = combineArrays(declPos, usePosArgs)
     const mergedRawKw = Object.create(null)
     if (declKwargs) {
-        for (const [k, v] of Object.entries(declKwargs)) mergedRawKw[k] = v
+        for (const { 0: k, 1: v } of ownArrayItems(Object.entries(declKwargs))) mergedRawKw[k] = v
     }
     if (useKwargs) {
-        for (const [k, v] of Object.entries(useKwargs)) mergedRawKw[k] = v
+        for (const { 0: k, 1: v } of ownArrayItems(Object.entries(useKwargs))) mergedRawKw[k] = v
     }
     const hasMergedKw = Object.keys(mergedRawKw).length > 0
     const kw = hasMergedKw ? canonicalizeKwargsMap(mergedRawKw, aliases) : null
@@ -865,7 +930,7 @@ function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, u
     let positionalsByIndex = null
     if (hasDeclOrUseMerge && hasMergedKw && positionals.length > 0 &&
         !isWrittenMixedAst(declPos, declKwargs) && !isWrittenMixedAst(usePosArgs, useKwargs)) {
-        const hasBoundKeyword = Object.keys(declKwargs || {}).some(k => !META_KWARG_NAMES.has(k))
+        const hasBoundKeyword = someOwnItem(Object.keys(declKwargs || {}), k => !META_KWARG_NAMES.has(k))
         positionalsByIndex = {
             colorSplatLimit: hasBoundKeyword ? declPos.length : positionals.length
         }
@@ -877,20 +942,22 @@ function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, u
     let splatUseIdx = null
     let splatParams = null
 
-    for (let i = 0; i < (specArgs || []).length; i++) {
+    for (let i = 0, count = safeArrayLength(specArgs); i < count; i++) {
+        if (!Object.hasOwn(specArgs, i)) continue
         const def = specArgs[i]
         if (!def || typeof def.name !== 'string') continue
         if (byIndex) posCursor = i
         const fromKeyword = Boolean(kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined)
 
         if (posCursor < colorSplatLimit && def.type !== 'color' && def.name === 'r' &&
+            i + 2 < count && Object.hasOwn(specArgs, i + 1) && Object.hasOwn(specArgs, i + 2) &&
             specArgs[i + 1]?.name === 'g' && specArgs[i + 2]?.name === 'b') {
-            const source = positionals[posCursor]
+            const source = Object.hasOwn(positionals, posCursor) ? positionals[posCursor] : undefined
             if (source && source.type === 'Color') {
                 const consumedIdx = posCursor
                 posCursor++
                 splatUseIdx = consumedIdx >= declPos.length ? (consumedIdx - declPos.length) : null
-                splatParams = new Set([def.name, specArgs[i + 1].name, specArgs[i + 2].name])
+                splatParams = new Set(ownArrayItems([def.name, specArgs[i + 1].name, specArgs[i + 2].name]))
             }
         }
 
@@ -918,14 +985,14 @@ function bindPositionalArgNames(specArgs, declPosArgs, declKwargs, usePosArgs, u
 
 function partHasLocalVar(partDecl, name) {
     if (!partDecl || !Array.isArray(partDecl.body)) return false
-    return partDecl.body.some(item => item?.type === 'VarAssign' && item.name === name)
+    return someOwnItem(partDecl.body, item => item?.type === 'VarAssign' && item.name === name)
 }
 
 function findVisibleVarDecl(compiled, name, topPlanIndex, partDecl = null) {
     if (!name || typeof name !== 'string') return null
     if (partDecl && Array.isArray(partDecl.body)) {
         let localDecl = null
-        for (const item of partDecl.body) {
+        for (const item of ownArrayItems(partDecl.body)) {
             if (item?.type === 'VarAssign' && item.name === name) localDecl = item
         }
         if (localDecl) {
@@ -935,7 +1002,7 @@ function findVisibleVarDecl(compiled, name, topPlanIndex, partDecl = null) {
     const vars = Array.isArray(compiled?.vars) ? compiled.vars : []
     let found = null
     let shadowPlanIndex = Infinity
-    for (const v of vars) {
+    for (const v of ownArrayItems(vars)) {
         if (!v || typeof v !== 'object' || v.name !== name) continue
         const pIdx = v.planIndex ?? 0
         if (pIdx <= topPlanIndex) {
@@ -958,7 +1025,8 @@ function isTopPlanInScope(topPlanIndex, scope) {
 function findProducerChainInPlan(plan, tailTemp) {
     if (!Array.isArray(plan?.chain)) return null
     const stepsByTemp = new Map()
-    for (let i = 0; i < plan.chain.length; i++) {
+    for (let i = 0, count = safeArrayLength(plan.chain); i < count; i++) {
+        if (!Object.hasOwn(plan.chain, i)) continue
         const s = plan.chain[i]
         if (s && typeof s === 'object' && s.temp !== undefined) {
             stepsByTemp.set(s.temp, { step: s, chainIndex: i })
@@ -974,8 +1042,7 @@ function findProducerChainInPlan(plan, tailTemp) {
         appendOwnArrayItem(ordered, entry)
         cursor = entry.step.from
     }
-    ordered.reverse()
-    return ordered
+    return reverseChain(ordered)
 }
 
 function matchCallInLetExpr(expr, targetStep, chainOffset) {
@@ -988,7 +1055,8 @@ function matchCallInLetExpr(expr, targetStep, chainOffset) {
         const loc = targetStep.sourceCall?.loc
         if (loc && Number.isInteger(loc.line) && Number.isInteger(loc.col)) {
             const locMatches = []
-            for (let i = 0; i < expr.chain.length; i++) {
+            for (let i = 0, count = safeArrayLength(expr.chain); i < count; i++) {
+                if (!Object.hasOwn(expr.chain, i)) continue
                 const el = expr.chain[i]
                 if (el?.type === 'Call' && el.loc?.line === loc.line && el.loc?.col === loc.col) {
                     appendOwnArrayItem(locMatches, { callNode: el, chainOffset: i })
@@ -997,7 +1065,8 @@ function matchCallInLetExpr(expr, targetStep, chainOffset) {
             if (locMatches.length === 1) return locMatches[0]
         }
         const callEntries = []
-        for (let i = 0; i < expr.chain.length; i++) {
+        for (let i = 0, count = safeArrayLength(expr.chain); i < count; i++) {
+            if (!Object.hasOwn(expr.chain, i)) continue
             if (expr.chain[i]?.type === 'Call') appendOwnArrayItem(callEntries, { callNode: expr.chain[i], chainOffset: i })
         }
         if (chainOffset >= 0 && chainOffset < callEntries.length) {
@@ -1010,17 +1079,18 @@ function matchCallInLetExpr(expr, targetStep, chainOffset) {
 function findProducerLetBinding(compiled, { plan, planIndex, step: targetStep }, read) {
     const chain = read(plan, 'chain')
     if (!Array.isArray(chain)) return null
-    for (let i = 0, count = chain.length; i < count; i++) {
+    for (let i = 0, count = safeArrayLength(chain); i < count; i++) {
         if (!Object.hasOwn(chain, i)) continue
         const consumer = read(chain, i)
         const args = read(consumer, 'args')
         if (!isRecord(args)) continue
-        for (const argVal of Object.values(args)) {
+        for (const argVal of ownArrayItems(Object.values(args))) {
             if (argVal?.kind !== 'temp' || typeof argVal.sourceLet !== 'string') continue
             const producerChain = findProducerChainInPlan(plan, argVal.index)
             if (!producerChain) continue
-            const offset = producerChain.findIndex(entry => entry.step === targetStep)
-            if (offset === -1) continue
+            let offset = 0
+            while (offset < producerChain.length && producerChain[offset].step !== targetStep) offset++
+            if (offset === producerChain.length) continue
             const consumerPart = owningPart(compiled, consumer.sourceCall)
             const resolved = findVisibleVarDecl(compiled, argVal.sourceLet, planIndex, consumerPart)
             if (!resolved) continue
@@ -1157,18 +1227,18 @@ function valueToAstNode(value, def) {
 
 function buildCallAstKwargs(canonicalProvided, specArgs, preservedAstKwargs = null) {
     const defByName = new Map()
-    for (const def of specArgs || []) {
+    for (const def of ownArrayItems(specArgs)) {
         if (def && typeof def.name === 'string') defByName.set(def.name, def)
     }
     const kwargs = {}
     if (preservedAstKwargs) {
-        for (const [key, node] of Object.entries(preservedAstKwargs)) {
+        for (const { 0: key, 1: node } of ownArrayItems(Object.entries(preservedAstKwargs))) {
             if (!Object.hasOwn(canonicalProvided, key)) {
                 defineOwnDataProp(kwargs, key, deepClone(node))
             }
         }
     }
-    for (const [key, value] of Object.entries(canonicalProvided)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(canonicalProvided))) {
         defineOwnDataProp(kwargs, key, valueToAstNode(value, defByName.get(key) || null))
     }
     return kwargs
@@ -1193,7 +1263,7 @@ function computeNamespaceInfo(effectNamespace, resolvedNewName, searchNamespaces
     if (!effectNamespace) return null
     const info = { resolved: effectNamespace }
     const name = resolvedNewName.slice(effectNamespace.length + 1)
-    for (const ns of searchNamespaces) {
+    for (const ns of ownArrayItems(searchNamespaces)) {
         if (ns === effectNamespace) break
         if (typeof ns === 'string' && Object.hasOwn(ops, `${ns}.${name}`)) {
             info.fromOverride = true
@@ -1236,7 +1306,7 @@ function rebuildReplacedStep(prevStep, {
     keepSourcePositionalParams = null
 }) {
     const newStep = {}
-    for (const key of Reflect.ownKeys(prevStep)) {
+    for (const key of ownArrayItems(Reflect.ownKeys(prevStep))) {
         if (typeof key === 'string' && STALE_REPLACED_STEP_FIELDS.has(key)) continue
         Object.defineProperty(newStep, key, Object.getOwnPropertyDescriptor(prevStep, key))
     }
@@ -1246,7 +1316,7 @@ function rebuildReplacedStep(prevStep, {
     if (!isStarterPosition && newIsStarter && !isLegacy1x) {
         newStep.inlineStarter = true
         const authoredInputs = []
-        for (const def of specArgs) {
+        for (const def of ownArrayItems(specArgs)) {
             if (authoredCanonical.has(def.name) &&
                 (def.type === 'surface' || def.type === 'volume' || def.type === 'geometry')) {
                 appendOwnArrayItem(authoredInputs, def.name)
@@ -1271,7 +1341,7 @@ function rebuildReplacedStep(prevStep, {
         const filterObj = (src) => {
             if (!src || typeof src !== 'object') return null
             const filtered = {}
-            for (const [k, v] of Object.entries(src)) {
+            for (const { 0: k, 1: v } of ownArrayItems(Object.entries(src))) {
                 if (keepUseSiteKeys.has(k)) defineOwnDataProp(filtered, k, v)
             }
             return Object.keys(filtered).length > 0 ? filtered : null
@@ -1301,9 +1371,11 @@ function rebuildReplacedStep(prevStep, {
         Object.defineProperty(newStep, 'letCall', { value: letCallMeta.name })
         Object.defineProperty(newStep, 'letCallOp', { value: resolvedNewName })
         Object.defineProperty(newStep, 'letCallKeys', { value: letCallMeta.keys })
-        Object.defineProperty(newStep, 'letCallArgs', {
-            value: Object.fromEntries(Object.entries(stepArgs).map(([k, v]) => [k, argValueKey(v)]))
-        })
+        const letCallArgs = {}
+        for (const { 0: key, 1: value } of ownArrayItems(Object.entries(stepArgs))) {
+            defineOwnDataProp(letCallArgs, key, argValueKey(value))
+        }
+        Object.defineProperty(newStep, 'letCallArgs', { value: letCallArgs })
         if (letCallMeta.idFromLet) Object.defineProperty(newStep, 'letCallIdFromLet', { value: true })
         if (letCallMeta.drawOpFromLet) Object.defineProperty(newStep, 'letCallDrawOpFromLet', { value: true })
         if (letCallMeta.letSkips) Object.defineProperty(newStep, 'letSkips', { value: true })
@@ -1418,7 +1490,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         }
     } else {
         // Try to find the namespaced version
-        for (const ns of searchOrder) {
+        for (const ns of ownArrayItems(searchOrder)) {
             if (typeof ns !== 'string') continue
             const namespacedName = `${ns}.${newEffectName}`
             if (Object.hasOwn(ops, namespacedName)) {
@@ -1430,7 +1502,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         // If not found in search order, keep a directly registered bare op intact;
         // only fall back to scanning namespaced ops when no bare op is registered.
         if (!effectNamespace && !Object.hasOwn(ops, newEffectName)) {
-            for (const opName of Object.keys(ops)) {
+            for (const opName of ownArrayItems(Object.keys(ops))) {
                 if (opName.endsWith(`.${newEffectName}`)) {
                     resolvedNewName = opName
                     effectNamespace = opName.split('.')[0]
@@ -1453,10 +1525,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         optManifest === undefined ? {} : { manifest: optManifest }
     )
     if (optPreflight === true && prediction.issues.length > 0) {
-        const messages = prediction.issues.map(issue => issue.message)
+        const messages = mapOwnArray(prediction.issues, issue => issue.message)
         return {
             success: false,
-            error: `Replacement preflight failed: ${messages.join('; ')}`,
+            error: `Replacement preflight failed: ${joinOwnArray(messages, '; ')}`,
             prediction
         }
     }
@@ -1476,23 +1548,23 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     }
 
     const canonicalProvided = {}
-    for (const [key, value] of Object.entries(providedArgs)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(providedArgs))) {
         const canonical = Object.hasOwn(aliases, key) ? aliases[key] : null
         if (!canonical || Object.hasOwn(providedArgs, canonical)) continue
         defineOwnDataProp(canonicalProvided, canonical, roundArgValue(value))
     }
-    for (const [key, value] of Object.entries(providedArgs)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(providedArgs))) {
         if (Object.hasOwn(aliases, key)) continue
         defineOwnDataProp(canonicalProvided, key, roundArgValue(value))
     }
 
     const finalArgs = {}
-    for (const def of specArgs) {
+    for (const def of ownArrayItems(specArgs)) {
         if (def && typeof def.name === 'string' && def.default !== undefined) {
             defineOwnDataProp(finalArgs, def.name, Array.isArray(def.default) ? copyOwnArray(def.default) : def.default)
         }
     }
-    for (const [key, value] of Object.entries(canonicalProvided)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(canonicalProvided))) {
         defineOwnDataProp(finalArgs, key, Array.isArray(value) ? copyOwnArray(value) : value)
     }
 
@@ -1518,11 +1590,11 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
         // Collect all compiled steps governed by this declaration (and any direct
         // downstream let aliases `let b = declName(...)` when decl is a single call).
-        const governedLetNames = new Set([declName])
+        const governedLetNames = new Set(ownArrayItems([declName]))
         const downstreamByName = new Map()
         const downstreamCallNodes = []
         if (!isChainProducer && scope.kind === 'top') {
-            for (const v of Array.isArray(compiled.vars) ? compiled.vars : []) {
+            for (const v of ownArrayItems(compiled.vars)) {
                 if (!v || typeof v !== 'object' || v === decl) continue
                 const vPlan = v.planIndex ?? 0
                 if (!isTopPlanInScope(vPlan, scope)) continue
@@ -1565,7 +1637,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         // Inline surface producers referencing `sourceLet`
         visitCompiledSteps(compiled.plans, ({ plan, topPlanIndex: topIdx, step: consumer }) => {
             if (!consumer.args) return
-            for (const argVal of Object.values(consumer.args)) {
+            for (const argVal of ownArrayItems(Object.values(consumer.args))) {
                 if (argVal?.kind !== 'temp' || typeof argVal.sourceLet !== 'string') continue
                 if (!governedLetNames.has(argVal.sourceLet)) continue
                 const consumerPart = owningPart(compiled, consumer.sourceCall)
@@ -1592,7 +1664,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         })
 
         // Validate starter placement across EVERY governed compiled step
-        for (const item of letStepUpdates) {
+        for (const item of ownArrayItems(letStepUpdates)) {
             const err = validateStarterPlacement(item.step, item.chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder)
             if (err) {
                 return { success: false, error: err, prediction }
@@ -1614,23 +1686,22 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                     appendOwnArrayItem(chain, entry)
                     cur = entry.parentName
                 }
-                chain.reverse()
-                return chain
+                return reverseChain(chain)
             }
             const declContextFor = (calledName) => {
                 const dsChain = downstreamChainFor(calledName)
-                const oldPos = oldDeclPosArgs.slice()
+                const oldPos = copyOwnArray(oldDeclPosArgs)
                 const oldKw = { ...oldDeclKwargs }
                 const newPos = []
                 const newKw = { ...canonicalProvided }
-                for (const ds of dsChain) {
+                for (const ds of ownArrayItems(dsChain)) {
                     if (Array.isArray(ds.useCall.args)) {
-                        for (const arg of ds.useCall.args) appendOwnArrayItem(oldPos, arg)
-                        for (const arg of ds.useCall.args) appendOwnArrayItem(newPos, arg)
+                        for (const arg of ownArrayItems(ds.useCall.args)) appendOwnArrayItem(oldPos, arg)
+                        for (const arg of ownArrayItems(ds.useCall.args)) appendOwnArrayItem(newPos, arg)
                     }
                     if (ds.useCall.kwargs) {
-                        for (const [k, v] of Object.entries(ds.useCall.kwargs)) defineOwnDataProp(oldKw, k, v)
-                        for (const [k, v] of Object.entries(canonicalizeKwargsMap(ds.useCall.kwargs, aliases))) {
+                        for (const { 0: k, 1: v } of ownArrayItems(Object.entries(ds.useCall.kwargs))) defineOwnDataProp(oldKw, k, v)
+                        for (const { 0: k, 1: v } of ownArrayItems(Object.entries(canonicalizeKwargsMap(ds.useCall.kwargs, aliases)))) {
                             defineOwnDataProp(newKw, k, v)
                         }
                     }
@@ -1647,7 +1718,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 const preservedKwargKeys = []
                 const preservedPosMap = new Map()
 
-                for (const key of Object.keys(useKwargs)) {
+                for (const key of ownArrayItems(Object.keys(useKwargs))) {
                     if (META_KWARG_NAMES.has(key)) {
                         appendOwnArrayItem(preservedKwargKeys, key)
                         continue
@@ -1668,7 +1739,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                     const newPosBinding = bindPositionalArgNames(
                         specArgs, ctx.newPos, ctx.newKw, usePosArgs, useKwargs, aliases
                     )
-                    for (let j = 0; j < usePosArgs.length; j++) {
+                    for (let j = 0, count = safeArrayLength(usePosArgs); j < count; j++) {
+                        if (!Object.hasOwn(usePosArgs, j)) continue
                         const oldParams = oldPosBinding.get(j) || []
                         const newParams = newPosBinding.get(j) || []
                         const argPreview = formatAstArgPreview(usePosArgs[j])
@@ -1677,11 +1749,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                                 error: `Cannot replace '${declName}' with '${resolvedNewName}': ${useLabel} passes positional argument ${j + 1} (${argPreview}), which would be discarded on '${resolvedNewName}'.`
                             }
                         }
-                        const sameBinding = oldParams.length === newParams.length &&
-                            oldParams.every((p, idx) => p === newParams[idx])
+                        const sameBinding = sameNames(oldParams, newParams)
                         if (!sameBinding) {
-                            const oldDesc = oldParams.length > 0 ? `'${oldParams.join(', ')}'` : 'no parameter'
-                            const newDesc = `'${newParams.join(', ')}'`
+                            const oldDesc = oldParams.length > 0 ? `'${joinOwnArray(oldParams, ', ')}'` : 'no parameter'
+                            const newDesc = `'${joinOwnArray(newParams, ', ')}'`
                             return {
                                 error: `Cannot replace '${declName}' with '${resolvedNewName}': ${useLabel} passes positional argument ${j + 1} (${argPreview}), which bound ${oldDesc} on '${oldEffectName}' and would bind ${newDesc} on '${resolvedNewName}'.`
                             }
@@ -1696,13 +1767,13 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             }
 
             // Validate downstream let declarations in source order before their uses.
-            for (const ds of downstreamCallNodes) {
+            for (const ds of ownArrayItems(downstreamCallNodes)) {
                 const res = validateCallSite(ds.useCall, ds.useLabel)
                 if (res.error) return { success: false, error: res.error, prediction }
             ds.preservedPosMap = res.preservedPosMap
         }
 
-            for (const item of letStepUpdates) {
+            for (const item of ownArrayItems(letStepUpdates)) {
                 if (item.mode === 'producer') continue
                 const useCall = item.step.sourceCall
                 if (useCall?.type === 'Call') {
@@ -1721,17 +1792,18 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 collectAstCalls(scope.part.body, extraAstCalls)
             } else {
                 const planList = Array.isArray(compiled.planOrder) ? compiled.planOrder : compiled.plans
-                for (let pi = 0; pi < planList.length; pi++) {
+                for (let pi = 0, count = safeArrayLength(planList); pi < count; pi++) {
+                    if (!Object.hasOwn(planList, pi)) continue
                     if (!isTopPlanInScope(pi, scope)) continue
                     if (planList[pi]?.source) collectAstCalls(planList[pi].source, extraAstCalls)
                 }
-                for (const part of Array.isArray(compiled.parts) ? compiled.parts : []) {
+                for (const part of ownArrayItems(compiled.parts)) {
                     if (partHasLocalVar(part, declName)) continue
                     if (!isTopPlanInScope(part.planIndex ?? 0, scope)) continue
                     collectAstCalls(part.body, extraAstCalls)
                 }
             }
-            for (const astCall of extraAstCalls) {
+            for (const astCall of ownArrayItems(extraAstCalls)) {
                 if (astCall === callNode || validatedByCall.has(astCall)) continue
                 if (astCall.type === 'Call' && governedLetNames.has(astCall.name)) {
                     const res = validateCallSite(astCall, `use '${astCall.name}(...)'${formatLocSuffix(astCall)}`)
@@ -1746,7 +1818,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 appendOwnArrayItem(partStepUpdates, { plan, topPlanIndex: topIdx, chainIndex: cIdx, step: s })
             }
         })
-        for (const item of partStepUpdates) {
+        for (const item of ownArrayItems(partStepUpdates)) {
             const err = validateStarterPlacement(item.step, item.chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder)
             if (err) {
                 return { success: false, error: err, prediction }
@@ -1757,8 +1829,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         // consumed solely by this replaced call.
         const partUses = collectUsesForPart(compiled, part.name)
         const passedPartArgs = new Map()
-        for (const useNode of partUses) {
-            for (const key of Object.keys(useNode.kwargs || {})) {
+        for (const useNode of ownArrayItems(partUses)) {
+            for (const key of ownArrayItems(Object.keys(useNode.kwargs || {}))) {
                 if (META_KWARG_NAMES.has(key)) continue
                 if (!passedPartArgs.has(key)) passedPartArgs.set(key, [])
                 appendOwnArrayItem(passedPartArgs.get(key), useNode)
@@ -1769,7 +1841,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             // Find identifiers referenced elsewhere in the part body (outside `callNode`,
             // including other let initializers so indirect uses like `let b = a + 1` count).
             const usedElsewhere = new Set()
-            for (const item of part.body || []) {
+            for (const item of ownArrayItems(part.body)) {
                 if (item?.type === 'VarAssign') {
                     collectIdentNames(item.expr, usedElsewhere, callNode)
                 } else {
@@ -1778,11 +1850,11 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             }
 
             const preservedAstKwargs = {}
-            for (const [key, valNode] of Object.entries(callNode.kwargs || {})) {
+            for (const { 0: key, 1: valNode } of ownArrayItems(Object.entries(callNode.kwargs || {}))) {
                 if (META_KWARG_NAMES.has(key)) continue
                 const refs = new Set()
                 collectIdentNames(valNode, refs)
-                const exclusivePartArgs = [...refs].filter(r => passedPartArgs.has(r) && !usedElsewhere.has(r))
+                const exclusivePartArgs = matchingNames(refs, r => passedPartArgs.has(r) && !usedElsewhere.has(r))
                 if (exclusivePartArgs.length === 0) continue
 
                 const argName = exclusivePartArgs[0]
@@ -1817,10 +1889,11 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                     specArgs, [], {}, callPosArgs, { ...preservedAstKwargs, ...canonicalProvided }, aliases
                 )
                 let needKeepPosArgs = false
-                for (let j = 0; j < callPosArgs.length; j++) {
+                for (let j = 0, count = safeArrayLength(callPosArgs); j < count; j++) {
+                    if (!Object.hasOwn(callPosArgs, j)) continue
                     const refs = new Set()
                     collectIdentNames(callPosArgs[j], refs)
-                    const exclusivePartArgs = [...refs].filter(r => passedPartArgs.has(r) && !usedElsewhere.has(r))
+                    const exclusivePartArgs = matchingNames(refs, r => passedPartArgs.has(r) && !usedElsewhere.has(r))
                     if (exclusivePartArgs.length === 0) continue
 
                     const argName = exclusivePartArgs[0]
@@ -1828,12 +1901,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                     const useLabel = `use(${part.name}, ${argName}: ...)${formatLocSuffix(firstUse)}`
                     const oldParams = oldPosBinding.get(j) || []
                     const newParams = newPosBinding.get(j) || []
-                    const sameBinding = newParams.length > 0 &&
-                        oldParams.length === newParams.length &&
-                        oldParams.every((p, idx) => p === newParams[idx])
+                    const sameBinding = newParams.length > 0 && sameNames(oldParams, newParams)
                     if (!sameBinding) {
-                        const oldDesc = oldParams.length > 0 ? `'${oldParams.join(', ')}'` : 'no parameter'
-                        const newDesc = newParams.length > 0 ? `'${newParams.join(', ')}'` : 'no parameter'
+                        const oldDesc = oldParams.length > 0 ? `'${joinOwnArray(oldParams, ', ')}'` : 'no parameter'
+                        const newDesc = newParams.length > 0 ? `'${joinOwnArray(newParams, ', ')}'` : 'no parameter'
                         return {
                             success: false,
                             error: `Cannot replace '${oldEffectName}' in part '${part.name}' with '${resolvedNewName}': ${useLabel} passes argument '${argName}' bound positionally to ${oldDesc} on '${oldEffectName}', which would bind ${newDesc} on '${resolvedNewName}'.`,
@@ -1841,10 +1912,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                         }
                     }
                     needKeepPosArgs = true
-                    for (const p of newParams) partPreservedParamNames.add(p)
+                    for (const p of ownArrayItems(newParams)) partPreservedParamNames.add(p)
                 }
                 if (needKeepPosArgs) {
-                    partPreservedAstArgs = callPosArgs.map(a => deepClone(a))
+                    partPreservedAstArgs = mapOwnArray(callPosArgs, a => deepClone(a))
                 }
             }
 
@@ -1862,31 +1933,31 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     // Ensure the namespace is in searchNamespaces so unparser can strip it
     if (effectNamespace) {
         const namespaces = Array.isArray(newProgram.searchNamespaces) ? newProgram.searchNamespaces : []
-        if (!namespaces.includes(effectNamespace)) {
-            newProgram.searchNamespaces = [...namespaces, effectNamespace]
+        if (!someOwnItem(namespaces, item => item === effectNamespace)) {
+            newProgram.searchNamespaces = combineArrays(namespaces, [effectNamespace])
         } else if (!Array.isArray(newProgram.searchNamespaces)) {
             newProgram.searchNamespaces = namespaces
         }
     }
     const effectiveSearchNamespaces = Array.isArray(newProgram.searchNamespaces) ? newProgram.searchNamespaces : []
     const namespaceInfo = computeNamespaceInfo(effectNamespace, resolvedNewName, effectiveSearchNamespaces)
-    const authoredCanonicalBase = new Set(Object.keys(canonicalProvided))
+    const authoredCanonicalBase = new Set(ownArrayItems(Object.keys(canonicalProvided)))
     // _id is a string literal even when its spelling is a valid identifier.
     const astSpecArgs = !isLegacy1x && Object.hasOwn(canonicalProvided, '_id')
-        ? [...specArgs, { name: '_id', type: 'string' }]
+        ? combineArrays(specArgs, [{ name: '_id', type: 'string' }])
         : specArgs
 
     // A numeric color supplied by the host is a vector. Hex would quantize
     // its components and add a fourth channel to a three-channel value.
     const colorVectors = {}
-    for (const def of astSpecArgs) {
+    for (const def of ownArrayItems(astSpecArgs)) {
         if (isLegacy1x || def?.type !== 'color') continue
         const color = ownProp(canonicalProvided, def.name)
         if (!isFiniteNumberArray(color, 3, 4)) continue
         defineOwnDataProp(colorVectors, def.name, {
             type: 'Call',
             name: `vec${color.length}`,
-            args: color.map(value => ({ type: 'Number', value }))
+            args: mapOwnArray(color, value => ({ type: 'Number', value }))
         })
     }
     const hasColorVector = Object.keys(colorVectors).length > 0
@@ -1909,7 +1980,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             applyAstCallUpdate(clonedCallNode, bareNewName, [], astKwargs, namespaceInfo)
         }
 
-        for (const item of letStepUpdates) {
+        for (const item of ownArrayItems(letStepUpdates)) {
             const clonedPlan = clones.get(item.plan)
             const prevStep = clonedPlan.chain[item.chainIndex]
             const stepArgs = deepClone(finalArgs)
@@ -1921,16 +1992,16 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 // Overlay any compatible arguments contributed by intermediate downstream
                 // lets (e.g. `let b = a(octaves: 3); b()`) before overlaying this use site's
                 // own arguments. Intermediate args stay in `b`'s declaration, not `letCallKeys`.
-                for (const ds of item.dsChain || []) {
+                for (const ds of ownArrayItems(item.dsChain)) {
                     for (const names of ds.preservedPosMap.values()) {
-                        for (const name of names) {
+                        for (const name of ownArrayItems(names)) {
                             if (Object.hasOwn(prevStep.args || {}, name)) {
                                 defineOwnDataProp(stepArgs, name, deepClone(prevStep.args[name]))
                             }
                             stepAuthored.add(name)
                         }
                     }
-                    for (const rawKey of Object.keys(ds.useCall?.kwargs || {})) {
+                    for (const rawKey of ownArrayItems(Object.keys(ds.useCall?.kwargs || {}))) {
                         if (META_KWARG_NAMES.has(rawKey)) {
                             if (Object.hasOwn(prevStep.args || {}, rawKey)) {
                                 defineOwnDataProp(stepArgs, rawKey, deepClone(prevStep.args[rawKey]))
@@ -1946,7 +2017,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                     }
                 }
                 const useCall = item.step.sourceCall
-                for (const rawKey of Object.keys(useCall?.kwargs || {})) {
+                for (const rawKey of ownArrayItems(Object.keys(useCall?.kwargs || {}))) {
                     if (META_KWARG_NAMES.has(rawKey)) {
                         if (Object.hasOwn(prevStep.args || {}, rawKey)) {
                             defineOwnDataProp(stepArgs, rawKey, deepClone(prevStep.args[rawKey]))
@@ -1964,9 +2035,9 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 }
                 if (item.preservedPosMap && item.preservedPosMap.size > 0) {
                     keepPosMap = new Map()
-                    for (const [posIdx, paramNames] of item.preservedPosMap.entries()) {
-                        keepPosMap.set(posIdx, paramNames.slice())
-                        for (const paramName of paramNames) {
+                    for (const { 0: posIdx, 1: paramNames } of item.preservedPosMap.entries()) {
+                        keepPosMap.set(posIdx, copyOwnArray(paramNames))
+                        for (const paramName of ownArrayItems(paramNames)) {
                             if (Object.hasOwn(prevStep.args || {}, paramName)) {
                                 defineOwnDataProp(stepArgs, paramName, deepClone(prevStep.args[paramName]))
                             }
@@ -1980,7 +2051,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             const letCallMeta = item.mode === 'letCall' || (item.mode === 'identAlias' && hasColorVector)
                 ? {
                     name: prevStep.letCall ?? prevStep.sourceCall.name,
-                    keys: [...keepUseSiteKeys].filter(k => !k.startsWith('_')),
+                    keys: matchingNames(keepUseSiteKeys, k => !k.startsWith('_')),
                     idFromLet: Object.hasOwn(canonicalProvided, '_id') && !Object.hasOwn(item.step.sourceCall?.kwargs || {}, '_id'),
                     drawOpFromLet: Object.hasOwn(canonicalProvided, '_drawOp') && !Object.hasOwn(item.step.sourceCall?.kwargs || {}, '_drawOp'),
                     letSkips: canonicalProvided._skip === true
@@ -2010,7 +2081,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         const clonedCallNode = clones.get(target.callNode)
         applyAstCallUpdate(clonedCallNode, bareNewName, partPreservedAstArgs, astKwargs, namespaceInfo)
 
-        for (const item of partStepUpdates) {
+        for (const item of ownArrayItems(partStepUpdates)) {
             const clonedPlan = clones.get(item.plan)
             const prevStep = clonedPlan.chain[item.chainIndex]
             const stepArgs = deepClone(finalArgs)
@@ -2186,7 +2257,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
     const predictions = {}
 
     const predictOptions = optManifest === undefined ? {} : { manifest: optManifest }
-    for (const opName of Object.keys(ops)) {
+    for (const opName of ownArrayItems(Object.keys(ops))) {
         const isStarter = checkIsStarter(opName, searchOrder)
         defineOwnDataProp(predictions, opName, predictReplacement(
             opName,
@@ -2208,7 +2279,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         const blocked = []
         const filterIssues = (names) => {
             const ok = []
-            for (const name of names) {
+            for (const name of ownArrayItems(names)) {
                 if (predictions[name].issues.length > 0) {
                     appendOwnArrayItem(blocked, { effect: name, issues: predictions[name].issues })
                 } else {
@@ -2229,7 +2300,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         if (allowInlineStarters) {
             return {
                 success: true,
-                compatible: filterIssues([...nonStarters, ...starters]),
+                compatible: filterIssues(combineArrays(nonStarters, starters)),
                 incompatible: [],
                 blocked,
                 predictions
@@ -2250,7 +2321,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
     if (isStarterPosition) {
         return { success: true, compatible: starters, incompatible: nonStarters, predictions }
     } else if (allowInlineStarters) {
-        return { success: true, compatible: [...nonStarters, ...starters], incompatible: [], predictions }
+        return { success: true, compatible: combineArrays(nonStarters, starters), incompatible: [], predictions }
     } else {
         return { success: true, compatible: nonStarters, incompatible: starters, predictions }
     }
