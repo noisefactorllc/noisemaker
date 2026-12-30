@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineReturnPropertyCall, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2366,13 +2366,14 @@ function returnAutomationComponent(arg, component, fromPlan, prior, previous) {
     return { kind: 'automation', node: component, key }
 }
 
-function numericReturnComponents(call, resolved, count, prior, allowKwargs = false) {
+function numericReturnComponents(call, resolved, count, prior, allowKwargs = false, allowNestedMath = true) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
         && (allowKwargs ? isRecord(ownProp(resolved, 'kwargs')) : !ownProp(resolved, 'kwargs'))
         && safeArrayLength(args) === count
     const components = []
     const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
+    const nestedMath = sameCall && allowNestedMath && isReturnMathCall(call, count, MATH_ARITY)
     const mapped = sameCall && call.name === 'map' && count === 3 && !call.kwargs
         ? resolvedReturnMap(resolved, false, null, true) : null
     // Only detach an identifier whose value agrees across part uses.
@@ -2392,6 +2393,13 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(range)))
             appendOwnArrayItem(components, matches ? range : undefined)
             continue
+        }
+        if (nestedMath && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')) {
+            const innerCount = safeArrayLength(arg.args)
+            if (isReturnMathCall(arg, innerCount, MATH_ARITY) && (!prior || Array.isArray(priorVal))) {
+                appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, false))
+                continue
+            }
         }
         const value = numericReturnValue(arg, component, call === resolved)
         if (sameCall && value !== undefined) {
@@ -2574,10 +2582,10 @@ function applyReturnComponents(result, components, visible, options) {
                 const entry = ownArrayItem(components, i)
                 const arg = args[i]
                 if (entry === undefined) continue
-                if (result.name === 'map' && Array.isArray(entry)) {
-                    const vector = applyReturnComponents(arg, entry, visible, options)
-                    if (vector !== arg) {
-                        args[i] = { ...vector, commentsBefore: commentsBefore(arg) }
+                if ((result.name === 'map' || isReturnMathCall(result, args.length, MATH_ARITY)) && Array.isArray(entry)) {
+                    const nested = applyReturnComponents(arg, entry, visible, options)
+                    if (nested !== arg) {
+                        args[i] = { ...nested, commentsBefore: commentsBefore(arg) }
                         changed = true
                     }
                     continue
