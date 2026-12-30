@@ -116,6 +116,42 @@ function appendOwnArrayItem(list, item) {
     defineOwnProp(list, list.length, item)
 }
 
+function* ownArrayItems(array) {
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) yield array[i]
+    }
+}
+
+function copyItems(first, second) {
+    const out = []
+    for (const item of ownArrayItems(first)) appendOwnArrayItem(out, item)
+    if (second) {
+        for (const item of ownArrayItems(second)) appendOwnArrayItem(out, item)
+    }
+    return out
+}
+
+function mapItems(array, project) {
+    const out = []
+    for (const item of ownArrayItems(array)) appendOwnArrayItem(out, project(item))
+    return out
+}
+
+function joinNames(array, separator) {
+    let result = ''
+    let prefix = ''
+    for (const name of ownArrayItems(array)) {
+        result += prefix + name
+        prefix = separator
+    }
+    return result
+}
+
+function nameSet(names) {
+    return new Set(ownArrayItems(names))
+}
+
 function callKeywords(call) {
     const kwargs = ownProp(call, 'kwargs')
     return isRecord(kwargs) ? kwargs : undefined
@@ -299,27 +335,27 @@ export function parse(tokens, options = {}) {
     function keepComments(node, key, comments) {
         if (!comments.length || !node || typeof node !== 'object') return
         const kept = Object.prototype.hasOwnProperty.call(node, key) ? node[key] : []
-        Object.defineProperty(node, key, { value: [...kept, ...comments], enumerable: false, configurable: true, writable: true })
+        Object.defineProperty(node, key, { value: copyItems(kept, comments), enumerable: false, configurable: true, writable: true })
     }
 
     // Random constructs. Their names are contextual: only a call of one of
     // these names in a value is a random construct.
-    const RANDOM_FUNCTIONS = new Set(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
+    const RANDOM_FUNCTIONS = nameSet(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
     let sceneExprDepth = 0
     let iterateExprDepth = 0
     const isDeferred = (node) => node && (node.type === 'Random' || node.type === 'Binary' || node.type === 'Unary' ||
-        (sceneExprDepth > 0 && (['Call', 'Ident', 'Member'].includes(node.type) ||
+        (sceneExprDepth > 0 && (node.type === 'Call' || node.type === 'Ident' || node.type === 'Member' ||
             (node.type === 'Number' && !Number.isFinite(node.value)))))
     const exprLoc = (node) => node?.loc ?? (node?.position ? { line: node.position.line, col: node.position.column } : undefined)
 
-    const exprStartTokens = new Set([
+    const exprStartTokens = nameSet([
         'PLUS', 'MINUS', 'NUMBER', 'HEX', 'FUNC', 'STRING',
         'IDENT', 'OUTPUT_REF', 'SOURCE_REF', 'VOL_REF', 'GEO_REF', 'MESH_REF',
         'XYZ_REF', 'VEL_REF', 'RGBA_REF', 'LPAREN', 'LBRACKET', 'LBRACE',
         'TRUE', 'FALSE'
     ])
 
-    const memberTokenTypes = new Set([
+    const memberTokenTypes = nameSet([
         'IDENT', 'SOURCE_REF', 'OUTPUT_REF', 'VOL_REF', 'GEO_REF', 'MESH_REF',
         'XYZ_REF', 'VEL_REF', 'RGBA_REF',
         'LET', 'RENDER', 'TRUE', 'FALSE', 'IF', 'ELIF', 'ELSE',
@@ -328,7 +364,7 @@ export function parse(tokens, options = {}) {
 
     // Token types that can be used as namespace identifiers
     // (keywords like 'render' are valid namespace names in search / from context)
-    const namespaceTokenTypes = new Set([
+    const namespaceTokenTypes = nameSet([
         'IDENT', 'RENDER', 'WRITE', 'WRITE3D', 'TRUE', 'FALSE',
         'IF', 'ELIF', 'ELSE', 'BREAK', 'CONTINUE', 'RETURN'
     ])
@@ -379,7 +415,7 @@ export function parse(tokens, options = {}) {
 
         // Parameter order: type, min, max, speed, offset, seed
         const paramOrder = ['type', 'min', 'max', 'speed', 'offset', 'seed']
-        const validParams = new Set(paramOrder)
+        const validParams = nameSet(paramOrder)
         const defaults = {
             type: { type: 'Ident', name: 'sine' },
             min: { type: 'Number', value: 0 },
@@ -390,9 +426,9 @@ export function parse(tokens, options = {}) {
         }
 
         // Validate kwargs - reject unknown parameters
-        for (const key of Object.keys(kwargs)) {
+        for (const key of ownArrayItems(Object.keys(kwargs))) {
             if (!validParams.has(key)) {
-                throw parserError('P003', `osc() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${paramOrder.join(', ')}`, nameToken)
+                throw parserError('P003', `osc() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${joinNames(paramOrder, ', ')}`, nameToken)
             }
         }
 
@@ -456,13 +492,14 @@ export function parse(tokens, options = {}) {
         // Parameter order: channel, mode, min, max, sensitivity
         const paramOrder = ['channel', 'mode', 'min', 'max', 'sensitivity']
         const keywordOnlyParams = ['name', 'id', 'cc', 'nrpn', 'zone', 'members']
-        const validParams = [...paramOrder, ...keywordOnlyParams]
+        const validParams = copyItems(paramOrder, keywordOnlyParams)
+        const allowedParams = nameSet(validParams)
         if (args.length > paramOrder.length) {
             throw parserError('P003', `midi() name, id, cc, nrpn, zone and members are keyword-only at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        for (const key of Object.keys(kwargs)) {
-            if (!validParams.includes(key)) {
-                throw parserError('P003', `midi() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${validParams.join(', ')}`, nameToken)
+        for (const key of ownArrayItems(Object.keys(kwargs))) {
+            if (!allowedParams.has(key)) {
+                throw parserError('P003', `midi() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${joinNames(validParams, ', ')}`, nameToken)
             }
         }
         const defaults = {
@@ -513,7 +550,7 @@ export function parse(tokens, options = {}) {
         if (idVal !== undefined && nameVal === undefined) {
             throw parserError('P003', `midi() 'id' requires readable 'name' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        for (const paramName of ['name', 'id']) {
+        for (const paramName of ownArrayItems(['name', 'id'])) {
             const value = ownProp(kwargs, paramName)
             if (value === undefined) continue
             if (value.type !== 'String') {
@@ -561,13 +598,14 @@ export function parse(tokens, options = {}) {
         // Parameter order: band, min, max
         const paramOrder = ['band', 'min', 'max']
         const keywordOnlyParams = ['channel', 'name', 'id']
-        const validParams = [...paramOrder, ...keywordOnlyParams]
+        const validParams = copyItems(paramOrder, keywordOnlyParams)
+        const allowedParams = nameSet(validParams)
         if (args.length > paramOrder.length) {
             throw parserError('P003', `audio() channel, name and id are keyword-only at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        for (const key of Object.keys(kwargs)) {
-            if (!validParams.includes(key)) {
-                throw parserError('P003', `audio() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${validParams.join(', ')}`, nameToken)
+        for (const key of ownArrayItems(Object.keys(kwargs))) {
+            if (!allowedParams.has(key)) {
+                throw parserError('P003', `audio() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}. Valid: ${joinNames(validParams, ', ')}`, nameToken)
             }
         }
         const defaults = {
@@ -610,7 +648,7 @@ export function parse(tokens, options = {}) {
         if (nameVal !== undefined && channelVal === undefined) {
             throw parserError('P003', `audio() selected device requires both 'name' and 'channel' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
         }
-        for (const paramName of ['name', 'id']) {
+        for (const paramName of ownArrayItems(['name', 'id'])) {
             const value = ownProp(kwargs, paramName)
             if (value === undefined) continue
             if (value.type !== 'String') {
@@ -653,7 +691,7 @@ export function parse(tokens, options = {}) {
         if (!namespaceArg || (namespaceArg.type !== 'Ident' && namespaceArg.type !== 'Member')) {
             fail("'from' namespace argument must be an identifier")
         }
-        const namespaceName = namespaceArg.type === 'Member' ? namespaceArg.path.join('.') : namespaceArg.name
+        const namespaceName = namespaceArg.type === 'Member' ? joinNames(namespaceArg.path, '.') : namespaceArg.name
         if (!namespaceName) {
             fail("'from' namespace argument must be non-empty")
         }
@@ -762,7 +800,7 @@ export function parse(tokens, options = {}) {
         // program's header comments are usually before its `search`.
         const directiveComments = {}
         const keepDirectiveComments = (directive, comments) => {
-            if (comments.length) defineOwnProp(directiveComments, directive, [...(ownProp(directiveComments, directive) ?? []), ...comments])
+            if (comments.length) defineOwnProp(directiveComments, directive, copyItems(ownProp(directiveComments, directive), comments))
         }
 
         const appendStatement = (stmt) => {
@@ -981,7 +1019,7 @@ export function parse(tokens, options = {}) {
             function validateNamespace(token) {
                 const ns = token.lexeme
                 if (!isValidNamespace(ns)) {
-                    throw parserError('P004', `Invalid namespace '${ns}' at line ${token.line} col ${token.col}. Valid namespaces: ${VALID_NAMESPACES.join(', ')}`, token)
+                    throw parserError('P004', `Invalid namespace '${ns}' at line ${token.line} col ${token.col}. Valid namespaces: ${joinNames(VALID_NAMESPACES, ', ')}`, token)
                 }
             }
 
@@ -1009,7 +1047,7 @@ export function parse(tokens, options = {}) {
             }
             programSearchOrder = namespaces
             // Update the programNamespace to reflect the explicit search order
-            programNamespace.imports = namespaces.map((name) => ({
+            programNamespace.imports = mapItems(namespaces, (name) => ({
                 name,
                 source: 'search',
                 explicit: true
@@ -1025,7 +1063,7 @@ export function parse(tokens, options = {}) {
             if (peek().type === 'EOF') {
                 // Trailing comments at end of program
                 if (leadingComments.length > 0) {
-                    for (const comment of leadingComments) appendOwnArrayItem(trailingComments, comment)
+                    for (const comment of ownArrayItems(leadingComments)) appendOwnArrayItem(trailingComments, comment)
                 }
                 break
             }
@@ -1109,16 +1147,16 @@ export function parse(tokens, options = {}) {
             Object.defineProperty(program, 'directiveComments', { value: directiveComments, enumerable: false })
         }
 
-        const searchOrder = programSearchOrder.slice()
+        const searchOrder = copyItems(programSearchOrder)
         let namespaceMeta = cloneNamespaceMeta({
             imports: programNamespace.imports,
             default: programNamespace.default,
             searchOrder
         })
         if (!namespaceMeta) {
-            const importsClone = programNamespace.imports.map((entry) => ({ ...entry }))
+            const importsClone = mapItems(programNamespace.imports, (entry) => ({ ...entry }))
             const defaultClone = programNamespace.default ? { ...programNamespace.default } : null
-            namespaceMeta = { imports: importsClone, default: defaultClone, searchOrder: searchOrder.slice() }
+            namespaceMeta = { imports: importsClone, default: defaultClone, searchOrder: copyItems(searchOrder) }
         }
         program.namespace = namespaceMeta
         return program
@@ -1302,7 +1340,7 @@ export function parse(tokens, options = {}) {
         collectComments(comments)
         expect('LBRACE', "Expect '{'")
         const body = parseChainTail(context, comments)
-        const trailingComments = collectComments(body.length ? [] : [...comments])
+        const trailingComments = collectComments(body.length ? [] : copyItems(comments))
         if (trailingComments.length > 0) {
             Object.defineProperty(body, 'trailingComments', { value: trailingComments, enumerable: false })
         }
@@ -1316,7 +1354,7 @@ export function parse(tokens, options = {}) {
         const calls = []
         while (true) {
             const savedPos = current
-            const leadingComments = collectComments(calls.length ? [] : [...header])
+            const leadingComments = collectComments(calls.length ? [] : copyItems(header))
             if (isMaybeStart(current) && maybeBodyIsTail(current)) {
                 const tail = parseMaybeTail(context)
                 if (leadingComments.length > 0) tail.leadingComments = leadingComments
@@ -1328,9 +1366,9 @@ export function parse(tokens, options = {}) {
                 break
             }
             advance()
-            const allComments = [...leadingComments, ...collectComments()]
+            const allComments = copyItems(leadingComments, collectComments())
             const element = parseChainElement(context)
-            if (allComments.length > 0) element.leadingComments = [...allComments, ...(element.leadingComments || [])]
+            if (allComments.length > 0) element.leadingComments = copyItems(allComments, element.leadingComments)
             appendOwnArrayItem(calls, element)
         }
         return calls
@@ -1405,7 +1443,7 @@ export function parse(tokens, options = {}) {
             advance() // consume '.'
             // Now collect any additional comments after the DOT
             const postDotComments = collectComments()
-            const allComments = [...leadingComments, ...postDotComments]
+            const allComments = copyItems(leadingComments, postDotComments)
 
             const nextType = peek().type
             if (nextType === 'WRITE' || nextType === 'WRITE3D') {
@@ -1426,7 +1464,7 @@ export function parse(tokens, options = {}) {
                 // Parse subchain as a node in the chain (chainable)
                 const subchainNode = parseSubchainCall()
                 if (allComments.length > 0) {
-                    subchainNode.leadingComments = [...allComments, ...(subchainNode.leadingComments || [])]
+                    subchainNode.leadingComments = copyItems(allComments, subchainNode.leadingComments)
                 }
                 appendOwnArrayItem(calls, subchainNode)
                 // Continue parsing - subchain is chainable
@@ -1574,7 +1612,7 @@ export function parse(tokens, options = {}) {
     // Subchain arguments accept exactly these keyword keys. A single
     // leading positional string literal is shorthand for `name`. Anything
     // else is historically accepted but discarded, and is now reported.
-    const SUBCHAIN_KEYS = ['name', 'id']
+    const SUBCHAIN_KEYS = nameSet(['name', 'id'])
 
     function parseSubchainCall() {
         const nameToken = peek()
@@ -1637,7 +1675,7 @@ export function parse(tokens, options = {}) {
                     // If a line comment swallowed the close, report the
                     // missing ')' at that comment, as before.
                     if (afterComments(current)?.type !== 'EOF') collectComments(header)
-                    if (!SUBCHAIN_KEYS.includes(key)) {
+                    if (!SUBCHAIN_KEYS.has(key)) {
                         reportArgIssue('P008', `Unknown subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. Valid keys: name, id. The value is discarded.`, keyToken)
                     } else if (Object.hasOwn(kwargs, key)) {
                         reportArgIssue('P009', `Duplicate subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. The last value wins.`, keyToken)
@@ -1679,7 +1717,7 @@ export function parse(tokens, options = {}) {
 
             // Collect post-dot comments
             const postDotComments = collectComments()
-            const allComments = [...leadingComments, ...postDotComments]
+            const allComments = copyItems(leadingComments, postDotComments)
 
             // Parse the call
             const parsed = parseCall()
@@ -1848,15 +1886,21 @@ export function parse(tokens, options = {}) {
         // osc() as a value oscillator (not the synth.osc generator effect)
         // Oscillator kwargs: type, min, max, speed, offset, seed
         if (nameToken.lexeme === 'osc') {
-            const oscKwargs = new Set(['type', 'min', 'max', 'speed', 'offset', 'seed'])
+            const oscKwargs = nameSet(['type', 'min', 'max', 'speed', 'offset', 'seed'])
             const hasTypeKwarg = kwargs && Object.hasOwn(kwargs, 'type')
             const first = args.length > 0 ? args[0] : undefined
             const firstArgIsOscKind = first?.type === 'Member' && (first.path[0] === 'oscKind' || first.path[0] === 'oscType') ||
                 first?.type === 'Ident' && Object.hasOwn(stdEnums.oscKind, first.name)
-            const isBareOsc = args.length === 0 && (!kwargs || Object.keys(kwargs).length === 0)
+            const keys = Object.keys(kwargs || {})
+            const isBareOsc = args.length === 0 && keys.length === 0
             // Check if all kwargs are valid oscillator parameters
-            const hasOnlyOscKwargs = kwargs && Object.keys(kwargs).length > 0 &&
-                Object.keys(kwargs).every(k => oscKwargs.has(k))
+            let hasOnlyOscKwargs = keys.length > 0
+            for (const key of ownArrayItems(keys)) {
+                if (!oscKwargs.has(key)) {
+                    hasOnlyOscKwargs = false
+                    break
+                }
+            }
             if (hasTypeKwarg || firstArgIsOscKind || isBareOsc || hasOnlyOscKwargs) {
                 return keepCallComments(call, transformOscInvocation(call, nameToken))
             }
@@ -1870,7 +1914,7 @@ export function parse(tokens, options = {}) {
         }
         // read() is a pipeline built-in for reading 2D surfaces (semantic inverse of write)
         if (nameToken.lexeme === 'read') {
-            for (const key of Object.keys(kwargs)) {
+            for (const key of ownArrayItems(Object.keys(kwargs))) {
                 if (key !== 'surface' && key !== 'tex' && key !== '_skip' && key !== '_id') {
                     throw parserError('P003', `read() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
                 }
@@ -1881,7 +1925,7 @@ export function parse(tokens, options = {}) {
                 throw parserError('P003', `read() cannot specify both 'tex' and 'surface' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
             }
             let surface = kwTex !== undefined ? kwTex : kwSurface
-            for (const arg of args) {
+            for (const arg of ownArrayItems(args)) {
                 if (surface === undefined) {
                     surface = arg
                 } else {
@@ -1911,14 +1955,14 @@ export function parse(tokens, options = {}) {
         // 1 arg: read3d(vol0) - returns volume reference for use in params
         // 2 args: read3d(vol0, geo0) - starter node that samples 3D texture
         if (nameToken.lexeme === 'read3d') {
-            for (const key of Object.keys(kwargs)) {
+            for (const key of ownArrayItems(Object.keys(kwargs))) {
                 if (key !== 'tex3d' && key !== 'geo' && key !== '_skip' && key !== '_id') {
                     throw parserError('P003', `read3d() unknown parameter '${key}' at line ${nameToken.line} col ${nameToken.col}`, nameToken)
                 }
             }
             let tex3d = ownProp(kwargs, 'tex3d')
             let geo = ownProp(kwargs, 'geo')
-            for (const arg of args) {
+            for (const arg of ownArrayItems(args)) {
                 if (tex3d === undefined) {
                     tex3d = arg
                 } else if (geo === undefined) {
@@ -1971,7 +2015,7 @@ export function parse(tokens, options = {}) {
         const nextTok = sceneExprDepth > 0 ? afterComments(current) : null
         if (nextTok?.type === 'EQUAL') {
             const target = expr?.type === 'Member'
-                ? expr.path.join('.')
+                ? joinNames(expr.path, '.')
                 : (expr?.type === 'Ident' ? expr.name : 'expression')
             const detail = iterateExprDepth > 0
                 ? `Cannot assign to '${target}'; iterate() binders are immutable at line ${nextTok.line} col ${nextTok.col}`
@@ -2253,7 +2297,7 @@ export function parse(tokens, options = {}) {
 
     function parseKwarg(obj, before = []) {
         const key = expect('IDENT', 'Expected identifier').lexeme
-        const comments = collectComments([...before])
+        const comments = collectComments(copyItems(before))
         expect('COLON', "Expect ':'")
         collectComments(comments)
         if (!exprStartTokens.has(expressionTokenType())) {
