@@ -320,8 +320,8 @@ describe('detached numeric inputs to snoise inside direct and inline positional 
             ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { c: hsl(snoise(v), 0.5, 0.5) } } }', /snoise\(v\)/],
             ['snoise inside named colorMix amount', 'let v = 0.4\nreturn colorMix(#ff0000, #0000ff, amount: snoise(v))', /snoise\(v\)/],
             ['automation inside snoise', 'let m = midi(channel: 3)\nreturn rgb(snoise(m), 0, 1)', /snoise\(m\)/],
-            ['let-bound snoise alias direct', 'let v = 0.4\nlet s = snoise(v)\nreturn rgb(s, 0, 1)', /rgb\(s,/],
-            ['let-bound snoise alias inline', 'let v = 0.4\nlet s = snoise(v)\nreturn { c: hsl(s, 0.5, 0.5) }', /hsl\(s,/],
+            ['deeper let-bound snoise alias direct', 'let v = 0.4\nlet s = snoise(sin(v))\nreturn rgb(s, 0, 1)', /rgb\(s,/],
+            ['deeper let-bound snoise alias inline', 'let v = 0.4\nlet s = snoise(sin(v))\nreturn { c: hsl(s, 0.5, 0.5) }', /hsl\(s,/],
             ['non-finite Infinity direct', 'let v = 1 / 0\nreturn rgb(snoise(v), 0, 1)', /snoise\(v\)/],
             ['non-finite NaN inline', 'let v = 0 / 0\nreturn { c: rgba(snoise(v), 0, 1, 1) }', /snoise\(v\)/]
         ]

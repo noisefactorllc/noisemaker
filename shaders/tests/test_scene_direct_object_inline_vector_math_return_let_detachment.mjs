@@ -183,7 +183,7 @@ render(o0)`)
             ['wrong inner math arity', 'search synth\nlet v = 0.4\nreturn {c: vec2(sin(v, 1), 0.5)}\nrender(o0)', /sin\(v, 1\)/],
             ['wrong vector arity', 'search synth\nlet v = 0.4\nreturn {c: vec2(sin(v))}\nrender(o0)', /sin\(v\)/],
             ['automation arg inside vector math', 'search synth\nlet m = midi(channel: 3)\nreturn {c: vec2(sin(m), 0.5)}\nrender(o0)', /vec2\(sin\(m\), 0\.5\)/],
-            ['let-bound math alias inside vector', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn {c: vec2(s, 0.5)}\nrender(o0)', /vec2\(s, 0\.5\)/],
+            ['deeper let-bound math alias inside vector', 'search synth\nlet v = 0.4\nlet s = abs(sin(v))\nreturn {c: vec2(s, 0.5)}\nrender(o0)', /vec2\(s, 0\.5\)/],
             ['non-finite numeric argument', 'search synth\nlet v = 1 / 0\nreturn {c: vec2(sin(v), 0.5)}\nrender(o0)', /sin\(v\)/],
             ['arbitrary inner call', 'search synth\nlet v = 0.4\nreturn {c: vec2(unknownFn(v), 0.5)}\nrender(o0)', /unknownFn\(v\)/]
         ]

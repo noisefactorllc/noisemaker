@@ -177,7 +177,7 @@ render(o0)`)
             ['wrong inner math arity', 'search synth\nlet v = 0.4\nreturn rgb(sin(v, 1), 0, 0)\nrender(o0)', /sin\(v, 1\)/],
             ['wrong color arity', 'search synth\nlet v = 0.4\nreturn rgb(sin(v), 0)\nrender(o0)', /sin\(v\)/],
             ['automation inside math in rgb', 'search synth\nlet m = midi(channel: 3)\nreturn rgb(sin(m), 0, 0)\nrender(o0)', /rgb\(sin\(m\), 0, 0\)/],
-            ['let-bound math alias in rgb', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn rgb(s, 0, 0)\nrender(o0)', /rgb\(s, 0, 0\)/],
+            ['deeper let-bound math alias in rgb', 'search synth\nlet v = 0.4\nlet s = abs(sin(v))\nreturn rgb(s, 0, 0)\nrender(o0)', /rgb\(s, 0, 0\)/],
             ['non-finite numeric arg in rgb math', 'search synth\nlet v = 1 / 0\nreturn rgb(sin(v), 0, 0)\nrender(o0)', /sin\(v\)/],
             ['arbitrary inner call in rgb', 'search synth\nlet v = 0.4\nreturn rgb(unknownFn(v), 0, 0)\nrender(o0)', /unknownFn\(v\)/]
         ]

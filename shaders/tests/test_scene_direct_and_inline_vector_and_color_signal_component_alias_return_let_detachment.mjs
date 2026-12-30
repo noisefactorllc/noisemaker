@@ -1,0 +1,370 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { compile, unparse } from '../src/lang/index.js'
+
+function findReturnPlan(compiled) {
+    const visit = plans => {
+        for (const plan of plans || []) {
+            if (plan.type === 'Return') return plan
+            const inner = visit(plan.then) || visit(plan.else)
+            if (inner) return inner
+            for (const branch of plan.elif || []) {
+                const found = visit(branch.then)
+                if (found) return found
+            }
+        }
+        return null
+    }
+    return visit(compiled.plans)
+}
+
+function readReturnCall(source, name, argCount, inline = false, key = 'c') {
+    const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(active.diagnostics, [])
+    const value = findReturnPlan(active)?.value
+    const call = inline ? value?.properties?.[key] : value
+    assert.equal(call?.type, 'Call')
+    assert.equal(call.name, name)
+    assert.equal(call.args?.length, argCount)
+    return call
+}
+
+function stripSources(compiled) {
+    const clear = plans => (plans || []).map(plan => ({
+        ...plan,
+        source: undefined,
+        then: plan.then ? clear(plan.then) : undefined,
+        else: plan.else ? clear(plan.else) : undefined,
+        elif: plan.elif ? plan.elif.map(branch => ({ ...branch, then: clear(branch.then) })) : undefined
+    }))
+    return { ...compiled, ast: undefined, plans: clear(compiled.plans) }
+}
+
+describe('detached positional math and snoise component aliases in vector and color returns', () => {
+    const cases = [
+        {
+            name: 'vec2 with math alias',
+            callee: 'vec2',
+            argCount: 2,
+            vars: ['let v = 0.4', 'let w = sin(v)'],
+            expr: 'vec2(/* a */ w, /* b */ 1 /* end */)',
+            pattern: /vec2\(\s*\/\* a \*\/\s*sin\(0\.4\),\s*\/\* b \*\/\s*1\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* end */'],
+            forbidden: /\b(v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'sin')
+                assert.equal(call.args[0].args[0].value, 0.4)
+                assert.equal(call.args[1].value, 1)
+            }
+        },
+        {
+            name: 'vec3 with math alias',
+            callee: 'vec3',
+            argCount: 3,
+            vars: ['let v = 0.4', 'let w = sin(v)'],
+            expr: 'vec3(/* a */ w, /* b */ 0, /* c */ 1 /* end */)',
+            pattern: /vec3\(\s*\/\* a \*\/\s*sin\(0\.4\),\s*\/\* b \*\/\s*0,\s*\/\* c \*\/\s*1\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* c */', '/* end */'],
+            forbidden: /\b(v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'sin')
+                assert.equal(call.args[0].args[0].value, 0.4)
+                assert.equal(call.args[1].value, 0)
+                assert.equal(call.args[2].value, 1)
+            }
+        },
+        {
+            name: 'vec3 with 2-arg snoise alias',
+            callee: 'vec3',
+            argCount: 3,
+            vars: ['let v = 0.4', 'let w = snoise(1, v)'],
+            expr: 'vec3(/* a */ w, /* b */ 0, /* c */ 1 /* end */)',
+            pattern: /vec3\(\s*\/\* a \*\/\s*snoise\(1, 0\.4\),\s*\/\* b \*\/\s*0,\s*\/\* c \*\/\s*1\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* c */', '/* end */'],
+            forbidden: /\b(v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'snoise')
+                assert.deepEqual(call.args[0].args.map(n => n.value), [1, 0.4])
+                assert.equal(call.args[1].value, 0)
+                assert.equal(call.args[2].value, 1)
+            }
+        },
+        {
+            name: 'vec4 with mixed math and snoise aliases and scalar let',
+            callee: 'vec4',
+            argCount: 4,
+            vars: ['let v = 0.4', 'let t = 0.7', 'let k = 0.25', 'let w = sin(v)', 'let u = snoise(1, t)'],
+            expr: 'vec4(/* a */ w, /* b */ k, /* c */ u, /* d */ 1 /* end */)',
+            pattern: /vec4\(\s*\/\* a \*\/\s*sin\(0\.4\),\s*\/\* b \*\/\s*0\.25,\s*\/\* c \*\/\s*snoise\(1, 0\.7\),\s*\/\* d \*\/\s*1\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* c */', '/* d */', '/* end */'],
+            forbidden: /\b(k|t|u|v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'sin')
+                assert.equal(call.args[0].args[0].value, 0.4)
+                assert.equal(call.args[1].value, 0.25)
+                assert.equal(call.args[2].name, 'snoise')
+                assert.deepEqual(call.args[2].args.map(n => n.value), [1, 0.7])
+                assert.equal(call.args[3].value, 1)
+            }
+        },
+        {
+            name: 'rgb with math alias and inline nested signal',
+            callee: 'rgb',
+            argCount: 3,
+            vars: ['let v = 0.4', 'let t = 0.2', 'let w = sin(v)'],
+            expr: 'rgb(/* a */ w, /* b */ cos(t), /* c */ 1 /* end */)',
+            pattern: /rgb\(\s*\/\* a \*\/\s*sin\(0\.4\),\s*\/\* b \*\/\s*cos\(0\.2\),\s*\/\* c \*\/\s*1\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* c */', '/* end */'],
+            forbidden: /\b(t|v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'sin')
+                assert.equal(call.args[0].args[0].value, 0.4)
+                assert.equal(call.args[1].name, 'cos')
+                assert.equal(call.args[1].args[0].value, 0.2)
+                assert.equal(call.args[2].value, 1)
+            }
+        },
+        {
+            name: 'rgba with snoise alias and repeated alias name',
+            callee: 'rgba',
+            argCount: 4,
+            vars: ['let v = 0.4', 'let w = snoise(1, v)'],
+            expr: 'rgba(/* a */ w, /* b */ 0, /* c */ w, /* d */ 1 /* end */)',
+            pattern: /rgba\(\s*\/\* a \*\/\s*snoise\(1, 0\.4\),\s*\/\* b \*\/\s*0,\s*\/\* c \*\/\s*snoise\(1, 0\.4\),\s*\/\* d \*\/\s*1\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* c */', '/* d */', '/* end */'],
+            forbidden: /\b(v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'snoise')
+                assert.deepEqual(call.args[0].args.map(n => n.value), [1, 0.4])
+                assert.equal(call.args[1].value, 0)
+                assert.equal(call.args[2].name, 'snoise')
+                assert.deepEqual(call.args[2].args.map(n => n.value), [1, 0.4])
+                assert.equal(call.args[3].value, 1)
+            }
+        },
+        {
+            name: 'positional hsl with math and snoise aliases',
+            callee: 'hsl',
+            argCount: 3,
+            vars: ['let v = 0.4', 'let t = 0.6', 'let w = sin(v)', 'let u = snoise(1, t)'],
+            expr: 'hsl(/* a */ w, /* b */ u, /* c */ 0.5 /* end */)',
+            pattern: /hsl\(\s*\/\* a \*\/\s*sin\(0\.4\),\s*\/\* b \*\/\s*snoise\(1, 0\.6\),\s*\/\* c \*\/\s*0\.5\s*\/\* end \*\/\s*\)/,
+            markers: ['/* a */', '/* b */', '/* c */', '/* end */'],
+            forbidden: /\b(t|u|v|w)\b/,
+            verify(call) {
+                assert.equal(call.args[0].name, 'sin')
+                assert.equal(call.args[0].args[0].value, 0.4)
+                assert.equal(call.args[1].name, 'snoise')
+                assert.deepEqual(call.args[1].args.map(n => n.value), [1, 0.6])
+                assert.equal(call.args[2].value, 0.5)
+            }
+        }
+    ]
+
+    const scopes = [
+        ['top-level', 'RETURN'],
+        ['branch', 'if (true) {\n  RETURN\n}'],
+        ['active maybe', 'maybe(1) {\n  RETURN\n}'],
+        ['skipped maybe', 'maybe(0) {\n  RETURN\n}'],
+        ['active part', 'part p {\n  if (true) {\n    RETURN\n  }\n}\nuse(p)'],
+        ['skipped part', 'part p {\n  if (true) {\n    RETURN\n  }\n}\nmaybe(0) {\n  use(p)\n}']
+    ]
+
+    for (const [inline, mode, wrap] of [
+        [false, 'direct', expr => `// before return\nreturn ${expr}`],
+        [true, 'inline', expr => `// before return\nreturn /* root */ { /* prop */ c: /* call */ ${expr}, other: o }`]
+    ]) {
+        for (const entry of cases) {
+            it(`retains ${entry.name} in ${mode} returns across all scopes`, () => {
+                for (const [scopeName, body] of scopes) {
+                    const decls = inline ? [...entry.vars, 'let o = 5'] : entry.vars
+                    const source = ['search synth', ...decls, body.replace('RETURN', wrap(entry.expr)), 'render(o0)'].join('\n')
+                    const original = compile(source)
+                    assert.deepEqual(original.diagnostics, [], `${mode} ${scopeName}`)
+
+                    const variants = body.includes('maybe') || body.includes('part')
+                        ? [original]
+                        : [original, structuredClone(original)]
+                    for (const compiled of variants) {
+                        const live = unparse(compiled)
+                        entry.verify(readReturnCall(live, entry.callee, entry.argCount, inline))
+
+                        const saved = unparse({ ...compiled, vars: [] })
+                        assert.doesNotMatch(saved, entry.forbidden, `${mode} ${scopeName} detached`)
+                        entry.verify(readReturnCall(saved, entry.callee, entry.argCount, inline))
+                        if (inline) assert.match(saved, /other: 5/, `${mode} ${scopeName} sibling`)
+
+                        if (compiled === original) {
+                            assert.match(saved, entry.pattern, `${mode} ${scopeName} saved`)
+                            assert.equal(saved.split('// before return').length, 2, `${mode} ${scopeName} leading`)
+                            for (const marker of entry.markers) {
+                                assert.equal(saved.split(marker).length, 2, `${mode} ${scopeName} ${marker}`)
+                            }
+                            if (inline) {
+                                for (const marker of ['/* root */', '/* prop */', '/* call */']) {
+                                    assert.equal(saved.split(marker).length, 2, `${mode} ${scopeName} ${marker}`)
+                                }
+                            }
+                        }
+
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.diagnostics, [], `${mode} ${scopeName} reopened`)
+                        if (body.includes('maybe(0)')) {
+                            assert.equal(findReturnPlan(reopened), null, `${mode} ${scopeName} still skipped`)
+                        }
+                        assert.deepEqual(reopened.compileDecisions, original.compileDecisions, `${mode} ${scopeName} decisions`)
+                        assert.equal(unparse(reopened), saved, `${mode} ${scopeName} stable`)
+                        assert.equal(unparse(compiled), live, `${mode} ${scopeName} unmutated`)
+                    }
+                }
+            })
+        }
+    }
+
+    it('preserves live edits, partial visibility, source-free plans, signed zero, shadowing, and shared parts', () => {
+        for (const [callee, expr, expectedZero] of [
+            ['vec3', 'vec3(w, u, 1)', 'vec3(sin(-0), snoise(1, -0), 1)'],
+            ['rgb', 'rgb(w, u, 1)', 'rgb(sin(-0), snoise(1, -0), 1)']
+        ]) {
+            for (const [inline, mode, wrap] of [
+                [false, 'direct', callExpr => callExpr],
+                [true, 'inline', callExpr => `{ c: ${callExpr}, other: o }`]
+            ]) {
+                const source = [
+                    'search synth',
+                    'let v = 0.4',
+                    'let t = 0.6',
+                    'let w = sin(v)',
+                    'let u = snoise(1, t)',
+                    ...(inline ? ['let o = 5'] : []),
+                    `return ${wrap(expr)}`,
+                    'render(o0)'
+                ].join('\n')
+                const compiled = compile(source)
+                assert.deepEqual(compiled.diagnostics, [], `${callee} ${mode}`)
+
+                const live = unparse(compiled)
+                const edited = readReturnCall(live.replace('v = 0.4', 'v = 0.85').replace('t = 0.6', 't = 0.25'), callee, 3, inline)
+                assert.equal(edited.args[0].args[0].value, 0.85, `${callee} ${mode} live v`)
+                assert.equal(edited.args[1].args[1].value, 0.25, `${callee} ${mode} live t`)
+
+                for (const subject of [compiled, stripSources(compiled)]) {
+                    const keepV = unparse({ ...subject, vars: subject.vars.filter(item => item.name === 'v') })
+                    assert.match(keepV, /\bv\b/, `${callee} ${mode} keepV v`)
+                    assert.doesNotMatch(keepV, /\b(t|u|w)\b/, `${callee} ${mode} keepV drops t,u,w`)
+                    const editedKeepV = readReturnCall(keepV.replace('v = 0.4', 'v = 0.9'), callee, 3, inline)
+                    assert.equal(editedKeepV.args[0].args[0].value, 0.9, `${callee} ${mode} keepV edit`)
+
+                    const keepW = unparse({ ...subject, vars: subject.vars.filter(item => item.name === 'w' || item.name === 'v') })
+                    assert.match(keepW, /\bw\b/, `${callee} ${mode} keepW w`)
+                    assert.doesNotMatch(keepW, /\b(t|u)\b/, `${callee} ${mode} keepW drops t,u`)
+
+                    const saved = unparse({ ...subject, vars: [] })
+                    assert.doesNotMatch(saved, /\b(t|u|v|w)\b/, `${callee} ${mode} full detach`)
+                    assert.equal(unparse(compile(saved)), saved, `${callee} ${mode} stable`)
+                }
+
+                const negZero = compile([
+                    'search synth',
+                    'let v = -0',
+                    'let t = -0',
+                    'let w = sin(v)',
+                    'let u = snoise(1, t)',
+                    ...(inline ? ['let o = 5'] : []),
+                    `return ${wrap(expr)}`,
+                    'render(o0)'
+                ].join('\n'))
+                assert.deepEqual(negZero.diagnostics, [], `${callee} ${mode} negZero`)
+                const negSaved = unparse({ ...negZero, vars: [] })
+                assert.ok(negSaved.includes(expectedZero), `${callee} ${mode} negZero: ${negSaved}`)
+                const negCall = readReturnCall(negSaved, callee, 3, inline)
+                assert.ok(Object.is(negCall.args[0].args[0].value, -0), `${callee} ${mode} negZero w`)
+                assert.ok(Object.is(negCall.args[1].args[1].value, -0), `${callee} ${mode} negZero u`)
+
+                for (const block of [
+                    'if (true) {\n  let v = 0.9\n  let t = 0.9\n  RETURN\n}',
+                    'maybe(1) {\n  let v = 0.9\n  let t = 0.9\n  RETURN\n}'
+                ]) {
+                    const shadowed = compile([
+                        'search synth',
+                        'let v = 0.4',
+                        'let t = 0.6',
+                        'let w = sin(v)',
+                        'let u = snoise(1, t)',
+                        'let o = 5',
+                        block.replace('RETURN', `return ${wrap(expr)}`),
+                        'render(o0)'
+                    ].join('\n'))
+                    assert.deepEqual(shadowed.diagnostics, [], `${callee} ${mode} shadowed`)
+                    const expected = `${callee}(sin(0.4), snoise(1, 0.6), 1)`
+                    assert.ok(unparse({ ...shadowed, vars: [] }).includes(expected), `${callee} ${mode} shadowed`)
+                    const keepShadow = unparse({ ...shadowed, vars: shadowed.vars.filter(item => item.name === 'v' || item.name === 't') })
+                    assert.ok(keepShadow.includes(expected), `${callee} ${mode} shadowed keep: ${keepShadow}`)
+                }
+
+                const shared = overrideLines => {
+                    const program = compile([
+                        'search synth',
+                        'let v = 0.4',
+                        'let t = 0.6',
+                        'let w = sin(v)',
+                        'let u = snoise(1, t)',
+                        'let o = 5',
+                        `part p { if (true) { return ${wrap(expr)} } }`,
+                        'maybe(0) { use(p, _id: "first") }',
+                        ...overrideLines,
+                        'use(p, _id: "second")',
+                        'render(o0)'
+                    ].join('\n'))
+                    assert.deepEqual(program.diagnostics, [], `${callee} ${mode} shared`)
+                    return unparse({ ...program, vars: [] })
+                }
+                assert.ok(shared([]).includes(`${callee}(sin(0.4), snoise(1, 0.6), 1)`), `${callee} ${mode} shared agree`)
+                assert.ok(shared(['let v = 0.9', 'let w = sin(v)']).includes(`${callee}(w, snoise(1, 0.6), 1)`), `${callee} ${mode} shared w-disagree`)
+                assert.ok(shared(['let t = 0.9', 'let u = snoise(1, t)']).includes(`${callee}(sin(0.4), u, 1)`), `${callee} ${mode} shared u-disagree`)
+            }
+        }
+    })
+
+    it('requires matching bindings on tampered plans and preserves exclusions', () => {
+        const tampered = compile('search synth\nlet v = 0.4\nlet w = sin(v)\nreturn vec3(w, 0, 1)\nrender(o0)')
+        assert.deepEqual(tampered.diagnostics, [])
+        findReturnPlan(tampered).value.args[0]._varRef = 'other'
+        assert.match(unparse({ ...tampered, vars: [] }), /vec3\(w, 0, 1\)/)
+
+        const inlineTampered = compile('search synth\nlet v = 0.4\nlet w = sin(v)\nreturn { c: rgb(w, 0, 1) }\nrender(o0)')
+        assert.deepEqual(inlineTampered.diagnostics, [])
+        findReturnPlan(inlineTampered).value.properties.c.args[0]._varRef = 'other'
+        assert.match(unparse({ ...inlineTampered, vars: [] }), /c: rgb\(w, 0, 1\)/)
+
+        const sparse = compile('search synth\nlet v = 0.4\nlet w = snoise(1, v)\nreturn rgb(w, 0, 1)\nrender(o0)')
+        assert.deepEqual(sparse.diagnostics, [])
+        delete findReturnPlan(sparse).value.args[0].args[1]
+        assert.match(unparse({ ...sparse, vars: [] }), /rgb\(w, 0, 1\)/)
+
+        const inlineSparse = compile('search synth\nlet v = 0.4\nlet w = snoise(1, v)\nreturn { c: vec3(w, 0, 1) }\nrender(o0)')
+        assert.deepEqual(inlineSparse.diagnostics, [])
+        delete findReturnPlan(inlineSparse).value.properties.c.args[0].args[1]
+        assert.match(unparse({ ...inlineSparse, vars: [] }), /c: vec3\(w, 0, 1\)/)
+
+        const excluded = [
+            ['deeper math alias in vec3 direct', 'let v = 0.4\nlet w = abs(sin(v))\nreturn vec3(w, 0, 1)', /vec3\(w, 0, 1\)/],
+            ['deeper snoise alias in rgb inline', 'let v = 0.4\nlet w = snoise(1, sin(v))\nreturn { c: rgb(w, 0, 1) }', /c: rgb\(w, 0, 1\)/],
+            ['named snoise arg alias in vec3 inline', 'let v = 0.4\nlet w = snoise(x: v)\nreturn { c: vec3(w, 0, 1) }', /c: vec3\(w, 0, 1\)/],
+            ['non-finite arg alias in rgb direct', 'let bad = 1 / 0\nlet w = sin(bad)\nreturn rgb(w, 0, 1)', /rgb\(w, 0, 1\)/],
+            ['automation inside alias in vec3 direct', 'let m = midi(channel: 3)\nlet w = sin(m)\nreturn vec3(w, 0, 1)', /vec3\(w, 0, 1\)/],
+            ['keyword hsl direct', 'let v = 0.4\nlet w = sin(v)\nreturn hsl(h: w, s: 0.5, l: 0.5)', /hsl\(\s*h: w/],
+            ['mixed hsl direct', 'let v = 0.4\nlet w = sin(v)\nreturn hsl(w, s: 0.5, l: 0.5)', /hsl\(\s*s: 0\.5,\s*l: 0\.5,\s*w\s*\)/],
+            ['nested object vec3', 'let v = 0.4\nlet w = sin(v)\nreturn { outer: { c: vec3(w, 0, 1) } }', /c: vec3\(w, 0, 1\)/],
+            ['whole aliased vec3 direct', 'let v = 0.4\nlet w = sin(v)\nlet m = vec3(w, 0, 1)\nreturn m', /return m/],
+            ['whole aliased rgb inline', 'let v = 0.4\nlet w = sin(v)\nlet m = rgb(w, 0, 1)\nreturn { c: m }', /c: m/]
+        ]
+
+        for (const [label, body, pattern] of excluded) {
+            const compiled = compile(`search synth\n${body}\nrender(o0)`)
+            assert.deepEqual(compiled.diagnostics, [], label)
+            const saved = unparse({ ...compiled, vars: [] })
+            assert.match(saved, pattern, `expected exclusion for ${label}, got:\n${saved}`)
+        }
+    })
+})

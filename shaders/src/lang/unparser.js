@@ -2082,11 +2082,14 @@ function inlineReturnArguments(node, visibleLets, allowMath, localLets = null) {
         const value = ownProp(component, 'value')
         const ref = ownProp(component, '_varRef')
         if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
-            appendOwnArrayItem(args, typeof ref === 'string' && !safeSetHas(localLets, ref) && (visibleLets === null || safeSetHas(visibleLets, ref))
+            const stripLocal = allowMath !== 'component' && safeSetHas(localLets, ref)
+            appendOwnArrayItem(args, typeof ref === 'string' && !stripLocal && (visibleLets === null || safeSetHas(visibleLets, ref))
                 ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
         } else if (allowMath && !ref && ownProp(component, 'type') === 'Call'
             && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
             appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
+        } else if (allowMath === 'component') {
+            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets))
         } else {
             appendOwnArrayItem(args, null)
         }
@@ -2159,8 +2162,10 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
+            const vectorOrColor = isReturnVectorCall(node, count) || isReturnColorCall(node, count)
             const args = inlineReturnArguments(node, visibleLets,
-                isNumericReturnSignal(node, count, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, count) || isReturnColorCall(node, count))
+                vectorOrColor ? 'component' : isNumericReturnSignal(node, count, SIGNAL_PARAMETERS, MATH_ARITY),
+                vectorOrColor ? localLets : null)
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2253,14 +2258,17 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     if (!entry || typeof argRef !== 'string') continue
                     const mix = ownProp(node, 'name') === 'colorMix'
                     const range = ownProp(node, 'name') === 'map' && (j > 0 || ownProp(entry, 'type') === 'Call')
-                    if ((mix || range) && ownProp(entry, '_varRef') !== argRef) continue
+                    const componentAlias = !mix && !range && !ownProp(node, 'kwargs')
+                        && (isReturnVectorCall(node, nodeArgs.length) || isReturnColorCall(node, nodeArgs.length))
+                        && ownProp(entry, 'type') === 'Call'
+                    if ((mix || range || componentAlias) && ownProp(entry, '_varRef') !== argRef) continue
                     const amount = mix && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs') && ownProp(entry, 'type') === 'Call'
-                    if (range || amount || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
+                    if (range || amount || componentAlias || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
                         if (safeSetHas(visibleLets, argRef)) {
                             if (ownProp(arg, 'type') === 'Ident') continue
                             nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
                         } else {
-                            nodeArgs[j] = range || amount
+                            nodeArgs[j] = range || amount || componentAlias
                                 ? { ...entry, _varRef: undefined, commentsBefore: commentsBefore(arg) }
                                 : { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         }
@@ -2568,13 +2576,13 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 continue
             }
         }
-        if (sameCall && allowNestedMath === 'mapRange' && ownProp(component, 'type') === 'Call'
-            && typeof ownProp(component, '_varRef') === 'string'
-            && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-            && hasNumericMapArguments(component, false)) {
+        const allowSignalAlias = sameCall && (allowNestedMath === 'mapRange'
+            || (allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))))
+        const signalAlias = allowSignalAlias && resolvedSignalAlias(component, null, null)
+        if (signalAlias) {
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
-            const signal = { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) }
-            const matches = ref === ownProp(component, '_varRef') && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(signal)))
+            const signal = { type: 'Call', name: signalAlias.name, args: signalAlias.args }
+            const matches = ref === signalAlias._varRef && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(signal)))
             appendOwnArrayItem(components, matches ? signal : undefined)
             continue
         }
@@ -2809,7 +2817,7 @@ function applyReturnComponents(result, components, visible, options) {
                     }
                     continue
                 }
-                const range = (result.name === 'map' || result.name === 'vec2') && entry?.type === 'Call'
+                const range = (result.name === 'map' || isReturnVectorCall(result, args.length) || isReturnColorCall(result, args.length)) && entry?.type === 'Call'
                 const ref = range && arg.type === 'Call' ? ownProp(arg, '_varRef') : arg.name ?? ownProp(arg, '_varRef')
                 if (safeSetHas(visible, ref)) continue
                 if (typeof entry === 'number') {
