@@ -140,12 +140,12 @@ render(o0)`)
         assert.match(shared('#112233'), /first: a, second: #ff0080/i)
     })
 
-    it('keeps automation alongside color and excludes object aliases, deeper nesting and vector leaves', () => {
+    it('keeps automation and vector alongside color and excludes object aliases and deeper nesting', () => {
         const cases = [
             ['whole object alias with color', 'search synth\nlet obj = {c: #0080ff80}\nreturn obj\nrender(o0)', /return obj/],
             ['nested object alias with color', 'search synth\nlet inner = {c: #0080ff80}\nreturn {outer: inner}\nrender(o0)', /outer: inner/],
             ['deeper nested literal color leaf', 'search synth\nlet v = #0080ff80\nreturn {a: {b: {c: v}}}\nrender(o0)', /c: v\b/],
-            ['nested vector leaf', 'search synth\nlet v = vec3(1, 2, 3)\nreturn {outer: {p: v}}\nrender(o0)', /p: v\b/],
+            ['nested vector and color', 'search synth\nlet v = vec3(1, 2, 3)\nlet c = #0080ff80\nreturn {outer: {p: v, color: c}}\nrender(o0)', /p: vec3\(1, 2, 3\), color: #0080ff80/],
             ['nested automation and color', 'search synth\nlet v = midi(channel: 3)\nlet c = #0080ff80\nreturn {outer: {m: v, color: c}}\nrender(o0)', /m: midi\(channel: 3\), color: #0080ff80/]
         ]
         for (const [label, src, pattern] of cases) {

@@ -2088,7 +2088,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             properties[key] = visibleLets === null ? { ...array, _varRef: ownProp(node, '_varRef') } : array
             continue
         }
-        if (direct && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
+        if (literal && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
             const vector = resolvedReturnVector(node)
             if (!vector) return null
             for (let j = 0; j < vector.args.length; j++) {
