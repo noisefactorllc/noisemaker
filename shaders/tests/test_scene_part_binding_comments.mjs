@@ -178,3 +178,72 @@ render(o0)`)
         assert.equal(unparse(saved), text)
     })
 }
+
+test('a scene part keeps comments between write or write3d and its opening parenthesis in source order', () => {
+    const bareSource = `search synth
+part layer {
+    scene(mesh("box")).write /* select */ (o0)
+    read3d(vol0, geo0).write3d /* select */ (vol1, geo1)
+}
+use(layer)
+render(o0)`
+    const bareProgram = compile(bareSource)
+    assert.deepEqual(bareProgram.diagnostics, [])
+    const bareSaved = unparse(bareProgram)
+    assert.ok(bareSaved.includes(`write(
+        /* select */
+        o0
+      )`), bareSaved)
+    assert.ok(bareSaved.includes(`write3d(
+        /* select */
+        vol1,
+        geo1
+      )`), bareSaved)
+    const bareReopened = compile(bareSaved)
+    assert.deepEqual(bareReopened.diagnostics, [])
+    assert.deepEqual(bareReopened.plans[0].then[0].write, bareProgram.plans[0].then[0].write)
+    assert.deepEqual(bareReopened.plans[0].then[0].chain.at(-1), bareProgram.plans[0].then[0].chain.at(-1))
+    assert.deepEqual(bareReopened.plans[0].then[1], bareProgram.plans[0].then[1])
+    assert.deepEqual(compileScene(bareReopened), compileScene(bareProgram))
+    assert.equal(unparse(bareReopened), bareSaved)
+
+    const combinedSource = `search synth
+part layer {
+    scene(mesh("box")).write /* select */ (
+        // output
+        o0,
+        _id: "main"
+    )
+    read3d(vol0, geo0).write3d /* select3d */ (
+        // volume
+        vol1,
+        geo1,
+        _id: "both"
+    )
+}
+use(layer)
+render(o0)`
+    const combinedProgram = compile(combinedSource)
+    assert.deepEqual(combinedProgram.diagnostics, [])
+    const combinedSaved = unparse(combinedProgram)
+    assert.ok(combinedSaved.includes(`write(
+        /* select */
+        // output
+        o0,
+        _id: "main"
+      )`), combinedSaved)
+    assert.ok(combinedSaved.includes(`write3d(
+        /* select3d */
+        // volume
+        vol1,
+        geo1,
+        _id: "both"
+      )`), combinedSaved)
+    const combinedReopened = compile(combinedSaved)
+    assert.deepEqual(combinedReopened.diagnostics, [])
+    assert.deepEqual(combinedReopened.plans[0].then[0].write, combinedProgram.plans[0].then[0].write)
+    assert.deepEqual(combinedReopened.plans[0].then[0].chain.at(-1), combinedProgram.plans[0].then[0].chain.at(-1))
+    assert.deepEqual(combinedReopened.plans[0].then[1], combinedProgram.plans[0].then[1])
+    assert.deepEqual(compileScene(combinedReopened), compileScene(combinedProgram))
+    assert.equal(unparse(combinedReopened), combinedSaved)
+})

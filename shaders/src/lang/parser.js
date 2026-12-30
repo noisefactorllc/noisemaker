@@ -1518,9 +1518,9 @@ export function parse(tokens, options = {}) {
 
         if (tokenType === 'WRITE') {
             advance() // consume 'write'
-            collectComments()
-            expect('LPAREN', "Expect '('")
             const before = collectComments()
+            expect('LPAREN', "Expect '('")
+            collectComments(before)
             let surface = null
             if (peek().type === 'OUTPUT_REF') {
                 surface = { type: 'OutputRef', name: advance().lexeme }
@@ -1546,9 +1546,9 @@ export function parse(tokens, options = {}) {
             })
         } else if (tokenType === 'WRITE3D') {
             advance() // consume 'write3d'
-            collectComments()
-            expect('LPAREN', "Expect '('")
             const before = collectComments()
+            expect('LPAREN', "Expect '('")
+            collectComments(before)
             // Parse tex3d reference
             let tex3d = null
             if (peek().type === 'IDENT' || peek().type === 'OUTPUT_REF' || peek().type === 'VOL_REF') {
