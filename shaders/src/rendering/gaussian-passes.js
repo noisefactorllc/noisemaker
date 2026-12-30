@@ -127,8 +127,12 @@ function compileGL(gl, compileShader, spec) {
         gl.linkProgram(program)
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program))
         const location = name => gl.getUniformLocation(program, name)
+        const inputs = []
+        for (let i = 0; i < spec.inputs.length; i++) {
+            appendOwnArrayItem(inputs, location(spec.inputs[i]))
+        }
         return {
-            program, inputs: spec.inputs.map(location),
+            program, inputs,
             view: location('objectView'), projection: location('projection'),
             viewport: location('viewport'), capacity: location('capacity'), firstRow: location('firstRow'),
         }
@@ -221,15 +225,26 @@ export function createGaussianGL(backend) {
     const vao = gl.createVertexArray()
     const fbo = gl.createFramebuffer()
     const flags = [gl.BLEND, gl.CULL_FACE, gl.DEPTH_TEST, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.RASTERIZER_DISCARD]
-    const units = Array.from({ length: Math.max(...Object.values(gaussianPasses).map(spec => spec.inputs.length)) }, (_, i) => i)
+    const passNames = Object.keys(gaussianPasses)
+    let maxInputs = 0
+    for (let i = 0; i < passNames.length; i++) {
+        const count = gaussianPasses[passNames[i]].inputs.length
+        if (count > maxInputs) maxInputs = count
+    }
+    const units = []
+    for (let i = 0; i < maxInputs; i++) appendOwnArrayItem(units, i)
     function dispose() {
-        for (const { program } of Object.values(programs)) gl.deleteProgram(program)
+        const programList = Object.values(programs)
+        for (let i = 0; i < programList.length; i++) gl.deleteProgram(programList[i].program)
         gl.deleteVertexArray(vao)
         gl.deleteFramebuffer(fbo)
     }
     try {
         if (!vao || !fbo) throw new Error('Gaussian framebuffer allocation failed')
-        for (const [name, spec] of Object.entries(gaussianPasses)) programs[name] = compileGL(gl, compile, spec)
+        for (let i = 0; i < passNames.length; i++) {
+            const name = passNames[i]
+            programs[name] = compileGL(gl, compile, gaussianPasses[name])
+        }
     } catch (error) {
         dispose()
         throw error
@@ -255,7 +270,7 @@ export function createGaussianGL(backend) {
         const { width, height } = outputs[0]
         if (cameraState) gl.viewport(0, row, width, inputs[0].height)
         else gl.viewport(0, 0, width, height)
-        for (const i of [0, 1]) {
+        for (let i = 0; i < 2; i++) {
             const handle = Object.hasOwn(outputs, i) ? outputs[i]?.handle : null
             gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, handle ?? null, 0)
         }
@@ -266,11 +281,12 @@ export function createGaussianGL(backend) {
         if (!loadsPreviousRows(name, row)) {
             for (let i = 0; i < outputs.length; i++) gl.clearBufferfv(gl.COLOR, i, CLEAR_RGBA)
         }
-        inputs.forEach((tex, i) => {
+        for (let i = 0; i < inputs.length; i++) {
+            const tex = inputs[i]
             gl.activeTexture(gl.TEXTURE0 + i)
             gl.bindTexture(gl.TEXTURE_2D, tex.handle)
             gl.uniform1i(pass.inputs[i], i)
-        })
+        }
         if (cameraState) {
             gl.uniformMatrix4fv(pass.view, false, cameraState.view)
             gl.uniformMatrix4fv(pass.projection, false, cameraState.projection)
@@ -309,27 +325,33 @@ export function createGaussianGL(backend) {
         const viewport = gl.getParameter(gl.VIEWPORT)
         const mask = gl.getParameter(gl.COLOR_WRITEMASK)
         const active = gl.getParameter(gl.ACTIVE_TEXTURE)
-        const enabled = flags.filter(flag => gl.isEnabled(flag))
-        const bindings = units.map(i => {
-            gl.activeTexture(gl.TEXTURE0 + i)
-            return [gl.getParameter(gl.TEXTURE_BINDING_2D), gl.getParameter(gl.SAMPLER_BINDING)]
-        })
+        const enabled = []
+        for (let i = 0; i < flags.length; i++) {
+            if (gl.isEnabled(flags[i])) appendOwnArrayItem(enabled, flags[i])
+        }
+        const bindings = []
+        for (let i = 0; i < units.length; i++) {
+            const unit = units[i]
+            gl.activeTexture(gl.TEXTURE0 + unit)
+            appendOwnArrayItem(bindings, [gl.getParameter(gl.TEXTURE_BINDING_2D), gl.getParameter(gl.SAMPLER_BINDING)])
+        }
         try {
-            for (const flag of enabled) gl.disable(flag)
-            for (const i of units) gl.bindSampler(i, null)
+            for (let i = 0; i < enabled.length; i++) gl.disable(enabled[i])
+            for (let i = 0; i < units.length; i++) gl.bindSampler(units[i], null)
             gl.colorMask(true, true, true, true)
             gl.bindVertexArray(vao)
             return render(draw)
         } finally {
-            bindings.forEach(([tex, sampler], i) => {
+            for (let i = 0; i < bindings.length; i++) {
+                const binding = bindings[i]
                 gl.activeTexture(gl.TEXTURE0 + i)
-                gl.bindTexture(gl.TEXTURE_2D, tex)
-                gl.bindSampler(i, sampler)
-            })
+                gl.bindTexture(gl.TEXTURE_2D, binding[0])
+                gl.bindSampler(i, binding[1])
+            }
             gl.activeTexture(active)
-            for (const flag of enabled) gl.enable(flag)
-            gl.colorMask(...mask)
-            gl.viewport(...viewport)
+            for (let i = 0; i < enabled.length; i++) gl.enable(enabled[i])
+            gl.colorMask(mask[0], mask[1], mask[2], mask[3])
+            gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3])
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readFbo)
             gl.useProgram(program)
@@ -352,11 +374,17 @@ export function createGaussianGPU(backend) {
         throw new TypeError('createGaussianGPU requires backend.queue')
     }
     const pipelines = Object.create(null)
-    for (const [name, spec] of Object.entries(gaussianPasses)) {
+    const passNames = Object.keys(gaussianPasses)
+    for (let pi = 0; pi < passNames.length; pi++) {
+        const name = passNames[pi]
+        const spec = gaussianPasses[name]
         const module = device.createShaderModule({ label: name, code: vertexWGSL + spec.wgsl })
-        const entries = spec.inputs.map((_, binding) => ({
-            binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' },
-        }))
+        const entries = []
+        for (let binding = 0; binding < spec.inputs.length; binding++) {
+            appendOwnArrayItem(entries, {
+                binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' },
+            })
+        }
         const perObject = name === 'project' || name === 'pack'
         if (perObject) {
             appendOwnArrayItem(entries, { binding: entries.length, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } })
@@ -399,18 +427,25 @@ export function createGaussianGPU(backend) {
                 cameraState = { offset, bytes, byteSize }
             }
             const { pipeline, layout } = pipelines[name]
-            const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
+            const entries = []
+            for (let binding = 0; binding < inputs.length; binding++) {
+                appendOwnArrayItem(entries, { binding, resource: inputs[binding].renderView })
+            }
             if (cameraState) {
                 const { offset, bytes, byteSize } = cameraState
                 if (name === 'project') queue.writeBuffer(buffer, offset, bytes)
                 appendOwnArrayItem(entries, { binding: entries.length, resource: { buffer, offset, size: byteSize } })
             }
+            const colorAttachments = []
+            const loadOp = loadsPreviousRows(name, row) ? 'load' : 'clear'
+            for (let i = 0; i < outputs.length; i++) {
+                appendOwnArrayItem(colorAttachments, {
+                    view: outputs[i].renderView, storeOp: 'store', loadOp,
+                })
+            }
             const pass = encoder.beginRenderPass({
                 label: name,
-                colorAttachments: outputs.map(output => ({
-                    view: output.renderView, storeOp: 'store',
-                    loadOp: loadsPreviousRows(name, row) ? 'load' : 'clear',
-                })),
+                colorAttachments,
             })
             try {
                 if (cameraState) pass.setViewport(0, row, outputs[0].width, inputs[0].height, 0, 1)
@@ -424,5 +459,11 @@ export function createGaussianGPU(backend) {
         if (frameEncoder == null) queue.submit([encoder.finish()])
         return output
     }
-    return { run, dispose() { for (const name of Object.keys(pipelines)) delete pipelines[name] } }
+    return {
+        run,
+        dispose() {
+            const names = Object.keys(pipelines)
+            for (let i = 0; i < names.length; i++) delete pipelines[names[i]]
+        },
+    }
 }

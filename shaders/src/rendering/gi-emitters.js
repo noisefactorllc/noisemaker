@@ -386,9 +386,13 @@ export class EmitterSet {
     /** Whether the scene holds more emitters than this set. */
     this.overflow = false
     /** The mesh node and, for a copy, the instance index of each emitter. */
-    this.owners = Array.from({ length: MAX_EMITTERS }, () => ({ node: null, index: -1 }))
+    this.owners = []
     /** What the columns of the means are taken from: { surface, uvScale, uvOffset }. Emitters with the same texture share one. */
-    this.textures = Array.from({ length: MAX_EMITTERS }, () => ({ surface: null, uvScale: UV_ONE, uvOffset: UV_ZERO }))
+    this.textures = []
+    for (let i = 0; i < MAX_EMITTERS; i++) {
+      appendOwnArrayItem(this.owners, { node: null, index: -1 })
+      appendOwnArrayItem(this.textures, { surface: null, uvScale: UV_ONE, uvOffset: UV_ZERO })
+    }
     this.textureCount = 0
     /** The meshes with area lights, and the flags of the copies of each. */
     this._nodes = new Set()

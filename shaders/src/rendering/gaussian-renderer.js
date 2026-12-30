@@ -120,9 +120,15 @@ function cameraBlock() {
 export class GaussianRenderer {
     constructor(backend, resource) {
         const alignment = validateBackend(backend)
-        const resources = Array.isArray(resource)
-            ? Array.from({ length: safeArrayLength(resource) }, (_, i) => (Object.hasOwn(resource, i) ? resource[i] : undefined))
-            : [resource]
+        const resources = []
+        if (Array.isArray(resource)) {
+            const count = safeArrayLength(resource)
+            for (let i = 0; i < count; i++) {
+                appendOwnArrayItem(resources, Object.hasOwn(resource, i) ? resource[i] : undefined)
+            }
+        } else {
+            appendOwnArrayItem(resources, resource)
+        }
         if (!resources.length) throw new RangeError('A Gaussian view requires a point resource')
         assertGaussianRenderable(resources[0])
         const budget = resources[0].budget
@@ -190,7 +196,8 @@ export class GaussianRenderer {
                 }
                 if (!old) this.passes = backend.gl ? createGaussianGL(backend) : createGaussianGPU(backend)
                 return this.passes.run(draw => {
-                    for (const item of records) {
+                    for (let i = 0; i < records.length; i++) {
+                        const item = records[i]
                         if (item.spec) {
                             backend.createTexture(item.id, item.spec)
                             next[item.name] = item.id
@@ -205,7 +212,8 @@ export class GaussianRenderer {
                 })
             },
             rollback: () => {
-                for (const item of created) {
+                for (let i = 0; i < created.length; i++) {
+                    const item = created[i]
                     try {
                         if (item.spec) backend.destroyTexture(item.id)
                         else next.uniform?.destroy()
@@ -223,7 +231,8 @@ export class GaussianRenderer {
                 }
             },
             commit: result => {
-                for (const id of retired) {
+                for (let i = 0; i < retired.length; i++) {
+                    const id = retired[i]
                     try {
                         backend.destroyTexture(id)
                     } catch {
@@ -233,7 +242,8 @@ export class GaussianRenderer {
                 return result
             },
         })
-        for (const item of records) {
+        for (let i = 0; i < records.length; i++) {
+            const item = records[i]
             budget.updateHandle(item.id, item.spec ? backend.textures.get(item.id).handle : next.uniform)
         }
         this.storage = next
@@ -297,17 +307,24 @@ export class GaussianRenderer {
             throw new RangeError('Invalid backend maxTextureSize capability')
         }
         let resourceWidth = 0, resourceHeight = 0
-        for (const resource of resources) {
+        for (let i = 0; i < resources.length; i++) {
+            const resource = resources[i]
             if (resource.disposed) throw new Error('Cannot render a disposed Gaussian resource')
             resourceWidth = Math.max(resourceWidth, resource.width)
             resourceHeight += resource.height
         }
-        if (![width, height, resourceWidth, resourceHeight].every(n => Number.isSafeInteger(n) && n > 0 && n <= limit)) {
+        const validDim = n => Number.isSafeInteger(n) && n > 0 && n <= limit
+        if (!validDim(width) || !validDim(height) || !validDim(resourceWidth) || !validDim(resourceHeight)) {
             throw new RangeError('Invalid Gaussian view dimensions')
         }
-        block.viewport.set([width, height, camera.near, camera.far])
+        block.viewport[0] = width
+        block.viewport[1] = height
+        block.viewport[2] = camera.near
+        block.viewport[3] = camera.far
         const { textures } = backend
-        const inputs = resources.map(resource => {
+        const inputs = []
+        for (let i = 0; i < resources.length; i++) {
+            const resource = resources[i]
             const attributes = resource.attributes
             if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) {
                 throw new Error(`Missing Gaussian attributes on ${backend.getName()}`)
@@ -323,11 +340,11 @@ export class GaussianRenderer {
                 }
                 return tex
             }
-            return {
+            appendOwnArrayItem(inputs, {
                 project: [attribute('xyz'), attribute('scale'), attribute('rotation'), attribute('linearColor')],
                 ids: attribute('ids'),
-            }
-        })
+            })
+        }
         return this._renderView(width, height, resourceWidth, resourceHeight, (draw, view) => {
             const centers = textures.get(view.centers)
             const conics = textures.get(view.conics)
@@ -354,17 +371,27 @@ export class GaussianRenderer {
                 scratch = prior
             }
             const layer = textures.get(view.color)
-            const sorted = [textures.get(order), centers, conics, colors]
+            const orderTex = textures.get(order)
+            const sorted = [orderTex, centers, conics, colors]
             if (scene) {
-                draw('visible', [...sorted, scene.depth], [layer])
+                draw('visible', [orderTex, centers, conics, colors, scene.depth], [layer])
                 draw('over', [layer], [scene.color])
             } else {
                 draw('resolve', sorted, [layer])
             }
+            let revision
+            if (merged) {
+                revision = []
+                for (let i = 0; i < resources.length; i++) {
+                    appendOwnArrayItem(revision, resources[i].revision)
+                }
+            } else {
+                revision = resources[0].revision
+            }
             return {
                 texture: view.color, centers: view.centers, conics: view.conics, order,
                 ids: view.mergedOrderIds ?? resources[0].getAttributeTextureId('ids'),
-                revision: merged ? resources.map(resource => resource.revision) : resources[0].revision,
+                revision,
             }
         })
     }
@@ -382,7 +409,9 @@ export class GaussianRenderer {
         const view = this.storage
         this.storage = null
         if (view) {
-            for (const id of [view.centers, view.conics, view.mergedOrderIds, view.colors, view.mergedOrderA, view.mergedOrderB, view.color]) {
+            const viewTextureIds = [view.centers, view.conics, view.mergedOrderIds, view.colors, view.mergedOrderA, view.mergedOrderB, view.color]
+            for (let i = 0; i < viewTextureIds.length; i++) {
+                const id = viewTextureIds[i]
                 if (id) {
                     try {
                         this.backend.destroyTexture(id)

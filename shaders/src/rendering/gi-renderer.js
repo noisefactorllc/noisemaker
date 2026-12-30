@@ -252,15 +252,18 @@ export class GiRenderer {
       keepPass('scene_gi_keep_light_pass', LIGHT_A, CUBE_LIGHT),
       keepPass('scene_gi_keep_normal_pass', GUIDE_GBUF_OUTPUTS.color1, CUBE_NORMAL)
     ]
-    this._meanPasses = Array.from({ length: MAX_EMITTERS }, (_, column) => ({
-      id: `scene_gi_mean_pass_${column}`,
-      program: this._names.mean,
-      inputs: { u_albedoTexture: null },
-      outputs: { color: MEAN_TEXTURE },
-      viewport: { x: column, y: 0, w: 1, h: 1 },
-      clear: false,
-      uniforms: { u_uvScale: null, u_uvOffset: null }
-    }))
+    this._meanPasses = []
+    for (let column = 0; column < MAX_EMITTERS; column++) {
+      appendOwnArrayItem(this._meanPasses, {
+        id: `scene_gi_mean_pass_${column}`,
+        program: this._names.mean,
+        inputs: { u_albedoTexture: null },
+        outputs: { color: MEAN_TEXTURE },
+        viewport: { x: column, y: 0, w: 1, h: 1 },
+        clear: false,
+        uniforms: { u_uvScale: null, u_uvOffset: null }
+      })
+    }
     /** Light from the scene itself, also from what the picture does not show. */
     this.world = mode === 'screen'
       ? null
