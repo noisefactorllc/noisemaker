@@ -126,7 +126,8 @@ function isAutomationControlled(value, seen = new Set()) {
         if (seen.has(value)) return false
         seen.add(value)
         try {
-            for (let i = 0; i < value.length; i++) {
+            const count = value.length
+            for (let i = 0; i < count; i++) {
                 if (!Object.hasOwn(value, i)) continue
                 if (isAutomationControlled(value[i], seen)) return true
             }
@@ -137,9 +138,8 @@ function isAutomationControlled(value, seen = new Set()) {
     }
     if (Object.hasOwn(value, '_varRef') && value._varRef) return true
     const ownType = Object.hasOwn(value, 'type') ? value.type : undefined
-    const ownAst = Object.hasOwn(value, '_ast') && value._ast && typeof value._ast === 'object' ? value._ast : null
-    const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
-    const type = ownType || ownAstType
+    const ast = ownType ? undefined : ownProp(value, '_ast')
+    const type = ownType || ownProp(ast, 'type')
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
 }
 
@@ -281,7 +281,8 @@ export function hasTexSurfaceParam(effect) {
 
 function hasPassInput(passes, matches) {
     if (!Array.isArray(passes)) return false
-    for (let i = 0; i < passes.length; i++) {
+    const count = passes.length
+    for (let i = 0; i < count; i++) {
         const pass = ownProp(passes, i)
         const inputs = isRecord(pass) ? ownProp(pass, 'inputs') : undefined
         if (isRecord(inputs) && Object.values(inputs).some(matches)) return true

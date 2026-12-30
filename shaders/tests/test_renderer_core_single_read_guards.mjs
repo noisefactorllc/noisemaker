@@ -3,6 +3,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 import {
+    CanvasRenderer,
     getPrimarySurfaceParam,
     hasExplicitTexParam,
     is3dGenerator,
@@ -13,6 +14,64 @@ import {
 import { directionToFaceUV } from '../src/renderer/cubeCamera.js'
 import { createGaussianEditor } from '../src/renderer/gaussian-editor.js'
 import { ViewContext, resolveTile } from '../src/renderer/view-context.js'
+
+test('cube directions reject a slot deleted by an earlier getter without reading the prototype', () => {
+    const dir = [1, 0, 0]
+    const proto = Object.create(Array.prototype)
+    Object.defineProperty(proto, 2, { get() { assert.fail('inherited direction') } })
+    Object.setPrototypeOf(dir, proto)
+    Object.defineProperty(dir, 0, {
+        get() {
+            delete dir[2]
+            return 1
+        },
+    })
+    assert.throws(() => directionToFaceUV(dir), RangeError)
+})
+
+test('needsInputTex3d ignores passes appended by an input getter', () => {
+    const passes = [{
+        get inputs() {
+            passes.push({ inputs: { vol: 'inputTex3d' } })
+            return {}
+        },
+    }]
+    assert.equal(needsInputTex3d({ instance: { passes } }), false)
+})
+
+function gainHarness() {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    const pass = { uniforms: {} }
+    renderer._pipeline = { graph: { passes: [pass] } }
+    renderer._uniformBindings = new Map([['gain', [{ passIndex: 0, uniformName: 'gain' }]]])
+    renderer._isEffectPass = () => true
+    const effect = { instance: { globals: { gain: { type: 'float' } } } }
+    return { renderer, pass, effect }
+}
+
+test('applyParameterValues checks a wrapped automation node only once', () => {
+    const { renderer, pass, effect } = gainHarness()
+    renderer.convertParameterForUniform = () => assert.fail('automated value converted')
+    let reads = 0
+    const gain = { get _ast() { return ++reads === 1 ? { type: 'Oscillator' } : null } }
+    renderer.applyParameterValues(effect, { gain })
+    assert.equal(reads, 1)
+    assert.equal(Object.hasOwn(pass.uniforms, 'gain'), false)
+})
+
+test('applyParameterValues ignores automation appended while inspecting a vector', () => {
+    const { renderer, pass, effect } = gainHarness()
+    renderer.convertParameterForUniform = () => 3
+    const gain = [1]
+    Object.defineProperty(gain, 0, {
+        get() {
+            gain.push({ type: 'Oscillator' })
+            return 1
+        },
+    })
+    renderer.applyParameterValues(effect, { gain })
+    assert.equal(pass.uniforms.gain, 3)
+})
 
 test('cubeCamera.directionToFaceUV rejects cross-realm DataView, cross-realm BigInt arrays, and detached Float32Array', () => {
     const crossDataView = vm.runInNewContext('Object.assign(new DataView(new ArrayBuffer(16)), { length: 3, 0: 1, 1: 0, 2: 0 })')

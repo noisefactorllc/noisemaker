@@ -88,7 +88,10 @@ export function directionToFaceUV(dir) {
   if (array && !(Object.hasOwn(dir, 0) && Object.hasOwn(dir, 1) && Object.hasOwn(dir, 2))) {
     throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
   }
-  const dx = dir[0], dy = dir[1], dz = dir[2]
+  // Reading an earlier component can remove a later slot.
+  const dx = dir[0]
+  const dy = !array || Object.hasOwn(dir, 1) ? dir[1] : undefined
+  const dz = !array || Object.hasOwn(dir, 2) ? dir[2] : undefined
   if (
     typeof dx !== 'number' || !Number.isFinite(dx) ||
     typeof dy !== 'number' || !Number.isFinite(dy) ||
