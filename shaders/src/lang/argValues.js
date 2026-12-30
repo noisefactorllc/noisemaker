@@ -333,6 +333,7 @@ export function isReturnAutomationMath(type, field, call, count, parameters, mat
         || (type === 'Midi' && (field === 'min' || field === 'max' || field === 'channel'
             || field === 'sensitivity' || field === 'cc' || field === 'nrpn' || field === 'members'))
     return allowed && call?.type === 'Call' && (type === 'Oscillator'
+        || ((type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max'))
         ? isNumericReturnSignal(call, count, parameters, mathArity)
         : isReturnMathCall(call, count, mathArity))
 }

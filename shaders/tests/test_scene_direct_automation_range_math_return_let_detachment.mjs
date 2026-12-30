@@ -382,7 +382,7 @@ describe('detached numeric arguments in math calls on direct audio and MIDI rang
             ['deeper binary call', 'let v = 0.4\nreturn midi(channel: 2, max: pow(abs(v), 2))', /max: pow\(abs\(v\), 2\)/],
             ['wrong arity unary', 'let v = 0.4\nreturn audio(band: mid, min: cos(v, 1))', /min: cos\(v, 1\)/],
             ['wrong arity binary', 'let v = 0.4\nreturn midi(channel: 2, max: pow(v))', /max: pow\(v\)/],
-            ['non-math snoise', 'let v = 0.4\nreturn audio(band: mid, min: snoise(v))', /min: snoise\(v\)/],
+            ['non-math foo', 'let v = 0.4\nreturn audio(band: mid, min: foo(v))', /min: foo\(v\)/],
             ['non-math atan2', 'let v = 0.4\nreturn midi(channel: 2, max: atan2(v, 1))', /max: atan2\(v, 1\)/],
             ['named audio channel', 'let v = 2\nreturn audio(band: mid, channel: floor(x: v))', /channel: floor\(x: v\)/],
             ['deeper midi channel', 'let v = 2\nreturn midi(channel: floor(abs(v)))', /channel: floor\(abs\(v\)\)/],
