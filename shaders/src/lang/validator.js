@@ -4636,6 +4636,11 @@ export function validate(ast, options = {}) {
                             }
                         }
                         const value = ownProp(args, key)
+                        if (ownProp(value, 'type') === 'Oscillator') {
+                            const ast = ownProp(value, '_ast')
+                            return typeof ownProp(ownProp(ast, 'min'), '_varRef') === 'string'
+                                || typeof ownProp(ownProp(ast, 'max'), '_varRef') === 'string'
+                        }
                         if (ownProp(value, 'type') === 'Audio') {
                             const ast = ownProp(value, '_ast')
                             return someOwnArray(AUTOMATION_FIELDS.Audio, field =>

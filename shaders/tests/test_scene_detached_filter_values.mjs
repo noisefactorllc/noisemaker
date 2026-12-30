@@ -330,6 +330,37 @@ render(o0)`)
 
 for (const [form, prefix] of [['named', 'amount: '], ['positional', '']]) {
     const filter = `.diagFilter(/* bounds */ ${prefix}osc(min: lo, max: hi))`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} keeps detached ${form} oscillator bounds when re-enabled`, () => {
+            const compiled = program(`search synth
+let lo = 0
+let hi = 0.8
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const live = unparse(compiled)
+            for (const drop of ['lo', 'hi', 'all', 'none']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars }, { 3: { amount: 0.75 } })
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.deepEqual(values(saved), [])
+                assert.equal(saved.split('/* bounds */').length, 2)
+                assert.equal(unparse(reopened), saved)
+                const enabled = saved.replace('maybe(0)', 'maybe(1)')
+                const bounds = text => values(text).map(({ amount }) => [amount.min, amount.max])
+                assert.deepEqual(bounds(enabled), [[0, 0.8]])
+                const changed = enabled.replace('lo = 0', 'lo = 0.3').replace('hi = 0.8', 'hi = 0.6')
+                const held = name => drop === 'all' || drop === name
+                assert.deepEqual(bounds(changed), [[held('lo') ? 0 : 0.3, held('hi') ? 0.8 : 0.6]])
+            }
+            assert.equal(unparse(compiled), live)
+        })
+    }
+
     const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
     for (const [kind, body] of [
         ['part', part],
