@@ -4635,9 +4635,14 @@ export function validate(ast, options = {}) {
                                     field => typeof ownProp(ownProp(ast, field), '_varRef') === 'string')
                             }
                         }
+                        const value = ownProp(args, key)
+                        if (ownProp(value, 'type') === 'Audio') {
+                            const ast = ownProp(value, '_ast')
+                            return someOwnArray(AUTOMATION_FIELDS.Audio, field =>
+                                field !== 'name' && field !== 'id' && typeof ownProp(ownProp(ast, field), '_varRef') === 'string')
+                        }
                         if (!step.sourceArgValues || !Object.hasOwn(step.sourceArgValues, key)) return false
                         if (SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type)) return true
-                        const value = ownProp(args, key)
                         if (typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))) return true
                         const isEnumDef = ownProp(def, 'type') === 'member' || Boolean(ownProp(def, 'enum')) || Boolean(ownProp(def, 'choices'))
                         return isEnumDef && (typeof value === 'number' || typeof value === 'string' || ownProp(value, 'type') === 'Member')

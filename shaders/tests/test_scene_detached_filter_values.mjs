@@ -346,6 +346,37 @@ render(o0)`)
 
 for (const [form, prefix] of [['named', 'amount: '], ['positional', '']]) {
     const filter = `.diagFilter(/* audio */ ${prefix}audio(band: mid, min: lo, channel: ch))`
+    for (const [kind, body] of [
+        ['statement', `maybe(0) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${kind} retains detached ${form} audio controls when re-enabled`, () => {
+            const compiled = program(`search synth
+let lo = 0.1
+let ch = 2
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const live = unparse(compiled)
+            for (const drop of ['ch', 'lo', 'all', 'none']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars }, { 3: { amount: 0.75 } })
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.deepEqual(values(saved), [])
+                assert.equal(saved.split('/* audio */').length, 2)
+                assert.equal(unparse(reopened), saved)
+                const enabled = saved.replace('maybe(0)', 'maybe(1)')
+                const controls = text => values(text).map(({ amount }) => [amount.band, amount.min, amount.channel])
+                assert.deepEqual(controls(enabled), [[1, 0.1, 2]])
+                const changed = enabled.replace('= 0.1', '= 0.3').replace('= 2', '= 4')
+                const held = name => drop === 'all' || drop === name
+                assert.deepEqual(controls(changed), [[1, held('lo') ? 0.1 : 0.3, held('ch') ? 2 : 4]])
+            }
+            assert.equal(unparse(compiled), live)
+        })
+    }
+
     const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
     for (const [kind, body] of [
         ['part', part],
