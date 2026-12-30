@@ -336,8 +336,9 @@ export class WorldLight {
   }
 
   _columnOf(surface) {
-    for (let i = 0; i < this._surfaces.length; i++) {
-      if (this._surfaces[i] === surface) return i
+    const count = safeArrayLength(this._surfaces)
+    for (let i = 0; i < count; i++) {
+      if (Object.hasOwn(this._surfaces, i) && this._surfaces[i] === surface) return i
     }
     const column = this._surfaces.length
     appendOwnArrayItem(this._surfaces, surface)
@@ -606,9 +607,10 @@ export class WorldLight {
     // World light is smooth after the first joining. Only a picture needs both filters.
     if (gatherPass) {
       backend.executePass(this._filters.near, frameState)
-      const widePass = Array.isArray(this._guide.filterPasses)
-        ? ownArrayItem(this._guide.filterPasses, 1)
-        : this._guide.filterPasses?.[1]
+      const filterPasses = this._guide.filterPasses
+      const widePass = Array.isArray(filterPasses)
+        ? ownArrayItem(filterPasses, 1)
+        : filterPasses?.[1]
       backend.executePass(widePass, frameState)
     } else backend.executePass(this._filters.wide, frameState)
   }

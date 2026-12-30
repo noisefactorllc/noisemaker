@@ -17,6 +17,7 @@ import {
   surfaceBindingKey
 } from './mesh-instancing.js'
 
+const ARRAY_SORT = Array.prototype.sort
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
@@ -63,13 +64,17 @@ function safeArrayLength(value) {
   return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
 }
 
-function appendOwnArrayItem(arr, item) {
-  Object.defineProperty(arr, arr.length, {
+function defineOwnArraySlot(arr, index, item) {
+  Object.defineProperty(arr, index, {
     value: item,
     writable: true,
     enumerable: true,
     configurable: true
   })
+}
+
+function appendOwnArrayItem(arr, item) {
+  defineOwnArraySlot(arr, arr.length, item)
 }
 
 function joinParts(parts, separator) {
@@ -600,7 +605,7 @@ export class MeshRenderer {
       list = []
       this._instancedPassStates.set(passId, list)
     }
-    let state = list[drawIndex]
+    let state = Object.hasOwn(list, drawIndex) ? list[drawIndex] : undefined
     if (state) return state
 
     const inputs = {
@@ -633,7 +638,7 @@ export class MeshRenderer {
       uniforms
     }
     state = { pass, uniforms, inputs }
-    list[drawIndex] = state
+    defineOwnArraySlot(list, drawIndex, state)
     return state
   }
 
@@ -1196,7 +1201,7 @@ export class MeshRenderer {
       this.lastInstancingStats = null
     }
 
-    if (forward) passes.sort((a, b) => a.forwardIndex - b.forwardIndex)
+    if (forward) ARRAY_SORT.call(passes, (a, b) => a.forwardIndex - b.forwardIndex)
     return passes
   }
 }

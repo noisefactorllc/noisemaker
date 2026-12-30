@@ -37,7 +37,7 @@ function readObjectProperty(target, key) {
         const next = Object.getPrototypeOf(current)
         if (next === null || next === current) return undefined
         if (depth > 0) {
-            if (!seen) seen = new Set([target, current])
+            if (!seen) seen = new Set().add(target).add(current)
             if (seen.has(next)) return undefined
             seen.add(next)
         }

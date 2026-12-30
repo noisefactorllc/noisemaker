@@ -1161,7 +1161,7 @@ export class SceneRenderer {
         const specs = this._baseSpecs(nextConfig, {
           meshes: true, volumes: true, environment: true, ssao: true, reflections: true
         })
-        for (const [id, spec] of specs) {
+        for (const { 0: id, 1: spec } of specs) {
           await this.backend.compileProgram(id, spec)
           appendOwnArrayItem(compiledPrograms, id)
           this._basePrograms.add(id)
@@ -1465,12 +1465,13 @@ export class SceneRenderer {
     const previousNames = this._surfaceNames
     const currentNames = this._surfaceNamesScratch
     let count = 0
-    if (this.pipeline?.surfaces) {
-      for (const [name, surface] of this.pipeline.surfaces) {
+    const pipelineSurfaces = this.pipeline?.surfaces
+    if (pipelineSurfaces) {
+      for (const { 0: name, 1: surface } of pipelineSurfaces) {
         const tex = this.backend.textures?.get?.(surface.read)
         if (!tex) continue
         surfaces[name] = tex
-        currentNames[count++] = name
+        setOwnProperty(currentNames, count++, name)
       }
     }
 
@@ -1480,7 +1481,7 @@ export class SceneRenderer {
         for (let i = 0; i < count; i++) {
           const name = currentNames[i]
           if (name.startsWith(PREVIOUS_SURFACE_PREFIX)) delete surfaces[name]
-          else currentNames[kept++] = name
+          else setOwnProperty(currentNames, kept++, name)
         }
         count = kept
       }
@@ -1524,7 +1525,7 @@ export class SceneRenderer {
           }
           const key = surfaceBindingKey(name, true)
           surfaces[key] = tex
-          currentNames[count++] = key
+          setOwnProperty(currentNames, count++, key)
           if (environmentIsPrevious && environmentSurface === name) {
             previousEnvironmentId = texId
           }
@@ -2455,7 +2456,7 @@ export class SceneRenderer {
       const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
         plan.tree, plan.bindings, extended, plan.opaqueNodes, plan.split, plan.volumeNodes, plan.shadowed
       )
-      for (const [id, spec] of specs) {
+      for (const { 0: id, 1: spec } of specs) {
         mergeBatchSpec(batch.specs, id, spec)
         if (!addedBase.has(id)) {
           addedBase.add(id)
@@ -2513,7 +2514,7 @@ export class SceneRenderer {
           for (const count of cachedLightCounts) this._touchLightingProgram(count)
         })
       }
-      for (const [count, { id }] of plannedLighting) {
+      for (const { 0: count, 1: { id } } of plannedLighting) {
         appendOwnArrayItem(batch.accept, () => { this._registerLightingProgram(count, id) })
       }
     }
@@ -2592,15 +2593,17 @@ export class SceneRenderer {
       } else {
         // Standalone renderers need no graph takeover. Dispose releases
         // anything that finished compiling after its renderer went away.
-        const built = []
+        let built = []
         const discard = () => {
           if (this._discardBuilding === discard) this._discardBuilding = null
-          for (const id of ownItems(built.splice(0))) this._releaseProgram(id)
+          const pending = built
+          built = []
+          for (const id of ownItems(pending)) this._releaseProgram(id)
         }
         this._discardBuilding = discard
         const epoch = this._lifecycleEpoch
         try {
-          for (const [id, spec] of specs) {
+          for (const { 0: id, 1: spec } of specs) {
             await this.backend.compileProgram(id, spec)
             appendOwnArrayItem(built, id)
             if (epoch !== this._lifecycleEpoch) break
@@ -2715,7 +2718,13 @@ export class SceneRenderer {
     // Until every depth stands again they fit neither.
     this._holdsShares = null
     const exchange = (textures, width, height, usage) => {
-      const depth = textures.find(tex => tex.format === 'r32f')
+      let depth
+      for (const texture of ownItems(textures)) {
+        if (texture.format === 'r32f') {
+          depth = texture
+          break
+        }
+      }
       // Keep the inactive layout between ordered draws. Move through the
       // backend so cached framebuffers follow the change of attachment.
       const saved = this._alternateDepths
