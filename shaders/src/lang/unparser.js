@@ -193,20 +193,59 @@ function safeSceneToken(value) {
 
 const UNREAD = Symbol('unread')
 
+function formatOscillatorAst(expr, options) {
+    const visibleLets = ownProp(options, 'visibleLets')
+    const hasVisibleLets = isNativeSet(visibleLets)
+    const varRef = ownProp(expr, '_varRef')
+    if (typeof varRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, varRef))) {
+        return varRef
+    }
+    const formatField = (node, spec) => {
+        const nodeVarRef = ownProp(node, '_varRef')
+        if (typeof nodeVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, nodeVarRef))) {
+            return nodeVarRef
+        }
+        if (ownProp(node, 'type') === 'Oscillator') {
+            return formatOscillatorAst(node, options)
+        }
+        const plainNode = typeof nodeVarRef === 'string' ? { ...node, _varRef: undefined } : node
+        return formatLetExpr(plainNode, options, spec, child => formatField(child))
+    }
+    const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
+    const oscType = ownProp(expr, 'oscType')
+    const oscTypeValue = ownProp(oscType, 'value')
+    const typeStr = ownProp(oscType, 'type') === 'Number'
+        ? indexedName(oscKindNames, oscTypeValue, safeSceneToken(oscTypeValue))
+        : oscType ? formatField(oscType, { enum: 'oscKind' }) : 'sine'
+    const parts = [`type: ${typeStr}`]
+    const pushIfNonDefault = (name, node, def) => {
+        if (!node) return
+        const v = numVal(node)
+        if (v !== undefined && v === def) return
+        appendOwnArrayItem(parts, `${name}: ${formatField(node)}`)
+    }
+    pushIfNonDefault('min', ownProp(expr, 'min'), 0)
+    pushIfNonDefault('max', ownProp(expr, 'max'), 1)
+    pushIfNonDefault('speed', ownProp(expr, 'speed'), 1)
+    pushIfNonDefault('offset', ownProp(expr, 'offset'), 0)
+    pushIfNonDefault('seed', ownProp(expr, 'seed'), 1)
+    return `osc(${joinOwnStrings(parts, ', ')})`
+}
+
 /**
  * Format an oscillator value for DSL output
  * @param {object} osc - Oscillator configuration object
  * @returns {string} DSL representation of the oscillator
  */
-function formatOscillator(osc, preReadAst = UNREAD, preReadAstType = UNREAD) {
+function formatOscillator(osc, preReadAst = UNREAD, preReadAstType = UNREAD, options = undefined) {
     const ownOscType = ownProp(osc, 'oscType')
     if (isRecord(ownOscType) && Object.hasOwn(ownOscType, 'type') && ownOscType.type) {
-        return formatLetExpr(osc)
+        return formatOscillatorAst(osc, options)
     }
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(osc, '_ast')) : preReadAst
     const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
     if (ownAst && ownAstType === 'Oscillator') {
-        return formatLetExpr(ownAst, undefined, undefined, undefined, ownAstType)
+        return formatOscillatorAst(ownAst, options)
     }
     const typeName = indexedName(oscKindNames, ownOscType, 'sine')
     const parts = [`type: ${typeName}`]
@@ -1158,12 +1197,17 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     // Handle variable reference marker - output just the variable name
     const ownVarRef = ownProp(valueRecord, '_varRef')
-    if (ownVarRef) {
-        return ownVarRef
-    }
-
     const earlyAst = ownRecord(ownProp(valueRecord, '_ast'))
     const earlyAstType = ownProp(earlyAst, 'type')
+    const ownType = ownProp(valueRecord, 'type')
+    const ownOscillator = ownProp(valueRecord, 'oscillator')
+    const isCompiledOscillator = ownType === 'Oscillator' || ownOscillator === true || earlyAstType === 'Oscillator'
+    if (ownVarRef) {
+        const visibleLets = ownProp(safeOptions, 'visibleLets')
+        if (!isCompiledOscillator || !isNativeSet(visibleLets) || safeSetHas(visibleLets, ownVarRef)) {
+            return ownVarRef
+        }
+    }
 
     if (earlyAstType === 'Ident') {
         return ownProp(earlyAst, 'name')
@@ -1183,8 +1227,6 @@ function formatValue(value, spec, options = {}, sourceForm) {
     if (typeof value === 'boolean') {
         return value ? 'true' : 'false'
     }
-
-    const ownType = ownProp(valueRecord, 'type')
 
     const table = parameterChoices(spec, enums)
     if (table && (typeof value === 'number' || typeof value === 'string')) {
@@ -1265,9 +1307,8 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     // Handle automation objects (Oscillator, Midi, Audio)
     if (valueRecord) {
-        const ownOscillator = ownProp(valueRecord, 'oscillator')
         if (ownType === 'Oscillator' || ownOscillator === true) {
-            return formatOscillator(value, earlyAst, earlyAstType)
+            return formatOscillator(value, earlyAst, earlyAstType, safeOptions)
         }
         if (ownType === 'Midi') {
             return formatMidi(value, earlyAst, earlyAstType)
@@ -1385,7 +1426,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         // Handle oscillator AST from _ast property
         if (earlyAstType === 'Oscillator') {
-            return formatOscillator(value, earlyAst, earlyAstType)
+            return formatOscillator(value, earlyAst, earlyAstType, safeOptions)
         }
         // Handle MIDI AST from _ast property
         if (earlyAstType === 'Midi') {
