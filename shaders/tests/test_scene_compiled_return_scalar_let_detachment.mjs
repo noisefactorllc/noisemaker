@@ -272,3 +272,64 @@ render(o0)`)
         assert.match(unparse(detached), /return v\b/)
     })
 })
+
+describe('detached numeric components in direct vector returns', () => {
+    for (const [scope, wrap] of [
+        ['top-level', statement => statement],
+        ['maybe', statement => `maybe(1) { ${statement} }`],
+        ['part', statement => `part p { if (true) { ${statement} } }\nuse(p)`]
+    ]) {
+        it(`restores only the detached components of a ${scope} return`, () => {
+            for (const [expression, expected] of [
+                ['vec2(v, 0.25)', [0.1, 0.25]],
+                ['vec3(u, v, v)', [0.6, 0.1, 0.1]],
+                ['vec4(/* first */ v, 0, u, v /* end */)', [0.1, 0, 0.6, 0.1]]
+            ]) {
+                const body = wrap(`return /* result */ ${expression}`)
+                const compiled = compile(`search synth\nlet v = 0.1\nlet u = 0.6\n${body}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const live = unparse(compiled)
+                const detached = { ...compiled, vars: compiled.vars.filter(variable => variable.name !== 'v') }
+                const saved = unparse(detached)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(findReturnPlan(reopened).value.args.map(arg => arg.value), expected)
+                const edited = compile(saved.replace('u = 0.6', 'u = 0.8'))
+                assert.deepEqual(edited.diagnostics, [])
+                assert.deepEqual(findReturnPlan(edited).value.args.map(arg => arg.value), expected.map(n => n === 0.6 ? 0.8 : n))
+                for (const comment of body.match(/\/\*.*?\*\//g)) assert.equal(saved.split(comment).length, 2)
+                assert.equal(unparse(reopened), saved)
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /\bv\b/)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('keeps local bindings and leaves an unresolved sibling untouched', () => {
+        const compiled = compile('search synth\nlet v = 0.1\nmaybe(1) { let u = 0.4\nreturn vec3(u, v, missing) }\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /return vec3\(u, 0\.1, missing\)/)
+        const edited = compile(saved.replace('u = 0.4', 'u = 0.9'))
+        assert.deepEqual(edited.diagnostics, [])
+        const { args } = findReturnPlan(edited).value
+        assert.equal(args[0].value, 0.9)
+        assert.equal(args[2].type, 'Ident')
+        assert.equal(args[2].name, 'missing')
+    })
+
+    it('only restores components on which every use of the part agrees', () => {
+        const compiled = compile(`search synth
+let v = 0.1
+let u = 0.2
+part p { if (true) { return vec2(v, u) } }
+use(p, _id: "one")
+use(p, _id: "two")
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const second = findReturnPlan({ plans: [compiled.plans[1]] })
+        const [v, u] = second.value.args
+        second.value = { ...second.value, args: [{ ...v, value: 0.9 }, u] }
+        assert.match(unparse({ ...compiled, vars: [] }), /return vec2\(v, 0\.2\)/)
+    })
+})

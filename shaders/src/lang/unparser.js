@@ -2061,6 +2061,24 @@ function callHasLetAstExpression(call, snapped) {
     return false
 }
 
+function returnExpression(source, options) {
+    const expression = source.value
+    const components = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnComponents
+    if (!components) return expression
+    const visible = ownProp(options, 'visibleLets')
+    const args = denseArray(expression.args)
+    if (args.length !== components.length) return expression
+    let changed = false
+    for (let i = 0; i < args.length; i++) {
+        const value = ownArrayItem(components, i)
+        const arg = args[i]
+        if (value === undefined || safeSetHas(visible, arg.name)) continue
+        args[i] = { type: 'Number', value, commentsBefore: commentsBefore(arg) }
+        changed = true
+    }
+    return changed ? { ...expression, args, commentsAtEnd: commentsAtEnd(expression) } : expression
+}
+
 function formatLetBinding(expr, options, indent = '', formatPlain) {
     const snapped = new WeakMap()
     if (hasSceneComments(expr, new Set(), snapped)) {
@@ -2641,7 +2659,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 if (fallbackType === 'Midi') return `${comments}${indent}return ${formatStructuredMidi(null, fallback, options, new WeakMap())}`
                 return `${comments}${indent}return ${formatLetBinding(fallback, options, indent, expr)}`
             }
-            return `${comments}${indent}return ${formatLetBinding(node.value, options, indent, expr)}`
+            return `${comments}${indent}return ${formatLetBinding(returnExpression(node, options), options, indent, expr)}`
         }
         case 'ChainTail':
             return `${comments}${tail(node.chain, indent)}`
@@ -3042,6 +3060,30 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
         MAP_SET.call(editsByCall, source, { returnValue: undefined })
     }
+    const recordActiveReturn = plan => {
+        const source = ownProp(plan, 'source')
+        const call = source?.value
+        if (call?.type !== 'Call') return recordReturn(plan)
+        const count = safeArrayLength(call.args)
+        if (call.kwargs || count < 2 || count > 4 || call.name !== `vec${count}`) return
+        const resolved = ownProp(plan, 'value')
+        const args = ownProp(resolved, 'args')
+        const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
+            && !ownProp(resolved, 'kwargs') && safeArrayLength(args) === count
+        const prior = MAP_GET.call(editsByCall, source)?.returnComponents
+        const components = []
+        // Only detach an identifier whose numeric value agrees across part uses.
+        for (let i = 0; i < count; i++) {
+            const arg = ownArrayItem(call.args, i)
+            const component = ownArrayItem(args, i)
+            const value = ownProp(component, 'value')
+            const matches = sameCall && arg?.type === 'Ident' && ownProp(component, '_varRef') === arg.name
+                && ownProp(component, 'type') === 'Number' && Number.isFinite(value)
+                && (!prior || Object.is(ownArrayItem(prior, i), value))
+            appendOwnArrayItem(components, matches ? value : undefined)
+        }
+        MAP_SET.call(editsByCall, source, { returnComponents: components })
+    }
     for (let i = 0; i < plans.length; i++) {
         const skipped = ownProp(plans[i], 'skippedAliases')
         if (!Array.isArray(skipped)) continue
@@ -3059,7 +3101,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const plan = plans[topIndex]
         const hasChain = planChains ? MAP_HAS.call(planChains, plan) : Array.isArray(ownProp(plan, 'chain'))
         recordStep(step, stepIndex++, (!hasChain && !step.builtin) || hasStructure(ownProp(plan, 'source')))
-    }, new Set(), recordCondition, recordReturn)
+    }, new Set(), recordCondition, recordActiveReturn)
 
     const getEffectDef = ownProp(options, 'getEffectDef') || null
     const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
@@ -3375,7 +3417,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
     } else if (plan.type === 'Continue') {
         text = 'continue'
     } else if (plan.type === 'Return') {
-        let value = source ? source.value : plan.value
+        let value = source ? returnExpression(source, options) : plan.value
         const resolved = ownProp(plan, 'value')
         const resolvedType = ownProp(resolved, 'type')
         const isResolvedScalar = resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String'
