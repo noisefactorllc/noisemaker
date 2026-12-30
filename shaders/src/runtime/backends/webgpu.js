@@ -32,10 +32,75 @@ import {
 } from './diagnostics.js'
 
 const MAX_SINGLE_UNIFORM_ARRAY_BYTES = 1024 * 1024
+const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
 const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset').get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeArrayLength(array) {
+    if (!Array.isArray(array)) return 0
+    const len = array.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_SAFE_ARRAY_LENGTH ? len : 0
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true
+    })
+}
+
+function joinOwnStrings(parts, separator) {
+    let out = ''
+    for (let i = 0; i < parts.length; i++) {
+        if (i > 0) out += separator
+        out += parts[i]
+    }
+    return out
+}
+
+function safeScalarNumber(value) {
+    if (typeof value === 'number') return value
+    if (typeof value === 'boolean') return value ? 1 : 0
+    return 0
+}
+
+function readLiveNumericView(value) {
+    if (!ArrayBuffer.isView(value)) return null
+    const length = numericViewLength(value)
+    if (!Number.isSafeInteger(length) || length < 0) return null
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+    } catch {
+        return null
+    }
+    return { length }
+}
+
+function readNumericElement(value, index, isView) {
+    if (isView) {
+        try {
+            const raw = TYPED_ARRAY_AT.call(value, index)
+            return typeof raw === 'number' ? raw : 0
+        } catch {
+            return 0
+        }
+    }
+    if (!Object.hasOwn(value, index)) return 0
+    return safeScalarNumber(value[index])
+}
 
 function safeUniformFloat(values, index) {
     if (Array.isArray(values) && !Object.hasOwn(values, index)) return 0
@@ -368,12 +433,12 @@ function stripWgslComments(source, keepAnnotations = false) {
             continue
         }
 
-        parts.push(source.slice(cursor, slash))
+        appendOwnArrayItem(parts, source.slice(cursor, slash))
         let end = slash + 2
         if (marker === '/') {
             while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end++
             const annotation = keepAnnotations && /^\/\/[ \t]*\([\w, \t]+\)/.exec(source.slice(slash, end))
-            parts.push(annotation ? annotation[0].padEnd(end - slash) : ' '.repeat(end - slash))
+            appendOwnArrayItem(parts, annotation ? annotation[0].padEnd(end - slash) : ' '.repeat(end - slash))
         } else {
             let depth = 1
             while (depth > 0 && end < source.length) {
@@ -389,15 +454,15 @@ function stripWgslComments(source, keepAnnotations = false) {
                     end++
                 }
             }
-            parts.push(source.slice(slash, end).replace(/[^\r\n]+/g, line => ' '.repeat(line.length)))
+            appendOwnArrayItem(parts, source.slice(slash, end).replace(/[^\r\n]+/g, line => ' '.repeat(line.length)))
         }
         cursor = end
         slash = source.indexOf('/', cursor)
     }
 
     if (cursor === 0) return source
-    parts.push(source.slice(cursor))
-    return parts.join('')
+    appendOwnArrayItem(parts, source.slice(cursor))
+    return joinOwnStrings(parts, '')
 }
 
 function wgslMember(field) {
@@ -481,7 +546,7 @@ function scanWgslEntryPoints(strippedSource) {
         const fnMatch = /^fn\s+(\w+)\b/.exec(strippedSource.slice(pos))
         if (!fnMatch) continue
         const afterName = pos + fnMatch[0].length
-        entries.push({ stage, name: fnMatch[1], index: match.index, afterName })
+        appendOwnArrayItem(entries, { stage, name: fnMatch[1], index: match.index, afterName })
         stageRegex.lastIndex = afterName
     }
     return entries
@@ -532,7 +597,15 @@ export function extractWgslStructBody(source, name) {
 export function countFragmentOutputs(source, entryPoint) {
     if (typeof source !== 'string' || typeof entryPoint !== 'string' || !source || !entryPoint) return 1
     const cleaned = stripWgslComments(source)
-    const entry = scanWgslEntryPoints(cleaned).find(e => e.stage === 'fragment' && e.name === entryPoint)
+    const scannedEntries = scanWgslEntryPoints(cleaned)
+    let entry = null
+    for (let i = 0; i < scannedEntries.length; i++) {
+        const candidate = scannedEntries[i]
+        if (candidate.stage === 'fragment' && candidate.name === entryPoint) {
+            entry = candidate
+            break
+        }
+    }
     if (!entry) return 1
 
     // Skip the parameter list.
@@ -681,11 +754,21 @@ export class WebGPUBackend extends Backend {
     }
 
     createFrameExportQueue(options = {}) {
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = isPlainRecord(options) ? options : {}
         const rawGpuConstants = Object.hasOwn(opts, 'gpuConstants') ? opts.gpuConstants : undefined
         const gpuConstants = rawGpuConstants === undefined ? globalThis : rawGpuConstants
-        const queueOptions = { ...opts }
-        delete queueOptions.gpuConstants
+        const queueOptions = {}
+        const optKeys = Object.keys(opts)
+        for (let i = 0; i < optKeys.length; i++) {
+            const key = optKeys[i]
+            if (key === 'gpuConstants') continue
+            Object.defineProperty(queueOptions, key, {
+                value: opts[key],
+                enumerable: true,
+                writable: true,
+                configurable: true
+            })
+        }
         return new FrameExportQueue(
             new WebGPUFrameExportAdapter(this, gpuConstants),
             queueOptions
@@ -866,7 +949,7 @@ export class WebGPUBackend extends Backend {
             // target (WebGPU render and storage bindings require exactly one mip
             // level per view); the default view stays the full chain for sampling.
             for (let level = 0; level < mipLevels; level++) {
-                mipViews.push(texture.createView({ baseMipLevel: level, mipLevelCount: 1 }))
+                appendOwnArrayItem(mipViews, texture.createView({ baseMipLevel: level, mipLevelCount: 1 }))
             }
         } catch (error) {
             try {
@@ -918,6 +1001,7 @@ export class WebGPUBackend extends Backend {
         const depth = Object.hasOwn(spec, 'depth') ? spec.depth : undefined
         const requestedFormat = Object.hasOwn(spec, 'format') ? spec.format : undefined
         const rawUsage = Object.hasOwn(spec, 'usage') ? spec.usage : undefined
+        const rawFilter = Object.hasOwn(spec, 'filter') ? spec.filter : undefined
         const format = this.resolveFormat(requestedFormat)
         // Include storage usage for compute shader write access. copyDst lets
         // the chain-handoff path target this texture without Dawn rejecting.
@@ -931,7 +1015,7 @@ export class WebGPUBackend extends Backend {
             gpuFormat: format,
             usage,
             is3D: true,
-            filter: spec.filter || 'linear'
+            filter: rawFilter || 'linear'
         }
         const texture = this.device.createTexture({
             size: {
@@ -997,9 +1081,10 @@ export class WebGPUBackend extends Backend {
         const format = Object.hasOwn(spec, 'format') && spec.format !== undefined ? spec.format : 'rgba8'
         const mipmaps = Object.hasOwn(spec, 'mipmaps') && spec.mipmaps !== undefined ? spec.mipmaps : false
         const rawUsage = Object.hasOwn(spec, 'usage') ? spec.usage : undefined
-        const requestedUsage = Array.isArray(rawUsage) ? rawUsage : []
+        const requestedUsage = Array.isArray(rawUsage) ? rawUsage : null
+        const requestedUsageLen = requestedUsage ? safeArrayLength(requestedUsage) : 0
         let hasRenderUsage = false
-        for (let i = 0; i < requestedUsage.length; i++) {
+        for (let i = 0; i < requestedUsageLen; i++) {
             if (Object.hasOwn(requestedUsage, i) && requestedUsage[i] === 'render') {
                 hasRenderUsage = true
                 break
@@ -1026,7 +1111,7 @@ export class WebGPUBackend extends Backend {
                 for (let face = 0; face < 6; face++) {
                     const levels = []
                     for (let level = 0; level < mipLevels; level++) {
-                        levels.push(handle.createView({
+                        appendOwnArrayItem(levels, handle.createView({
                             dimension: '2d',
                             baseArrayLayer: face,
                             arrayLayerCount: 1,
@@ -1034,8 +1119,8 @@ export class WebGPUBackend extends Backend {
                             mipLevelCount: 1
                         }))
                     }
-                    faceViews.push(levels[0])
-                    mipFaceViews.push(levels)
+                    appendOwnArrayItem(faceViews, levels[0])
+                    appendOwnArrayItem(mipFaceViews, levels)
                 }
             }
         } catch (error) {
@@ -1700,7 +1785,22 @@ export class WebGPUBackend extends Backend {
      * @param {string[]} ids - Texture ids to regenerate
      */
     generateMipmaps(ids) {
-        for (const id of ids) {
+        const resolvedIds = []
+        if (Array.isArray(ids)) {
+            const len = safeArrayLength(ids)
+            for (let i = 0; i < len; i++) {
+                if (Object.hasOwn(ids, i)) appendOwnArrayItem(resolvedIds, ids[i])
+            }
+        } else if (ids instanceof Set) {
+            for (const id of Set.prototype.values.call(ids)) {
+                appendOwnArrayItem(resolvedIds, id)
+            }
+        } else {
+            return
+        }
+
+        for (let idx = 0; idx < resolvedIds.length; idx++) {
+            const id = resolvedIds[idx]
             const tex = this.textures.get(id)
             if (!tex || !tex.mipmaps || tex.is3D || !tex.mipViews) continue
 
@@ -1713,7 +1813,7 @@ export class WebGPUBackend extends Backend {
                 // so recreating it every frame would be a per-frame
                 // allocation in the render loop.
                 if (!tex.mipBindGroups) tex.mipBindGroups = new Array(tex.mipLevels)
-                let bindGroup = tex.mipBindGroups[level]
+                let bindGroup = Object.hasOwn(tex.mipBindGroups, level) ? tex.mipBindGroups[level] : undefined
                 if (!bindGroup) {
                     bindGroup = this.device.createBindGroup({
                         layout: pipeline.getBindGroupLayout(0),
@@ -1721,7 +1821,12 @@ export class WebGPUBackend extends Backend {
                             { binding: 0, resource: tex.mipViews[level - 1] }
                         ]
                     })
-                    tex.mipBindGroups[level] = bindGroup
+                    Object.defineProperty(tex.mipBindGroups, level, {
+                        value: bindGroup,
+                        enumerable: true,
+                        writable: true,
+                        configurable: true
+                    })
                 }
 
                 const encoder = this.device.createCommandEncoder()
@@ -1841,19 +1946,22 @@ export class WebGPUBackend extends Backend {
      * Looks for sources in order: wgsl, non-GLSL source, non-GLSL fragment
      */
     resolveWGSLSource(spec) {
-        if (!spec) return null
+        if (!isPlainRecord(spec)) return null
 
         // Prefer explicit WGSL source
-        if (spec.wgsl) return spec.wgsl
+        const wgsl = ownProp(spec, 'wgsl')
+        if (wgsl) return wgsl
 
         // Fall back to generic source field when it is not GLSL
-        if (spec.source && !isGLSLSource(spec.source)) {
-            return spec.source
+        const source = ownProp(spec, 'source')
+        if (source && !isGLSLSource(source)) {
+            return source
         }
 
         // For fragment shaders, might be under 'fragment' key
-        if (spec.fragment && !isGLSLSource(spec.fragment)) {
-            return spec.fragment
+        const fragment = ownProp(spec, 'fragment')
+        if (fragment && !isGLSLSource(fragment)) {
+            return fragment
         }
 
         return null
@@ -1909,10 +2017,32 @@ export class WebGPUBackend extends Backend {
     // entry to a frame still drawing the accepted tree.
     async prepareGeometryTargets(id, program, targets) {
         const candidate = { ...program, pipelineCache: new Map(program.pipelineCache) }
-        await this._duringBuild(() => Promise.all(targets.map(target => {
-            const formats = target.formats.map(format => this.resolveFormat(format))
-            return this.resolveMRTRenderPipeline(candidate, { ...target, formats }, id)
-        })))
+        const targetLen = safeArrayLength(targets)
+        await this._duringBuild(() => {
+            const jobs = []
+            for (let i = 0; i < targetLen; i++) {
+                if (!Object.hasOwn(targets, i)) continue
+                const target = targets[i]
+                if (!isPlainRecord(target)) continue
+                const rawFormats = ownProp(target, 'formats')
+                const formatLen = safeArrayLength(rawFormats)
+                const formats = []
+                for (let j = 0; j < formatLen; j++) {
+                    if (!Object.hasOwn(rawFormats, j)) continue
+                    appendOwnArrayItem(formats, this.resolveFormat(rawFormats[j]))
+                }
+                const targetOpts = {
+                    blend: ownProp(target, 'blend'),
+                    topology: ownProp(target, 'topology'),
+                    depth: ownProp(target, 'depth'),
+                    depthWrite: ownProp(target, 'depthWrite'),
+                    cullMode: ownProp(target, 'cullMode'),
+                    formats
+                }
+                appendOwnArrayItem(jobs, this.resolveMRTRenderPipeline(candidate, targetOpts, id))
+            }
+            return Promise.all(jobs)
+        })
         return () => {
             for (const [key, pipeline] of candidate.pipelineCache) {
                 if (!program.pipelineCache.has(key)) program.pipelineCache.set(key, pipeline)
@@ -1947,7 +2077,7 @@ export class WebGPUBackend extends Backend {
         const source = this.resolveWGSLSource(spec)
 
         if (!source) {
-            const keys = spec && typeof spec === 'object' ? Object.keys(spec).join(', ') : ''
+            const keys = isPlainRecord(spec) ? joinOwnStrings(Object.keys(spec), ', ') : ''
             throw new ShaderDiagnostic({
                 code: 'ERR_NO_WGSL_SOURCE',
                 backend: 'webgpu',
@@ -1957,18 +2087,27 @@ export class WebGPUBackend extends Backend {
             })
         }
 
-        // Inject defines
-        const processedSource = this.injectDefines(source, spec.defines || {})
+        // Snapshot own spec properties once (never re-reading getters or inheriting Object.prototype)
+        const rawDefines = ownProp(spec, 'defines')
+        const rawVertexWGSL = ownProp(spec, 'vertexWGSL')
+        const vertexWGSL = rawVertexWGSL || ownProp(spec, 'vertexWgsl')
+        const processedSource = this.injectDefines(source, isPlainRecord(rawDefines) ? rawDefines : null)
 
         // Detect entry point names from comment-stripped source
         const detectedEntryPoints = this.detectEntryPoints(processedSource)
         const hasComputeEntry = detectedEntryPoints.compute !== null
         const hasFragmentEntry = detectedEntryPoints.fragment !== null
         const enhancedSpec = {
-            ...spec,
-            fragmentEntryPoint: detectedEntryPoints.fragment || spec.fragmentEntryPoint,
-            vertexEntryPoint: detectedEntryPoints.vertex || spec.vertexEntryPoint,
-            computeEntryPoint: detectedEntryPoints.compute || spec.computeEntryPoint
+            fragmentEntryPoint: detectedEntryPoints.fragment || ownProp(spec, 'fragmentEntryPoint'),
+            vertexEntryPoint: detectedEntryPoints.vertex || ownProp(spec, 'vertexEntryPoint'),
+            computeEntryPoint: detectedEntryPoints.compute || ownProp(spec, 'computeEntryPoint'),
+            entryPoint: ownProp(spec, 'entryPoint'),
+            vertexWGSL,
+            targets: ownProp(spec, 'targets'),
+            blend: ownProp(spec, 'blend'),
+            topology: ownProp(spec, 'topology'),
+            perBindingUniforms: ownProp(spec, 'perBindingUniforms'),
+            uniformLayout: ownProp(spec, 'uniformLayout')
         }
 
         // IMPORTANT: If shader has @compute but no @fragment, ALWAYS compile as compute
@@ -2225,7 +2364,18 @@ export class WebGPUBackend extends Backend {
         //const _tModule = performance.now()
         const compilationInfo = await module.getCompilationInfo()
         //const _tInfo = performance.now()
-        const errors = compilationInfo.messages.filter(m => m.type === 'error')
+        const messages = compilationInfo?.messages
+        const msgLen = safeArrayLength(messages)
+        const errors = []
+        const errorLines = []
+        for (let i = 0; i < msgLen; i++) {
+            if (!Object.hasOwn(messages, i)) continue
+            const m = messages[i]
+            if (m && m.type === 'error') {
+                appendOwnArrayItem(errors, m)
+                appendOwnArrayItem(errorLines, `Line ${m.lineNum}: ${m.message}`)
+            }
+        }
 
         if (errors.length > 0) {
             throw new ShaderDiagnostic({
@@ -2233,7 +2383,7 @@ export class WebGPUBackend extends Backend {
                 backend: 'webgpu',
                 stage: 'compile',
                 program: id,
-                detail: errors.map(e => `Line ${e.lineNum}: ${e.message}`).join('\n'),
+                detail: joinOwnStrings(errorLines, '\n'),
                 messages: parseWebGPUCompilationMessages(errors),
                 source
             })
@@ -2244,9 +2394,12 @@ export class WebGPUBackend extends Backend {
 
         // Detect all compute entry points in the shader
         const strippedSource = this.stripWGSLComments(source)
-        const entryPoints = this._scanWgslEntryPoints(strippedSource)
-            .filter(entry => entry.stage === 'compute')
-            .map(entry => entry.name)
+        const scannedEntries = this._scanWgslEntryPoints(strippedSource)
+        const entryPoints = []
+        for (let i = 0; i < scannedEntries.length; i++) {
+            const entry = scannedEntries[i]
+            if (entry.stage === 'compute') appendOwnArrayItem(entryPoints, entry.name)
+        }
 
         // Parse which bindings each entry point uses (for multi-entry-point shaders)
         const entryPointBindings = this.parseEntryPointBindings(source, bindings)
@@ -2255,18 +2408,29 @@ export class WebGPUBackend extends Backend {
         const pipelines = new Map()
 
         // Create default pipeline for the first/specified entry point
-        const defaultEntryPoint = spec.computeEntryPoint || entryPoints[0] || 'main'
+        const defaultEntryPoint = ownProp(spec, 'computeEntryPoint') || entryPoints[0] || 'main'
         //const _tBeforePipeline = performance.now()
         if (batch && !await batch.ready()) return null
         this.assertDeviceAlive()
-        const entries = new Set(spec.targets?.map(t => t.entryPoint || defaultEntryPoint))
+        const entries = new Set()
+        const rawTargets = ownProp(spec, 'targets')
+        const targetLen = safeArrayLength(rawTargets)
+        for (let i = 0; i < targetLen; i++) {
+            if (!Object.hasOwn(rawTargets, i)) continue
+            const t = rawTargets[i]
+            entries.add(ownProp(t, 'entryPoint') || defaultEntryPoint)
+        }
         if (!entries.size) entries.add(defaultEntryPoint)
-        await Promise.all([...entries].map(async entryPoint => {
-            const pipeline = await this._linkPipeline(id, () => this.device.createComputePipelineAsync({
-                layout: 'auto', compute: { module, entryPoint }
-            }))
-            pipelines.set(entryPoint, pipeline)
-        }))
+        const linkJobs = []
+        for (const entryPoint of Set.prototype.values.call(entries)) {
+            appendOwnArrayItem(linkJobs, (async () => {
+                const pipeline = await this._linkPipeline(id, () => this.device.createComputePipelineAsync({
+                    layout: 'auto', compute: { module, entryPoint }
+                }))
+                pipelines.set(entryPoint, pipeline)
+            })())
+        }
+        await Promise.all(linkJobs)
         const defaultPipeline = pipelines.get(defaultEntryPoint) || pipelines.values().next().value
 
         const programInfo = {
@@ -2283,7 +2447,7 @@ export class WebGPUBackend extends Backend {
             // even ones filtered out as dead.
             _sourceHasBindings: this.hasShaderBindings(source),
             // Use definition-provided uniformLayout if available, fall back to shader parsing
-            packedUniformLayout: spec.uniformLayout || this.parsePackedUniformLayout(source),
+            packedUniformLayout: ownProp(spec, 'uniformLayout') || this.parsePackedUniformLayout(source),
             // Minimum size of any var<uniform> struct in the shader (computed from
             // the source). The bind-group buffer must be at least this big or
             // Dawn rejects with "Binding size (X) is smaller than the minimum
@@ -2311,7 +2475,18 @@ export class WebGPUBackend extends Backend {
         //const _tModule = performance.now()
         const moduleInfo = await mainModule.getCompilationInfo()
         //const _tInfo = performance.now()
-        const moduleErrors = moduleInfo.messages.filter(m => m.type === 'error')
+        const mainMessages = moduleInfo?.messages
+        const mainMsgLen = safeArrayLength(mainMessages)
+        const moduleErrors = []
+        const moduleErrorLines = []
+        for (let i = 0; i < mainMsgLen; i++) {
+            if (!Object.hasOwn(mainMessages, i)) continue
+            const m = mainMessages[i]
+            if (m && m.type === 'error') {
+                appendOwnArrayItem(moduleErrors, m)
+                appendOwnArrayItem(moduleErrorLines, `Line ${m.lineNum}: ${m.message}`)
+            }
+        }
 
         if (moduleErrors.length > 0) {
             throw new ShaderDiagnostic({
@@ -2319,7 +2494,7 @@ export class WebGPUBackend extends Backend {
                 backend: 'webgpu',
                 stage: 'compile',
                 program: id,
-                detail: moduleErrors.map(e => `Line ${e.lineNum}: ${e.message}`).join('\n'),
+                detail: joinOwnStrings(moduleErrorLines, '\n'),
                 messages: parseWebGPUCompilationMessages(moduleErrors),
                 source: mainSource
             })
@@ -2330,13 +2505,26 @@ export class WebGPUBackend extends Backend {
         let vertexEntryPoint
         let vertexSource = ''
         let fragmentModule = mainModule
+        const rawVertexWGSL = ownProp(spec, 'vertexWGSL') || ownProp(spec, 'vertexWgsl') || null
+        const specVertexEntryPoint = ownProp(spec, 'vertexEntryPoint')
 
-        if (spec.vertexWGSL || spec.vertexWgsl) {
+        if (rawVertexWGSL) {
             // Separate vertex shader source provided
-            vertexSource = injectVertexClipWGSL(spec.vertexWGSL || spec.vertexWgsl)
+            vertexSource = injectVertexClipWGSL(rawVertexWGSL)
             vertexModule = this.device.createShaderModule({ code: vertexSource })
             const vertexInfo = await vertexModule.getCompilationInfo()
-            const vertexErrors = vertexInfo.messages.filter(m => m.type === 'error')
+            const vertexMessages = vertexInfo?.messages
+            const vertexMsgLen = safeArrayLength(vertexMessages)
+            const vertexErrors = []
+            const vertexErrorLines = []
+            for (let i = 0; i < vertexMsgLen; i++) {
+                if (!Object.hasOwn(vertexMessages, i)) continue
+                const m = vertexMessages[i]
+                if (m && m.type === 'error') {
+                    appendOwnArrayItem(vertexErrors, m)
+                    appendOwnArrayItem(vertexErrorLines, `Line ${m.lineNum}: ${m.message}`)
+                }
+            }
 
             if (vertexErrors.length > 0) {
                 throw new ShaderDiagnostic({
@@ -2344,24 +2532,28 @@ export class WebGPUBackend extends Backend {
                     backend: 'webgpu',
                     stage: 'compile',
                     program: id,
-                    detail: vertexErrors.map(e => `Line ${e.lineNum}: ${e.message}`).join('\n'),
+                    detail: joinOwnStrings(vertexErrorLines, '\n'),
                     messages: parseWebGPUCompilationMessages(vertexErrors),
                     source: vertexSource
                 })
             }
 
-            vertexEntryPoint = spec.vertexEntryPoint || DEFAULT_VERTEX_ENTRY_POINT
+            vertexEntryPoint = specVertexEntryPoint || DEFAULT_VERTEX_ENTRY_POINT
 
             // Parse vertex shader bindings and merge with fragment bindings
             const vertexBindings = this.parseShaderBindings(vertexSource)
             sourceHasBindings = sourceHasBindings || this.hasShaderBindings(vertexSource)
             if (vertexBindings.length > 0) {
                 // Merge, preferring vertex bindings for conflicts (same group/binding)
-                const bindingKey = b => `${b.group}:${b.binding}`
-                const existingKeys = new Set(bindings.map(bindingKey))
-                for (const vb of vertexBindings) {
-                    if (!existingKeys.has(bindingKey(vb))) {
-                        bindings.push(vb)
+                const existingKeys = new Set()
+                for (let i = 0; i < bindings.length; i++) {
+                    const b = bindings[i]
+                    existingKeys.add(`${b.group}:${b.binding}`)
+                }
+                for (let i = 0; i < vertexBindings.length; i++) {
+                    const vb = vertexBindings[i]
+                    if (!existingKeys.has(`${vb.group}:${vb.binding}`)) {
+                        appendOwnArrayItem(bindings, vb)
                     }
                 }
                 // Re-sort by group then binding
@@ -2373,14 +2565,14 @@ export class WebGPUBackend extends Backend {
         } else if (hasVertex) {
             // Combined shader - same module for vertex and fragment
             vertexModule = mainModule
-            vertexEntryPoint = spec.vertexEntryPoint || DEFAULT_VERTEX_ENTRY_POINT
+            vertexEntryPoint = specVertexEntryPoint || DEFAULT_VERTEX_ENTRY_POINT
         } else {
             // No vertex in source, use default fullscreen triangle
             vertexModule = this.getDefaultVertexModule()
             vertexEntryPoint = DEFAULT_VERTEX_ENTRY_POINT
         }
 
-        const fragmentEntryPoint = spec.fragmentEntryPoint || spec.entryPoint || DEFAULT_FRAGMENT_ENTRY_POINT
+        const fragmentEntryPoint = ownProp(spec, 'fragmentEntryPoint') || ownProp(spec, 'entryPoint') || DEFAULT_FRAGMENT_ENTRY_POINT
         const fragmentOutputCount = countFragmentOutputs(source, fragmentEntryPoint)
         const programInfo = {
             module: fragmentModule,
@@ -2400,14 +2592,14 @@ export class WebGPUBackend extends Backend {
             // fragment stages declare different structs, or whose structs
             // contain arrays of structs (lights). Scene programs opt in; the
             // 203 effect programs keep the existing path untouched.
-            perBindingUniforms: spec.perBindingUniforms === true,
-            _wgslSources: [source, spec.vertexWGSL || spec.vertexWgsl || null],
+            perBindingUniforms: ownProp(spec, 'perBindingUniforms') === true,
+            _wgslSources: [source, rawVertexWGSL],
             _bindingLayoutCache: new Map(),
             samplerTextureNames: this.parseSamplerTextureUses(source + '\n' + (vertexSource || '')),
             // See compileComputeProgram for what this flag is for.
             _sourceHasBindings: sourceHasBindings,
             // Use definition-provided uniformLayout if available, fall back to shader parsing
-            packedUniformLayout: spec.uniformLayout || this.parsePackedUniformLayout(source),
+            packedUniformLayout: ownProp(spec, 'uniformLayout') || this.parsePackedUniformLayout(source),
             // Minimum size of any var<uniform> struct in the shader (computed from
             // the source). The bind-group buffer must be at least this big or
             // Dawn rejects with "Binding size (X) is smaller than the minimum
@@ -2421,16 +2613,44 @@ export class WebGPUBackend extends Backend {
 
         if (batch && !await batch.ready()) return null
         this.assertDeviceAlive()
-        const targets = spec.targets ?? (fragmentOutputCount <= 1 && !/@builtin\(\s*frag_depth\s*\)/.test(source)
-            ? [{ formats: ['rgba16f'], blend: spec.blend, topology: spec.topology }]
-            : [])
-        const pending = targets.map(target => {
-            const formats = target.formats.map(format => this.resolveFormat(format))
-            const options = { ...target, formats, format: formats[0] }
-            if (formats.length > 1) return this.resolveMRTRenderPipeline(programInfo, options, id)
-            if (target.depth || target.depthWrite === false) return this.resolve3DRenderPipeline(programInfo, options, id)
-            return this.resolveRenderPipeline(programInfo, options, id)
-        })
+        const rawTargets = ownProp(spec, 'targets')
+        const targets = rawTargets !== undefined
+            ? rawTargets
+            : (fragmentOutputCount <= 1 && !/@builtin\(\s*frag_depth\s*\)/.test(source)
+                ? [{ formats: ['rgba16f'], blend: ownProp(spec, 'blend'), topology: ownProp(spec, 'topology') }]
+                : [])
+        const targetLen = safeArrayLength(targets)
+        const pending = []
+        for (let i = 0; i < targetLen; i++) {
+            if (!Object.hasOwn(targets, i)) continue
+            const target = targets[i]
+            if (!isPlainRecord(target)) continue
+            const rawFormats = ownProp(target, 'formats')
+            const formatLen = safeArrayLength(rawFormats)
+            const formats = []
+            for (let j = 0; j < formatLen; j++) {
+                if (!Object.hasOwn(rawFormats, j)) continue
+                appendOwnArrayItem(formats, this.resolveFormat(rawFormats[j]))
+            }
+            const depth = ownProp(target, 'depth')
+            const depthWrite = ownProp(target, 'depthWrite')
+            const options = {
+                blend: ownProp(target, 'blend'),
+                topology: ownProp(target, 'topology'),
+                cullMode: ownProp(target, 'cullMode'),
+                depth,
+                depthWrite,
+                formats,
+                format: formats[0]
+            }
+            if (formats.length > 1) {
+                appendOwnArrayItem(pending, this.resolveMRTRenderPipeline(programInfo, options, id))
+            } else if (depth || depthWrite === false) {
+                appendOwnArrayItem(pending, this.resolve3DRenderPipeline(programInfo, options, id))
+            } else {
+                appendOwnArrayItem(pending, this.resolveRenderPipeline(programInfo, options, id))
+            }
+        }
         const ready = await Promise.all(pending)
         programInfo.pipeline = ready[0] ?? null
         return programInfo
@@ -2644,48 +2864,65 @@ export class WebGPUBackend extends Backend {
      * arriving as 9 floats are expanded to WGSL's column-padded 12-float form.
      */
     packBindingStruct(layout, uniforms) {
-        const buffer = new ArrayBuffer(Math.max(layout.structSize, 16))
+        const structSize = isPlainRecord(layout) && Number.isSafeInteger(layout.structSize) && layout.structSize > 0
+            ? layout.structSize
+            : 16
+        const buffer = new ArrayBuffer(Math.max(structSize, 16))
         const view = new DataView(buffer)
-        if (!uniforms || typeof uniforms !== 'object') {
+        if (!isPlainRecord(uniforms) || !isPlainRecord(layout)) {
             return new Uint8Array(buffer)
         }
-        for (const entry of layout.entries) {
-            if (!Object.hasOwn(uniforms, entry.name)) continue
+        const entries = ownProp(layout, 'entries')
+        const entryLen = safeArrayLength(entries)
+        for (let idx = 0; idx < entryLen; idx++) {
+            if (!Object.hasOwn(entries, idx)) continue
+            const entry = entries[idx]
+            if (!isPlainRecord(entry) || typeof entry.name !== 'string' || !Object.hasOwn(uniforms, entry.name)) continue
             const value = uniforms[entry.name]
             if (value === undefined || value === null) continue
             if (entry.kind === 'i32') {
-                view.setInt32(entry.offset, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value), true)
+                view.setInt32(entry.offset, Math.round(safeScalarNumber(value)), true)
             } else if (entry.kind === 'u32') {
-                view.setUint32(entry.offset, (typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value)) >>> 0, true)
+                view.setUint32(entry.offset, Math.round(safeScalarNumber(value)) >>> 0, true)
             } else if (entry.kind === 'f32') {
-                view.setFloat32(entry.offset, +value, true)
-            } else if (entry.kind === 'i32s' || entry.kind === 'u32s') {
-                const arr = typeof value === 'number' ? [value] : value
-                const n = Math.min(entry.count, arr.length)
-                for (let i = 0; i < n; i++) {
-                    if (entry.kind === 'u32s') {
-                        view.setUint32(entry.offset + i * 4, Math.round(arr[i]) >>> 0, true)
-                    } else {
-                        view.setInt32(entry.offset + i * 4, Math.round(arr[i]), true)
-                    }
-                }
+                view.setFloat32(entry.offset, safeScalarNumber(value), true)
             } else {
-                let arr = value
-                if (typeof value === 'number') arr = [value]
-                if (entry.kind === 'f16') {
-                    const halves = packPointHalves(new Float32Array(arr).subarray(0, entry.count))
-                    new Uint8Array(buffer, entry.offset, halves.byteLength).set(new Uint8Array(halves.buffer, halves.byteOffset, halves.byteLength))
-                    continue
-                }
-                if (entry.kind === 'paddedColumns' && arr.length === entry.count / 4 * 3) {
-                    for (let i = 0; i < arr.length; i++) {
-                        view.setFloat32(entry.offset + (i + Math.floor(i / 3)) * 4, arr[i], true)
+                const isScalar = typeof value === 'number' || typeof value === 'boolean'
+                const liveView = !isScalar ? readLiveNumericView(value) : null
+                const isView = liveView !== null
+                const isArr = !isScalar && !isView && Array.isArray(value)
+                const arrLen = isScalar ? 1 : isView ? liveView.length : isArr ? safeArrayLength(value) : 0
+                if (arrLen === 0) continue
+
+                if (entry.kind === 'i32s' || entry.kind === 'u32s') {
+                    const n = Math.min(entry.count, arrLen)
+                    for (let i = 0; i < n; i++) {
+                        const raw = isScalar ? safeScalarNumber(value) : readNumericElement(value, i, isView)
+                        if (entry.kind === 'u32s') {
+                            view.setUint32(entry.offset + i * 4, Math.round(raw) >>> 0, true)
+                        } else {
+                            view.setInt32(entry.offset + i * 4, Math.round(raw), true)
+                        }
                     }
-                    continue
-                }
-                const n = Math.min(entry.count, arr.length)
-                for (let i = 0; i < n; i++) {
-                    view.setFloat32(entry.offset + i * 4, arr[i], true)
+                } else if (entry.kind === 'f16') {
+                    const n = Math.min(entry.count, arrLen)
+                    const floats = new Float32Array(n)
+                    for (let i = 0; i < n; i++) {
+                        floats[i] = isScalar ? safeScalarNumber(value) : readNumericElement(value, i, isView)
+                    }
+                    const halves = packPointHalves(floats)
+                    new Uint8Array(buffer, entry.offset, halves.byteLength).set(new Uint8Array(halves.buffer, halves.byteOffset, halves.byteLength))
+                } else if (entry.kind === 'paddedColumns' && arrLen === (entry.count / 4) * 3) {
+                    for (let i = 0; i < arrLen; i++) {
+                        const raw = isScalar ? safeScalarNumber(value) : readNumericElement(value, i, isView)
+                        view.setFloat32(entry.offset + (i + Math.floor(i / 3)) * 4, raw, true)
+                    }
+                } else {
+                    const n = Math.min(entry.count, arrLen)
+                    for (let i = 0; i < n; i++) {
+                        const raw = isScalar ? safeScalarNumber(value) : readNumericElement(value, i, isView)
+                        view.setFloat32(entry.offset + i * 4, raw, true)
+                    }
                 }
             }
         }
@@ -3259,7 +3496,7 @@ export class WebGPUBackend extends Backend {
     }
 
     injectDefines(source, defines) {
-        if (!defines || Object.keys(defines).length === 0) {
+        if (!isPlainRecord(defines) || Object.keys(defines).length === 0) {
             return source
         }
 
@@ -3337,8 +3574,14 @@ export class WebGPUBackend extends Backend {
     _beginRenderPass(colorAttachments, depthTexture = null, depthLoadOp = 'load') {
         const shared = this._sharedRenderPass
         if (shared) {
-            if (depthLoadOp === 'load' && shared.depthTexture === depthTexture && shared.views.length === colorAttachments.length &&
-                colorAttachments.every(({ view, loadOp }, i) => loadOp === 'load' && view === shared.views[i])) {
+            let canShare = depthLoadOp === 'load' && shared.depthTexture === depthTexture && shared.views.length === colorAttachments.length
+            for (let i = 0; canShare && i < colorAttachments.length; i++) {
+                const attachment = colorAttachments[i]
+                if (attachment.loadOp !== 'load' || attachment.view !== shared.views[i]) {
+                    canShare = false
+                }
+            }
+            if (canShare) {
                 return shared.passEncoder
             }
             this._endSharedRenderPass()
@@ -3354,7 +3597,11 @@ export class WebGPUBackend extends Backend {
         }
         const passEncoder = this.commandEncoder.beginRenderPass(descriptor)
         if (this._sharesRenderPass) {
-            this._sharedRenderPass = { passEncoder, depthTexture, views: colorAttachments.map(({ view }) => view) }
+            const views = []
+            for (let i = 0; i < colorAttachments.length; i++) {
+                appendOwnArrayItem(views, colorAttachments[i].view)
+            }
+            this._sharedRenderPass = { passEncoder, depthTexture, views }
         }
         return passEncoder
     }
@@ -3471,13 +3718,16 @@ export class WebGPUBackend extends Backend {
         }
 
         let triangleInstanceCount = 1
-        if (pass.drawMode === 'triangles' && pass.instanceCount !== undefined) {
-            if (!Number.isSafeInteger(pass.instanceCount) || pass.instanceCount < 1) {
-                throw new RangeError(
-                    `WebGPUBackend: pass '${safeErrorString(pass.id)}' instanceCount must be a positive integer, got ${safeErrorString(pass.instanceCount)}`
-                )
+        if (pass.drawMode === 'triangles') {
+            const rawInstanceCount = ownProp(pass, 'instanceCount')
+            if (rawInstanceCount !== undefined) {
+                if (!Number.isSafeInteger(rawInstanceCount) || rawInstanceCount < 1) {
+                    throw new RangeError(
+                        `WebGPUBackend: pass '${safeErrorString(pass.id)}' instanceCount must be a positive integer, got ${safeErrorString(rawInstanceCount)}`
+                    )
+                }
+                triangleInstanceCount = rawInstanceCount
             }
-            triangleInstanceCount = pass.instanceCount
         }
 
         // Begin render pass
@@ -3522,7 +3772,10 @@ export class WebGPUBackend extends Backend {
         let viewportTex = null
 
         // Resolve each output texture
-        for (const outputKey of outputKeys) {
+        const outputKeyLen = safeArrayLength(outputKeys)
+        for (let i = 0; i < outputKeyLen; i++) {
+            if (!Object.hasOwn(outputKeys, i)) continue
+            const outputKey = outputKeys[i]
             let outputId = pass.outputs[outputKey]
 
             // Resolve global output to current write buffer
@@ -3555,9 +3808,9 @@ export class WebGPUBackend extends Backend {
             if (!viewportTex) viewportTex = tex
 
             const resolvedFormat = tex.gpuFormat || this.resolveFormat(tex.format || 'rgba16float')
-            formats.push(resolvedFormat)
+            appendOwnArrayItem(formats, resolvedFormat)
 
-            colorAttachments.push({
+            appendOwnArrayItem(colorAttachments, {
                 view: tex.renderView || tex.view,
                 clearValue: { r: 0, g: 0, b: 0, a: 0 },
                 loadOp: pass.clear ? 'clear' : 'load',
@@ -3588,13 +3841,16 @@ export class WebGPUBackend extends Backend {
 
         const depthTex = isMRT3D && viewportTex ? this.getDepthTexture(viewportTex.width, viewportTex.height) : null
         let mrtTriangleInstanceCount = 1
-        if (isMRT3D && pass.instanceCount !== undefined) {
-            if (!Number.isSafeInteger(pass.instanceCount) || pass.instanceCount < 1) {
-                throw new RangeError(
-                    `WebGPUBackend: pass '${safeErrorString(pass.id)}' instanceCount must be a positive integer, got ${safeErrorString(pass.instanceCount)}`
-                )
+        if (isMRT3D) {
+            const rawMrtInstanceCount = ownProp(pass, 'instanceCount')
+            if (rawMrtInstanceCount !== undefined) {
+                if (!Number.isSafeInteger(rawMrtInstanceCount) || rawMrtInstanceCount < 1) {
+                    throw new RangeError(
+                        `WebGPUBackend: pass '${safeErrorString(pass.id)}' instanceCount must be a positive integer, got ${safeErrorString(rawMrtInstanceCount)}`
+                    )
+                }
+                mrtTriangleInstanceCount = rawMrtInstanceCount
             }
-            mrtTriangleInstanceCount = pass.instanceCount
         }
         // Begin render pass with multiple color attachments. Batched mesh passes
         // set clear:false after the first mesh and must keep the accumulated
@@ -3637,14 +3893,22 @@ export class WebGPUBackend extends Backend {
      */
     resolveMRTRenderPipeline(program, { blend, topology, formats, depth = false, cullMode }, buildId) {
         const cullState = resolveCullState(cullMode, 'none')
-        const key = `mrt_${topology || 'triangle-list'}_${formats.join('_')}_${blend ? JSON.stringify(blend) : 'noblend'}_${depth ? 'depth' : 'nodepth'}_${cullState.cullMode}`
+        const formatLen = safeArrayLength(formats)
+        const formatList = []
+        for (let i = 0; i < formatLen; i++) {
+            if (Object.hasOwn(formats, i)) appendOwnArrayItem(formatList, formats[i])
+        }
+        const key = `mrt_${topology || 'triangle-list'}_${joinOwnStrings(formatList, '_')}_${blend ? JSON.stringify(blend) : 'noblend'}_${depth ? 'depth' : 'nodepth'}_${cullState.cullMode}`
 
         if (!program.pipelineCache.has(key)) {
             // Build targets array for all outputs
-            const targets = formats.map(format => ({
-                format,
-                blend: this.resolveBlendState(blend)
-            }))
+            const targets = []
+            for (let i = 0; i < formatList.length; i++) {
+                appendOwnArrayItem(targets, {
+                    format: formatList[i],
+                    blend: this.resolveBlendState(blend)
+                })
+            }
 
             const descriptor = {
                 layout: 'auto',
@@ -3712,7 +3976,8 @@ export class WebGPUBackend extends Backend {
         // Bound the cache. Keyed by size and never evicted, a resize drag
         // allocated one depth24plus texture per distinct viewport size and kept
         // every one of them until destroy().
-        while (this.depthTextures.size > DEPTH_TEXTURE_CACHE_LIMIT) {
+        let evictBudget = this.depthTextures.size
+        while (this.depthTextures.size > DEPTH_TEXTURE_CACHE_LIMIT && evictBudget-- > 0) {
             const oldestKey = this.depthTextures.keys().next().value
             const evicted = this.depthTextures.get(oldestKey)
             this.depthTextures.delete(oldestKey)
@@ -4033,27 +4298,37 @@ export class WebGPUBackend extends Backend {
     }
 
     _resolveComputeTargetTexture(pass, state) {
-        if (!pass || typeof pass !== 'object') return null
+        if (!isPlainRecord(pass)) return null
         const candidateIds = []
-        const outputs = Object.hasOwn(pass, 'outputs') && pass.outputs && typeof pass.outputs === 'object' ? pass.outputs : null
-        const storageTextures = Object.hasOwn(pass, 'storageTextures') && pass.storageTextures && typeof pass.storageTextures === 'object' ? pass.storageTextures : null
-        if (outputs && Object.hasOwn(outputs, 'color') && outputs.color) candidateIds.push(outputs.color)
-        for (const id of Object.values(outputs || {})) {
-            if (id && !candidateIds.includes(id)) candidateIds.push(id)
+        const seenCandidates = new Set()
+        const addCandidate = (id) => {
+            if (id && !seenCandidates.has(id)) {
+                seenCandidates.add(id)
+                appendOwnArrayItem(candidateIds, id)
+            }
         }
-        for (const id of Object.values(storageTextures || {})) {
-            if (id && !candidateIds.includes(id)) candidateIds.push(id)
+        const rawOutputs = ownProp(pass, 'outputs')
+        const outputs = isPlainRecord(rawOutputs) ? rawOutputs : null
+        const rawStorageTextures = ownProp(pass, 'storageTextures')
+        const storageTextures = isPlainRecord(rawStorageTextures) ? rawStorageTextures : null
+        if (outputs && Object.hasOwn(outputs, 'color')) addCandidate(outputs.color)
+        if (outputs) {
+            const outKeys = Object.keys(outputs)
+            for (let i = 0; i < outKeys.length; i++) addCandidate(outputs[outKeys[i]])
         }
-        const graph = state && typeof state === 'object' && Object.hasOwn(state, 'graph') && state.graph && typeof state.graph === 'object'
-            ? state.graph
-            : null
-        const writeSurfaces = state && typeof state === 'object' && Object.hasOwn(state, 'writeSurfaces') && state.writeSurfaces && typeof state.writeSurfaces === 'object'
-            ? state.writeSurfaces
-            : null
+        if (storageTextures) {
+            const stKeys = Object.keys(storageTextures)
+            for (let i = 0; i < stKeys.length; i++) addCandidate(storageTextures[stKeys[i]])
+        }
+        const rawGraph = ownProp(state, 'graph')
+        const graph = isPlainRecord(rawGraph) ? rawGraph : null
+        const rawWriteSurfaces = ownProp(state, 'writeSurfaces')
+        const writeSurfaces = isPlainRecord(rawWriteSurfaces) ? rawWriteSurfaces : null
 
-        for (const textureId of candidateIds) {
+        for (let i = 0; i < candidateIds.length; i++) {
+            const textureId = candidateIds[i]
             if (textureId === 'outputTex') {
-                const renderSurfaceName = graph && Object.hasOwn(graph, 'renderSurface') ? graph.renderSurface : undefined
+                const renderSurfaceName = ownProp(graph, 'renderSurface')
                 const writeTexId = renderSurfaceName && writeSurfaces && Object.hasOwn(writeSurfaces, renderSurfaceName)
                     ? writeSurfaces[renderSurfaceName]
                     : null
@@ -4090,28 +4365,49 @@ export class WebGPUBackend extends Backend {
     }
 
     _passUniform(pass, state, name) {
-        if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) return pass.uniforms[name]
-        if (state?.globalUniforms && Object.hasOwn(state.globalUniforms, name)) return state.globalUniforms[name]
+        const passUniforms = ownProp(pass, 'uniforms')
+        if (isPlainRecord(passUniforms) && Object.hasOwn(passUniforms, name)) return passUniforms[name]
+        const globalUniforms = ownProp(state, 'globalUniforms')
+        if (isPlainRecord(globalUniforms) && Object.hasOwn(globalUniforms, name)) return globalUniforms[name]
         return undefined
     }
 
     resolveWorkgroups(pass, state) {
-        if (pass.workgroups) {
-            if (!pass.workgroups.some(value => typeof value === 'string')) return pass.workgroups
-            return pass.workgroups.map(value => {
-                if (typeof value !== 'string') return value
-                const count = this._passUniform(pass, state, value)
-                if (Number.isSafeInteger(count) && count > 0) return count
+        const rawWorkgroups = ownProp(pass, 'workgroups')
+        if (rawWorkgroups !== undefined) {
+            const wgLen = safeArrayLength(rawWorkgroups)
+            if (!Array.isArray(rawWorkgroups) || wgLen === 0) {
                 throw {
                     code: 'ERR_COMPUTE_DISPATCH_UNRESOLVED',
-                    pass: pass.id,
-                    detail: `Invalid workgroup count for uniform ${value}`
+                    pass: ownProp(pass, 'id'),
+                    detail: 'Invalid workgroups specification'
                 }
-            })
+            }
+            const resolved = []
+            for (let i = 0; i < wgLen; i++) {
+                const value = Object.hasOwn(rawWorkgroups, i) ? rawWorkgroups[i] : undefined
+                if (typeof value === 'string') {
+                    const count = this._passUniform(pass, state, value)
+                    if (Number.isSafeInteger(count) && count > 0) {
+                        appendOwnArrayItem(resolved, count)
+                        continue
+                    }
+                    throw {
+                        code: 'ERR_COMPUTE_DISPATCH_UNRESOLVED',
+                        pass: ownProp(pass, 'id'),
+                        detail: `Invalid workgroup count for uniform ${value}`
+                    }
+                }
+                appendOwnArrayItem(resolved, value)
+            }
+            return resolved
         }
 
-        if (pass.size) {
-            const { x = pass.size.width, y = pass.size.height, z = pass.size.depth || 1 } = pass.size
+        const rawSize = ownProp(pass, 'size')
+        if (isPlainRecord(rawSize)) {
+            const x = ownProp(rawSize, 'x') ?? ownProp(rawSize, 'width')
+            const y = ownProp(rawSize, 'y') ?? ownProp(rawSize, 'height')
+            const z = ownProp(rawSize, 'z') ?? ownProp(rawSize, 'depth') ?? 1
             if (x && y) {
                 return [x, y, z]
             }
@@ -4129,8 +4425,8 @@ export class WebGPUBackend extends Backend {
         }
 
         // Fall back to screen dimensions from state
-        const width = state?.screenWidth
-        const height = state?.screenHeight
+        const width = ownProp(state, 'screenWidth')
+        const height = ownProp(state, 'screenHeight')
 
         if (width && height) {
             return [
@@ -4142,7 +4438,7 @@ export class WebGPUBackend extends Backend {
 
         throw {
             code: 'ERR_COMPUTE_DISPATCH_UNRESOLVED',
-            pass: pass.id,
+            pass: ownProp(pass, 'id'),
             detail: 'Compute dispatch dimensions could not be inferred'
         }
     }
@@ -4162,47 +4458,67 @@ export class WebGPUBackend extends Backend {
             return this.createLegacyBindGroup(pass, program, state, pipeline)
         }
         let bindings = program.bindings
+        const passEntryPoint = ownProp(pass, 'entryPoint')
+        const rawPassInputs = ownProp(pass, 'inputs')
+        const passInputs = isPlainRecord(rawPassInputs) ? rawPassInputs : null
+        const rawPassOutputs = ownProp(pass, 'outputs')
+        const passOutputs = isPlainRecord(rawPassOutputs) ? rawPassOutputs : null
+        const rawPassStorageTextures = ownProp(pass, 'storageTextures')
+        const passStorageTextures = isPlainRecord(rawPassStorageTextures) ? rawPassStorageTextures : null
 
         // For multi-entry-point compute shaders, filter bindings based on pass resources
         // This prevents including bindings that are optimized out by WebGPU for this entry point
-        if (pass.entryPoint && program.isCompute) {
+        if (passEntryPoint && program.isCompute) {
             const neededBindingNames = new Set()
 
             // Add all input names
-            if (pass.inputs) {
-                for (const inputName of Object.keys(pass.inputs)) {
-                    neededBindingNames.add(inputName)
-                }
+            if (passInputs) {
+                const inputKeys = Object.keys(passInputs)
+                for (let i = 0; i < inputKeys.length; i++) neededBindingNames.add(inputKeys[i])
             }
 
             // Add all output names
-            if (pass.outputs) {
-                for (const outputName of Object.keys(pass.outputs)) {
-                    neededBindingNames.add(outputName)
-                }
+            if (passOutputs) {
+                const outputKeys = Object.keys(passOutputs)
+                for (let i = 0; i < outputKeys.length; i++) neededBindingNames.add(outputKeys[i])
             }
 
             // A storage texture is mapped separately from ordinary pass outputs.
             // Keep only storage declarations used by the selected entry point;
             // auto layouts omit declarations used exclusively by another entry.
-            const usedBindings = program.entryPointBindings?.get(pass.entryPoint)
-            if (pass.storageTextures) {
-                for (const storageName of Object.keys(pass.storageTextures)) {
-                    const binding = bindings.find(b => b.name === storageName && b.type === 'storage_texture')
-                    if (binding && (!usedBindings || usedBindings.has(binding.binding))) {
+            const usedBindings = program.entryPointBindings?.get(passEntryPoint)
+            if (passStorageTextures) {
+                const storageKeys = Object.keys(passStorageTextures)
+                for (let i = 0; i < storageKeys.length; i++) {
+                    const storageName = storageKeys[i]
+                    let matchedBinding = null
+                    for (let j = 0; j < bindings.length; j++) {
+                        const b = bindings[j]
+                        if (b.name === storageName && b.type === 'storage_texture') {
+                            matchedBinding = b
+                            break
+                        }
+                    }
+                    if (matchedBinding && (!usedBindings || usedBindings.has(matchedBinding.binding))) {
                         neededBindingNames.add(storageName)
                     }
                 }
             }
 
-            for (const binding of bindings) {
+            for (let i = 0; i < bindings.length; i++) {
+                const binding = bindings[i]
                 if (binding.type === 'storage' || binding.type === 'uniform' || binding.type === 'sampler') {
                     if (!usedBindings || usedBindings.has(binding.binding)) neededBindingNames.add(binding.name)
                 }
             }
 
             // Filter bindings to only those explicitly used by this pass
-            bindings = bindings.filter(b => neededBindingNames.has(b.name))
+            const filtered = []
+            for (let i = 0; i < bindings.length; i++) {
+                const b = bindings[i]
+                if (neededBindingNames.has(b.name)) appendOwnArrayItem(filtered, b)
+            }
+            bindings = filtered
         }
 
         // An automatic layout can omit group 0 when the entry point uses no resources.
@@ -4211,8 +4527,11 @@ export class WebGPUBackend extends Backend {
         const entries = []
         // Bind each view and choose its sampler from the same resolved texture.
         const textureMap = new Map()
-        if (pass.inputs) {
-            for (const [inputName, texId] of Object.entries(pass.inputs)) {
+        if (passInputs) {
+            const inputKeys = Object.keys(passInputs)
+            for (let i = 0; i < inputKeys.length; i++) {
+                const inputName = inputKeys[i]
+                const texId = passInputs[inputName]
                 let texture
 
                 // Parse global texture reference
@@ -4228,8 +4547,12 @@ export class WebGPUBackend extends Backend {
                 const isMeshData = typeof unscopedMeshId === 'string' &&
                     /^global_mesh\d+_(?:positions|normals|uvs)$/.test(unscopedMeshId)
 
-                if (surfaceName && !isMeshData && state.surfaces?.[surfaceName]?.view) {
-                    texture = state.surfaces[surfaceName]
+                const surfaces = ownProp(state, 'surfaces')
+                const surfaceEntry = surfaceName && isPlainRecord(surfaces) && Object.hasOwn(surfaces, surfaceName)
+                    ? surfaces[surfaceName]
+                    : null
+                if (surfaceEntry && !isMeshData && surfaceEntry.view) {
+                    texture = surfaceEntry
                 } else {
                     texture = this.textures.get(texId)
                     if (!texture && (surfaceName || isMeshData) && unscopedMeshId !== texId) {
@@ -4265,7 +4588,10 @@ export class WebGPUBackend extends Backend {
         }
 
         // Create entries based on parsed shader bindings
-        for (const binding of bindings) {
+        const rawSamplerTypes = ownProp(pass, 'samplerTypes')
+        const samplerTypes = isPlainRecord(rawSamplerTypes) ? rawSamplerTypes : null
+        for (let bi = 0; bi < bindings.length; bi++) {
+            const binding = bindings[bi]
             if (binding.group !== 0) continue // Only support group 0 for now
 
             const entry = { binding: binding.binding }
@@ -4277,7 +4603,7 @@ export class WebGPUBackend extends Backend {
                     // Try to find by common patterns
                     if (binding.name.startsWith('tex')) {
                         const idx = parseCanonicalStepKey(binding.name.slice(3))
-                        const inputKeys = Object.keys(pass.inputs || {})
+                        const inputKeys = Object.keys(passInputs || {})
                         if (idx !== null && idx < inputKeys.length) {
                             view = textureMap.get(inputKeys[idx])?.view
                         }
@@ -4294,12 +4620,9 @@ export class WebGPUBackend extends Backend {
 
                 if (view) {
                     entry.resource = view
-                    entries.push(entry)
+                    appendOwnArrayItem(entries, entry)
                 }
             } else if (binding.type === 'sampler') {
-                const samplerTypes = pass.samplerTypes && typeof pass.samplerTypes === 'object' && !Array.isArray(pass.samplerTypes)
-                    ? pass.samplerTypes
-                    : null
                 let samplerType = samplerTypes && Object.hasOwn(samplerTypes, binding.name)
                     ? samplerTypes[binding.name]
                     : undefined
@@ -4313,7 +4636,7 @@ export class WebGPUBackend extends Backend {
                             : inputSamplerDefault
                 }
                 entry.resource = this.samplers.get(samplerType) || this.samplers.get('default')
-                entries.push(entry)
+                appendOwnArrayItem(entries, entry)
             } else if (binding.type === 'uniform') {
                 // Check if this is a struct or individual uniform
                 const isStruct = binding.typeDecl && !binding.typeDecl.includes('<') &&
@@ -4334,8 +4657,10 @@ export class WebGPUBackend extends Backend {
                         const layout = this.getBindingStructLayout(program, binding.typeDecl)
                         if (layout) {
                             const merged = Object.create(null)
-                            if (state.globalUniforms) Object.assign(merged, state.globalUniforms)
-                            if (pass.uniforms) Object.assign(merged, pass.uniforms)
+                            const stateGlobals = ownProp(state, 'globalUniforms')
+                            if (isPlainRecord(stateGlobals)) Object.assign(merged, stateGlobals)
+                            const localUniforms = ownProp(pass, 'uniforms')
+                            if (isPlainRecord(localUniforms)) Object.assign(merged, localUniforms)
                             const data = this.packBindingStruct(layout, merged)
                             uniformBuffer = this.getBufferFromPool(data.byteLength)
                             if (!uniformBuffer) {
@@ -4345,7 +4670,7 @@ export class WebGPUBackend extends Backend {
                                 })
                             }
                             this.queue.writeBuffer(uniformBuffer, 0, data.buffer, 0, data.byteLength)
-                            this.activeUniformBuffers.push(uniformBuffer)
+                            appendOwnArrayItem(this.activeUniformBuffers, uniformBuffer)
                         }
                     }
                     // Default: one program-wide uniform buffer (2D effect path)
@@ -4354,7 +4679,7 @@ export class WebGPUBackend extends Backend {
                     }
                     if (uniformBuffer) {
                         entry.resource = { buffer: uniformBuffer }
-                        entries.push(entry)
+                        appendOwnArrayItem(entries, entry)
                     }
                 } else {
                     // Individual uniform - create small buffer for this value
@@ -4403,8 +4728,8 @@ export class WebGPUBackend extends Backend {
                     const buffer = this.createSingleUniformBuffer(value, binding.typeDecl)
                     if (buffer) {
                         entry.resource = { buffer }
-                        this.activeUniformBuffers.push(buffer)
-                        entries.push(entry)
+                        appendOwnArrayItem(this.activeUniformBuffers, buffer)
+                        appendOwnArrayItem(entries, entry)
                     }
                 }
             } else if (binding.type === 'storage') {
@@ -4412,14 +4737,14 @@ export class WebGPUBackend extends Backend {
                 const storage = this.createStorageBuffer(binding, pass, state)
                 if (storage) {
                     entry.resource = { buffer: storage }
-                    entries.push(entry)
+                    appendOwnArrayItem(entries, entry)
                 }
             } else if (binding.type === 'storage_texture') {
                 // Storage textures for compute shader output
                 const storageView = this.createStorageTextureView(binding, pass, state)
                 if (storageView) {
                     entry.resource = storageView
-                    entries.push(entry)
+                    appendOwnArrayItem(entries, entry)
                 }
             }
         }
@@ -4453,8 +4778,12 @@ export class WebGPUBackend extends Backend {
 
             for (let attempt = 0; attempt < maxRetries; attempt++) {
                 const problemBinding = diagnostic.bindingIndex
-                // Filter in place to avoid allocation on subsequent retries
-                currentEntries = currentEntries.filter(e => e.binding !== problemBinding)
+                const filteredEntries = []
+                for (let i = 0; i < currentEntries.length; i++) {
+                    const item = currentEntries[i]
+                    if (item.binding !== problemBinding) appendOwnArrayItem(filteredEntries, item)
+                }
+                currentEntries = filteredEntries
 
                 try {
                     return this.device.createBindGroup({
@@ -4680,8 +5009,11 @@ export class WebGPUBackend extends Backend {
     createStorageTextureView(binding, pass, state) {
         // Determine which texture to use
         // Look in pass.storageTextures for mapping: shader_name -> texture_id
-        const storageTextures = pass.storageTextures || {}
-        const textureId = storageTextures[binding.name]
+        const rawStorageTextures = ownProp(pass, 'storageTextures')
+        const storageTextures = isPlainRecord(rawStorageTextures) ? rawStorageTextures : null
+        const textureId = storageTextures && Object.hasOwn(storageTextures, binding.name)
+            ? storageTextures[binding.name]
+            : undefined
 
 
         if (!textureId) {
@@ -4698,10 +5030,15 @@ export class WebGPUBackend extends Backend {
             return this.getOutputStorageView(state)
         }
 
+        const rawWriteSurfaces = ownProp(state, 'writeSurfaces')
+        const writeSurfaces = isPlainRecord(rawWriteSurfaces) ? rawWriteSurfaces : null
+
         // Check if it's a surface reference (o0-o7)
         const surfacePattern = /^o[0-7]$/
         if (surfacePattern.test(textureId)) {
-            const writeTex = state?.writeSurfaces?.[textureId]
+            const writeTex = writeSurfaces && Object.hasOwn(writeSurfaces, textureId)
+                ? writeSurfaces[textureId]
+                : undefined
             if (writeTex) {
                 const texture = this.textures.get(writeTex)
                 if (texture) {
@@ -4716,7 +5053,9 @@ export class WebGPUBackend extends Backend {
         // Check if it's a global surface reference
         const surfaceName = this.parseGlobalName(textureId)
         if (surfaceName) {
-            const writeTex = state?.writeSurfaces?.[surfaceName]
+            const writeTex = writeSurfaces && Object.hasOwn(writeSurfaces, surfaceName)
+                ? writeSurfaces[surfaceName]
+                : undefined
             if (writeTex) {
                 const texture = this.textures.get(writeTex)
                 if (texture) {
@@ -4819,10 +5158,15 @@ export class WebGPUBackend extends Backend {
 
         const entries = []
         let binding = 0
+        const legacyInputs = ownProp(pass, 'inputs')
+        const legacySamplerTypes = ownProp(pass, 'samplerTypes')
 
         // Bind input textures (alternating texture/sampler)
-        if (pass.inputs) {
-            for (const [samplerName, texId] of Object.entries(pass.inputs)) {
+        if (isPlainRecord(legacyInputs)) {
+            const inputKeys = Object.keys(legacyInputs)
+            for (let i = 0; i < inputKeys.length; i++) {
+                const samplerName = inputKeys[i]
+                const texId = legacyInputs[samplerName]
                 let textureView
 
                 // "none" means bind the dummy/blank texture
@@ -4833,7 +5177,10 @@ export class WebGPUBackend extends Backend {
                     if (surfaceName) {
                         // Global surface - use the current read texture from state
                         // The pipeline handles ping-pong via updateFrameSurfaceBindings
-                        textureView = state.surfaces?.[surfaceName]?.view
+                        const surfaces = ownProp(state, 'surfaces')
+                        textureView = isPlainRecord(surfaces) && Object.hasOwn(surfaces, surfaceName)
+                            ? surfaces[surfaceName]?.view
+                            : undefined
                     } else {
                         textureView = this.textures.get(texId)?.view
                     }
@@ -4845,7 +5192,7 @@ export class WebGPUBackend extends Backend {
                 }
 
                 if (textureView) {
-                    entries.push({
+                    appendOwnArrayItem(entries, {
                         binding: binding++,
                         resource: textureView
                     })
@@ -4859,8 +5206,11 @@ export class WebGPUBackend extends Backend {
                     const legacyDefault = texRec?.isExternal ? 'default'
                         : texRec?.is3D ? (texRec.filter === 'linear' ? 'default' : 'nearest')
                         : texRec?.mipmaps ? (texRec.cube ? 'mipmap' : 'mipmap2d') : 'nearest'
-                    const samplerType = pass.samplerTypes?.[samplerName] || legacyDefault
-                    entries.push({
+                    const explicitSampler = isPlainRecord(legacySamplerTypes) && Object.hasOwn(legacySamplerTypes, samplerName)
+                        ? legacySamplerTypes[samplerName]
+                        : undefined
+                    const samplerType = explicitSampler || legacyDefault
+                    appendOwnArrayItem(entries, {
                         binding: binding++,
                         resource: this.samplers.get(samplerType) || this.samplers.get('default')
                     })
@@ -4869,10 +5219,10 @@ export class WebGPUBackend extends Backend {
         }
 
         // Create uniform buffer if needed
-        if (pass.uniforms || state.globalUniforms) {
+        if (ownProp(pass, 'uniforms') || ownProp(state, 'globalUniforms')) {
             const uniformBuffer = this.createUniformBuffer(pass, state)
             if (uniformBuffer) {
-                entries.push({
+                appendOwnArrayItem(entries, {
                     binding: binding++,
                     resource: {
                         buffer: uniformBuffer
@@ -4912,28 +5262,32 @@ export class WebGPUBackend extends Backend {
         mergedKeys.length = 0
 
         // Copy pass uniforms (these include resolved oscillators, midi, audio values)
-        if (pass.uniforms) {
-            for (const key in pass.uniforms) {
-                if (!Object.hasOwn(pass.uniforms, key)) continue
-                const val = pass.uniforms[key]
+        const rawPassUniforms = ownProp(pass, 'uniforms')
+        const passUniforms = isPlainRecord(rawPassUniforms) ? rawPassUniforms : null
+        if (passUniforms) {
+            for (const key in passUniforms) {
+                if (!Object.hasOwn(passUniforms, key)) continue
+                const val = passUniforms[key]
                 if (val !== undefined) {
                     merged[key] = val
-                    mergedKeys.push(key)
+                    appendOwnArrayItem(mergedKeys, key)
                 }
             }
         }
 
         // Copy global uniforms (time, resolution, etc.) but SKIP keys already in pass.uniforms
         // Pass uniforms take precedence because they contain resolved automation values
-        if (state.globalUniforms) {
-            for (const key in state.globalUniforms) {
-                if (!Object.hasOwn(state.globalUniforms, key)) continue
+        const rawGlobalUniforms = ownProp(state, 'globalUniforms')
+        const globalUniforms = isPlainRecord(rawGlobalUniforms) ? rawGlobalUniforms : null
+        if (globalUniforms) {
+            for (const key in globalUniforms) {
+                if (!Object.hasOwn(globalUniforms, key)) continue
                 // Skip if pass.uniforms already has this key - pass.uniforms has resolved automation values
-                if (pass.uniforms && Object.hasOwn(pass.uniforms, key)) continue
-                const val = state.globalUniforms[key]
+                if (passUniforms && Object.hasOwn(passUniforms, key)) continue
+                const val = globalUniforms[key]
                 if (val !== undefined) {
                     if (merged[key] === undefined) {
-                        mergedKeys.push(key)
+                        appendOwnArrayItem(mergedKeys, key)
                     }
                     merged[key] = val
                 }
@@ -4980,7 +5334,7 @@ export class WebGPUBackend extends Backend {
         } else {
             this.queue.writeBuffer(buffer, 0, data.buffer || data, data.byteOffset || 0, data.byteLength)
         }
-        this.activeUniformBuffers.push(buffer)
+        appendOwnArrayItem(this.activeUniformBuffers, buffer)
 
         return buffer
     }
@@ -5008,25 +5362,36 @@ export class WebGPUBackend extends Backend {
             return Math.ceil(currentOffset / alignment) * alignment
         }
 
-        // Calculate exact required size including std140 alignment padding
+        // Snapshot own entries once and calculate exact required size including std140 alignment padding
+        const snapshot = []
         let estimatedSize = 0
-        for (const key in uniforms) {
-            if (!Object.hasOwn(uniforms, key)) continue
-            const value = uniforms[key]
-            if (value === undefined || value === null) continue
-            if (typeof value === 'boolean' || typeof value === 'number') {
-                estimatedSize = alignTo(estimatedSize, 4) + 4
-            } else if (Array.isArray(value)) {
-                if (value.length === 2) {
-                    estimatedSize = alignTo(estimatedSize, 8) + 8
-                } else if (value.length === 3 || value.length === 4) {
-                    estimatedSize = alignTo(estimatedSize, 16) + 16
-                } else if (value.length === 9) {
-                    estimatedSize = alignTo(estimatedSize, 16) + 48
-                } else if (value.length === 16) {
-                    estimatedSize = alignTo(estimatedSize, 16) + 64
-                } else {
-                    estimatedSize = alignTo(estimatedSize, 4) + value.length * 4
+        if (isPlainRecord(uniforms)) {
+            const keys = Object.keys(uniforms)
+            for (let k = 0; k < keys.length; k++) {
+                const value = uniforms[keys[k]]
+                if (value === undefined || value === null) continue
+                if (typeof value === 'boolean' || typeof value === 'number') {
+                    estimatedSize = alignTo(estimatedSize, 4) + 4
+                    appendOwnArrayItem(snapshot, { kind: typeof value, value, len: 0 })
+                } else if (Array.isArray(value)) {
+                    const len = safeArrayLength(value)
+                    if (len === 0 || len * 4 > MAX_SINGLE_UNIFORM_ARRAY_BYTES) continue
+                    const copy = new Float32Array(len)
+                    for (let i = 0; i < len; i++) {
+                        copy[i] = readNumericElement(value, i, false)
+                    }
+                    if (len === 2) {
+                        estimatedSize = alignTo(estimatedSize, 8) + 8
+                    } else if (len === 3 || len === 4) {
+                        estimatedSize = alignTo(estimatedSize, 16) + 16
+                    } else if (len === 9) {
+                        estimatedSize = alignTo(estimatedSize, 16) + 48
+                    } else if (len === 16) {
+                        estimatedSize = alignTo(estimatedSize, 16) + 64
+                    } else {
+                        estimatedSize = alignTo(estimatedSize, 4) + len * 4
+                    }
+                    appendOwnArrayItem(snapshot, { kind: 'array', value: copy, len })
                 }
             }
         }
@@ -5052,29 +5417,28 @@ export class WebGPUBackend extends Backend {
 
         let offset = 0
 
-        for (const name in uniforms) {
-            if (!Object.hasOwn(uniforms, name)) continue
-            const value = uniforms[name]
-            if (value === undefined || value === null) continue
+        for (let idx = 0; idx < snapshot.length; idx++) {
+            const item = snapshot[idx]
+            const { kind, value, len } = item
 
-            if (typeof value === 'boolean') {
+            if (kind === 'boolean') {
                 // bool -> i32
                 offset = alignTo(offset, 4)
                 view.setInt32(offset, value ? 1 : 0, true)
                 offset += 4
-            } else if (typeof value === 'number') {
+            } else if (kind === 'number') {
                 offset = alignTo(offset, 4)
                 view.setFloat32(offset, value, true)
                 offset += 4
-            } else if (Array.isArray(value)) {
+            } else if (kind === 'array') {
                 // Handle vectors
-                if (value.length === 2) {
+                if (len === 2) {
                     // vec2: 8-byte align
                     offset = alignTo(offset, 8)
                     view.setFloat32(offset, value[0], true)
                     view.setFloat32(offset + 4, value[1], true)
                     offset += 8
-                } else if (value.length === 3) {
+                } else if (len === 3) {
                     // vec3: 16-byte align (stored as vec4 in std140)
                     offset = alignTo(offset, 16)
                     view.setFloat32(offset, value[0], true)
@@ -5082,14 +5446,14 @@ export class WebGPUBackend extends Backend {
                     view.setFloat32(offset + 8, value[2], true)
                     // padding
                     offset += 16
-                } else if (value.length === 4) {
+                } else if (len === 4) {
                     // vec4: 16-byte align
                     offset = alignTo(offset, 16)
                     for (let i = 0; i < 4; i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
                     offset += 16
-                } else if (value.length === 9) {
+                } else if (len === 9) {
                     // mat3: 3 vec4s (each vec3 padded to vec4)
                     offset = alignTo(offset, 16)
                     for (let col = 0; col < 3; col++) {
@@ -5098,7 +5462,7 @@ export class WebGPUBackend extends Backend {
                         }
                         offset += 16
                     }
-                } else if (value.length === 16) {
+                } else if (len === 16) {
                     // mat4: 4 vec4s
                     offset = alignTo(offset, 16)
                     for (let i = 0; i < 16; i++) {
@@ -5107,7 +5471,7 @@ export class WebGPUBackend extends Backend {
                     offset += 64
                 } else {
                     // Generic array
-                    for (let i = 0; i < value.length; i++) {
+                    for (let i = 0; i < len; i++) {
                         offset = alignTo(offset, 4)
                         view.setFloat32(offset, value[i], true)
                         offset += 4
@@ -5137,7 +5501,7 @@ export class WebGPUBackend extends Backend {
      */
     _resolveUniformAlias(name, uniforms, { includeChannelCount = false } = {}) {
         if (typeof name !== 'string') return undefined
-        const hasRecord = uniforms !== null && typeof uniforms === 'object' && !Array.isArray(uniforms)
+        const hasRecord = isPlainRecord(uniforms)
         if (hasRecord && Object.hasOwn(uniforms, name)) {
             const direct = uniforms[name]
             if (direct !== undefined) return direct
@@ -5145,7 +5509,12 @@ export class WebGPUBackend extends Backend {
         if ((name === 'width' || name === 'height') && hasRecord && Object.hasOwn(uniforms, 'resolution')) {
             const resolution = uniforms.resolution
             const idx = name === 'width' ? 0 : 1
-            if (this._isUniformArray(resolution) && Object.hasOwn(resolution, idx)) {
+            if (ArrayBuffer.isView(resolution)) {
+                const live = readLiveNumericView(resolution)
+                if (live && idx < live.length) {
+                    return TYPED_ARRAY_AT.call(resolution, idx)
+                }
+            } else if (Array.isArray(resolution) && idx < safeArrayLength(resolution) && Object.hasOwn(resolution, idx)) {
                 return resolution[idx]
             }
         }
@@ -5168,10 +5537,11 @@ export class WebGPUBackend extends Backend {
         let maxSlot = 0
         const resolvedEntries = []
         if (Array.isArray(layout)) {
-            for (let idx = 0; idx < layout.length; idx++) {
+            const layoutLen = safeArrayLength(layout)
+            for (let idx = 0; idx < layoutLen; idx++) {
                 if (!Object.hasOwn(layout, idx)) continue
                 const entry = layout[idx]
-                if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+                if (!isPlainRecord(entry)) continue
                 const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
                 if (!this._isValidPackedSlot(slot)) continue
                 maxSlot = Math.max(maxSlot, slot)
@@ -5179,18 +5549,21 @@ export class WebGPUBackend extends Backend {
                 const compOff = this._packedComponentOffset(components)
                 if (compOff < 0) continue
                 const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
-                resolvedEntries.push({ slot, compOff, count: components.length, name })
+                appendOwnArrayItem(resolvedEntries, { slot, compOff, count: components.length, name })
             }
         } else {
-            for (const [name, spec] of Object.entries(layout)) {
-                if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
+            const layoutKeys = Object.keys(layout)
+            for (let idx = 0; idx < layoutKeys.length; idx++) {
+                const name = layoutKeys[idx]
+                const spec = layout[name]
+                if (!isPlainRecord(spec)) continue
                 const slot = Object.hasOwn(spec, 'slot') ? spec.slot : undefined
                 if (!this._isValidPackedSlot(slot)) continue
                 maxSlot = Math.max(maxSlot, slot)
                 const components = Object.hasOwn(spec, 'components') ? spec.components : undefined
                 const compOff = this._packedComponentOffset(components)
                 if (compOff < 0) continue
-                resolvedEntries.push({ slot, compOff, count: components.length, name })
+                appendOwnArrayItem(resolvedEntries, { slot, compOff, count: components.length, name })
             }
         }
 
@@ -5199,7 +5572,8 @@ export class WebGPUBackend extends Backend {
         const buffer = new ArrayBuffer(bufferSize)
         const view = new DataView(buffer)
 
-        for (const { slot, compOff, count, name } of resolvedEntries) {
+        for (let idx = 0; idx < resolvedEntries.length; idx++) {
+            const { slot, compOff, count, name } = resolvedEntries[idx]
             const value = this._resolveUniformAlias(name, uniforms)
             if (value === undefined || value === null) {
                 continue
@@ -5213,11 +5587,21 @@ export class WebGPUBackend extends Backend {
                 } else if (typeof value === 'number') {
                     view.setFloat32(offset, value, true)
                 }
-            } else if (this._isUniformArray(value)) {
-                const isJsArray = Array.isArray(value)
-                const writeCount = Math.min(value.length, count)
+            } else if (ArrayBuffer.isView(value)) {
+                const live = readLiveNumericView(value)
+                if (live) {
+                    const writeCount = Math.min(live.length, count)
+                    for (let i = 0; i < writeCount; i++) {
+                        const raw = TYPED_ARRAY_AT.call(value, i)
+                        if (typeof raw === 'number') {
+                            view.setFloat32(offset + i * 4, raw, true)
+                        }
+                    }
+                }
+            } else if (Array.isArray(value)) {
+                const writeCount = Math.min(safeArrayLength(value), count)
                 for (let i = 0; i < writeCount; i++) {
-                    if (isJsArray && !Object.hasOwn(value, i)) continue
+                    if (!Object.hasOwn(value, i)) continue
                     const raw = value[i]
                     if (typeof raw === 'number' || typeof raw === 'boolean') {
                         view.setFloat32(offset + i * 4, Number(raw), true)
@@ -5942,9 +6326,10 @@ export class WebGPUBackend extends Backend {
 
     resolveUsage(usageArray) {
         if (!Array.isArray(usageArray)) return 0
+        const len = safeArrayLength(usageArray)
         let usage = 0
 
-        for (let i = 0; i < usageArray.length; i++) {
+        for (let i = 0; i < len; i++) {
             if (!Object.hasOwn(usageArray, i)) continue
             switch (usageArray[i]) {
                 case 'render':
@@ -6021,8 +6406,14 @@ export class WebGPUBackend extends Backend {
             bytesPerPixel = 8 // 4 bytes per channel * 2 channels
         }
 
-        const bytesPerRow = Math.ceil(width * bytesPerPixel / 256) * 256 // Align to 256 bytes
-        const bufferSize = bytesPerRow * height
+        const rowBytes = Number.isSafeInteger(width) && width > 0 ? width * bytesPerPixel : Number.NaN
+        const bytesPerRow = Number.isSafeInteger(rowBytes) ? Math.ceil(rowBytes / 256) * 256 : Number.NaN
+        const bufferSize = Number.isSafeInteger(bytesPerRow) && Number.isSafeInteger(height) && height > 0
+            ? bytesPerRow * height
+            : Number.NaN
+        if (!Number.isSafeInteger(bufferSize) || bufferSize <= 0) {
+            throw new RangeError(`Invalid readPixels texture dimensions ${safeErrorString(width)}x${safeErrorString(height)}`)
+        }
 
         // Create staging buffer for reading
         const stagingBuffer = this.device.createBuffer({
