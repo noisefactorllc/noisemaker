@@ -37,6 +37,22 @@ function stripSources(compiled) {
 describe('detached numeric arguments in math calls on direct audio and MIDI ranges', () => {
     const directCases = [
         {
+            name: 'audio channel sin(v)',
+            expr: 'audio(band: mid, channel: sin(v))',
+            type: 'Audio',
+            field: 'channel',
+            fn: 'sin',
+            expectSaved: /return audio\(band: mid, channel: sin\(0\.4\)\)/
+        },
+        {
+            name: 'midi channel sin(v)',
+            expr: 'midi(channel: sin(v))',
+            type: 'Midi',
+            field: 'channel',
+            fn: 'sin',
+            expectSaved: /return midi\(channel: sin\(0\.4\)\)/
+        },
+        {
             name: 'audio min cos(v)',
             expr: 'audio(band: mid, min: cos(v))',
             type: 'Audio',
@@ -368,8 +384,10 @@ describe('detached numeric arguments in math calls on direct audio and MIDI rang
             ['wrong arity binary', 'let v = 0.4\nreturn midi(channel: 2, max: pow(v))', /max: pow\(v\)/],
             ['non-math snoise', 'let v = 0.4\nreturn audio(band: mid, min: snoise(v))', /min: snoise\(v\)/],
             ['non-math atan2', 'let v = 0.4\nreturn midi(channel: 2, max: atan2(v, 1))', /max: atan2\(v, 1\)/],
-            ['audio channel', 'let v = 2\nreturn audio(band: mid, channel: floor(v))', /channel: floor\(v\)/],
-            ['midi channel', 'let v = 2\nreturn midi(channel: floor(v))', /channel: floor\(v\)/],
+            ['named audio channel', 'let v = 2\nreturn audio(band: mid, channel: floor(x: v))', /channel: floor\(x: v\)/],
+            ['deeper midi channel', 'let v = 2\nreturn midi(channel: floor(abs(v)))', /channel: floor\(abs\(v\)\)/],
+            ['nested midi property', 'let v = 2\nreturn { outer: { m: midi(channel: floor(v)) } }', /channel: floor\(v\)/],
+            ['nonfinite audio channel', 'let v = 1 / 0\nreturn { a: audio(band: mid, channel: cos(v)) }', /channel: cos\(v\)/],
             ['nested midi sensitivity', 'let v = 0.5\nreturn {outer: {c: midi(channel: 2, sensitivity: sin(v))}}', /sensitivity: sin\(v\)/],
             ['midi cc', 'let v = 7\nreturn midi(channel: 2, cc: floor(v))', /cc: floor\(v\)/],
             ['midi nrpn', 'let v = 7\nreturn midi(channel: 2, nrpn: floor(v))', /nrpn: floor\(v\)/],
@@ -395,4 +413,44 @@ describe('detached numeric arguments in math calls on direct audio and MIDI rang
         const existingMidi = program('search synth\nlet m = midi(channel: 2, max: 0.8)\nreturn m\nrender(o0)')
         assert.match(unparse({ ...existingMidi, vars: [] }), /return midi\(channel: 2, max: 0\.8\)/)
     })
+})
+
+describe('numeric arguments in audio and MIDI channel math', () => {
+    for (const owner of ['audio(band: mid, channel: ', 'midi(channel: ']) {
+        for (const [label, wrap] of [['direct', expr => expr], ['inline', expr => '{c: ' + expr + '}']]) {
+            it('preserves edited, local and shared channel arguments in ' + label + ' ' + owner.split('(')[0] + ' returns', () => {
+                const stmt = 'return ' + wrap(owner + 'pow(v, /* power */ w))')
+                const source = 'search synth\nlet v = 0.4\nlet w = 2\n' + stmt + '\nrender(o0)'
+                const compiled = program(source)
+                const read = text => {
+                    const node = findReturn(program(text)).value
+                    const channel = (node.properties?.c ?? node).channel
+                    assert.equal(channel.name, 'pow')
+                    return channel.args.map(arg => {
+                        assert.equal(arg.type, 'Number')
+                        return arg.value
+                    })
+                }
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                assert.deepEqual(read(partial.replace('w = 2', 'w = 4')), [0.4, 4])
+                assert.equal(partial.split('/* power */').length, 2)
+                const floor = program('search synth\nlet v = 2\nreturn ' + wrap(owner + 'floor(v))') + '\nrender(o0)')
+                assert.match(unparse({ ...floor, vars: [] }), /channel: floor\(2\)/)
+                const detached = unparse({ ...stripSources(compiled), vars: [] })
+                assert.deepEqual(read(detached), [0.4, 2])
+                assert.equal(unparse(program(detached)), detached)
+                const local = program('search synth\nlet v = 1\nlet w = 2\nif (true) { let v = 3\n' + stmt + ' }\nrender(o0)')
+                const saved = unparse({ ...local, vars: [] })
+                assert.deepEqual(read(saved.replace('v = 3', 'v = 5')), [5, 2])
+                const save = n => {
+                    const text = 'search synth\nlet v = 1\nlet w = 2\npart p { if (true) { ' +
+                        stmt.replace('/* power */ ', '') + ' } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                        'let v = ' + n + '\nuse(p, _id: "last")\nrender(o0)'
+                    return unparse({ ...program(text), vars: [] })
+                }
+                assert.match(save(1), /channel: pow\(1, 2\)/)
+                assert.match(save(3), /channel: pow\(v, 2\)/)
+            })
+        }
+    }
 })

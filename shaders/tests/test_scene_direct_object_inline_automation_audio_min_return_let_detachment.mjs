@@ -262,7 +262,7 @@ describe('literal audio max aliases in inline automation return properties', () 
     })
 })
 
-describe('math arguments in inline audio and MIDI ranges of direct object returns', () => {
+describe('math arguments in inline audio and MIDI controls of direct object returns', () => {
     const read = (text, field) => {
         const node = readAutomationProp(text)
         const call = node[field]
@@ -280,6 +280,8 @@ describe('math arguments in inline audio and MIDI ranges of direct object return
     ]) {
         it('preserves numeric arguments in ' + scope + ' returns', () => {
             for (const [field, expr] of [
+                ['channel', 'audio(band: mid, channel: sin(v))'], ['channel', 'midi(channel: sin(v))'],
+                ['channel', 'audio(band: mid, channel: pow(v, 2))'], ['channel', 'midi(channel: pow(v, 2))'],
                 ['min', 'audio(band: mid, min: cos(v))'], ['max', 'audio(band: mid, max: pow(v, 2))'],
                 ['min', 'midi(channel: 3, min: sin(v))'], ['max', 'midi(channel: 3, max: sin(v))'],
                 ['max', 'midi(channel: 3, max: /* call */ pow(v, /* inner */ w) /* end */)']

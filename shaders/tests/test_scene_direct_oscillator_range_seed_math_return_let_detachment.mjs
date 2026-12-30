@@ -357,7 +357,7 @@ describe('detached numeric arguments in math calls on direct oscillator min, max
             ['non-math snoise', 'let v = 0.4\nreturn osc(min: snoise(v))', /min: snoise\(v\)/],
             ['nested osc in audio', 'let v = 0.4\nreturn audio(band: mid, min: osc(min: sin(v)))', /min: sin\(v\)/],
             ['nested osc in midi', 'let v = 0.4\nreturn midi(channel: 2, max: osc(seed: cos(v)))', /seed: cos\(v\)/],
-            ['audio channel control', 'let v = 2\nreturn audio(band: mid, channel: floor(v))', /channel: floor\(v\)/],
+            ['nested audio channel control', 'let v = 2\nreturn osc(min: audio(band: mid, channel: floor(v)))', /channel: floor\(v\)/],
             ['non-finite midi sensitivity control', 'let v = 1 / 0\nreturn midi(channel: 2, sensitivity: sin(v))', /sensitivity: sin\(v\)/],
             ['non-finite Infinity', 'let v = 1 / 0\nreturn osc(min: sin(v))', /min: sin\(v\)/],
             ['non-finite NaN', 'let v = 0 / 0\nreturn osc(seed: cos(v))', /seed: cos\(v\)/],
