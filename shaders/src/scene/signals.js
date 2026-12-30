@@ -2,8 +2,8 @@ import { colorMix, hexRgb, hsl } from './colors.js'
 import { snoise } from './signal-noise.js'
 import { SIGNAL_PARAMETERS, MATH_ARITY, STATEFUL_PARAMETERS, isStatefulSignalCall } from './signal-specs.js'
 
-function signalFields(value) {
-    if (ownProp(value, 'type') !== 'SceneSignal') return null
+function signalFields(value, type = ownProp(value, 'type')) {
+    if (type !== 'SceneSignal') return null
     const op = ownProp(value, 'op')
     if (typeof op !== 'string') return null
     const args = ownProp(value, 'args')
@@ -33,17 +33,17 @@ const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null),
  * @returns {boolean}
  */
 export function isAnimationDescriptor(value) {
-    if (isSceneSignal(value)) return true
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
-    if (!Object.hasOwn(value, 'type') || typeof value.type !== 'string') return false
-    if (value.type === 'Midi' && Object.hasOwn(value, 'zone') && Number.isFinite(value.zone)) return true
-    if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
-    const discriminant = DESCRIPTOR_DISCRIMINANT[value.type]
+    const type = ownProp(value, 'type')
+    if (typeof type !== 'string') return false
+    if (type === 'SceneSignal') return signalFields(value, type) !== null
+    if (type === 'Midi' && Object.hasOwn(value, 'zone') && Number.isFinite(value.zone)) return true
+    if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, type)) return false
+    const discriminant = DESCRIPTOR_DISCRIMINANT[type]
     return Object.hasOwn(value, discriminant) && Number.isFinite(value[discriminant])
 }
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && !ArrayBuffer.isView(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function safeLoc(loc) {
@@ -135,8 +135,7 @@ function mapOwnElements(arr, fn) {
     return out
 }
 
-function mapDense(arr, fn) {
-    const length = arr.length
+function mapDense(arr, fn, length = arr.length) {
     const out = new Array(length)
     for (let i = 0; i < length; i++) {
         out[i] = fn(Object.hasOwn(arr, i) ? arr[i] : undefined)
@@ -324,24 +323,25 @@ export function compileSignal(node, read, anchor) {
     const name = ownProp(node, 'name')
     const rawArgs = ownProp(node, 'args')
     const args = Array.isArray(rawArgs) ? rawArgs : []
+    const argCount = args.length
     const rawKwargs = ownProp(node, 'kwargs')
     const kwargs = rawKwargs && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs) ? rawKwargs : {}
     if (Object.hasOwn(MATH_ARITY, name)) {
         const count = MATH_ARITY[name]
-        if (args.length !== count || Object.keys(kwargs).length) fail(`${name}() expects ${count} positional arguments`)
-        return expression(name, mapDense(args, number), loc)
+        if (argCount !== count || Object.keys(kwargs).length) fail(`${name}() expects ${count} positional arguments`)
+        return expression(name, mapDense(args, number, argCount), loc)
     }
     const stateful = isStatefulSignalCall(name)
     if (!stateful && !Object.hasOwn(SIGNAL_PARAMETERS, name)) fail(`Unknown scene signal '${name}'`)
     const keys = stateful ? STATEFUL_PARAMETERS[name] : SIGNAL_PARAMETERS[name]
-    if (args.length > keys.length) fail(`Too many arguments to ${name}()`)
+    if (argCount > keys.length) fail(`Too many arguments to ${name}()`)
     for (const key of Object.keys(kwargs)) {
         if (stateful && key === '_id') continue
         const i = keys.indexOf(key)
         if (i < 0) fail(`Unknown ${name}() argument '${key}'`, kwargs[key])
-        if (i < args.length) fail(`Duplicate ${name}() argument '${key}'`, kwargs[key])
+        if (i < argCount) fail(`Duplicate ${name}() argument '${key}'`, kwargs[key])
     }
-    const fields = keys.map((k, i) => (Object.hasOwn(args, i) ? args[i] : undefined) ?? ownProp(kwargs, k))
+    const fields = keys.map((k, i) => (i < argCount && Object.hasOwn(args, i) ? args[i] : undefined) ?? ownProp(kwargs, k))
     const at = (i, fallback) => {
         if (fields[i]) return number(fields[i])
         if (fallback !== undefined) return fallback
@@ -358,8 +358,9 @@ export function compileSignal(node, read, anchor) {
         return Object.freeze(mapDense(value, component => scalar(component, arg)))
     }
     if (stateful) {
-        const id = Object.hasOwn(kwargs, '_id') ? kwargs._id : null
-        if (id?.type !== 'String' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id.value)) {
+        const id = ownProp(kwargs, '_id')
+        const idValue = ownProp(id, 'type') === 'String' ? ownProp(id, 'value') : undefined
+        if (typeof idValue !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(idValue)) {
             fail(name + '() requires a literal _id', id)
         }
         const values = fields.map((field, i) => {
@@ -383,7 +384,7 @@ export function compileSignal(node, read, anchor) {
             }
             return number(field)
         })
-        return expression('stateful', [id.value, name, ...values], loc)
+        return expression('stateful', [idValue, name, ...values], loc)
     }
     if (name === 'map') {
         const from = fields[1] ? vector(fields[1], 2) : Object.freeze([0, 1])

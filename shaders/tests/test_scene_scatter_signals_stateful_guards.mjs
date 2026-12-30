@@ -136,6 +136,46 @@ test('scene/scatter-stream.js rejects sparse emitterMatrix arrays under Array.pr
     })
 })
 
+test('scene/signals.js snapshots the animation descriptor type once', () => {
+    let reads = 0
+    const descriptor = { get type() { return ++reads === 1 ? 'Midi' : 'Audio' }, channel: 1 }
+    assert.equal(isAnimationDescriptor(descriptor), true)
+    assert.equal(reads, 1)
+    const view = Object.assign(new DataView(new ArrayBuffer(4)), { type: 'Midi', channel: 1 })
+    assert.equal(isAnimationDescriptor(view), false)
+})
+
+test('scene/signals.js ignores map arguments appended while reading the first value', () => {
+    const args = []
+    Object.defineProperty(args, 0, { get() {
+        args.push({ value: [0, 2] })
+        return { value: 0.5 }
+    } })
+    assert.equal(compileSignal({ type: 'Call', name: 'map', args }, arg => arg.value), 0.5)
+})
+
+test('scene/signals.js keeps math arity fixed through keyword getters', () => {
+    const args = [{ value: 0.25 }]
+    const call = {
+        type: 'Call', name: 'sin', args,
+        get kwargs() {
+            args.push({ get value() { throw new Error('read appended argument') } })
+            return {}
+        },
+    }
+    assert.equal(compileSignal(call, arg => arg.value), Math.sin(0.25))
+})
+
+test('scene/signals.js uses the stateful id it validated', () => {
+    let reads = 0
+    const id = { type: 'String', get value() { return ++reads === 1 ? 'motion' : 'bad id' } }
+    const signal = compileSignal({
+        type: 'Call', name: 'smooth', args: [{ value: 2 }, { value: 0.1 }], kwargs: { _id: id },
+    }, arg => arg.value)
+    assert.equal(signal.args[0], 'motion')
+    assert.equal(reads, 1)
+})
+
 test('scene/signals.js rejects array animation descriptors, inherited loc/kwargs, and sparse args/vector/stateful arrays', () => {
     assert.equal(isAnimationDescriptor(Object.assign([], { type: 'Oscillator', oscType: 0 })), false)
     assert.equal(isAnimationDescriptor(Object.assign([], { type: 'Midi', zone: 1 })), false)

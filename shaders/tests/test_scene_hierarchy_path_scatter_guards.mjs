@@ -79,6 +79,23 @@ function makeForeignShrunkRab(typeName, values, spoofLength) {
   return view
 }
 
+test('hierarchy.js snapshots explicit parents once across ancestry walks', () => {
+  let reads = 0
+  const child = { get parent() { return ++reads === 1 ? 0 : null } }
+  const ancestry = sceneAncestry([{}, child], 'test')
+  assert.deepEqual([...ancestry(1)], [1, 0])
+  assert.deepEqual([...ancestry(1)], [1, 0])
+  assert.equal(reads, 1)
+})
+
+test('hierarchy.js skips buffer views posing as camera calls and rejects them as nodes', () => {
+  for (const view of [new Float32Array(1), new DataView(new ArrayBuffer(4))]) {
+    Object.assign(view, { type: 'Call', name: 'camera' })
+    assert.deepEqual([...sceneCameras({ args: [view, { type: 'Chain', chain: [view] }] })], [])
+    assert.throws(() => sceneAncestry([view], 'test'), TypeError)
+  }
+})
+
 test('hierarchy.js snapshots loop lengths, skips non-Chain chain getters, and survives post-index mutation', () => {
   const children = [1]
   let childReads = 0

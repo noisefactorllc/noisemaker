@@ -17,20 +17,24 @@ function liveNumericTypedArrayLength(value) {
     }
 }
 
+function isNodeRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 // Index children first: a mesh can precede its ancestors and omit its parent.
 export function sceneAncestry(nodes, caller) {
     if (!Array.isArray(nodes)) {
         throw new TypeError(`${caller} ir.nodes must be an array`)
     }
     const nodeCount = nodes.length
-    const snapshot = new Array(nodeCount)
+    const explicitParents = new Array(nodeCount)
     const parents = new Map()
     for (let index = 0; index < nodeCount; index++) {
         const node = Object.hasOwn(nodes, index) ? nodes[index] : null
-        if (!node || typeof node !== 'object' || Array.isArray(node)) {
+        if (!isNodeRecord(node)) {
             throw new TypeError(`${caller} ir.nodes[${index}] must be an object`)
         }
-        snapshot[index] = node
+        explicitParents[index] = Object.hasOwn(node, 'parent') ? node.parent : undefined
         const children = Object.hasOwn(node, 'children') ? node.children : null
         if (!Array.isArray(children)) continue
         const childCount = children.length
@@ -47,8 +51,7 @@ export function sceneAncestry(nodes, caller) {
             if (seen.has(index)) throw new RangeError(`${caller} detected a parent cycle at node index ${index}`)
             seen.add(index)
             yield index
-            const node = snapshot[index]
-            const explicitParent = Object.hasOwn(node, 'parent') ? node.parent : undefined
+            const explicitParent = explicitParents[index]
             index = explicitParent !== undefined ? explicitParent : parents.get(index)
         }
     }
@@ -59,7 +62,7 @@ export function* sceneCameras(scene) {
     const seen = new WeakSet()
     const stack = []
     function enter(group) {
-        if (!group || typeof group !== 'object' || Array.isArray(group) || seen.has(group)) return
+        if (!isNodeRecord(group) || seen.has(group)) return
         seen.add(group)
         const args = Object.hasOwn(group, 'args') ? group.args : null
         if (Array.isArray(args)) stack.push({ args, index: 0, length: args.length })
@@ -75,13 +78,13 @@ export function* sceneCameras(scene) {
         const i = frame.index++
         if (!Object.hasOwn(args, i)) continue
         const child = args[i]
-        if (!child || typeof child !== 'object' || Array.isArray(child)) continue
+        if (!isNodeRecord(child)) continue
         const childType = Object.hasOwn(child, 'type') ? child.type : null
         const childChain = childType === 'Chain' && Object.hasOwn(child, 'chain') ? child.chain : null
         const head = childType === 'Chain' && Array.isArray(childChain)
             ? (Object.hasOwn(childChain, 0) ? childChain[0] : null)
             : child
-        if (!head || typeof head !== 'object' || Array.isArray(head)) continue
+        if (!isNodeRecord(head)) continue
         const headType = head === child ? childType : (Object.hasOwn(head, 'type') ? head.type : null)
         if (headType !== 'Call') continue
         const headName = Object.hasOwn(head, 'name') ? head.name : null
