@@ -2808,7 +2808,8 @@ function formatSourceStatement(node, options = {}, indent = '') {
             return `${comments}${indent}continue`
         case 'Return': {
             if (node.value === undefined) return `${comments}${indent}return`
-            const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.returnValue
+            const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), node)
+            const fallback = edit?.returnValue
             if (fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)) {
                 const fallbackType = ownProp(fallback, 'type')
                 if (fallbackType === 'Call' || fallbackType === 'Object') {
@@ -2820,7 +2821,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 if (fallbackType === 'Midi') return `${comments}${indent}return ${formatStructuredMidi(null, fallback, options, new WeakMap())}`
                 return `${comments}${indent}return ${formatLetBinding(fallback, options, indent, expr)}`
             }
-            const nextValue = returnExpression(node, options)
+            const nextValue = edit?.returnObject
+                ? returnObjectExpression(node.value, edit.returnObject, ownProp(options, 'visibleLets'))
+                : returnExpression(node, options)
             const renderedValue = nextValue === node.value ? structuredAutomationReturnExpression(node, options) : nextValue
             return `${comments}${indent}return ${formatLetBinding(renderedValue, options, indent, expr)}`
         }
@@ -3252,6 +3255,21 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         if (recordAutomationReturnControls(plan)) return
         const source = ownProp(plan, 'source')
         const call = source?.value
+        if (call?.type === 'Object') {
+            const object = resolvedReturnObject(ownProp(plan, 'value'), null)
+            const prior = MAP_GET.call(editsByCall, source)
+            if (object && prior) {
+                // A shared part may agree on only some of its returned properties.
+                const keys = Object.keys(object.properties)
+                for (let i = 0; i < keys.length; i++) {
+                    const key = keys[i]
+                    const previous = ownProp(prior.returnObject?.properties, key)
+                    if (!previous || argValueKey(previous) !== argValueKey(object.properties[key])) delete object.properties[key]
+                }
+            }
+            MAP_SET.call(editsByCall, source, { returnObject: object })
+            return
+        }
         if (call?.type !== 'Call') return recordAliasReturn(plan)
         const count = safeArrayLength(call.args)
         if (call.kwargs || count < 2 || count > 4 || call.name !== `vec${count}`) return

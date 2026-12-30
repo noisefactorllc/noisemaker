@@ -4867,6 +4867,9 @@ export function validate(ast, options = {}) {
                     || vector || automation || numericArray || resolvedType === 'Object') {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
+            } else if (skippingMaybe && stmt.value?.type === 'Object'
+                && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident')) {
+                appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const { name, args } = stmt.value
                 const count = safeArrayLength(args)
