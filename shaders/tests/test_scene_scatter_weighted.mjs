@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
 import {
   INSTANCE_FLOATS_PER_RECORD, MAX_INSTANCES_PER_SCENE, planInstancedBatches
 } from '../src/rendering/mesh-instancing.js'
@@ -78,6 +79,21 @@ test('invalid transforms leave rebuild capacity intact and zero mass packs no in
   assert.equal(diagnostics[0].severity, 'warning')
   assert.match(diagnostics[0].message, /weight/)
   assert.throws(() => scatter({ source: bright }), /budget/)
+})
+
+test('weighted scatter skips the fallback getter for a declared source', () => {
+  const options = { source: null, get inheritedSource() { throw new Error('unused') } }
+  assert.deepEqual(scatterWeighted(options), [])
+  options.source = bright
+  assert.equal(scatterWeighted(options)[0].cell, 4)
+})
+
+test('weighted scatter normalizes foreign byte fields like local byte fields', () => {
+  const source = { width: 1, height: 1, data: runInNewContext('new Uint8Array([128])') }
+  assert.deepEqual(scatterWeighted({ source, threshold: 0.6 }), [])
+  assert.equal(scatterWeighted({ source, threshold: 0.4 })[0].cell, 0)
+  source.data = runInNewContext('new Float32Array([0.5])')
+  assert.equal(scatterWeighted({ source, threshold: 0.4 })[0].cell, 0)
 })
 
 test('missing inherits only a declared source, none disconnects and zero mass never falls back', () => {

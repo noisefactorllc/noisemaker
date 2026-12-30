@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
     SCATTER_LAYOUTS,
@@ -23,6 +24,38 @@ import {
     sampleStateful,
 } from '../src/scene/signals.js'
 import { SceneSignalClock } from '../src/scene/stateful-signals.js'
+
+test('packed streams snapshot format fields once and keep the first position', () => {
+    const options = { space: 'world', owner: 'stream', boundary: 'open' }
+    let reads = 0, ages = 0, lives = 0
+    const source = {
+        get xyz0() { return new Float32Array([++reads, 2, 3, 1]) },
+        get age() { ages++; return undefined },
+        get life() { lives++; return undefined }
+    }
+    assert.equal(scatterStream({ ...options, source }).instances[0].position[0], 1)
+    assert.deepEqual([reads, ages, lives], [1, 1, 1])
+})
+
+test('packed streams accept foreign buffers of the declared element types only', () => {
+    const options = { space: 'world', owner: 'stream', boundary: 'open' }
+    const source = runInNewContext(`({
+        xyz0: new Float32Array([2, 3, 4, 1]), vel0: new Float32Array(4),
+        mask: new Uint8Array([1]), birthOrdinal: new Uint32Array([5])
+    })`)
+    assert.equal(scatterStream({ ...options, source }).instances[0].position[0], 2)
+    const mask = new Uint16Array([1])
+    Object.defineProperty(mask, Symbol.toStringTag, { value: 'Uint8Array' })
+    assert.throws(() => scatterStream({ ...options, source: { ...source, mask } }), /stream mask/)
+})
+
+test('binder signals reject inherited argument slots', () => {
+    const args = Object.setPrototypeOf(new Array(2), Object.assign(Object.create(Array.prototype), {
+        0: 'i', 1: 'index'
+    }))
+    const signal = { type: 'SceneSignal', op: 'binder', args }
+    assert.throws(() => evaluateSignal(signal, 0, new Map(), { i: { index: 42 } }), ReferenceError)
+})
 
 function withProto(target, entries, fn) {
     const previous = new Map()

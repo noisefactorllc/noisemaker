@@ -24,6 +24,10 @@ function vector(value, min) {
   return [0, 1, 2].map(i => scalar(value[i], min))
 }
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
+
 function grid(source, volume, limit) {
   const width = integer(ownOption(source, 'width'))
   const height = integer(ownOption(source, 'height'))
@@ -33,19 +37,19 @@ function grid(source, volume, limit) {
   if (cells > limit) throw new RangeError('Scatter cell budget exceeded')
   const channels = ownOption(source, 'channels', 1)
   const data = ownOption(source, 'data')
-  if ((channels !== 1 && channels !== 4) || !(data instanceof Float32Array || data instanceof Uint8Array) ||
+  const tag = typedArrayTag.call(data)
+  if ((channels !== 1 && channels !== 4) || (tag !== 'Float32Array' && tag !== 'Uint8Array') ||
       data.length !== cells * channels) throw new TypeError('Invalid scatter field buffer')
-  return { width, height, depth, channels, data, cells }
+  return { width, height, depth, channels, data, cells, divisor: tag === 'Uint8Array' ? 255 : 1 }
 }
 
 // Weights and surface heights share an input but only the weights are
 // thresholded and shaped. Diffuse color is sampled after placement.
 function distribution(field, channel, threshold, curve, power) {
-  const { cells, channels, data } = field
+  const { cells, channels, data, divisor } = field
   const values = new Float64Array(cells)
   const ends = new Float64Array(cells)
   const indices = new Uint32Array(cells)
-  const divisor = data instanceof Uint8Array ? 255 : 1
   const component = ['r', 'g', 'b', 'a'].indexOf(channel)
   let peak = 0
   for (let i = 0; i < cells; i++) {
@@ -180,7 +184,8 @@ export function createWeightedScatter(limits = {}) {
       heightScale: scalar(get('heightScale', 1)), normalOffset: scalar(get('normalOffset', 0)),
       jitter: scalar(get('jitter', 0), 0, 1)
     }
-    const source = get('source', get('inheritedSource'))
+    const declared = get('source')
+    const source = declared === undefined ? get('inheritedSource') : declared
     if (source === undefined) return empty(options, 'missing-source', 'No scatter source was provided')
     if (disconnected(source)) return empty(options, 'no-source', 'Scatter source is disconnected')
     const field = grid(source, mode === 'volume', cap)

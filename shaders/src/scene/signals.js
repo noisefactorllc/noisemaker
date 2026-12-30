@@ -189,7 +189,12 @@ export function hasTimeSignal(value) {
 }
 
 function readBinder(signal, binders) {
-    const [name, prop] = signal.args
+    const args = signal.args
+    const name = Object.hasOwn(args, 0) ? args[0] : undefined
+    const prop = Object.hasOwn(args, 1) ? args[1] : undefined
+    if (name === undefined || prop === undefined) {
+        throw diagnostic(ReferenceError, 'Iterate binder is not bound', signal.loc)
+    }
     const entry = binders && typeof binders === 'object' && !Array.isArray(binders) && Object.hasOwn(binders, name)
         ? binders[name]
         : null

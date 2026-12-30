@@ -1,4 +1,4 @@
-import { hasOwnVec3Elements, ownOption } from './node.js'
+import { isVectorLike, ownOption } from './node.js'
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a, b) => [
@@ -17,8 +17,11 @@ function scalar(value) {
 }
 
 function point(value) {
-  if (!hasOwnVec3Elements(value) || value.length !== 3) throw new TypeError('Expected an XYZ point')
-  return [0, 1, 2].map(i => Math.fround(scalar(value[i])))
+  if (!isVectorLike(value) || value.length !== 3) throw new TypeError('Expected an XYZ point')
+  return [0, 1, 2].map(i => {
+    if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ point')
+    return Math.fround(scalar(value[i]))
+  })
 }
 
 function unit(v) {
@@ -50,14 +53,15 @@ export function buildPathFrames(points, options = {}) {
 }
 
 function preparePath(points, options, geometryOnly) {
-  if (!Array.isArray(points) || !points.length) throw new RangeError('Expected a nonempty path')
+  const pointCount = Array.isArray(points) ? points.length : 0
+  if (!pointCount) throw new RangeError('Expected a nonempty path')
   const closed = ownOption(options, 'closed', false)
   if (typeof closed !== 'boolean') throw new TypeError('Expected a boolean closed option')
   const twist = ownOption(options, 'twist', 0)
   if (!Number.isFinite(twist)) throw new RangeError('Expected finite path twist')
   if (!geometryOnly) scalar(twist)
   const knots = []
-  for (let i = 0; i < points.length; i++) {
+  for (let i = 0; i < pointCount; i++) {
     if (!Object.hasOwn(points, i)) throw new TypeError('Missing path point')
     const position = point(points[i])
     if (!knots.length || !same(knots.at(-1).position, position)) {
@@ -84,13 +88,13 @@ function preparePath(points, options, geometryOnly) {
   }
 
   for (let i = 0; i < count; i++) {
-    const incoming = directions[i - 1] ?? (closed ? directions.at(-1) : directions[0]) ?? [1, 0, 0]
-    const outgoing = directions[i] ?? incoming
+    const incoming = i ? directions[i - 1] : directions.at(closed ? -1 : 0) ?? [1, 0, 0]
+    const outgoing = i < directions.length ? directions[i] : incoming
     const bisector = incoming.map((v, k) => v + outgoing[k])
     const reversal = Math.hypot(...bisector) <= 1e-8
     const tangent = reversal ? outgoing : unit(bisector)
     if (reversal) knots[i].incoming = Object.freeze(incoming)
-    const previous = knots[i - 1]
+    const previous = i ? knots[i - 1] : null
     const normal = previous ? transport(previous.normal, previous.tangent, tangent)
       : unit(cross(Math.abs(tangent[2]) < 0.999 ? [0, 0, 1] : [0, 1, 0], tangent))
     knots[i].tangent = Object.freeze(tangent)
@@ -161,7 +165,7 @@ export function samplePathAt(path, u) {
     if (knots[mid].distance / length > u) high = mid - 1
     else low = mid
   }
-  const a = knots[low], b = knots[low + 1]
+  const a = knots[low], b = low + 1 < knots.length ? knots[low + 1] : null
   const distance = length && u === a.distance / length ? a.distance : length * u
   let { position, tangent, normal } = a
   if (b && distance > a.distance) {

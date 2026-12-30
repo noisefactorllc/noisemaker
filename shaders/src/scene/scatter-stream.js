@@ -1,7 +1,7 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE, validateInstanceTransform } from '../rendering/mesh-instancing.js'
 import { worldPoint } from './hierarchy.js'
-import { composeTransform, degToRad, radToDeg } from './math.js'
+import { composeTransform, degToRad, isFloat32View, radToDeg } from './math.js'
 import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
 
 function checked(value, min = -Infinity, max = Infinity) {
@@ -16,8 +16,12 @@ function vector(value, min) {
   return [0, 1, 2].map(i => checked(value[i], min))
 }
 
-function buffer(value, length, name, types = [Float32Array]) {
-  if (!types.some(Type => value instanceof Type) || value.length !== length) {
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
+
+function buffer(value, length, name, types = ['Float32Array']) {
+  if (!types.includes(typedArrayTag.call(value)) || value.length !== length) {
     throw new TypeError('Invalid particle stream ' + name)
   }
   return value
@@ -25,10 +29,11 @@ function buffer(value, length, name, types = [Float32Array]) {
 
 function streams(source, previous = false) {
   const get = name => ownOption(source, name)
-  const packed = get('xyz0') !== undefined
+  const xyz0 = get('xyz0')
+  const packed = xyz0 !== undefined
   const stride = packed ? 4 : 3
-  const position = get(packed ? 'xyz0' : 'position')
-  if (!(position instanceof Float32Array) || position.length % stride) {
+  const position = packed ? xyz0 : get('position')
+  if (!isFloat32View(position) || position.length % stride) {
     throw new TypeError('Expected packed or separate particle positions')
   }
   const count = position.length / stride
@@ -36,12 +41,13 @@ function streams(source, previous = false) {
   if (packed ? ['position', 'velocity', 'life', 'age'].some(key => get(key) !== undefined)
     : get('vel0') !== undefined) throw new TypeError('Mixed particle stream formats')
   const velocity = get(packed ? 'vel0' : 'velocity')
-  const age = get('age'), life = get('life'), birth = get('birthOrdinal'), mask = get('mask')
+  const age = packed ? undefined : get('age'), life = packed ? undefined : get('life')
+  const birth = get('birthOrdinal'), mask = get('mask')
   if (velocity !== undefined) buffer(velocity, count * stride, 'velocity')
   if (age !== undefined) buffer(age, count, 'age')
   if (!packed && (!previous || life !== undefined)) buffer(life, count, 'life')
-  if (birth !== undefined) buffer(birth, count, 'birthOrdinal', [Uint32Array])
-  if (mask !== undefined) buffer(mask, count, 'mask', [Uint8Array, Float32Array])
+  if (birth !== undefined) buffer(birth, count, 'birthOrdinal', ['Uint32Array'])
+  if (mask !== undefined) buffer(mask, count, 'mask', ['Uint8Array', 'Float32Array'])
   return { count, stride, position, velocity, age, life, birth, mask }
 }
 

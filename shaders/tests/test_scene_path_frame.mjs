@@ -10,6 +10,27 @@ const x = [1, 0, 0]
 const loop = [origin, x, [1, 2, -1], [-1, 1, 2], [-1, 0, 1]]
 const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0)
 
+test('path frames reject points and components removed during reads', () => {
+  const point = [0, 1, 2]
+  Object.setPrototypeOf(point, Object.create(Array.prototype, { 1: { value: 9 } }))
+  Object.defineProperty(point, 0, { get() { delete point[1]; return 0 } })
+  assert.throws(() => buildPathFrames([point]), /XYZ point/)
+  const points = [origin, x]
+  Object.defineProperty(points, 0, { get() { points.length = 1; return origin } })
+  assert.throws(() => buildPathFrames(points), /Missing path point/)
+})
+
+test('path frame endpoints ignore inherited directions outside the path', () => {
+  const previous = Object.getOwnPropertyDescriptor(Array.prototype, '1')
+  try {
+    Object.defineProperty(Array.prototype, '1', { value: [0, 1, 0], writable: true, configurable: true })
+    assert.deepEqual([...buildPathFrames([origin, x]).knots[1].tangent], x)
+  } finally {
+    if (previous) Object.defineProperty(Array.prototype, '1', previous)
+    else delete Array.prototype[1]
+  }
+})
+
 function close(a, b, tolerance = 1e-6) {
   assert.ok(Math.abs(a - b) < tolerance, a + ' differs from ' + b)
 }
