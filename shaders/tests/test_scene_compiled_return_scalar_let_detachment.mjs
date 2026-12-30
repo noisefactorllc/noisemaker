@@ -749,3 +749,71 @@ describe('named colorMix amount in compiled scene returns', () => {
         }
     })
 })
+
+describe('numeric array properties in direct object returns', () => {
+    for (const [scope, body] of [
+        ['top-level', 'RETURN'],
+        ['branch', 'if (true) { RETURN }'],
+        ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'],
+        ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('retains detached numeric arrays in ' + scope + ' returns', () => {
+            const statement = 'return /* result */ {/* list */ items: v, weight: w /* end */}'
+            const read = source => {
+                const reopened = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(reopened.diagnostics, [])
+                const { items, weight } = findReturnPlan(reopened).value.properties
+                assert.equal(items.type, 'ArrayLiteral')
+                assert.equal(weight.type, 'Number')
+                return [items.elements.map(entry => entry.value), weight.value]
+            }
+            for (const values of [[1, 2, 3], [0, 0.5]]) {
+                const literal = '[' + values.join(', ') + ']'
+                const result = compile('search synth\nlet v = ' + literal + '\nlet w = 1\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+                assert.deepEqual(result.diagnostics, [])
+                const copies = body.includes('maybe') || body.includes('part') ? [result] : [result, structuredClone(result)]
+                for (const compiled of copies) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace(literal, '[4, 5]')), [[4, 5], 1])
+                    const keep = name => unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === name) })
+                    assert.deepEqual(read(keep('w').replace('w = 1', 'w = 3')), [values, 3])
+                    assert.deepEqual(read(keep('v').replace(literal, '[6, 7]')), [[6, 7], 1])
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), [values, 1])
+                    if (compiled === result) {
+                        for (const comment of ['/* result */', '/* list */', '/* end */']) assert.equal(saved.split(comment).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.deepEqual(reopened.compileDecisions, result.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('respects local names, nonnumeric arrays and shared property agreement', () => {
+        for (const body of [
+            'let v = [1, true]\nreturn {items: v}',
+            'let v = [[1, 2]]\nreturn {items: v}',
+            'let v = [1, 2]\nmaybe(1) { let v = [3, 4]\nreturn {items: v} }'
+        ]) {
+            const result = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            assert.match(unparse({ ...result, vars: [] }), /items: v\b/)
+        }
+        const save = literal => {
+            const result = compile('search synth\nlet v = [1, 2]\nlet w = 3\n' +
+                'part p { if (true) { return {items: v, weight: w} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + literal + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return unparse({ ...result, vars: [] })
+        }
+        assert.match(save('[1, 2]'), /items: \[1, 2\], weight: 3/)
+        assert.match(save('[3, 4]'), /items: v, weight: 3/)
+    })
+})

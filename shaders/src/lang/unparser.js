@@ -2078,6 +2078,12 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
     for (let i = 0; i < entries.length; i++) {
         const [key, node] = entries[i]
         const type = ownProp(node, 'type')
+        if (direct && type === 'ArrayLiteral' && typeof ownProp(node, '_varRef') === 'string') {
+            const array = resolvedReturnArray(node, visibleLets)
+            if (!array) return null
+            properties[key] = visibleLets === null ? { ...array, _varRef: ownProp(node, '_varRef') } : array
+            continue
+        }
         if (direct && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
             const vector = resolvedReturnVector(node)
             if (!vector) return null
