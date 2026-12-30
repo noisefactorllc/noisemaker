@@ -2430,7 +2430,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                 if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
                     appendOwnArrayItem(rangeArgs, allowInputRef && typeof componentRef === 'string'
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
-                } else if ((inlineRanges || (scalarInput && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
+                } else if ((inlineRanges || ((scalarInput || signalInput) && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     if (!inlineRanges && !hasNumericMapArguments(component, allowInputRef && visibleLets !== null)) return null
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })

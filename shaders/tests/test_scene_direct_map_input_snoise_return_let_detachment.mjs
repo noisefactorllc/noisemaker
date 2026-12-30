@@ -547,7 +547,7 @@ describe('detached vec2 aliases with positional map signals', () => {
             for (const expr of [
                 'map(sin(x: x), r, vec2(0, v))', 'map(sin(x, v), r, vec2(0, v))',
                 'map(snoise(x), r, vec2(0, v), true)', 'map(snoise(x), r, vec3(0, v, 1))',
-                'map(snoise(x), r, vec2(0, 1 / 0))', 'map(snoise(x), r, vec2(0, sin(v)))'
+                'map(snoise(x), r, vec2(0, 1 / 0))', 'map(snoise(x), r, vec2(0, abs(sin(v))))'
             ]) {
                 const compiled = build('return ' + wrap(expr))
                 assert.match(unparse({ ...compiled, vars: [] }), /\br\b/)
