@@ -84,6 +84,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(list, item) {
     Object.defineProperty(list, list.length, {
+        __proto__: null,
         value: item, writable: true, enumerable: true, configurable: true
     })
 }

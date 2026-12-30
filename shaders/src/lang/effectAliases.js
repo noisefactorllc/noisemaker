@@ -46,6 +46,7 @@ export function registerEffectAlias(oldOpName, newName) {
     const oldName = effectLeafName(oldOpName)
     if (newName === oldOpName || newName === oldName) return
     Object.defineProperty(registry, oldOpName, {
+        __proto__: null,
         value: newName,
         writable: true,
         enumerable: true,

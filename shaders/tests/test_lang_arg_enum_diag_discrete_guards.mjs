@@ -690,3 +690,34 @@ test('effect aliases use the final name without calling inherited array pop', ()
     assert.equal(warning, "effect 'previous' is deprecated, use 'current' instead.")
     assert.equal(trailing, "effect 'fx.' is deprecated, use 'next' instead.")
 })
+
+const descriptorCases = [
+    function argumentKey() { return argValueKey([1, 2]) },
+    function enumPath() { return normalizeMemberPath([' oscKind ', 'sine']) },
+    function descriptorEnum() { return resolveDescriptorEnum({ type: 'Member', path: ['oscKind', 'sine'] }, 'oscKind') },
+    function enumSnapshot() { return createIsolatedEnumStore({ modes: [1, 2] }).frozen },
+    function effectAlias() {
+        return withEffectAliasRegistry(Object.create(null), () => {
+            registerEffectAlias('filter.previous', 'current')
+            return checkEffectAlias('filter.previous')
+        })
+    },
+]
+
+for (const run of descriptorCases) {
+    test(`${run.name} ignores inherited property descriptor fields`, () => {
+        const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+        const expected = run()
+        let actual
+        try {
+            Object.defineProperty(Object.prototype, 'get', {
+                __proto__: null, configurable: true, value() { throw new Error('inherited get') }
+            })
+            actual = run()
+        } finally {
+            if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+            else delete Object.prototype.get
+        }
+        assert.deepEqual(actual, expected)
+    })
+}

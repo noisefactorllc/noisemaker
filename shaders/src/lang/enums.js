@@ -12,6 +12,7 @@ function setEnumValue(target, key, value) {
     target[key] = value
   } else {
     Object.defineProperty(target, key, {
+        __proto__: null,
       value, enumerable: true, configurable: true, writable: true
     })
   }
@@ -75,6 +76,7 @@ function deepClone(obj, seen = new WeakMap()) {
     if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) return arr
     for (let i = 0; i < length; i++) {
       Object.defineProperty(arr, i, {
+          __proto__: null,
         value: Object.hasOwn(obj, i) ? deepClone(obj[i], seen) : undefined,
         writable: true, enumerable: true, configurable: true
       })

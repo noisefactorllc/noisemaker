@@ -108,6 +108,7 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
             const seg = path[i]
             if (typeof seg !== 'string' || !seg) return undefined
             Object.defineProperty(densePath, i, {
+                __proto__: null,
                 value: seg, writable: true, enumerable: true, configurable: true
             })
         }
