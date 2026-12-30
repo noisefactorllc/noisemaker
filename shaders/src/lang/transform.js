@@ -17,7 +17,7 @@ import { owningPart } from './seeding.js'
  * @param {object} obj - Object to clone
  * @returns {object} Cloned object
  */
-function deepClone(obj, clones = new WeakMap()) {
+function deepClone(obj, clones = new WeakMap(), reads = null) {
     if (obj === null || typeof obj !== 'object') {
         return obj
     }
@@ -26,11 +26,11 @@ function deepClone(obj, clones = new WeakMap()) {
         const cloned = new Map()
         clones.set(obj, cloned)
         for (const [k, v] of obj.entries()) {
-            cloned.set(deepClone(k, clones), deepClone(v, clones))
+            cloned.set(deepClone(k, clones, reads), deepClone(v, clones, reads))
         }
         for (const key of Reflect.ownKeys(obj)) {
             const descriptor = Object.getOwnPropertyDescriptor(obj, key)
-            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones)
+            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones, reads)
             Object.defineProperty(cloned, key, descriptor)
         }
         return cloned
@@ -39,11 +39,11 @@ function deepClone(obj, clones = new WeakMap()) {
         const cloned = new Set()
         clones.set(obj, cloned)
         for (const v of obj.values()) {
-            cloned.add(deepClone(v, clones))
+            cloned.add(deepClone(v, clones, reads))
         }
         for (const key of Reflect.ownKeys(obj)) {
             const descriptor = Object.getOwnPropertyDescriptor(obj, key)
-            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones)
+            if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones, reads)
             Object.defineProperty(cloned, key, descriptor)
         }
         return cloned
@@ -68,10 +68,20 @@ function deepClone(obj, clones = new WeakMap()) {
     }
     const cloned = Array.isArray(obj) ? [] : Object.create(Object.getPrototypeOf(obj))
     clones.set(obj, cloned)
-    // Keep private statement-order fields and their shared plan references.
+    // Clone the values traversed during lookup, including getter-backed links.
+    // Unvisited accessors and private statement-order metadata retain their descriptors.
+    const fields = reads?.get(obj)
     for (const key of Reflect.ownKeys(obj)) {
         const descriptor = Object.getOwnPropertyDescriptor(obj, key)
-        if ('value' in descriptor) descriptor.value = deepClone(descriptor.value, clones)
+        if (!descriptor) continue
+        if (fields?.has(key) && !Object.hasOwn(descriptor, 'value')) {
+            Object.defineProperty(cloned, key, {
+                value: deepClone(fields.get(key), clones, reads),
+                enumerable: descriptor.enumerable, configurable: true, writable: true
+            })
+            continue
+        }
+        if (Object.hasOwn(descriptor, 'value')) descriptor.value = deepClone(descriptor.value, clones, reads)
         Object.defineProperty(cloned, key, descriptor)
     }
     return cloned
@@ -179,13 +189,13 @@ function defineOwnDataProp(obj, key, value) {
  * @param {number} stepIndex - The temp index of the step to find
  * @returns {object|null} { planIndex, chainIndex, step } or null if not found
  */
-function findStepByIndex(compiled, stepIndex) {
+function findStepByIndex(compiled, stepIndex, read = readStepField) {
     let location = null
-    visitCompiledSteps(compiled?.plans, ({ plan, topPlanIndex, chainIndex, step }) => {
+    visitCompiledSteps(read(compiled, 'plans'), ({ plan, topPlanIndex, chainIndex, step }) => {
         if (!location && !ownProp(step, 'builtin') && Object.hasOwn(step, 'temp') && step.temp === stepIndex) {
             location = { plan, planIndex: topPlanIndex, chainIndex, step }
         }
-    })
+    }, null, new Set(), read)
     return location
 }
 
@@ -597,51 +607,55 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
 
 const META_KWARG_NAMES = new Set(['_id', '_skip', '_seed', '_drawOp'])
 
-function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set()) {
+function readStepField(obj, key) {
+    return Array.isArray(obj) && typeof key === 'number' ? obj[key] : ownProp(obj, key)
+}
+
+function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set(), read = readStepField) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
     for (let planIndex = 0, count = plans.length; planIndex < count; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
-        const plan = plans[planIndex]
+        const plan = read(plans, planIndex)
         if (!isRecord(plan) || seen.has(plan)) continue
         seen.add(plan)
         const topIdx = topPlanIndex === null ? planIndex : topPlanIndex
-        const chain = ownProp(plan, 'chain')
+        const chain = read(plan, 'chain')
         if (Array.isArray(chain)) {
             for (let chainIndex = 0, chainLength = chain.length; chainIndex < chainLength; chainIndex++) {
                 if (!Object.hasOwn(chain, chainIndex)) continue
-                const step = chain[chainIndex]
+                const step = read(chain, chainIndex)
                 if (isRecord(step)) {
                     callback({ plan, planIndex, topPlanIndex: topIdx, chainIndex, step })
                 }
             }
         }
-        visitCompiledSteps(ownProp(plan, 'then'), callback, topIdx, seen)
-        const branches = ownProp(plan, 'elif')
+        visitCompiledSteps(read(plan, 'then'), callback, topIdx, seen, read)
+        const branches = read(plan, 'elif')
         if (Array.isArray(branches)) {
             for (let i = 0, branchCount = branches.length; i < branchCount; i++) {
                 if (!Object.hasOwn(branches, i)) continue
-                visitCompiledSteps(ownProp(branches[i], 'then'), callback, topIdx, seen)
+                visitCompiledSteps(read(read(branches, i), 'then'), callback, topIdx, seen, read)
             }
         }
-        visitCompiledSteps(ownProp(plan, 'else'), callback, topIdx, seen)
+        visitCompiledSteps(read(plan, 'else'), callback, topIdx, seen, read)
     }
 }
 
-function containsAstNode(root, target, seen = new Set()) {
+function containsAstNode(root, target, read, seen = new Set()) {
     if (!root || typeof root !== 'object' || !target) return false
     if (root === target) return true
     if (seen.has(root)) return false
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0; i < root.length; i++) {
-            if (Object.hasOwn(root, i) && containsAstNode(root[i], target, seen)) return true
+        for (let i = 0, count = root.length; i < count; i++) {
+            if (Object.hasOwn(root, i) && containsAstNode(read(root, i), target, read, seen)) return true
         }
         return false
     }
     for (const key of Object.keys(root)) {
-        if (key === 'loc') continue
-        if (containsAstNode(root[key], target, seen)) return true
+        if (key === 'loc' || !Object.hasOwn(root, key)) continue
+        if (containsAstNode(read(root, key), target, read, seen)) return true
     }
     return false
 }
@@ -650,14 +664,14 @@ function collectAstCalls(root, out, seen = new Set()) {
     if (!root || typeof root !== 'object' || seen.has(root)) return
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0; i < root.length; i++) {
+        for (let i = 0, count = root.length; i < count; i++) {
             if (Object.hasOwn(root, i)) collectAstCalls(root[i], out, seen)
         }
         return
     }
-    if (root.type === 'Call') out.push(root)
+    if (ownProp(root, 'type') === 'Call') out.push(root)
     for (const key of Object.keys(root)) {
-        if (key === 'loc') continue
+        if (key === 'loc' || !Object.hasOwn(root, key)) continue
         collectAstCalls(root[key], out, seen)
     }
 }
@@ -666,17 +680,18 @@ function collectIdentNames(root, out, excludeNode = null, seen = new Set()) {
     if (!root || typeof root !== 'object' || root === excludeNode || seen.has(root)) return
     seen.add(root)
     if (Array.isArray(root)) {
-        for (let i = 0; i < root.length; i++) {
+        for (let i = 0, count = root.length; i < count; i++) {
             if (Object.hasOwn(root, i)) collectIdentNames(root[i], out, excludeNode, seen)
         }
         return
     }
-    if (root.type === 'Ident' && typeof root.name === 'string') {
-        out.add(root.name)
+    if (ownProp(root, 'type') === 'Ident') {
+        const name = ownProp(root, 'name')
+        if (typeof name === 'string') out.add(name)
         return
     }
     for (const key of Object.keys(root)) {
-        if (key === 'loc') continue
+        if (key === 'loc' || !Object.hasOwn(root, key)) continue
         collectIdentNames(root[key], out, excludeNode, seen)
     }
 }
@@ -689,7 +704,7 @@ function useTargetsPart(useNode, partName) {
     if (targetType === 'Ident') return ownProp(target, 'name') === partName
     const targetArgs = ownProp(target, 'args')
     if (targetType === 'Random' && ownProp(target, 'fn') === 'pick' && Array.isArray(targetArgs)) {
-        for (let i = 0; i < targetArgs.length; i++) {
+        for (let i = 0, count = targetArgs.length; i < count; i++) {
             if (!Object.hasOwn(targetArgs, i)) continue
             const arg = targetArgs[i]
             if (ownProp(arg, 'type') === 'Ident' && ownProp(arg, 'name') === partName) return true
@@ -704,7 +719,7 @@ function collectUsesForPart(compiled, partName) {
         if (!node || typeof node !== 'object' || seen.has(node)) return
         seen.add(node)
         if (Array.isArray(node)) {
-            for (let i = 0; i < node.length; i++) {
+            for (let i = 0, count = node.length; i < count; i++) {
                 if (Object.hasOwn(node, i)) walk(node[i], seen)
             }
             return
@@ -713,7 +728,7 @@ function collectUsesForPart(compiled, partName) {
             uses.push(node)
         }
         for (const key of Object.keys(node)) {
-            if (key === 'loc') continue
+            if (key === 'loc' || !Object.hasOwn(node, key)) continue
             walk(node[key], seen)
         }
     }
@@ -722,20 +737,20 @@ function collectUsesForPart(compiled, partName) {
     const planList = Array.isArray(planOrder)
         ? planOrder
         : (Array.isArray(plans) ? plans : [])
-    for (let i = 0; i < planList.length; i++) {
+    for (let i = 0, count = planList.length; i < count; i++) {
         if (!Object.hasOwn(planList, i)) continue
         const source = ownProp(planList[i], 'source')
         if (source) walk(source)
     }
     const parts = ownProp(compiled, 'parts')
     if (Array.isArray(parts)) {
-        for (let i = 0; i < parts.length; i++) {
+        for (let i = 0, count = parts.length; i < count; i++) {
             if (Object.hasOwn(parts, i)) walk(parts[i])
         }
     }
     const vars = ownProp(compiled, 'vars')
     if (Array.isArray(vars)) {
-        for (let i = 0; i < vars.length; i++) {
+        for (let i = 0, count = vars.length; i < count; i++) {
             if (Object.hasOwn(vars, i)) walk(ownProp(vars[i], 'expr'))
         }
     }
@@ -968,11 +983,15 @@ function matchCallInLetExpr(expr, targetStep, chainOffset) {
     return { callNode: null, chainOffset: null }
 }
 
-function findProducerLetBinding(compiled, { plan, planIndex, step: targetStep }) {
-    if (!Array.isArray(plan?.chain)) return null
-    for (const consumer of plan.chain) {
-        if (!consumer || typeof consumer !== 'object' || !consumer.args) continue
-        for (const argVal of Object.values(consumer.args)) {
+function findProducerLetBinding(compiled, { plan, planIndex, step: targetStep }, read) {
+    const chain = read(plan, 'chain')
+    if (!Array.isArray(chain)) return null
+    for (let i = 0, count = chain.length; i < count; i++) {
+        if (!Object.hasOwn(chain, i)) continue
+        const consumer = read(chain, i)
+        const args = read(consumer, 'args')
+        if (!isRecord(args)) continue
+        for (const argVal of Object.values(args)) {
             if (argVal?.kind !== 'temp' || typeof argVal.sourceLet !== 'string') continue
             const producerChain = findProducerChainInPlan(plan, argVal.index)
             if (!producerChain) continue
@@ -996,17 +1015,20 @@ function findProducerLetBinding(compiled, { plan, planIndex, step: targetStep })
     return null
 }
 
-function resolveReplacementTarget(compiled, location) {
+function resolveReplacementTarget(compiled, location, read) {
     const { planIndex, step } = location
-    const stepPart = owningPart(compiled, step.sourceCall)
+    const sourceCall = read(step, 'sourceCall')
+    const isCall = read(sourceCall, 'type') === 'Call'
+    const stepPart = owningPart(compiled, sourceCall)
 
     // 1. Direct let call (`base(...)`) or Ident-alias let (`let base = perlin; base()`)
-    const letName = step.letCall || (step.sourceCall?.type === 'Call' ? step.sourceCall.name : null)
+    const letCall = read(step, 'letCall')
+    const letName = letCall || (isCall ? read(sourceCall, 'name') : null)
     if (letName) {
         const resolved = findVisibleVarDecl(compiled, letName, planIndex, stepPart)
         if (resolved) {
             const expr = resolved.decl.expr
-            if (step.letCall && expr?.type === 'Call') {
+            if (letCall && ownProp(expr, 'type') === 'Call') {
                 return {
                     kind: 'let',
                     decl: resolved.decl,
@@ -1030,24 +1052,24 @@ function resolveReplacementTarget(compiled, location) {
     }
 
     // 2. Inline surface producer referencing a let (`blendTex: base`)
-    const producer = findProducerLetBinding(compiled, location)
+    const producer = findProducerLetBinding(compiled, location, read)
     if (producer) return producer
 
     // 3. Call inside a `part` declaration
-    if (stepPart && step.sourceCall?.type === 'Call') {
+    if (stepPart && isCall) {
         return {
             kind: 'part',
             part: stepPart,
-            callNode: step.sourceCall
+            callNode: sourceCall
         }
     }
 
     // 4. Call inside a structured plan (`use(...)` / `maybe(...)` source AST)
-    const plan = compiled.plans[planIndex]
-    if (step.sourceCall?.type === 'Call' && plan?.source && containsAstNode(plan.source, step.sourceCall)) {
+    const plan = read(read(compiled, 'plans'), planIndex)
+    if (isCall && containsAstNode(read(plan, 'source'), sourceCall, read)) {
         return {
             kind: 'sourceCall',
-            callNode: step.sourceCall
+            callNode: sourceCall
         }
     }
 
@@ -1149,19 +1171,19 @@ function computeNamespaceInfo(effectNamespace, resolvedNewName, searchNamespaces
     return info
 }
 
-function isStepStarterPosition(step, chainIndex, searchOrder) {
-    const currentIsStarter = checkIsStarter(ownProp(step, 'op'), searchOrder)
+function isStepStarterPosition(step, chainIndex, searchOrder, effectName = ownProp(step, 'op')) {
+    const currentIsStarter = checkIsStarter(effectName, searchOrder)
     return chainIndex === 0 || (currentIsStarter && ownProp(step, 'from') == null)
 }
 
-function validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder) {
-    const isStarterPosition = isStepStarterPosition(step, chainIndex, searchOrder)
+function validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder, effectName = ownProp(step, 'op')) {
+    const isStarterPosition = isStepStarterPosition(step, chainIndex, searchOrder, effectName)
     if (isStarterPosition && !newIsStarter) {
-        return `Cannot replace starter effect '${formatValue(ownProp(step, 'op'))}' with non-starter effect '${newEffectName}'. ` +
+        return `Cannot replace starter effect '${formatValue(effectName)}' with non-starter effect '${newEffectName}'. ` +
             `The first effect in a chain must be a starting effect.`
     }
     if (!isStarterPosition && newIsStarter && isLegacy1x) {
-        return `Cannot replace non-starter effect '${formatValue(ownProp(step, 'op'))}' with starter effect '${newEffectName}'. ` +
+        return `Cannot replace non-starter effect '${formatValue(effectName)}' with starter effect '${newEffectName}'. ` +
             `Starting effects can only appear at the beginning of a chain.`
     }
     return null
@@ -1286,7 +1308,24 @@ function rebuildReplacedStep(prevStep, {
  *   - error: error message (only if !success)
  */
 export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, options = {}) {
-    if (!isRecord(compiled) || !Array.isArray(ownProp(compiled, 'plans'))) {
+    const reads = new WeakMap()
+    function read(obj, key) {
+        if (Array.isArray(obj)) {
+            if (typeof key !== 'number') return undefined
+            key = String(key)
+        } else if (!isRecord(obj)) return undefined
+        let fields = reads.get(obj)
+        if (fields?.has(key)) return fields.get(key)
+        if (!Object.hasOwn(obj, key)) return undefined
+        if (!fields) {
+            fields = new Map()
+            reads.set(obj, fields)
+        }
+        const value = obj[key]
+        fields.set(key, value)
+        return value
+    }
+    if (!Array.isArray(read(compiled, 'plans'))) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
     if (typeof newEffectName !== 'string' || newEffectName.trim() === '') {
@@ -1299,13 +1338,13 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     const searchOrder = normalizeSearchOrder(optSearchOrder, ownProp(compiled, 'searchNamespaces'))
 
     // Find the step to replace
-    const location = findStepByIndex(compiled, stepIndex)
+    const location = findStepByIndex(compiled, stepIndex, read)
     if (!location) {
         return { success: false, error: `Step with index ${formatValue(stepIndex)} not found` }
     }
 
     const { plan, chainIndex, step } = location
-    const oldEffectName = ownProp(step, 'op')
+    const oldEffectName = read(step, 'op')
 
     // Builtin chain nodes (_write, _read, ...) are structural, not user effects.
     // Replacing one would corrupt the chain's output wiring.
@@ -1327,7 +1366,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
     // Enforce starter placement rules on the selected step
     const isLegacy1x = isLegacy1xProgram(compiled)
-    const starterErr = validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder)
+    const starterErr = validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder, oldEffectName)
     if (starterErr) {
         return { success: false, error: starterErr }
     }
@@ -1431,7 +1470,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     const acceptedNewArgs = collectAcceptedArgNames(newSpec, newInstance, aliases)
 
     // Determine whether this step is owned by a `let`, a `part`, or a structured source statement.
-    const target = resolveReplacementTarget(compiled, location)
+    const target = resolveReplacementTarget(compiled, location, read)
 
     // Pre-validate all uses of a bound declaration BEFORE cloning/mutating anything.
     const letStepUpdates = []
@@ -1786,7 +1825,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     // All checks passed: clone the program for immutability, keeping a WeakMap so
     // every original AST node and step maps directly to its clone in newProgram.
     const clones = new WeakMap()
-    const newProgram = deepClone(compiled, clones)
+    const newProgram = deepClone(compiled, clones, reads)
 
     // Ensure the namespace is in searchNamespaces so unparser can strip it
     if (effectNamespace) {
@@ -1981,7 +2020,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             resolvedNewName,
             stepArgs: finalArgs,
             namespaceInfo,
-            isStarterPosition: isStepStarterPosition(step, chainIndex, searchOrder),
+            isStarterPosition: isStepStarterPosition(step, chainIndex, searchOrder, oldEffectName),
             newIsStarter,
             isLegacy1x,
             specArgs,
@@ -2000,7 +2039,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         resolvedNewName,
         stepArgs: finalArgs,
         namespaceInfo,
-        isStarterPosition: isStepStarterPosition(step, chainIndex, searchOrder),
+        isStarterPosition: isStepStarterPosition(step, chainIndex, searchOrder, oldEffectName),
         newIsStarter,
         isLegacy1x,
         specArgs,
