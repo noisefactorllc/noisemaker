@@ -44,6 +44,21 @@ const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbo
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function setOwnArraySlot(array, index, value) {
+  if (Object.hasOwn(array, index)) array[index] = value
+  else Object.defineProperty(array, index, { value, writable: true, enumerable: true, configurable: true })
+}
+
 function readLiveVec3(vec) {
   if (!vec || typeof vec !== 'object') return null
   const tag = TYPED_ARRAY_TAG.call(vec)
@@ -97,11 +112,12 @@ function readLiveMatrix16(m, out) {
  * of a box with a negative size point inward.
  */
 function isFlat(node) {
-  if (Object.hasOwn(node, 'deform') && node.deform) return false
+  const deform = Object.hasOwn(node, 'deform') ? node.deform : undefined
+  if (deform && !ArrayBuffer.isView(deform)) return false
   const meshType = Object.hasOwn(node, 'meshType') ? node.meshType : undefined
   if (meshType !== 'box') return meshType === 'plane' || meshType === 'grid'
   const meshParams = Object.hasOwn(node, 'meshParams') ? node.meshParams : undefined
-  const size = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) && Object.hasOwn(meshParams, 'size')
+  const size = isPlainRecord(meshParams) && Object.hasOwn(meshParams, 'size')
     ? meshParams.size
     : undefined
   const vec = readLiveVec3(size)
@@ -131,12 +147,12 @@ function keepsFace(node, half) {
   let pressed = false
   const chain = []
   const seen = new Set()
-  for (let at = node; at && typeof at === 'object' && !seen.has(at); at = at.parent) {
+  for (let at = node; isPlainRecord(at) && !seen.has(at); at = at.parent) {
     seen.add(at)
     const scale = readLiveVec3(at.scale)
     const nodePressed = isPressed(scale)
     pressed ||= nodePressed
-    chain.push({ at, scale, nodePressed })
+    setOwnArraySlot(chain, chain.length, { at, scale, nodePressed })
   }
   if (!pressed) return true
   let axes = [[half[0], 0, 0], [0, half[1], 0], [0, 0, half[2]]]
@@ -180,12 +196,12 @@ function hasSurface(m, half) {
 // Fit a conservative local box before multiplying by the instance transform.
 // Height maps use the normalized red channel. Never mutate a cached mesh box.
 function casterBounds(source, deform) {
-  if (!source) return null
+  if (!isPlainRecord(source)) return null
   const middle = Object.hasOwn(source, 'middle') ? readLiveVec3(source.middle) : null
   const half = Object.hasOwn(source, 'half') ? readLiveVec3(source.half) : null
   if (!middle || !half || !middle.every(Number.isFinite) || !half.every(Number.isFinite)) return null
   const bounds = { middle, half }
-  if (!deform || typeof deform !== 'object' || Array.isArray(deform)) return bounds
+  if (!isPlainRecord(deform)) return bounds
   const strength = Object.hasOwn(deform, 'strength') ? deform.strength : undefined
   if (!strength) return bounds
   const k = Math.abs(strength)
@@ -231,13 +247,14 @@ export class CasterBoxes {
    */
   collect(meshNodes, volumeNodes, boundsOf) {
     this.count = 0
-    const volumeCount = Array.isArray(volumeNodes) ? volumeNodes.length : 0
+    const volumeCount = safeArrayLength(volumeNodes)
     if (Array.isArray(meshNodes) && typeof boundsOf === 'function') {
-      const meshCount = meshNodes.length
+      const meshCount = safeArrayLength(meshNodes)
       for (let i = 0; i < meshCount; i++) {
         if (!Object.hasOwn(meshNodes, i)) continue
         const node = meshNodes[i]
-        const bounds = node && casterBounds(boundsOf(node), Object.hasOwn(node, 'deform') ? node.deform : undefined)
+        if (!isPlainRecord(node)) continue
+        const bounds = casterBounds(boundsOf(node), Object.hasOwn(node, 'deform') ? node.deform : undefined)
         if (!bounds || !keepsFace(node, bounds.half)) continue
         const matrix = node.getWorldMatrix()
         const instances = Object.hasOwn(node, 'instances') ? node.instances : undefined
@@ -247,7 +264,7 @@ export class CasterBoxes {
         }
         if (!readLiveMatrix16(matrix, this._baseWorld)) continue
         const nodeId = node.id
-        const instanceCount = instances.length
+        const instanceCount = safeArrayLength(instances)
         for (let k = 0; k < instanceCount; k++) {
           const record = instanceRecordAt(instances, k, nodeId)
           const indexPath = Object.hasOwn(record, 'indexPath') ? record.indexPath : undefined
@@ -259,7 +276,7 @@ export class CasterBoxes {
     for (let i = 0; i < volumeCount; i++) {
       if (!Object.hasOwn(volumeNodes, i)) continue
       const node = volumeNodes[i]
-      if (node && keepsFace(node, CUBE.half)) this._add(node, CUBE, node.getWorldMatrix())
+      if (isPlainRecord(node) && keepsFace(node, CUBE.half)) this._add(node, CUBE, node.getWorldMatrix())
     }
     this.owners.length = this.count
   }
@@ -301,7 +318,7 @@ export class CasterBoxes {
     }
     if (!Number.isFinite(farthest)) return
     data[at + FARTHEST] = farthest
-    this.owners[this.count++] = owner
+    setOwnArraySlot(this.owners, this.count++, owner)
   }
 
   /** The middle of a box along a direction. */
@@ -366,7 +383,7 @@ export class CasterBoxes {
       if (!isFlat(this.owners[i])) continue
       const length = this._length(i)
       let place = largest.length
-      if (place < MOST_ASIDE) largest.push(i)
+      if (place < MOST_ASIDE) setOwnArraySlot(largest, place, i)
       else if (length > this._length(largest[place - 1])) place--
       else continue
       for (; place > 0 && this._length(largest[place - 1]) < length; place--) largest[place] = largest[place - 1]
@@ -407,7 +424,7 @@ export class CasterBoxes {
       for (let k = 0; k < aside.length && clear; k++) {
         clear = this.clears(aside[k], largest[i], lightVec, TOUCHING) && this.clears(largest[i], aside[k], lightVec, TOUCHING)
       }
-      if (clear) aside.push(largest[i])
+      if (clear) setOwnArraySlot(aside, aside.length, largest[i])
     }
   }
 

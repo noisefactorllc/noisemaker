@@ -71,6 +71,29 @@ const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
 const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
 
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function snapshotMeshNodes(nodes) {
+  const length = safeArrayLength(nodes)
+  const meshes = []
+  for (let i = 0; i < length; i++) {
+    if (!Object.hasOwn(nodes, i)) continue
+    const node = nodes[i]
+    if (isPlainRecord(node)) {
+      Object.defineProperty(meshes, meshes.length, { value: node, writable: true, enumerable: true, configurable: true })
+    }
+  }
+  return meshes
+}
+
 function readNumericTypedArrayLength(value) {
   if (!ArrayBuffer.isView(value)) return -1
   let tag
@@ -224,7 +247,8 @@ export class WorldLight {
   prepare({ meshNodes, volumeNodes, meshRenderer, materials, emitters, loop, lightCount, shadowed, environment }, radius) {
     if (this._lighting.select(lightCount)) this._holds = false
     this._surfaces.length = 0
-    this.bodies.collect(meshNodes, node => meshRenderer.resolveMaterial(node, materials), emitters, this._meanOf)
+    const meshes = snapshotMeshNodes(meshNodes)
+    this.bodies.collect(meshes, node => meshRenderer.resolveMaterial(node, materials), emitters, this._meanOf)
     if (this.bodies.changed) this._sent = false
     // Another scene can equal the one before it in every number here and differ in its triangles.
     if (!this._sent || loop !== this._loop) this._holds = false
@@ -245,7 +269,7 @@ export class WorldLight {
     let unseen = false
     if (shadowed) {
       if (Array.isArray(volumeNodes)) {
-        const volumeCount = volumeNodes.length
+        const volumeCount = safeArrayLength(volumeNodes)
         for (let i = 0; i < volumeCount; i++) {
           if (Object.hasOwn(volumeNodes, i)) {
             unseen = true
@@ -253,14 +277,10 @@ export class WorldLight {
           }
         }
       }
-      if (!unseen && Array.isArray(meshNodes)) {
-        const meshCount = meshNodes.length
-        for (let i = 0; i < meshCount; i++) {
-          if (!Object.hasOwn(meshNodes, i)) continue
-          const node = meshNodes[i]
-          const meshType = node !== null && typeof node === 'object' && Object.hasOwn(node, 'meshType')
-            ? node.meshType
-            : undefined
+      if (!unseen) {
+        for (let i = 0; i < meshes.length; i++) {
+          const node = meshes[i]
+          const meshType = Object.hasOwn(node, 'meshType') ? node.meshType : undefined
           if (!hasRayShape(meshType)) {
             unseen = true
             break
@@ -440,7 +460,7 @@ export class WorldLight {
       } else if (Array.isArray(value)) {
         if (seen.has(value)) return
         seen.add(value)
-        const length = value.length
+        const length = safeArrayLength(value)
         for (let i = 0; i < length; i++) {
           if (Object.hasOwn(value, i)) note(value[i])
         }
@@ -455,10 +475,10 @@ export class WorldLight {
     }
     noteNumber(Number(this._shadowed))
     for (const pass of [this.tracePass, lighting]) {
-      const uniforms = pass !== null && typeof pass === 'object' && Object.hasOwn(pass, 'uniforms')
+      const uniforms = isPlainRecord(pass) && Object.hasOwn(pass, 'uniforms')
         ? pass.uniforms
         : null
-      if (uniforms === null || typeof uniforms !== 'object' || Array.isArray(uniforms)) continue
+      if (!isPlainRecord(uniforms)) continue
       const names = Object.keys(uniforms)
       for (let i = 0; i < names.length; i++) {
         const name = names[i]

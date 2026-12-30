@@ -1,11 +1,104 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { CasterBoxes, ShadowView } from '../src/rendering/shadow-fit.js'
 import { BODIES_PER_ROW, BODY_TEXELS, NODES_PER_ROW, WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes, WorldGrid } from '../src/rendering/world-grid.js'
 import { WorldLight } from '../src/rendering/world-light.js'
 import { mat4 } from '../src/scene/linalg.js'
+
+function invalidSceneList() {
+    return new Proxy([], {
+        get(target, key, receiver) {
+            return key === 'length' ? Infinity : Reflect.get(target, key, receiver)
+        },
+        getOwnPropertyDescriptor() { assert.fail('visited an invalid list') },
+    })
+}
+
+test('shadow casters ignore foreign views as nodes, bounds and deformation records', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(16))')
+    for (const key of ['middle', 'strength', 'scale', 'size']) {
+        Object.defineProperty(view, key, { get() { assert.fail('read view ' + key) } })
+    }
+    const node = { getWorldMatrix: () => mat4.create(), meshType: 'box', meshParams: view }
+    const boxes = new CasterBoxes()
+    boxes.collect([node], [], () => view)
+    assert.equal(boxes.count, 0)
+    const bounds = { middle: [0, 0, 0], half: new Float32Array([1, 1, 1]) }
+    boxes.collect([view, { ...node, deform: view }], [view], item => {
+        assert.notEqual(item, view)
+        return bounds
+    })
+    assert.equal(boxes.count, 1)
+    const aside = []
+    boxes.setAside([0, 1, 0], aside)
+    assert.deepEqual(aside, [0])
+})
+
+test('caster collection skips invalid mesh, volume and instance counts', () => {
+    const boxes = new CasterBoxes()
+    const bounds = () => ({ middle: [0, 0, 0], half: [1, 1, 1] })
+    boxes.collect(invalidSceneList(), invalidSceneList(), bounds)
+    assert.equal(boxes.count, 0)
+    boxes.collect([{ getWorldMatrix: () => mat4.create(), instances: invalidSceneList() }], [], bounds)
+    assert.equal(boxes.count, 0)
+})
+
+test('world light ignores views as passes and uniform tables but tracks numeric view data', () => {
+    const light = new WorldLight({}, 'glsl', { origin: [0, 0, 0], filterPasses: [{}, {}] }, false, 0)
+    const view = runInNewContext('new Float32Array([1, 2])')
+    Object.defineProperty(view, 'uniforms', { enumerable: true, get() { assert.fail('read view uniforms') } })
+    light._alive = false
+    light.keeps(view)
+    light.hold()
+    assert.equal(light.keeps({ uniforms: view }), true)
+    assert.equal(light.keeps({ uniforms: { u_color: view } }), false)
+    light.hold()
+    assert.equal(light.keeps({ uniforms: { u_color: [1, 2] } }), true)
+})
+
+test('world light rejects invalid nested uniform lengths before visiting elements', () => {
+    const light = new WorldLight({}, 'glsl', { origin: [0, 0, 0], filterPasses: [{}, {}] }, false, 0)
+    light._alive = false
+    light.keeps({ uniforms: { u_values: [invalidSceneList(), 2] } })
+    light.hold()
+    assert.equal(light.keeps({ uniforms: { u_values: [2] } }), true)
+})
+
+test('world light visits only bounded scene lists and reads each mesh slot once', () => {
+    const light = new WorldLight({}, 'glsl', { origin: [0, 0, 0], filterPasses: [{}, {}] }, false, 0)
+    const emitters = { count: 0, textureCount: 0, relativeTo() {} }
+    const input = { lightCount: 0, shadowed: true, emitters, meshNodes: invalidSceneList(), volumeNodes: invalidSceneList() }
+    light.prepare(input, 1)
+    assert.equal(light._alive, false)
+    const view = runInNewContext('new Uint8Array(1)')
+    Object.defineProperty(view, 'meshType', { get() { assert.fail('read view meshType') } })
+    let reads = 0
+    const nodes = [view, null]
+    Object.defineProperty(nodes, 1, { get() { reads++; return { meshType: 'custom' } } })
+    light.prepare({ ...input, meshNodes: nodes, volumeNodes: [] }, 1)
+    assert.equal(light._alive, true)
+    assert.equal(reads, 1)
+})
+
+test('shadow box collection and flat selection ignore inherited array setters', () => {
+    const node = { meshType: 'plane', getWorldMatrix: () => mat4.create() }
+    const boxes = new CasterBoxes()
+    const aside = []
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', { configurable: true, set() { throw new Error('inherited slot') } })
+        boxes.collect([node], [], () => ({ middle: [0, 0, 0], half: [1, 1, 1] }))
+        boxes.setAside([0, 1, 0], aside)
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+    assert.equal(boxes.owners[0], node)
+    assert.deepEqual(aside, [0])
+})
 
 function detachTypedArray(Ctor, values, spoofLength) {
     const view = new Ctor(values)
