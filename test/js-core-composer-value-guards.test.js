@@ -152,6 +152,51 @@ test('composer guards detached/cross-realm typed views, own uniform fields, shor
     delete Object.prototype.name
     delete Object.prototype.params
   }
+
+  // Resizable ArrayBuffer shrunk during a getter must stop before out-of-bounds slot write
+  const resizableBuf = new ArrayBuffer(8, { maxByteLength: 8 })
+  const resizableView = new DataView(resizableBuf)
+  const shrinkingField = {
+    name: 'v',
+    size: 8,
+    offset: 0,
+    components: 2,
+    scalarType: 'u32',
+    get defaultValue() {
+      resizableBuf.resize(4)
+      return [3, 4]
+    },
+  }
+  assert.doesNotThrow(() => writeProgramUniforms(makeProgram([shrinkingField], resizableView), [], 0))
+  assert.equal(resizableView.getUint32(0, true), 3)
+
+  // Detaching view buffer during a getter must stop cleanly without throwing
+  const detachingBuf = new ArrayBuffer(8)
+  const detachingView = new DataView(detachingBuf)
+  const detachingField = {
+    name: 'v',
+    size: 4,
+    offset: 0,
+    components: 1,
+    scalarType: 'u32',
+    get defaultValue() {
+      structuredClone(detachingBuf, { transfer: [detachingBuf] })
+      return [9]
+    },
+  }
+  assert.doesNotThrow(() => writeProgramUniforms(makeProgram([detachingField], detachingView), [], 0))
+
+  // gatherStageSnapshots reads each effect bucket property once
+  let postBucketReads = 0
+  const oneReadPreset = {
+    get post_effects() {
+      postBucketReads += 1
+      return postBucketReads === 1 ? [{ name: 'blur' }] : null
+    },
+  }
+  const bucketSnapshots = gatherStageSnapshots(oneReadPreset)
+  assert.equal(postBucketReads, 1)
+  assert.equal(bucketSnapshots[1].signature, 'post:blur')
 })
 
 test('value.js guards sparse palettes/kernels/shapes, prototype options, and single-read snapshots', () => {

@@ -220,7 +220,8 @@ function gatherStageSnapshots(preset) {
   ]
 
   for (const [key, category] of buckets) {
-    const effects = Object.hasOwn(preset, key) && Array.isArray(preset[key]) ? preset[key] : []
+    const rawEffects = Object.hasOwn(preset, key) ? preset[key] : undefined
+    const effects = Array.isArray(rawEffects) ? rawEffects : []
     const effectCount = effects.length
     for (let i = 0; i < effectCount; i++) {
       if (!Object.hasOwn(effects, i)) continue
@@ -284,12 +285,20 @@ function normalizeUniformComponents(primary, secondary, fallback, components, bo
   return result
 }
 
-function writeUniformLayout(view, layout, params, defaults) {
+function liveViewByteLength(view) {
   if (!view || typeof view !== 'object' || view.buffer?.detached) {
-    return
+    return 0
   }
-  const byteLength = view.byteLength
-  if (!Number.isSafeInteger(byteLength) || byteLength < 4) {
+  try {
+    const len = view.byteLength
+    return Number.isSafeInteger(len) && len >= 0 ? len : 0
+  } catch {
+    return 0
+  }
+}
+
+function writeUniformLayout(view, layout, params, defaults) {
+  if (liveViewByteLength(view) < 4) {
     return
   }
   if (!layout || typeof layout !== 'object' || Array.isArray(layout)) {
@@ -299,7 +308,6 @@ function writeUniformLayout(view, layout, params, defaults) {
   if (!Array.isArray(fields)) {
     return
   }
-  const maxViewSlots = Math.floor(byteLength / 4)
   const fieldCount = fields.length
   for (let f = 0; f < fieldCount; f += 1) {
     if (!Object.hasOwn(fields, f)) {
@@ -318,7 +326,8 @@ function writeUniformLayout(view, layout, params, defaults) {
       continue
     }
     const baseOffset = Object.hasOwn(field, 'offset') ? field.offset : undefined
-    if (!Number.isSafeInteger(baseOffset) || baseOffset < 0 || baseOffset + 4 > byteLength) {
+    const preWriteByteLength = liveViewByteLength(view)
+    if (!Number.isSafeInteger(baseOffset) || baseOffset < 0 || baseOffset + 4 > preWriteByteLength) {
       continue
     }
     const paramVal = params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, fieldName)
@@ -338,10 +347,15 @@ function writeUniformLayout(view, layout, params, defaults) {
       fieldComponents,
       fieldBool,
     )
+    const postCallbackByteLength = liveViewByteLength(view)
+    if (baseOffset + 4 > postCallbackByteLength) {
+      continue
+    }
+    const maxViewSlots = Math.floor(postCallbackByteLength / 4)
     const slots = Math.min(Math.max(1, Math.floor(fieldSize / 4)), maxViewSlots)
     for (let i = 0; i < slots; i += 1) {
       const offset = baseOffset + i * 4
-      if (offset + 4 > byteLength) {
+      if (offset + 4 > liveViewByteLength(view)) {
         break
       }
       let value = values[i] !== undefined ? values[i] : 0
