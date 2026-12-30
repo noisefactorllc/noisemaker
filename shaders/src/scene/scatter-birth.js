@@ -28,17 +28,42 @@ function component(v, i, label) {
 }
 
 function vector(v, min) {
-  if (!isVectorLike(v) || v.length !== 3) throw new TypeError('Expected XYZ sample')
+  if (vectorLength(v) !== 3) throw new TypeError('Expected XYZ sample')
   return [0, 1, 2].map(i => scalar(component(v, i, 'sample'), min))
 }
 
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
-).get
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
+const typedArrayAt = typedArrayPrototype.at
+
+function vectorLength(value) {
+  if (!isVectorLike(value)) return -1
+  if (Array.isArray(value)) return value.length
+  // A detached or out-of-bounds view also reports zero length.
+  typedArrayAt.call(value, 0)
+  return typedArrayLength.call(value)
+}
+
+// Keep placement and launch in the same frame without rounding the transform.
+// scatterStream validates the affine row and the coordinates of this copy.
+function snapshotEmitter(matrix) {
+  if (matrix === undefined) return undefined
+  if (vectorLength(matrix) !== 16) throw new TypeError('Expected affine emitter matrix')
+  const result = new Array(16)
+  for (let i = 0; i < 16; i++) {
+    if (!Object.hasOwn(matrix, i)) {
+      if (i % 4 === 3) throw new TypeError('Expected affine emitter matrix')
+      throw new RangeError('worldPoint requires a finite 16-element matrix')
+    }
+    result[i] = matrix[i]
+  }
+  return result
+}
 
 function channel(previous, name, Type, size, data = ownOption(previous, name)) {
   if (previous === undefined) return new Type(size)
-  if (typedArrayTag.call(data) !== Type.name || data.length !== size || !Type.prototype.every.call(data, Number.isFinite)) {
+  if (typedArrayTag.call(data) !== Type.name || vectorLength(data) !== size || !Type.prototype.every.call(data, Number.isFinite)) {
     throw new TypeError('Invalid previous birth channel ' + name)
   }
   return new Type(data)
@@ -90,15 +115,16 @@ export function scatterBirth(options = {}) {
   const get = (key, fallback) => ownOption(options, key, fallback)
   const source = get('source'), previous = get('previous')
   const previousLife = ownOption(previous, 'life', null)
-  const count = integer(get('count', Array.isArray(source) ? source.length : previousLife?.length ?? 1),
+  const sourceCount = Array.isArray(source) ? source.length : undefined
+  const count = integer(get('count', sourceCount ?? (previousLife == null ? 1 : vectorLength(previousLife))),
     0, MAX_INSTANCES_PER_SCENE)
-  if (source !== undefined && typeof source !== 'function' && (!Array.isArray(source) || source.length !== count)) {
+  if (source !== undefined && typeof source !== 'function' && sourceCount !== count) {
     throw new TypeError('Expected one birth sample per slot')
   }
   const birthOrdinal = channel(previous, 'birthOrdinal', Uint32Array, count)
   const ordinal = get('birthOrdinal', birthOrdinal)
   if (typedArrayTag.call(ordinal) === 'Uint32Array') {
-    if (ordinal.length !== count) throw new RangeError('Mismatched birth ordinals')
+    if (vectorLength(ordinal) !== count) throw new RangeError('Mismatched birth ordinals')
   } else integer(ordinal, 0, 0xffffffff)
   const space = get('space'), image = space === 'image'
   const pivot = vector(get('pivot', image ? [0.5, 0.5, 0] : ZERO)).map(Math.fround)
@@ -150,7 +176,7 @@ export function scatterBirth(options = {}) {
       state.velocity.fill(0, i * 3, i * 3 + 3)
     }
   }
-  const emitterMatrix = space === 'world' ? undefined : get('emitterMatrix')
+  const emitterMatrix = space === 'world' ? undefined : snapshotEmitter(get('emitterMatrix'))
   const fresh = scatterStream({
     source: { position, life, birthOrdinal: state.birthOrdinal },
     space, pivot, extent, boundary: get('boundary'), owner: space === 'world' ? 'stream' : 'emitter',
@@ -158,7 +184,7 @@ export function scatterBirth(options = {}) {
   })
   if (fresh.diagnostics.some(d => d.code === 'invalid')) throw new RangeError('Unrepresentable birth position')
   const origin = space === 'world' ? pivot : emitterMatrix ? worldPoint([], emitterMatrix, ZERO).map(Math.fround) : ZERO
-  const linear = emitterMatrix && Array.from(emitterMatrix).fill(0, 12, 15)
+  const linear = emitterMatrix && emitterMatrix.slice().fill(0, 12, 15)
   for (const row of fresh.instances) {
     const i = row.ordinal
     const axis = initialAxis(direction, axes[i], row.position, origin, linear)
@@ -176,7 +202,7 @@ export function scatterBirth(options = {}) {
 }
 
 function deposit(data, width, height, depth, point) {
-  if (!isVectorLike(point) || point.length !== 3) throw new TypeError('Expected XYZ deposit')
+  if (vectorLength(point) !== 3) throw new TypeError('Expected XYZ deposit')
   const x = integer(component(point, 0, 'deposit'), 0, width - 1)
   const y = integer(component(point, 1, 'deposit'), 0, height - 1)
   const z = integer(component(point, 2, 'deposit'), 0, depth - 1)
@@ -223,7 +249,7 @@ function populate(data, width, height, depth, get) {
     case 'volume': {
       const source = get('data')
       const tag = typedArrayTag.call(source)
-      if ((tag !== 'Float32Array' && tag !== 'Uint8Array') || source.length !== data.length) {
+      if ((tag !== 'Float32Array' && tag !== 'Uint8Array') || vectorLength(source) !== data.length) {
         throw new TypeError('Expected a single-channel volume')
       }
       data.set(source)

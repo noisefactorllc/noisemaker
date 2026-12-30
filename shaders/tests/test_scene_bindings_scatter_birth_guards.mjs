@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { bindScatterSources, collectBindings, evaluateBindings, keepBindingValues } from '../src/scene/bindings.js'
+import { scatterBirth, seedScatterField } from '../src/scene/scatter-birth.js'
+
+const time = { type: 'SceneSignal', op: 'time', args: [] }
+
+test('collection hoists the checked descriptor once per original slot', () => {
+  let ids = 0, slots = 0, thresholds = 0
+  const root = {
+    get id() { ids++; return 'root' },
+    _position: [],
+    get threshold() { thresholds++; return time },
+    set threshold(value) { assert.equal(value, 0) },
+  }
+  Object.defineProperty(root._position, 0, {
+    get() {
+      if (++slots === 1) root._position.push(time)
+      return time
+    },
+    set(value) { assert.equal(value, 0) },
+  })
+  const bindings = collectBindings({ root })
+  assert.deepEqual([ids, slots, thresholds], [1, 1, 1])
+  assert.deepEqual(bindings.map(b => b.channel), ['position', 'threshold'])
+})
+
+test('evaluating or saving bindings does not visit appended entries', () => {
+  const target = { _position: [41, 42, 0] }
+  const binding = { target, descriptor: time, channel: 'position', kind: 'transform', index: 0 }
+  function growing() {
+    const list = []
+    Object.defineProperty(list, 0, { get() {
+      list.push({ ...binding, index: 1 })
+      return binding
+    } })
+    return list
+  }
+  evaluateBindings(growing(), 0.5)
+  assert.deepEqual(target._position, [0.5, 42, 0])
+  const restore = keepBindingValues(growing())
+  target._position[1] = 9
+  restore()
+  assert.deepEqual(target._position, [0.5, 9, 0])
+})
+
+test('scatter source identity is stable through async readback and diagnostics', async () => {
+  let reads = 0
+  const spec = { layout: 'points', count: 1, get source() { return ++reads === 1 ? 'first' : 'later' } }
+  const specs = [spec]
+  const result = await bindScatterSources(specs, {
+    async readScatterSurface(name) {
+      if (specs.length === 1) specs.push({ layout: 'points', count: 1, source: 'appended' })
+      assert.equal(name, 'first')
+      return null
+    },
+  })
+  assert.equal(reads, 1)
+  assert.deepEqual(result.diagnostics.map(d => d.source), ['first'])
+  assert.deepEqual([...result.samples.keys()], [spec])
+})
+
+test('binding clock and sampler must belong to the binding list', () => {
+  const prototype = Object.create(Array.prototype)
+  Object.assign(prototype, {
+    sampleSignals() { throw Error('inherited sample') },
+    signalClock: { keep() { throw Error('inherited clock') } },
+  })
+  const bindings = Object.setPrototypeOf([], prototype)
+  evaluateBindings(bindings, 0)
+  keepBindingValues(bindings)()
+})
+
+test('dirty and MIDI method getters are read once and keep their receiver', () => {
+  let dirty = 0, ports = 0
+  const target = {
+    _position: [0, 0, 0],
+    get _markDirty() {
+      dirty++
+      return function () { assert.equal(this, target) }
+    },
+  }
+  const midi = {
+    get getPortState() {
+      ports++
+      return function () {
+        assert.equal(this, midi)
+        return null
+      }
+    },
+  }
+  const descriptor = { type: 'Midi', channel: 1, min: 0, max: 1 }
+  evaluateBindings([{ target, descriptor, channel: 'position', kind: 'transform', index: 0 }], 0, { midi })
+  assert.deepEqual([dirty, ports], [1, 1])
+})
+
+test('collection reads a child iterator getter once before scanning its members', () => {
+  let reads = 0
+  const children = {
+    get [Symbol.iterator]() {
+      reads++
+      return function * () { yield { _position: [time, 0, 0] } }
+    },
+  }
+  assert.equal(collectBindings({ root: { children } }).length, 1)
+  assert.equal(reads, 1)
+})
+
+test('a sparse scatter list cannot read an inherited source', async () => {
+  const prototype = Object.create(Array.prototype)
+  Object.defineProperty(prototype, 0, { get() { throw Error('inherited spec') } })
+  const specs = Object.setPrototypeOf(new Array(1), prototype)
+  const result = await bindScatterSources(specs, {})
+  assert.equal(result.samples.size, 0)
+})
+
+test('evaluating a binding uses one destination and the same checked descriptor', () => {
+  let targets = 0, descriptors = 0
+  const first = { _position: [42, 0, 0] }
+  const other = { _position: [NaN, 0, 0] }
+  evaluateBindings([{
+    get target() { return ++targets === 1 ? first : other },
+    get descriptor() { descriptors++; return time },
+    channel: 'position', kind: 'transform', index: 0,
+  }], 0.25)
+  assert.deepEqual([targets, descriptors], [1, 1])
+  assert.equal(first._position[0], 0.25)
+})
+
+test('birth uses one original source count and intrinsic channel lengths', () => {
+  const options = { space: 'world', boundary: 'open' }
+  let reads = 0
+  const source = new Proxy([{ position: [1, 0, 0] }], {
+    get(target, key) {
+      if (key === 'length') reads++
+      return target[key]
+    },
+  })
+  const previous = scatterBirth({ ...options, source })
+  assert.equal(reads, 1)
+  for (const channel of Object.values(previous)) {
+    Object.defineProperty(channel, 'length', { get() { throw Error('shadow length') } })
+  }
+  assert.deepEqual([...scatterBirth({ ...options, previous }).position], [1, 0, 0])
+})
+
+test('a short volume cannot masquerade as a complete field', () => {
+  const data = new Uint8Array([1])
+  Object.defineProperty(data, 'length', { value: 2 })
+  assert.throws(() => seedScatterField({ recipe: 'volume', width: 2, height: 1, data }), TypeError)
+})
+
+test('birth launches from the same emitter transform used for placement', () => {
+  const emitterMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+  let reads = 0
+  Object.defineProperty(emitterMatrix, 12, { get() { return ++reads === 1 ? 0 : 9 } })
+  const state = scatterBirth({ space: 'object', boundary: 'open', speed: 1, emitterMatrix,
+    source: [{ position: [1, 0, 0] }] })
+  assert.deepEqual([...state.position], [1, 0, 0])
+  assert.deepEqual([...state.velocity], [1, 0, 0])
+  assert.equal(reads, 1)
+})
+
+test('birth retains emitter matrix precision before combining translation and scale', () => {
+  const emitterMatrix = new Float64Array([1 + 2 ** -25, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1])
+  Object.defineProperty(emitterMatrix, 'length', { get() { throw Error('shadow length') } })
+  const state = scatterBirth({ space: 'object', boundary: 'open', emitterMatrix, source: [{ position: [1, 0, 0] }] })
+  assert.equal(state.position[0], 2 ** -25)
+})

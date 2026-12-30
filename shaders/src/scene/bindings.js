@@ -22,10 +22,16 @@ import { scatterStream } from './scatter-stream.js'
 
 /** A point count bounds the slot range, not the number of survivors. */
 export function sampleScatter(spec, field, diagnostics) {
-    const { layout, options, count, source } = spec
+    return sampleSurface(spec, ownBindingProp(spec, 'source'), field, diagnostics)
+}
+
+function sampleSurface(spec, source, field, diagnostics) {
+    const layout = ownBindingProp(spec, 'layout')
+    const options = ownBindingProp(spec, 'options')
+    const count = ownBindingProp(spec, 'count')
     if (layout === 'points') {
         if (!field) diagnostics.push({ severity: 'warning', code: 'missing-source', source })
-        const xyz0 = field ? field.data.subarray(0, count * 4) : new Float32Array(0)
+        const xyz0 = field ? Float32Array.prototype.subarray.call(ownBindingProp(field, 'data'), 0, count * 4) : new Float32Array(0)
         const result = scatterStream({
             space: 'image', boundary: 'open', ...options, owner: 'stream', velocityMode: 'controls',
             source: { xyz0 }
@@ -35,7 +41,9 @@ export function sampleScatter(spec, field, diagnostics) {
     }
     let grid
     if (field) {
-        const { width, height, data } = field
+        const width = ownBindingProp(field, 'width')
+        const height = ownBindingProp(field, 'height')
+        const data = ownBindingProp(field, 'data')
         grid = { width, height, channels: 4, data }
         if (layout === 'volume') {
             if (height !== width * width) throw new RangeError('scatter() requires a cubic volume atlas')
@@ -53,10 +61,10 @@ export async function bindScatterSources(specs, pipeline) {
     const fields = new Map()
     const samples = new Map()
     const diagnostics = []
-    for (const spec of specs) {
-        const name = spec.source
+    for (const spec of snapshotList(specs)) {
+        const name = ownBindingProp(spec, 'source')
         if (!fields.has(name)) fields.set(name, await pipeline.readScatterSurface(name, MAX_WEIGHT_CELLS))
-        samples.set(spec, sampleScatter(spec, fields.get(name), diagnostics))
+        samples.set(spec, sampleSurface(spec, name, fields.get(name), diagnostics))
     }
     return { samples, diagnostics }
 }
@@ -118,8 +126,9 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
                 const aggregateState = (externalState && typeof externalState === 'object' && !Array.isArray(externalState) && Object.hasOwn(externalState, 'midi'))
                     ? (externalState.midi ?? null)
                     : null
-                const selectedState = (aggregateState && typeof aggregateState.getPortState === 'function')
-                    ? aggregateState.getPortState(descriptor)
+                const getPortState = aggregateState?.getPortState
+                const selectedState = typeof getPortState === 'function'
+                    ? getPortState.call(aggregateState, descriptor)
                     : aggregateState
                 percentage = evaluateMidi(descriptor, selectedState, nowMs)
             }
@@ -151,14 +160,29 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
     return min + percentage * span
 }
 
+function snapshotList(items) {
+    if (!Array.isArray(items)) {
+        const iterator = items[Symbol.iterator]
+        if (typeof iterator !== 'function') return []
+        return Array.from({ [Symbol.iterator]: () => iterator.call(items) })
+    }
+    const result = []
+    const count = items.length
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(items, i)) result.push(items[i])
+    }
+    return result
+}
+
 function hoistScalar(bindings, target, channel, range, meta, now) {
     if (!target || typeof target !== 'object' || !Object.hasOwn(target, channel)) return
-    if (!isHoistableBinding(target[channel])) return
+    const descriptor = target[channel]
+    if (!isHoistableBinding(descriptor)) return
     const binding = {
         target,
         channel,
         index: null,
-        descriptor: target[channel],
+        descriptor,
         range,
         ...meta
     }
@@ -168,14 +192,16 @@ function hoistScalar(bindings, target, channel, range, meta, now) {
 
 function hoistVector(bindings, target, channel, arr, range, meta, now) {
     if (!target || typeof target !== 'object' || !Array.isArray(arr)) return
-    for (let i = 0; i < arr.length; i++) {
+    const length = arr.length
+    for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(arr, i)) continue
-        if (!isHoistableBinding(arr[i])) continue
+        const descriptor = arr[i]
+        if (!isHoistableBinding(descriptor)) continue
         const binding = {
             target,
             channel,
             index: i,
-            descriptor: arr[i],
+            descriptor,
             range,
             ...meta
         }
@@ -201,28 +227,13 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
     const scanNode = (node) => {
         if (!node || typeof node !== 'object' || visited.has(node)) return
         visited.add(node)
-        const nodeScope = Object.hasOwn(node, 'id') && node.id != null ? formatNodeScope(node.id) : 'node'
+        const id = ownBindingProp(node, 'id')
+        const nodeScope = id == null ? 'node' : formatNodeScope(id)
         for (const channel of TRANSFORM_CHANNELS) {
             const arrKey = `_${channel}`
             const arr = Object.hasOwn(node, arrKey) ? node[arrKey] : null
-            if (!Array.isArray(arr)) continue
-            for (let i = 0; i < arr.length; i++) {
-                if (!Object.hasOwn(arr, i)) continue
-                if (isHoistableBinding(arr[i])) {
-                    const binding = {
-                        target: node,
-                        channel,
-                        index: i,
-                        descriptor: arr[i],
-                        range: channel === 'rotation' ? ROTATION_RANGE : null,
-                        kind: 'transform',
-                        scope: nodeScope,
-                        field: channel
-                    }
-                    bindings.push(binding)
-                    arr[i] = bindingValue(binding, 0, null, now)
-                }
-            }
+            hoistVector(bindings, node, channel, arr, channel === 'rotation' ? ROTATION_RANGE : null,
+                { kind: 'transform', scope: nodeScope, field: channel }, now)
         }
         const replication = Object.hasOwn(node, 'replication') ? node.replication : null
         if (replication && typeof replication === 'object') {
@@ -233,7 +244,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
                     angle ? ROTATION_RANGE : null, { kind: 'vector', scope: nodeScope, field: channel }, now)
             }
         }
-        if (Object.hasOwn(node, 'threshold') && isHoistableBinding(node.threshold)) {
+        if (Object.hasOwn(node, 'threshold')) {
             hoistScalar(bindings, node, 'threshold', SCENE_BINDING_RANGES.volume.threshold, {
                 kind: 'scalar',
                 scope: nodeScope,
@@ -244,12 +255,13 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }
         const children = Object.hasOwn(node, 'children') ? node.children : null
         if (Array.isArray(children)) {
-            for (let i = 0; i < children.length; i++) {
+            const childCount = children.length
+            for (let i = 0; i < childCount; i++) {
                 if (!Object.hasOwn(children, i)) continue
                 scanNode(children[i])
             }
-        } else if (children && typeof children === 'object' && typeof children[Symbol.iterator] === 'function') {
-            for (const child of children) scanNode(child)
+        } else if (children && typeof children === 'object') {
+            for (const child of snapshotList(children)) scanNode(child)
         }
     }
     scanNode(Object.hasOwn(tree, 'root') ? tree.root : null)
@@ -283,13 +295,14 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }, now)
     }
     if (Array.isArray(lights)) {
-        for (let i = 0; i < lights.length; i++) {
+        const lightCount = lights.length
+        for (let i = 0; i < lightCount; i++) {
             if (!Object.hasOwn(lights, i)) continue
             scanLight(lights[i], i)
         }
-    } else if (lights && typeof lights === 'object' && typeof lights[Symbol.iterator] === 'function') {
+    } else if (lights && typeof lights === 'object') {
         let lightIdx = 0
-        for (const light of lights) scanLight(light, lightIdx++)
+        for (const light of snapshotList(lights)) scanLight(light, lightIdx++)
     }
 
     // Materials: baseColor (solid.color / surface.tint), uvScale, uvOffset, pbr.metallic/roughness, emission
@@ -461,7 +474,8 @@ function writePlace(place, value, kept) {
     const { holder, key, node } = place
     holder[key] = value
     kept?.push(place)
-    if (typeof node?._markDirty === 'function') node._markDirty()
+    const markDirty = node?._markDirty
+    if (typeof markDirty === 'function') markDirty.call(node)
 }
 
 function restorePlaces(kept, failures = []) {
@@ -484,13 +498,14 @@ function restorePlaces(kept, failures = []) {
 export function keepBindingValues(bindings) {
     const kept = []
     if (Array.isArray(bindings)) {
-        for (let i = 0; i < bindings.length; i++) {
+        const count = bindings.length
+        for (let i = 0; i < count; i++) {
             if (!Object.hasOwn(bindings, i)) continue
             const place = bindingPlace(bindings[i])
             if (place) kept.push(place)
         }
     }
-    const restoreClock = bindings?.signalClock?.keep()
+    const restoreClock = bindings && Object.hasOwn(bindings, 'signalClock') ? bindings.signalClock?.keep() : undefined
     return () => {
         restoreClock?.()
         restorePlaces(kept)
@@ -514,18 +529,15 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     // MIDI uniform, but a frame is a single instant and sharing it keeps every
     // trigger falloff in a scene consistent with itself.
     const now = Date.now()
-    let list = null
-    if (Array.isArray(bindings)) {
-        list = []
-        for (let i = 0; i < bindings.length; i++) {
-            if (Object.hasOwn(bindings, i)) list.push(bindings[i])
+    const list = snapshotList(bindings).map(binding => {
+        const saved = Object.create(null)
+        for (const key of ['target', 'channel', 'kind', 'index', 'descriptor', 'range', 'scope', 'field', 'min', 'max', 'nonNegative']) {
+            saved[key] = ownBindingProp(binding, key)
         }
-    } else if (typeof bindings[Symbol.iterator] === 'function') {
-        list = [...bindings]
-    }
-    if (!list) return
+        return saved
+    })
     const cache = new Map()
-    bindings.sampleSignals?.(normalizedTime, cache)
+    if (Object.hasOwn(bindings, 'sampleSignals')) bindings.sampleSignals?.(normalizedTime, cache)
     const kept = []
     try {
         for (const binding of list) {
