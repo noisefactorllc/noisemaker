@@ -79,22 +79,26 @@ function isMatrix16(value) {
   return true
 }
 
+function isRayExtent(value) {
+  return typeof value === 'number' && Math.fround(value) > 0 && Number.isFinite(Math.fround(value))
+}
+
 function setRayFrame(rayRect, rayHalf, camera, projMatrix, width, height) {
   const rawTile = ownProp(camera, 'tile')
-  const hasTile = Boolean(
-    rawTile && typeof rawTile === 'object' && !Array.isArray(rawTile) &&
-    typeof ownProp(rawTile, 'x') === 'number' && Number.isFinite(rawTile.x) &&
-    typeof ownProp(rawTile, 'y') === 'number' && Number.isFinite(rawTile.y) &&
-    typeof ownProp(rawTile, 'width') === 'number' && Number.isFinite(rawTile.width) && rawTile.width > 0 &&
-    typeof ownProp(rawTile, 'height') === 'number' && Number.isFinite(rawTile.height) && rawTile.height > 0 &&
-    typeof ownProp(rawTile, 'fullWidth') === 'number' && Number.isFinite(rawTile.fullWidth) && rawTile.fullWidth > 0 &&
-    typeof ownProp(rawTile, 'fullHeight') === 'number' && Number.isFinite(rawTile.fullHeight) && rawTile.fullHeight > 0
-  )
+  const x = ownProp(rawTile, 'x')
+  const y = ownProp(rawTile, 'y')
+  const w = ownProp(rawTile, 'width')
+  const h = ownProp(rawTile, 'height')
+  const fw = ownProp(rawTile, 'fullWidth')
+  const fh = ownProp(rawTile, 'fullHeight')
+  const hasTile = typeof x === 'number' && Number.isFinite(Math.fround(x)) &&
+    typeof y === 'number' && Number.isFinite(Math.fround(y)) &&
+    isRayExtent(w) && isRayExtent(h) && isRayExtent(fw) && isRayExtent(fh)
   const isOrtho = projMatrix[15] === 1
-  const fullWidth = hasTile ? rawTile.fullWidth : width
-  const fullHeight = hasTile ? rawTile.fullHeight : height
-  const tileWidth = hasTile ? rawTile.width : fullWidth
-  const tileHeight = hasTile ? rawTile.height : fullHeight
+  const fullWidth = hasTile ? fw : width
+  const fullHeight = hasTile ? fh : height
+  const tileWidth = hasTile ? w : fullWidth
+  const tileHeight = hasTile ? h : fullHeight
   const fullAspect = fullWidth / fullHeight
 
   if (isOrtho) {
@@ -102,14 +106,14 @@ function setRayFrame(rayRect, rayHalf, camera, projMatrix, width, height) {
     if (typeof orthoHeight === 'number' && Number.isFinite(orthoHeight) && orthoHeight > 0) {
       const halfH = orthoHeight * 0.5
       const halfW = halfH * fullAspect
-      if (Number.isFinite(halfW) && halfW > 0) {
+      if (isRayExtent(halfW) && isRayExtent(halfH)) {
         const matchesProj =
           Math.abs(projMatrix[0] * halfW * (tileWidth / fullWidth) - 1) < 1e-3 &&
           Math.abs(projMatrix[5] * halfH * (tileHeight / fullHeight) - 1) < 1e-3 &&
           (hasTile || (projMatrix[12] === 0 && projMatrix[13] === 0))
         if (matchesProj) {
-          rayRect[0] = hasTile ? rawTile.x : 0
-          rayRect[1] = hasTile ? rawTile.y : 0
+          rayRect[0] = hasTile ? x : 0
+          rayRect[1] = hasTile ? y : 0
           rayRect[2] = fullWidth
           rayRect[3] = fullHeight
           rayHalf[0] = halfW
@@ -125,14 +129,14 @@ function setRayFrame(rayRect, rayHalf, camera, projMatrix, width, height) {
     if (typeof fov === 'number' && Number.isFinite(fov) && fov > 0 && fov < 180) {
       const halfH = Math.tan(degToRad(fov) * 0.5)
       const halfW = halfH * fullAspect
-      if (Number.isFinite(halfH) && halfH > 0 && Number.isFinite(halfW) && halfW > 0) {
+      if (isRayExtent(halfW) && isRayExtent(halfH)) {
         const matchesProj =
           Math.abs(projMatrix[0] * halfW * (tileWidth / fullWidth) - 1) < 1e-3 &&
           Math.abs(projMatrix[5] * halfH * (tileHeight / fullHeight) - 1) < 1e-3 &&
           (hasTile || (projMatrix[8] === 0 && projMatrix[9] === 0))
         if (matchesProj) {
-          rayRect[0] = hasTile ? rawTile.x : 0
-          rayRect[1] = hasTile ? rawTile.y : 0
+          rayRect[0] = hasTile ? x : 0
+          rayRect[1] = hasTile ? y : 0
           rayRect[2] = fullWidth
           rayRect[3] = fullHeight
           rayHalf[0] = halfW
@@ -153,16 +157,16 @@ function setRayFrame(rayRect, rayHalf, camera, projMatrix, width, height) {
     ? 1 / projMatrix[0] : 1
   const rawSy = (typeof projMatrix[5] === 'number' && Number.isFinite(projMatrix[5]) && projMatrix[5] !== 0)
     ? 1 / projMatrix[5] : 1
-  const sx = Number.isFinite(rawSx) ? rawSx : 1
-  const sy = Number.isFinite(rawSy) ? rawSy : 1
+  const sx = Number.isFinite(Math.fround(rawSx)) ? rawSx : 1
+  const sy = Number.isFinite(Math.fround(rawSy)) ? rawSy : 1
   const ox = isOrtho ? -projMatrix[12] : projMatrix[8]
   const oy = isOrtho ? -projMatrix[13] : projMatrix[9]
   const cx = (typeof ox === 'number' && Number.isFinite(ox)) ? ox * sx : 0
   const cy = (typeof oy === 'number' && Number.isFinite(oy)) ? oy * sy : 0
   rayHalf[0] = sx
   rayHalf[1] = sy
-  rayHalf[2] = Number.isFinite(cx) ? cx + 0 : 0
-  rayHalf[3] = Number.isFinite(cy) ? cy + 0 : 0
+  rayHalf[2] = Number.isFinite(Math.fround(cx)) ? cx + 0 : 0
+  rayHalf[3] = Number.isFinite(Math.fround(cy)) ? cy + 0 : 0
 }
 
 /**
@@ -364,8 +368,7 @@ export class VolumeRenderer {
     if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
       throw new TypeError('VolumeRenderer.buildVolumePasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
-    if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 ||
-        typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
+    if (!isRayExtent(width) || !isRayExtent(height)) {
       throw new RangeError(
         `VolumeRenderer.buildVolumePasses requires positive finite width and height, got ${formatDiagnosticText(width)}x${formatDiagnosticText(height)}`
       )

@@ -63,6 +63,32 @@ test('volume camera matrices must remain finite in float32 uniforms', () => {
     }
 })
 
+test('volume ray uniforms stay finite in float32 for extreme projections and tile offsets', () => {
+    const vr = new VolumeRenderer(stubMeshRenderer())
+    const node = new VolumeNode({ surface: 'vol0' })
+    const projection = stubCamera().getProjectionMatrix()
+    const build = (overrides = {}) => vr.buildVolumePasses(
+        [node], {}, stubCamera({ getProjectionMatrix: () => projection, ...overrides }), 64, 64
+    )[0].uniforms
+
+    projection[0] = 1e-40
+    projection[5] = 0.125
+    projection[13] = -1e38
+    assert.deepEqual(build().u_rayHalf, [1, 8, 0, 0])
+
+    projection[5] = projection[0]
+    projection[13] = 0
+    assert.deepEqual(build({ orthoHeight: 2e40 }).u_rayHalf, [1, 1, 0, 0])
+
+    projection[0] = projection[5] = 1
+    const tile = { x: 1e39, y: 0, width: 64, height: 64, fullWidth: 128, fullHeight: 128 }
+    assert.deepEqual(build({ orthoHeight: 4, tile }).u_rayRect, [0, 0, 64, 64])
+    let reads = 0
+    Object.defineProperty(tile, 'x', { get: () => ++reads === 1 ? 64 : NaN })
+    assert.deepEqual(build({ orthoHeight: 4, tile }).u_rayRect, [64, 0, 128, 128])
+    assert.equal(reads, 1)
+})
+
 test('VolumeRenderer.buildVolumePasses validates width, height, clipPlane, and box geometry handle', () => {
     const vr = new VolumeRenderer(stubMeshRenderer())
     const node = new VolumeNode({ surface: 'vol0' })
@@ -75,6 +101,8 @@ test('VolumeRenderer.buildVolumePasses validates width, height, clipPlane, and b
         [64, -1],
         [NaN, 64],
         [64, Infinity],
+        [1e39, 64],
+        [64, 1e-50],
         ['64', 64],
         [Symbol('w'), 64],
         [Object.create(null), 64],
