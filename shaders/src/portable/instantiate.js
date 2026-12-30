@@ -23,6 +23,7 @@ import {
 // The create() signals of each instantiated effect, which abort when its
 // registration fails after create() ran.
 const creations = new WeakMap()
+const applyMethod = Reflect.apply
 
 /**
  * Abort the create() signals of an effect whose registration failed after
@@ -131,7 +132,7 @@ function checkLifecycle(lifecycle, provider, index) {
     const methodsMap = new Map()
     if (methodsObj) {
         for (const method of Object.keys(methodsObj)) {
-            methodsMap.set(method, methodsObj[method])
+            methodsMap.set(method, ownProp(methodsObj, method))
         }
     }
     for (const method of declared) {
@@ -247,8 +248,9 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         let hasDiagnostics = false
         try {
             const entries = ownProp(error, 'diagnostics')
-            hasDiagnostics = Array.isArray(entries) && entries.length > 0
-            for (let i = 0; hasDiagnostics && i < entries.length; i++) {
+            const count = Array.isArray(entries) ? entries.length : 0
+            hasDiagnostics = count > 0
+            for (let i = 0; hasDiagnostics && i < count; i++) {
                 const entry = Object.hasOwn(entries, i) ? entries[i] : null
                 hasDiagnostics = typeof ownProp(entry, 'code') === 'string' &&
                     typeof ownProp(entry, 'path') === 'string' &&
@@ -287,7 +289,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
                 } else {
                     added.set(name, index)
                     Object.defineProperty(methods, name, {
-                        value: function (...args) { return method.apply(this, args) },
+                        value: function (...args) { return applyMethod(method, this, args) },
                         writable: true,
                         enumerable: true,
                         configurable: true,
@@ -357,14 +359,14 @@ function composeHooks(lifecycles, resolved) {
     }
     if (initHooks.length > 0) {
         config.onInit = function onInit() {
-            for (const fn of initHooks) fn.call(this)
+            for (const fn of initHooks) applyMethod(fn, this, [])
         }
     }
     if (updateHooks.length > 0) {
         config.onUpdate = function onUpdate(context) {
             const uniforms = {}
             for (const fn of updateHooks) {
-                const returned = fn.call(this, context)
+                const returned = applyMethod(fn, this, [context])
                 if (isRecord(returned)) {
                     for (const [key, value] of Object.entries(returned)) {
                         Object.defineProperty(uniforms, key, {
@@ -385,14 +387,14 @@ function composeHooks(lifecycles, resolved) {
                 // Between providers only: the first checks for itself, as an inline
                 // implementation does, so a single provider makes its own checks alone.
                 if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
-                await fn.call(this, providerContext(context, resolved[index].provider.descriptor))
+                await applyMethod(fn, this, [providerContext(context, resolved[index].provider.descriptor)])
             }
         }
     }
     if (destroyHooks.length > 0) {
         const reversedDestroyHooks = [...destroyHooks].reverse()
         config.onDestroy = function onDestroy() {
-            for (const fn of reversedDestroyHooks) fn.call(this)
+            for (const fn of reversedDestroyHooks) applyMethod(fn, this, [])
         }
     }
     return config

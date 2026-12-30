@@ -90,8 +90,18 @@ export function composeTransform(position, rotationDeg, scale) {
   return out
 }
 
-export function decomposeTransform(matrix) {
-  assertVec(matrix, 16, 'decomposeTransform')
+export function decomposeTransform(source) {
+  assertVec(source, 16, 'decomposeTransform')
+  let matrix = source
+  if (Array.isArray(source)) {
+    // Read the affine rows once so rotation, scaling and handedness agree.
+    matrix = new Array(16)
+    for (let i = 0; i < 16; i++) {
+      if (i % 4 === 3) continue
+      if (!Object.hasOwn(source, i)) throw new TypeError('decomposeTransform requires a 16-element vector')
+      matrix[i] = source[i]
+    }
+  }
   const position = vec3.create()
   const rotation = quat.create()
   const scale = vec3.create()

@@ -15,6 +15,19 @@ import { evaluateSamplingRadius } from '../src/runtime/tiling.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
+test('decomposeTransform uses one own snapshot for rotation, scaling and handedness', () => {
+    const matrix = Array.from(mat4.create())
+    let reads = 0
+    Object.defineProperty(matrix, 0, { get() { return ++reads === 1 ? 1 : -2 } })
+    Object.defineProperty(matrix, 3, { get() { throw new Error('unused component') } })
+    assert.deepEqual(decomposeTransform(matrix), decomposeTransform(mat4.create()))
+    assert.equal(reads, 1)
+
+    const shrinking = Array.from(mat4.create())
+    Object.defineProperty(shrinking, 0, { get() { delete shrinking[5]; return 1 } })
+    assert.throws(() => decomposeTransform(shrinking), TypeError)
+})
+
 test('matrix helpers fill empty output arrays and keep fixed-size buffer checks', () => {
     const tile = { x: 0, y: 0, width: 4, height: 4, fullWidth: 4, fullHeight: 4 }
     for (const fill of [

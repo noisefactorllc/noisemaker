@@ -188,6 +188,71 @@ test('without its descriptor, a declaration passes the structural check only, an
     assert.ok(codes(malformed).includes('function-value'), 'a malformed descriptor input is a diagnostic, not a descriptor')
 })
 
+test('provider hooks and methods invoke the validated functions with the effect as receiver', async () => {
+    const capabilities = createCapabilityRegistry()
+    const calls = []
+    let effect
+    function callback(name) {
+        const fn = function (value) {
+            assert.equal(this, effect)
+            calls.push(name)
+            return { count: value?.count ?? value }
+        }
+        const fail = () => assert.fail('read a callback property')
+        return Object.defineProperties(fn, { call: { get: fail }, apply: { get: fail } })
+    }
+    capabilities.register({
+        id: 'example/stripes', version: 1, descriptor: descriptor(),
+        create: () => ({
+            onInit: callback('init'), onUpdate: callback('update'),
+            asyncInit: callback('async'), onDestroy: callback('destroy'),
+            methods: { setStripeCount: callback('set') },
+        }),
+    })
+    effect = instantiatePortableEffect({ definition: pkg() }, { capabilities })
+    assert.deepEqual(effect.setStripeCount(3), { count: 3 })
+    effect.onInit()
+    assert.deepEqual(effect.onUpdate({ count: 4 }), { count: 4 })
+    await effect.asyncInit({})
+    effect.onDestroy()
+    assert.deepEqual(calls, ['set', 'init', 'update', 'async', 'destroy'])
+})
+
+test('provider method validation cannot adopt an inherited replacement after deletion', () => {
+    const capabilities = createCapabilityRegistry()
+    let signal
+    capabilities.register({
+        id: 'example/stripes', version: 1, descriptor: descriptor({ methods: ['first', 'second'] }),
+        create(context) {
+            signal = context.signal
+            const methods = {
+                __proto__: { second() {} },
+                get first() { delete this.second; return () => {} },
+                second() {},
+            }
+            return { methods }
+        },
+    })
+    assert.throws(() => instantiatePortableEffect({ definition: pkg() }, { capabilities }), error => {
+        has(error, 'invalid-provider', 'capabilities.0')
+        return true
+    })
+    assert.equal(signal.aborted, true)
+})
+
+test('provider diagnostics cannot shrink past a missing entry during validation', () => {
+    const capabilities = createCapabilityRegistry()
+    const diagnostics = [{ get code() { diagnostics.length = 1; return 'custom' }, path: 'user', message: 'custom' }, null]
+    capabilities.register({
+        id: 'example/stripes', version: 1, descriptor: descriptor(),
+        create() { throw { diagnostics } },
+    })
+    assert.throws(() => instantiatePortableEffect({ definition: pkg() }, { capabilities }), error => {
+        has(error, 'failed-provider', 'capabilities.0')
+        return true
+    })
+})
+
 test('empty or inherited diagnostics cannot hide a failed provider', () => {
     for (const failure of [
         Object.create({ diagnostics: [{ code: 'ignored', path: 'other', message: 'inherited' }] }),
