@@ -245,4 +245,111 @@ describe('detached midi control lets in structured direct filters', () => {
         const diffUseDetached = unparse({ ...diffUse, vars: [] })
         assert.match(diffUseDetached, /midi\(channel: ch, min: 0\.2\)/)
     })
+
+    it('preserves visible default-valued midi lets across intact saves, partial detachment, and detached aliases', () => {
+        const defaultSrc = [
+            'search filter',
+            'let ch = 2',
+            'let md = midiMode.velocity',
+            'let lo = 0',
+            'let hi = 1',
+            'let s = 1',
+            'scene(mesh("box")).write(o1)',
+            'part layer {',
+            `  read(o1).${OP_NAME}(amount: midi(channel: ch, mode: md, min: lo, max: hi, sensitivity: s)).write(o0)`,
+            '}',
+            'use(layer)',
+            'render(o0)'
+        ].join('\n')
+
+        const compiled = compile(defaultSrc)
+        assert.deepEqual(compiled.diagnostics, [])
+        const expected = midiSummary(findFilterStep(compiled).step.args.amount)
+
+        // Live save preserves all visible default-valued lets
+        const live = unparse(compiled)
+        assert.match(live, /midi\(channel: ch, mode: md, min: lo, max: hi, sensitivity: s\)/)
+        const liveRecompiled = compile(live)
+        assert.deepEqual(liveRecompiled.diagnostics, [])
+        assert.deepEqual(midiSummary(findFilterStep(liveRecompiled).step.args.amount), expected)
+        assert.equal(unparse(liveRecompiled), live)
+
+        // Removing only ch recovers channel: 2 while keeping visible default-valued mode/min/max/sensitivity editable
+        const chRemoved = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name !== 'ch') })
+        assert.match(chRemoved, /midi\(channel: 2, mode: md, min: lo, max: hi, sensitivity: s\)/)
+        assert.doesNotMatch(chRemoved, /\bch\b/)
+        const chRemovedRecompiled = compile(chRemoved)
+        assert.deepEqual(chRemovedRecompiled.diagnostics, [])
+        assert.deepEqual(midiSummary(findFilterStep(chRemovedRecompiled).step.args.amount), expected)
+        assert.equal(unparse(chRemovedRecompiled), chRemoved)
+
+        // Removing only lo drops detached default min while keeping ch/mode/max/sensitivity editable
+        const loRemoved = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name !== 'lo') })
+        assert.match(loRemoved, /midi\(channel: ch, mode: md, max: hi, sensitivity: s\)/)
+        assert.doesNotMatch(loRemoved, /\blo\b/)
+        const loRemovedRecompiled = compile(loRemoved)
+        assert.deepEqual(loRemovedRecompiled.diagnostics, [])
+        assert.deepEqual(midiSummary(findFilterStep(loRemovedRecompiled).step.args.amount), expected)
+
+        // Removing all lets emits clean canonical midi(channel: 2)
+        const allRemoved = unparse({ ...compiled, vars: [] })
+        assert.match(allRemoved, /midi\(channel: 2\)/)
+        assert.doesNotMatch(allRemoved, /\b(?:ch|md|lo|hi|s)\b/)
+        const allRemovedRecompiled = compile(allRemoved)
+        assert.deepEqual(allRemovedRecompiled.diagnostics, [])
+        assert.deepEqual(midiSummary(findFilterStep(allRemovedRecompiled).step.args.amount), expected)
+        assert.equal(unparse(allRemovedRecompiled), allRemoved)
+
+        // Detached saved midi alias still preserves visible default-valued lets
+        const aliasDefaultSrc = [
+            'search filter',
+            'let ch = 2',
+            'let md = midiMode.velocity',
+            'let lo = 0',
+            'let hi = 1',
+            'let s = 1',
+            'let m = midi(channel: ch, mode: md, min: lo, max: hi, sensitivity: s)',
+            'scene(mesh("box")).write(o1)',
+            'maybe(1) {',
+            `  read(o1).${OP_NAME}(amount: m).write(o0)`,
+            '}',
+            'render(o0)'
+        ].join('\n')
+        const aliasCompiled = compile(aliasDefaultSrc)
+        assert.deepEqual(aliasCompiled.diagnostics, [])
+        const aliasOnlyRemoved = unparse({ ...aliasCompiled, vars: aliasCompiled.vars.filter(v => v.name !== 'm') })
+        assert.match(aliasOnlyRemoved, /midi\(channel: ch, mode: md, min: lo, max: hi, sensitivity: s\)/)
+        assert.deepEqual(compile(aliasOnlyRemoved).diagnostics, [])
+        assert.equal(unparse(compile(aliasOnlyRemoved)), aliasOnlyRemoved)
+
+        const aliasAndChRemoved = unparse({ ...aliasCompiled, vars: aliasCompiled.vars.filter(v => v.name !== 'm' && v.name !== 'ch') })
+        assert.match(aliasAndChRemoved, /midi\(channel: 2, mode: md, min: lo, max: hi, sensitivity: s\)/)
+        assert.deepEqual(compile(aliasAndChRemoved).diagnostics, [])
+        assert.equal(unparse(compile(aliasAndChRemoved)), aliasAndChRemoved)
+
+        // Zone + members partial and full detachment
+        const zoneSrc = [
+            'search filter',
+            'let z = midiZone.upper',
+            'let mem = 4',
+            'let lo = 0',
+            'scene(mesh("box")).write(o1)',
+            'part layer {',
+            `  read(o1).${OP_NAME}(amount: midi(zone: z, members: mem, min: lo)).write(o0)`,
+            '}',
+            'use(layer)',
+            'render(o0)'
+        ].join('\n')
+        const zoneCompiled = compile(zoneSrc)
+        assert.deepEqual(zoneCompiled.diagnostics, [])
+        const expectedZone = midiSummary(findFilterStep(zoneCompiled).step.args.amount)
+        const zonePartial = unparse({ ...zoneCompiled, vars: zoneCompiled.vars.filter(v => v.name !== 'z') })
+        assert.match(zonePartial, /midi\(min: lo, zone: upper, members: mem\)/)
+        assert.deepEqual(compile(zonePartial).diagnostics, [])
+        const zoneFull = unparse({ ...zoneCompiled, vars: [] })
+        assert.match(zoneFull, /midi\(zone: upper, members: 4\)/)
+        const zoneRecompiled = compile(zoneFull)
+        assert.deepEqual(zoneRecompiled.diagnostics, [])
+        assert.deepEqual(midiSummary(findFilterStep(zoneRecompiled).step.args.amount), expectedZone)
+    })
 })

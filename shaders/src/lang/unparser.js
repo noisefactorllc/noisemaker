@@ -2369,7 +2369,16 @@ function formatSourceStatement(node, options = {}, indent = '') {
             const fallback = safeMapGet(edit?.argumentFallbacks, value)
             let text
             if (fallback?.kind === 'midiAst') {
-                text = formatMidiAst(fallback.ast, options)
+                const visibleLets = ownProp(options, 'visibleLets')
+                const hasVisibleLets = isNativeSet(visibleLets)
+                const detachedMidi = hasVisibleLets && (
+                    value?.type === 'Ident'
+                        ? !safeSetHas(visibleLets, value.name)
+                        : hasDetachedSceneLet(fallback.ast, visibleLets, snapped)
+                )
+                text = detachedMidi
+                    ? formatStructuredMidi(value?.type === 'Midi' ? value : null, fallback.ast, options, snapped)
+                    : expr(value, safeMapGet(slots, value))
             } else {
                 const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
                 let rendered = value
@@ -2609,6 +2618,96 @@ const hasStructureCalls = calls => {
     return false
 }
 const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructureCalls(ownProp(node, 'chain'))
+
+function formatStructuredMidi(sourceNode, astNode, options, snapped) {
+    const visibleLets = ownProp(options, 'visibleLets')
+    const hasVisibleLets = isNativeSet(visibleLets)
+    const isVisibleVarRef = (node) => {
+        const ref = ownProp(node, '_varRef')
+        return typeof ref === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, ref)) ? ref : null
+    }
+    const formatDetachedField = (node, spec) => {
+        const ref = isVisibleVarRef(node)
+        if (ref !== null) return ref
+        const nodeType = ownProp(node, 'type')
+        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options)
+        if (nodeType === 'Audio') return formatAudioAst(node, options)
+        if (nodeType === 'Midi') return formatStructuredMidi(null, node, options, snapped)
+        const plain = typeof ownProp(node, '_varRef') === 'string' ? { ...node, _varRef: undefined } : node
+        return formatLetExpr(plain, options, spec, child => formatDetachedField(child))
+    }
+    const formatFieldValue = (sourceField, resolvedField, spec) => {
+        if (sourceField && resolvedField && (!hasVisibleLets || !hasDetachedSceneLet(resolvedField, visibleLets, snapped))) {
+            return formatLetExpr(sourceField, options, spec)
+        }
+        if (sourceField && !resolvedField) return formatLetExpr(sourceField, options, spec)
+        return formatDetachedField(resolvedField, spec)
+    }
+    const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
+    const parts = []
+    const srcChannel = sourceNode ? ownProp(sourceNode, 'channel') : undefined
+    const astChannel = ownProp(astNode, 'channel')
+    if (srcChannel || astChannel) {
+        appendOwnArrayItem(parts, `channel: ${formatFieldValue(srcChannel, astChannel)}`)
+    }
+    const srcMode = sourceNode ? ownProp(sourceNode, 'mode') : undefined
+    const astMode = ownProp(astNode, 'mode')
+    if (srcMode || astMode) {
+        const visibleModeRef = (srcMode && ownProp(srcMode, 'type') === 'Ident' && (!hasVisibleLets || safeSetHas(visibleLets, ownProp(srcMode, 'name'))))
+            ? ownProp(srcMode, 'name')
+            : isVisibleVarRef(astMode)
+        if (visibleModeRef !== null) {
+            appendOwnArrayItem(parts, `mode: ${visibleModeRef}`)
+        } else {
+            const mode = ownProp(astMode, 'type') === 'Number'
+                ? indexedName(midiModeNames, ownProp(astMode, 'value'), safeSceneToken(ownProp(astMode, 'value')))
+                : formatFieldValue(srcMode, astMode, { enum: 'midiMode' })
+            if (mode !== 'velocity' && mode !== '4') appendOwnArrayItem(parts, `mode: ${mode}`)
+        }
+    }
+    const pushMidiField = (name, def) => {
+        const srcField = sourceNode ? ownProp(sourceNode, name) : undefined
+        const astField = ownProp(astNode, name)
+        if (!srcField && !astField) return
+        const visibleRef = (srcField && ownProp(srcField, 'type') === 'Ident' && (!hasVisibleLets || safeSetHas(visibleLets, ownProp(srcField, 'name'))))
+            ? ownProp(srcField, 'name')
+            : isVisibleVarRef(astField)
+        if (visibleRef !== null) {
+            appendOwnArrayItem(parts, `${name}: ${visibleRef}`)
+            return
+        }
+        const checkNode = srcField && astField && (!hasVisibleLets || !hasDetachedSceneLet(astField, visibleLets, snapped))
+            ? srcField
+            : (astField ?? srcField)
+        const v = numVal(checkNode)
+        if (v !== undefined && v === def) return
+        appendOwnArrayItem(parts, `${name}: ${formatFieldValue(srcField, astField)}`)
+    }
+    pushMidiField('min', 0)
+    pushMidiField('max', 1)
+    pushMidiField('sensitivity', 1)
+    pushMidiField('cc', undefined)
+    pushMidiField('nrpn', undefined)
+    const srcZone = sourceNode ? ownProp(sourceNode, 'zone') : undefined
+    const astZone = ownProp(astNode, 'zone')
+    if (srcZone || astZone) {
+        const visibleZoneRef = (srcZone && ownProp(srcZone, 'type') === 'Ident' && (!hasVisibleLets || safeSetHas(visibleLets, ownProp(srcZone, 'name'))))
+            ? ownProp(srcZone, 'name')
+            : isVisibleVarRef(astZone)
+        if (visibleZoneRef !== null) {
+            appendOwnArrayItem(parts, `zone: ${visibleZoneRef}`)
+        } else {
+            const zoneVal = ownProp(astZone, 'value')
+            const zoneStr = ownProp(astZone, 'type') === 'Number'
+                ? (zoneVal === 0 ? 'lower' : zoneVal === 1 ? 'upper' : formatDetachedField(astZone, { enum: 'midiZone' }))
+                : formatFieldValue(srcZone, astZone, { enum: 'midiZone' })
+            appendOwnArrayItem(parts, `zone: ${zoneStr}`)
+        }
+    }
+    pushMidiField('members', undefined)
+    appendDeviceIdentity(parts, astNode)
+    return `midi(${joinOwnStrings(parts, ', ')})`
+}
 
 // Keep the source node as the key so an explicit edit takes precedence even
 // when a positional argument is promoted to a keyword.
