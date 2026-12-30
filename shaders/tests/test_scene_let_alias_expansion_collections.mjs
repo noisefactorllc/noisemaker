@@ -136,3 +136,27 @@ scene(iterate(i: 2, mesh("box", pos: [i.index,0,0])), mesh("sphere", pos: [i,0,0
 render(o0)`)
   assert.throws(() => compileScene(compiled), /Iterate binder 'i' escaped its iterate\(\) scope at line 2 col 75/)
 })
+
+for (const key of ['size', 'has']) {
+  test(`an outer let cannot capture an iterate binder after Set.${key} changes`, () => {
+    const source = position => `search synth
+let outside = i.index
+scene(iterate(i: 2,mesh("box",pos:[${position},0,0]))).write(o0)
+render(o0)`
+    const original = Object.getOwnPropertyDescriptor(Set.prototype, key)
+    let outer, local
+    try {
+      const change = key === 'size' ? { get: () => 0 } : { value: () => false }
+      Object.defineProperty(Set.prototype, key, { ...original, ...change })
+      outer = compile(source('outside'))
+      local = compile(source('i.index'))
+    } finally {
+      Object.defineProperty(Set.prototype, key, original)
+    }
+    assert.deepEqual(outer.diagnostics, [])
+    assert.throws(() => compileScene(outer), /Iterate binder 'i' is not in lexical scope .* at line 3 col 35/)
+    assert.deepEqual(local.diagnostics, [])
+    const box = compileScene(local).nodes.find(node => node.meshType === 'box')
+    assert.deepEqual(box.transform.position[0], { type: 'SceneSignal', op: 'binder', args: ['i', 'index'] })
+  })
+}

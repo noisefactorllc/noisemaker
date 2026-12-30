@@ -1901,8 +1901,8 @@ export function validate(ast, options = {}) {
     // Tag references inside an outer `let` value expanded within an active
     // iterate() scope so they cannot dynamically capture lexical binders.
     function markOuterBinders(node, blockedNames, seen = new Set()) {
-        if (!node || typeof node !== 'object' || seen.has(node) || blockedNames.size === 0) return
-        seen.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(seen, node) || SET_SIZE.call(blockedNames) === 0) return
+        SET_ADD.call(seen, node)
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
@@ -1910,8 +1910,8 @@ export function validate(ast, options = {}) {
             }
             return
         }
-        if ((node.type === 'Member' && Array.isArray(node.path) && Object.hasOwn(node.path, 0) && blockedNames.has(node.path[0])) ||
-            (node.type === 'Ident' && blockedNames.has(node.name))) {
+        if ((node.type === 'Member' && Array.isArray(node.path) && Object.hasOwn(node.path, 0) && SET_HAS.call(blockedNames, node.path[0])) ||
+            (node.type === 'Ident' && SET_HAS.call(blockedNames, node.name))) {
             const existing = node._outerBinderNames
             const merged = existing == null ? new Set() : copySet(existing)
             copySet(blockedNames, merged)
@@ -2042,7 +2042,7 @@ export function validate(ast, options = {}) {
             SET_ADD.call(expandingNames, node.name)
             appendOwnArrayItem(resolving.path, node.name)
             SET_ADD.call(resolving.names, node.name)
-            const blockedForOuterLet = inScene && sceneBinders.size > 0 ? copySet(sceneBinders) : null
+            const blockedForOuterLet = inScene && SET_SIZE.call(sceneBinders) > 0 ? copySet(sceneBinders) : null
             let result
             try {
                 result = substitute(stored, resolving)
