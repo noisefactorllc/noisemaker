@@ -29,10 +29,49 @@ const MAX_SHADOW_LIGHTING_PROGRAMS = 8
 const MESH_PROGRAM = 'scene_mesh_gbuf'
 const VOLUME_PROGRAM = 'scene_volume_gbuf'
 
-const MAP_KEYS = Map.prototype.keys
-const MAP_VALUES = Map.prototype.values
-const MAP_ENTRIES = Map.prototype.entries
-const SET_VALUES = Set.prototype.values
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_CLEAR = Map.prototype.clear
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+
+function isNativeMap(value) {
+  if (value === null || typeof value !== 'object') return false
+  try {
+    MAP_SIZE.call(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function hasSpec(specs, id) {
+  return isNativeMap(specs) ? MAP_HAS.call(specs, id) : specs.has(id)
+}
+
+function setSpec(specs, id, spec) {
+  if (isNativeMap(specs)) MAP_SET.call(specs, id, spec)
+  else specs.set(id, spec)
+}
+
+function firstMapKey(map) {
+  let found = false
+  let first
+  MAP_FOR_EACH.call(map, (_value, key) => {
+    if (!found) {
+      found = true
+      first = key
+    }
+  })
+  return first
+}
 
 function appendOwnArrayItem(list, value) {
   Object.defineProperty(list, list.length, {
@@ -140,8 +179,8 @@ function readObjectProperty(target, key) {
   let current = target
   let depth = 0
   const seen = new Set()
-  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
-    seen.add(current)
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current)) {
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return target[key]
     try {
       current = Object.getPrototypeOf(current)
@@ -155,6 +194,7 @@ function readObjectProperty(target, key) {
 
 function readProgramTable(backend) {
   const programs = readObjectProperty(backend, 'programs')
+  if (isNativeMap(programs)) return { programs, get: MAP_GET }
   const get = readObjectProperty(programs, 'get')
   return typeof get === 'function' ? { programs, get } : null
 }
@@ -257,9 +297,9 @@ export class ShadowRenderer {
     this._casters = { mesh: own('mesh'), copies: own('copies'), volume: own('volume') }
     /** The programs that fill a G-buffer and read the maps, by the ordinary ones that they stand in for. */
     this._receivers = new Map()
-    this._receivers.set(MESH_PROGRAM, own('receiver_mesh'))
-    this._receivers.set(INSTANCED_MESH_PROGRAM, own('receiver_copies'))
-    this._receivers.set(VOLUME_PROGRAM, own('receiver_volume'))
+    MAP_SET.call(this._receivers, MESH_PROGRAM, own('receiver_mesh'))
+    MAP_SET.call(this._receivers, INSTANCED_MESH_PROGRAM, own('receiver_copies'))
+    MAP_SET.call(this._receivers, VOLUME_PROGRAM, own('receiver_volume'))
     /** The program of a lighting pass in a scene with shadows and without gi(). */
     this.lightingProgram = null
     /** Bounded cache of shadow lighting programs, keyed by light count. */
@@ -292,11 +332,11 @@ export class ShadowRenderer {
   }
 
   receiverFor(program) {
-    return this._receivers.get(program) ?? program
+    return MAP_GET.call(this._receivers, program) ?? program
   }
 
   _hasLightingProgram(count) {
-    const entry = this._lightingPrograms.get(count)
+    const entry = MAP_GET.call(this._lightingPrograms, count)
     if (!entry) return false
     const table = readProgramTable(this.backend)
     return !table ||
@@ -307,40 +347,40 @@ export class ShadowRenderer {
     const backend = this.backend
     const programs = readObjectProperty(backend, 'programs')
     if (programs === null || (typeof programs !== 'object' && typeof programs !== 'function')) return
-    const getProgram = readObjectProperty(programs, 'get')
+    const isNativeMapObj = isNativeMap(programs)
+    const getProgram = isNativeMapObj ? MAP_GET : readObjectProperty(programs, 'get')
+    const deleteProgram = isNativeMapObj ? MAP_DELETE : readObjectProperty(programs, 'delete')
     if (typeof getProgram === 'function') {
       const program = Reflect.apply(getProgram, programs, [entry.id])
       if (!program) return
       if (entry.program !== undefined && program !== entry.program) return
-      const deleteProgram = readObjectProperty(programs, 'delete')
       if (typeof deleteProgram === 'function') Reflect.apply(deleteProgram, programs, [entry.id])
       const releaseProgram = readObjectProperty(backend, 'releaseProgram')
       if (typeof releaseProgram === 'function') Reflect.apply(releaseProgram, backend, [program])
-    } else {
-      const deleteProgram = readObjectProperty(programs, 'delete')
-      if (typeof deleteProgram === 'function') Reflect.apply(deleteProgram, programs, [entry.id])
+    } else if (typeof deleteProgram === 'function') {
+      Reflect.apply(deleteProgram, programs, [entry.id])
     }
   }
 
   _registerLightingProgram(count, id) {
-    const prev = this._lightingPrograms.get(count)
+    const prev = MAP_GET.call(this._lightingPrograms, count)
     if (prev) {
-      this._lightingPrograms.delete(count)
+      MAP_DELETE.call(this._lightingPrograms, count)
       if (prev.id !== id) {
         try { this._releaseLightingProgram(prev) } catch { /* best-effort cleanup */ }
       }
     }
     const table = readProgramTable(this.backend)
-    this._lightingPrograms.set(count, {
+    MAP_SET.call(this._lightingPrograms, count, {
       id,
       program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined
     })
     this.lightingProgram = id
     const evictLimit = Math.max(0, this._lightingPrograms.size - MAX_SHADOW_LIGHTING_PROGRAMS)
     for (let i = 0; i < evictLimit && this._lightingPrograms.size > MAX_SHADOW_LIGHTING_PROGRAMS; i++) {
-      const oldestCount = MAP_KEYS.call(this._lightingPrograms).next().value
-      const oldest = this._lightingPrograms.get(oldestCount)
-      this._lightingPrograms.delete(oldestCount)
+      const oldestCount = firstMapKey(this._lightingPrograms)
+      const oldest = MAP_GET.call(this._lightingPrograms, oldestCount)
+      MAP_DELETE.call(this._lightingPrograms, oldestCount)
       if (oldest && oldest.id !== id) {
         try { this._releaseLightingProgram(oldest) } catch { /* best-effort cleanup */ }
       }
@@ -348,15 +388,15 @@ export class ShadowRenderer {
   }
 
   _touchLightingProgram(count) {
-    const entry = this._lightingPrograms.get(count)
+    const entry = MAP_GET.call(this._lightingPrograms, count)
     if (!entry) return
-    this._lightingPrograms.delete(count)
-    this._lightingPrograms.set(count, entry)
+    MAP_DELETE.call(this._lightingPrograms, count)
+    MAP_SET.call(this._lightingPrograms, count, entry)
   }
 
   _useLightingProgram(count) {
     if (!this._hasLightingProgram(count)) return
-    const entry = this._lightingPrograms.get(count)
+    const entry = MAP_GET.call(this._lightingPrograms, count)
     if (!entry) return
     this._touchLightingProgram(count)
     this.lightingProgram = entry.id
@@ -389,9 +429,9 @@ export class ShadowRenderer {
       [casters.mesh, meshes, () => config.getMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
       [casters.copies, copies, () => config.getInstancedMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
       [casters.volume, volumes, () => config.getMeshVertexShader(lang), () => volume({ depthOnly: true }), map('front')],
-      [this._receivers.get(MESH_PROGRAM), meshes, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
-      [this._receivers.get(INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
-      [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
+      [MAP_GET.call(this._receivers, MESH_PROGRAM), meshes, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
+      [MAP_GET.call(this._receivers, INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
+      [MAP_GET.call(this._receivers, VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
     ]
     for (let i = 0; i < programs.length; i++) {
       const spec = programs[i]
@@ -400,7 +440,7 @@ export class ShadowRenderer {
       const vertex = spec[2]
       const fragment = spec[3]
       const output = spec[4]
-      if (!needed || this._programs.has(id) || batch.specs.has(id)) continue
+      if (!needed || this._programs.has(id) || hasSpec(batch.specs, id)) continue
       this._programs.plan(batch, id, wgsl
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
@@ -419,7 +459,7 @@ export class ShadowRenderer {
       for (let b = 0; b < 2; b++) {
         const base = bases[b]
         const id = deformProgram(base, deform)
-        if (this._programs.has(id) || batch.specs.has(id)) continue
+        if (this._programs.has(id) || hasSpec(batch.specs, id)) continue
         const read = base === receiver
         const fragment = read
           ? (hasCopies ? config.getInstancedMeshFragmentShader(lang, true) : config.getMeshFragmentShader(lang, true))
@@ -432,37 +472,34 @@ export class ShadowRenderer {
       }
     }
     if (lightCount === 0) return
-    let plan = this._lightingPlans.get(batch)
+    let plan = WEAK_MAP_GET.call(this._lightingPlans, batch)
     if (!plan) {
       plan = { cached: new Set(), pending: new Map() }
-      this._lightingPlans.set(batch, plan)
+      WEAK_MAP_SET.call(this._lightingPlans, batch, plan)
     }
-    if (plan.cached.has(lightCount) || plan.pending.has(lightCount)) return
+    if (SET_HAS.call(plan.cached, lightCount) || MAP_HAS.call(plan.pending, lightCount)) return
     if (plan.cached.size + plan.pending.size >= MAX_SHADOW_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the shadow lighting shader cache limit')
     }
     if (this._hasLightingProgram(lightCount)) {
-      plan.cached.add(lightCount)
+      SET_ADD.call(plan.cached, lightCount)
       return
     }
     const id = `scene_shadow_lighting@${++generations}`
-    batch.specs.set(id, {
+    setSpec(batch.specs, id, {
       fragment: config.getDeferredLightingShader(lang, lightCount, false, true),
       perBindingUniforms: true
     })
-    plan.pending.set(lightCount, id)
+    MAP_SET.call(plan.pending, lightCount, id)
     if (plan.pending.size === 1) {
       // A later tree may need the oldest live program. Protect it only on install.
       appendAccept(batch.accept, () => {
-        const cachedIter = SET_VALUES.call(plan.cached)
-        for (let step = cachedIter.next(); !step.done; step = cachedIter.next()) {
-          this._touchLightingProgram(step.value)
-        }
-        const pendingIter = MAP_ENTRIES.call(plan.pending)
-        for (let step = pendingIter.next(); !step.done; step = pendingIter.next()) {
-          const pair = step.value
-          this._registerLightingProgram(pair[0], pair[1])
-        }
+        SET_FOR_EACH.call(plan.cached, count => {
+          this._touchLightingProgram(count)
+        })
+        MAP_FOR_EACH.call(plan.pending, (progId, count) => {
+          this._registerLightingProgram(count, progId)
+        })
       })
     }
   }
@@ -673,11 +710,10 @@ export class ShadowRenderer {
       attempt(() => this.backend.destroyTexture(map.slot.texture))
     }
     const entries = []
-    const entryIter = MAP_VALUES.call(this._lightingPrograms)
-    for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
-      appendOwnArrayItem(entries, step.value)
-    }
-    this._lightingPrograms.clear()
+    MAP_FOR_EACH.call(this._lightingPrograms, entry => {
+      appendOwnArrayItem(entries, entry)
+    })
+    MAP_CLEAR.call(this._lightingPrograms)
     this.lightingProgram = null
     if (release && entries.length > 0) {
       const table = readProgramTable(this.backend)

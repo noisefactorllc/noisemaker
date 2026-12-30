@@ -1,6 +1,45 @@
 // shaders/src/rendering/own-programs.js
 
 const MAX_PROTO_DEPTH = 64
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_CLEAR = Map.prototype.clear
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+
+function isNativeMap(value) {
+  if (value === null || typeof value !== 'object') return false
+  try {
+    MAP_SIZE.call(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function setSpec(specs, id, spec) {
+  if (isNativeMap(specs)) MAP_SET.call(specs, id, spec)
+  else specs.set(id, spec)
+}
+
+function firstMapKey(map) {
+  let found = false
+  let first
+  MAP_FOR_EACH.call(map, (_value, key) => {
+    if (!found) {
+      found = true
+      first = key
+    }
+  })
+  return first
+}
 
 function isObjectPrototype(proto) {
   if (proto === Object.prototype) return true
@@ -38,11 +77,11 @@ function readObjectProperty(target, key) {
     if (depth > 0) {
       if (!seen) {
         seen = new Set()
-        seen.add(target)
-        seen.add(current)
+        SET_ADD.call(seen, target)
+        SET_ADD.call(seen, current)
       }
-      if (seen.has(next)) return undefined
-      seen.add(next)
+      if (SET_HAS.call(seen, next)) return undefined
+      SET_ADD.call(seen, next)
     }
     current = next
   }
@@ -51,6 +90,7 @@ function readObjectProperty(target, key) {
 
 function readProgramTable(backend) {
   const programs = readObjectProperty(backend, 'programs')
+  if (isNativeMap(programs)) return { programs, get: MAP_GET }
   const get = readObjectProperty(programs, 'get')
   return typeof get === 'function' ? { programs, get } : null
 }
@@ -69,7 +109,7 @@ export class OwnPrograms {
   }
 
   has(id, version = 0) {
-    const compiled = this._compiled.get(id)
+    const compiled = MAP_GET.call(this._compiled, id)
     if (compiled === undefined || compiled.version !== version) return false
     const table = readProgramTable(this._backend)
     return !table ||
@@ -77,19 +117,19 @@ export class OwnPrograms {
   }
 
   plan(batch, id, spec, version = 0) {
-    batch.specs.set(id, spec)
+    setSpec(batch.specs, id, spec)
     appendOwnArrayItem(batch.accept, () => {
       const table = readProgramTable(this._backend)
       const program = table ? Reflect.apply(table.get, table.programs, [id]) : undefined
-      this._compiled.set(id, { version, program })
+      MAP_SET.call(this._compiled, id, { version, program })
     })
   }
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
     const entries = []
-    for (const entry of this._compiled) appendOwnArrayItem(entries, entry)
-    this._compiled.clear()
+    MAP_FOR_EACH.call(this._compiled, (value, key) => appendOwnArrayItem(entries, [key, value]))
+    MAP_CLEAR.call(this._compiled)
     if (typeof releaseProgram !== 'function' || entries.length === 0) return
     const table = readProgramTable(this._backend)
     for (let i = 0; i < entries.length; i++) {
@@ -123,24 +163,24 @@ export class GiLightingPrograms {
 
   /** Stage a new layout without replacing a live program until acceptance. */
   plan(batch, count, shadowed, source, targets) {
-    let plan = this._plans.get(batch)
+    let plan = WEAK_MAP_GET.call(this._plans, batch)
     if (!plan) {
       plan = { shadowed, cached: new Set(), pending: new Map() }
-      this._plans.set(batch, plan)
+      WEAK_MAP_SET.call(this._plans, batch, plan)
     }
     if (plan.shadowed !== shadowed) {
       throw new Error('Joint scene staging cannot mix GI lighting shadow layouts')
     }
-    if (plan.cached.has(count) || plan.pending.has(count)) return false
+    if (SET_HAS.call(plan.cached, count) || MAP_HAS.call(plan.pending, count)) return false
     if (plan.cached.size + plan.pending.size >= MAX_GI_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the GI lighting shader cache limit')
     }
     const cache = this._variants
-    const entry = cache.get(count)
+    const entry = MAP_GET.call(cache, count)
     if (entry && this._shadowed === shadowed) {
       const table = readProgramTable(this._backend)
       if (!table || (entry.program !== undefined && entry.program === Reflect.apply(table.get, table.programs, [entry.id]))) {
-        plan.cached.add(count)
+        SET_ADD.call(plan.cached, count)
         return false
       }
     }
@@ -150,8 +190,8 @@ export class GiLightingPrograms {
     const first = this._initialVariant ??= { count, shadowed, id: this.id }
     const id = !cache.size && first.count === count && first.shadowed === shadowed
       ? first.id : `${this._name}@${GiLightingPrograms.nextGeneration()}`
-    batch.specs.set(id, { fragment, perBindingUniforms: true, targets })
-    plan.pending.set(count, id)
+    setSpec(batch.specs, id, { fragment, perBindingUniforms: true, targets })
+    MAP_SET.call(plan.pending, count, id)
     if (plan.pending.size === 1) appendOwnArrayItem(batch.accept, () => this._install(plan))
     return true
   }
@@ -161,10 +201,10 @@ export class GiLightingPrograms {
     const backend = this._backend
     const table = readProgramTable(backend)
     // A later tree may need the oldest live variant. Protect hits only on install.
-    for (const count of cached) this.select(count)
+    SET_FOR_EACH.call(cached, count => this.select(count))
     const compatible = this._shadowed === shadowed
     if (compatible) {
-      for (const count of pending.keys()) cache.delete(count)
+      MAP_FOR_EACH.call(pending, (_id, count) => MAP_DELETE.call(cache, count))
     }
     const keep = compatible ? Math.max(0, MAX_GI_LIGHTING_PROGRAMS - pending.size) : 0
     const evictLimit = Math.max(0, cache.size - keep)
@@ -173,13 +213,13 @@ export class GiLightingPrograms {
     let hasDelete = false
     let checkedDelete = false
     for (let i = 0; i < evictLimit && cache.size > keep; i++) {
-      const oldest = cache.keys().next().value
-      const retired = cache.get(oldest)
-      cache.delete(oldest)
+      const oldest = firstMapKey(cache)
+      const retired = MAP_GET.call(cache, oldest)
+      MAP_DELETE.call(cache, oldest)
       if (retired?.program && table && Reflect.apply(table.get, table.programs, [retired.id]) === retired.program) {
         if (!checkedDelete) {
           checkedDelete = true
-          deleteProgram = readObjectProperty(table.programs, 'delete')
+          deleteProgram = isNativeMap(table.programs) ? MAP_DELETE : readObjectProperty(table.programs, 'delete')
           hasDelete = typeof deleteProgram === 'function'
         }
         if (hasDelete) Reflect.apply(deleteProgram, table.programs, [retired.id])
@@ -194,27 +234,27 @@ export class GiLightingPrograms {
         }
       }
     }
-    for (const { 0: count, 1: id } of pending) {
-      cache.set(count, { id, program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined })
+    MAP_FOR_EACH.call(pending, (id, count) => {
+      MAP_SET.call(cache, count, { id, program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined })
       this.id = id
-    }
+    })
     this._shadowed = shadowed
   }
 
   /** Select at draw time. A cache hit needs no install or program revision. */
   select(count) {
-    const entry = this._variants.get(count)
+    const entry = MAP_GET.call(this._variants, count)
     if (!entry || entry.id === this.id) return false
-    this._variants.delete(count)
-    this._variants.set(count, entry)
+    MAP_DELETE.call(this._variants, count)
+    MAP_SET.call(this._variants, count, entry)
     this.id = entry.id
     return true
   }
 
   release(releaseProgram) {
     const entries = []
-    for (const entry of this._variants.values()) appendOwnArrayItem(entries, entry)
-    this._variants.clear()
+    MAP_FOR_EACH.call(this._variants, entry => appendOwnArrayItem(entries, entry))
+    MAP_CLEAR.call(this._variants)
     if (typeof releaseProgram !== 'function' || entries.length === 0) return
     const table = readProgramTable(this._backend)
     for (let i = 0; i < entries.length; i++) {

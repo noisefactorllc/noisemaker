@@ -13,6 +13,20 @@ const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
 const MAX_BYTE_LAYOUT_SIZE = Math.floor(Number.MAX_SAFE_INTEGER / 16) * 16
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
 const MAX_PROTO_DEPTH = 64
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+function isNativeSet(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        SET_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TO_STRING_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
@@ -61,8 +75,8 @@ function readNonObjectProtoProp(obj, key) {
     let current = obj
     const seen = new Set()
     for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
-        if (seen.has(current)) return undefined
-        seen.add(current)
+        if (SET_HAS.call(seen, current)) return undefined
+        SET_ADD.call(seen, current)
         let next
         try {
             next = Object.getPrototypeOf(current)
@@ -326,6 +340,10 @@ export class Backend {
      */
     executePasses(passes, state) {
         if (!Array.isArray(passes)) {
+            if (isNativeSet(passes)) {
+                SET_FOR_EACH.call(passes, pass => this.executePass(pass, state))
+                return
+            }
             const iterMethod = readNonObjectProtoProp(passes, Symbol.iterator)
             if (typeof iterMethod !== 'function') return
             const iterable = { [Symbol.iterator]() { return Reflect.apply(iterMethod, passes, []) } }

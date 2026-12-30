@@ -14,13 +14,48 @@ export const GPU_MEMORY_CATEGORIES = Object.freeze([
     'target',
 ])
 
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_DELETE = Set.prototype.delete
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+function isNativeMap(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        MAP_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isNativeSet(value) {
+    if (value === null || typeof value !== 'object') return false
+    try {
+        SET_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
 const VALID_CATEGORIES = new Set()
-for (let i = 0; i < GPU_MEMORY_CATEGORIES.length; i++) VALID_CATEGORIES.add(GPU_MEMORY_CATEGORIES[i])
-const MAP_KEYS = Map.prototype.keys
-const MAP_VALUES = Map.prototype.values
-const SET_VALUES = Set.prototype.values
+for (let i = 0; i < GPU_MEMORY_CATEGORIES.length; i++) SET_ADD.call(VALID_CATEGORIES, GPU_MEMORY_CATEGORIES[i])
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+
+function snapshotSet(set) {
+    const out = []
+    SET_FOR_EACH.call(set, value => appendOwnArrayItem(out, value))
+    return out
+}
 
 function isObjectPrototype(proto) {
     if (proto === Object.prototype) return true
@@ -96,15 +131,19 @@ function toIdSet(value) {
     if (Array.isArray(value)) {
         const length = safeArrayLength(value)
         for (let i = 0; i < length; i++) {
-            if (Object.hasOwn(value, i)) set.add(value[i])
+            if (Object.hasOwn(value, i)) SET_ADD.call(set, value[i])
         }
+        return set
+    }
+    if (isNativeSet(value)) {
+        SET_FOR_EACH.call(value, item => SET_ADD.call(set, item))
         return set
     }
     const iterator = typeof value === 'function' ? value[Symbol.iterator] : readInstanceProp(value, Symbol.iterator)
     if (typeof iterator !== 'function') return set
     const iter = Reflect.apply(iterator, value, [])
     for (let step = iter.next(); !step.done; step = iter.next()) {
-        set.add(step.value)
+        SET_ADD.call(set, step.value)
     }
     return set
 }
@@ -173,8 +212,8 @@ function readInstanceProp(obj, key) {
     let depth = 0
     const seen = new Set()
     while (cur && !isObjectPrototype(cur) && depth < MAX_PROTO_DEPTH) {
-        if (seen.has(cur)) return undefined
-        seen.add(cur)
+        if (SET_HAS.call(seen, cur)) return undefined
+        SET_ADD.call(seen, cur)
         if (Object.hasOwn(cur, key)) {
             return Reflect.get(cur, key, obj)
         }
@@ -289,7 +328,7 @@ function normalizeAllocationRecord(record) {
     if (typeof id !== 'string' || id.length === 0) {
         throw new TypeError('Budget allocation record requires a non-empty string id')
     }
-    if (!VALID_CATEGORIES.has(category)) {
+    if (!SET_HAS.call(VALID_CATEGORIES, category)) {
         throw new TypeError(`Invalid GPU memory category: ${formatValue(category)}`)
     }
     const bytes = assertNonNegativeSafeInteger(rawBytes, `allocation "${id}" bytes`)
@@ -342,29 +381,27 @@ export class GpuMemoryBudget {
     }
 
     has(id) {
-        return this._allocations.has(id)
+        return MAP_HAS.call(this._allocations, id)
     }
 
     get(id) {
-        const entry = this._allocations.get(id)
+        const entry = MAP_GET.call(this._allocations, id)
         return entry ? { ...entry } : null
     }
 
     ids() {
         const out = []
-        const iter = MAP_KEYS.call(this._allocations)
-        for (let step = iter.next(); !step.done; step = iter.next()) {
-            appendOwnArrayItem(out, step.value)
-        }
+        MAP_FOR_EACH.call(this._allocations, (_entry, id) => {
+            appendOwnArrayItem(out, id)
+        })
         return out
     }
 
     entries() {
         const out = []
-        const iter = MAP_VALUES.call(this._allocations)
-        for (let step = iter.next(); !step.done; step = iter.next()) {
-            appendOwnArrayItem(out, { ...step.value })
-        }
+        MAP_FOR_EACH.call(this._allocations, entry => {
+            appendOwnArrayItem(out, { ...entry })
+        })
         return out
     }
 
@@ -407,10 +444,10 @@ export class GpuMemoryBudget {
         for (let i = 0; i < length; i++) {
             const raw = isList ? (Object.hasOwn(records, i) ? records[i] : undefined) : records
             const entry = normalizeAllocationRecord(raw)
-            if (seenIds.has(entry.id) || this._allocations.has(entry.id) || this._pendingIds.has(entry.id)) {
+            if (SET_HAS.call(seenIds, entry.id) || MAP_HAS.call(this._allocations, entry.id) || SET_HAS.call(this._pendingIds, entry.id)) {
                 throw new Error(`Duplicate GPU memory allocation id: ${entry.id}`)
             }
-            seenIds.add(entry.id)
+            SET_ADD.call(seenIds, entry.id)
             additionalBytes = safeAddBytes(additionalBytes, entry.bytes, 'batch reservation bytes')
             appendOwnArrayItem(normalized, entry)
         }
@@ -418,7 +455,7 @@ export class GpuMemoryBudget {
         const check = this.assertCanAdmit(additionalBytes, context)
         for (let i = 0; i < normalized.length; i++) {
             const entry = normalized[i]
-            this._allocations.set(entry.id, entry)
+            MAP_SET.call(this._allocations, entry.id, entry)
         }
         this._liveBytes = check.requiredBytes
         if (this._liveBytes > this._peakBytes) {
@@ -428,7 +465,7 @@ export class GpuMemoryBudget {
     }
 
     updateHandle(id, handle) {
-        const entry = this._allocations.get(id)
+        const entry = MAP_GET.call(this._allocations, id)
         if (!entry) {
             throw new Error(`Cannot update handle for unknown GPU memory allocation id: ${formatValue(id)}`)
         }
@@ -436,22 +473,21 @@ export class GpuMemoryBudget {
     }
 
     release(id) {
-        const entry = this._allocations.get(id)
+        const entry = MAP_GET.call(this._allocations, id)
         if (!entry) return false
-        this._allocations.delete(id)
+        MAP_DELETE.call(this._allocations, id)
         this._liveBytes -= entry.bytes
         return true
     }
 
     releaseMany(ids) {
         let released = 0
-        const idSet = toIdSet(ids)
-        const iter = SET_VALUES.call(idSet)
-        for (let step = iter.next(); !step.done; step = iter.next()) {
-            const id = step.value
-            const entry = this._allocations.get(id)
+        const idList = snapshotSet(toIdSet(ids))
+        for (let i = 0; i < idList.length; i++) {
+            const id = idList[i]
+            const entry = MAP_GET.call(this._allocations, id)
             if (entry) {
-                this._allocations.delete(id)
+                MAP_DELETE.call(this._allocations, id)
                 this._liveBytes -= entry.bytes
                 released += entry.bytes
             }
@@ -462,11 +498,9 @@ export class GpuMemoryBudget {
     releaseOwner(owner) {
         if (owner === null || owner === undefined) return 0
         const toRelease = []
-        const iter = MAP_VALUES.call(this._allocations)
-        for (let step = iter.next(); !step.done; step = iter.next()) {
-            const entry = step.value
+        MAP_FOR_EACH.call(this._allocations, entry => {
             if (entry.owner === owner) appendOwnArrayItem(toRelease, entry.id)
-        }
+        })
         return this.releaseMany(toRelease)
     }
 
@@ -483,24 +517,24 @@ export class GpuMemoryBudget {
         for (let i = 0; i < length; i++) {
             const raw = isList ? (Object.hasOwn(plannedRecords, i) ? plannedRecords[i] : undefined) : plannedRecords
             const entry = normalizeAllocationRecord(raw)
-            if (seenFinalIds.has(entry.id)) {
+            if (SET_HAS.call(seenFinalIds, entry.id)) {
                 throw new Error(`Duplicate staged allocation id: ${entry.id}`)
             }
-            if (this._pendingIds.has(entry.id)) {
+            if (SET_HAS.call(this._pendingIds, entry.id)) {
                 throw new Error(`Allocation id "${entry.id}" is already staged by an in-flight transaction`)
             }
-            if (this._allocations.has(entry.id) && !releaseSet.has(entry.id)) {
+            if (MAP_HAS.call(this._allocations, entry.id) && !SET_HAS.call(releaseSet, entry.id)) {
                 throw new Error(`Allocation id "${entry.id}" already exists and is not listed in releaseIds`)
             }
-            seenFinalIds.add(entry.id)
+            SET_ADD.call(seenFinalIds, entry.id)
             additionalBytes = safeAddBytes(additionalBytes, entry.bytes, `${formatValue(context)} bytes`)
             appendOwnArrayItem(normalized, entry)
         }
 
-        const relCheckIter = SET_VALUES.call(releaseSet)
-        for (let step = relCheckIter.next(); !step.done; step = relCheckIter.next()) {
-            const id = step.value
-            if (this._pendingIds.has(id)) {
+        const releaseList = snapshotSet(releaseSet)
+        for (let i = 0; i < releaseList.length; i++) {
+            const id = releaseList[i]
+            if (SET_HAS.call(this._pendingIds, id)) {
                 throw new Error(`Allocation id "${id}" is already staged by an in-flight transaction`)
             }
         }
@@ -508,9 +542,8 @@ export class GpuMemoryBudget {
         // Preflight simultaneous old + new residency BEFORE creating any GPU handles.
         const check = this.assertCanAdmit(additionalBytes, context)
 
-        const relAddIter = SET_VALUES.call(releaseSet)
-        for (let step = relAddIter.next(); !step.done; step = relAddIter.next()) {
-            this._pendingIds.add(step.value)
+        for (let i = 0; i < releaseList.length; i++) {
+            SET_ADD.call(this._pendingIds, releaseList[i])
         }
         const stageTag = `@@stage_${++this._stageCounter}_`
         const stagedKeys = []
@@ -518,8 +551,8 @@ export class GpuMemoryBudget {
             const entry = normalized[i]
             const stageKey = `${stageTag}${entry.id}`
             appendOwnArrayItem(stagedKeys, { stageKey, entry })
-            this._staged.set(stageKey, { ...entry, id: stageKey })
-            this._pendingIds.add(entry.id)
+            MAP_SET.call(this._staged, stageKey, { ...entry, id: stageKey })
+            SET_ADD.call(this._pendingIds, entry.id)
         }
         this._liveBytes = check.requiredBytes
         if (this._liveBytes > this._peakBytes) {
@@ -529,35 +562,35 @@ export class GpuMemoryBudget {
     }
 
     _rollbackStaged(stagedKeys, releaseSet) {
-        const relIter = SET_VALUES.call(releaseSet)
-        for (let step = relIter.next(); !step.done; step = relIter.next()) {
-            this._pendingIds.delete(step.value)
+        const releaseList = snapshotSet(releaseSet)
+        for (let i = 0; i < releaseList.length; i++) {
+            SET_DELETE.call(this._pendingIds, releaseList[i])
         }
         for (let i = 0; i < stagedKeys.length; i++) {
             const { stageKey, entry } = stagedKeys[i]
-            const stagedRecord = this._staged.get(stageKey)
+            const stagedRecord = MAP_GET.call(this._staged, stageKey)
             if (stagedRecord) {
-                this._staged.delete(stageKey)
+                MAP_DELETE.call(this._staged, stageKey)
                 this._liveBytes -= stagedRecord.bytes
             }
-            this._pendingIds.delete(entry.id)
+            SET_DELETE.call(this._pendingIds, entry.id)
         }
     }
 
     _commitStaged(stagedKeys, releaseSet) {
         // Swap accounting atomically once old resources have been retired.
-        const relIter = SET_VALUES.call(releaseSet)
-        for (let step = relIter.next(); !step.done; step = relIter.next()) {
-            const oldId = step.value
+        const releaseList = snapshotSet(releaseSet)
+        for (let i = 0; i < releaseList.length; i++) {
+            const oldId = releaseList[i]
             this.release(oldId)
-            this._pendingIds.delete(oldId)
+            SET_DELETE.call(this._pendingIds, oldId)
         }
         for (let i = 0; i < stagedKeys.length; i++) {
             const { stageKey, entry } = stagedKeys[i]
-            const stagedRecord = this._staged.get(stageKey)
-            this._staged.delete(stageKey)
-            this._pendingIds.delete(entry.id)
-            this._allocations.set(entry.id, { ...entry, handle: stagedRecord?.handle ?? entry.handle })
+            const stagedRecord = MAP_GET.call(this._staged, stageKey)
+            MAP_DELETE.call(this._staged, stageKey)
+            SET_DELETE.call(this._pendingIds, entry.id)
+            MAP_SET.call(this._allocations, entry.id, { ...entry, handle: stagedRecord?.handle ?? entry.handle })
         }
     }
 
@@ -687,18 +720,14 @@ export class GpuMemoryBudget {
                 byOwner[ownerKey] = (byOwner[ownerKey] || 0) + entry.bytes
             }
         }
-        const allocIter = MAP_VALUES.call(this._allocations)
-        for (let step = allocIter.next(); !step.done; step = allocIter.next()) {
-            const entry = step.value
+        MAP_FOR_EACH.call(this._allocations, entry => {
             byCategory[entry.category] += entry.bytes
             addOwner(entry)
-        }
-        const stagedIter = MAP_VALUES.call(this._staged)
-        for (let step = stagedIter.next(); !step.done; step = stagedIter.next()) {
-            const entry = step.value
+        })
+        MAP_FOR_EACH.call(this._staged, entry => {
             byCategory[entry.category] += entry.bytes
             addOwner(entry)
-        }
+        })
         return {
             totalBytes: this._liveBytes,
             peakBytes: this._peakBytes,
@@ -735,8 +764,9 @@ export function measurePipelineBytes(pipeline, options = {}) {
     const byCategory = { object: 0, order: 0, view: 0, target: 0 }
     const textures = []
     const handleMap = new Map()
-    const entriesFn = readInstanceProp(texturesMap, 'entries')
-    if (typeof entriesFn !== 'function') {
+    const isNativeMapObj = isNativeMap(texturesMap)
+    const entriesFn = isNativeMapObj ? null : readInstanceProp(texturesMap, 'entries')
+    if (!isNativeMapObj && typeof entriesFn !== 'function') {
         return { totalBytes: 0, liveHandles: 0, byCategory, textures, handleMap }
     }
 
@@ -750,18 +780,29 @@ export function measurePipelineBytes(pipeline, options = {}) {
     const seenHandles = new Set()
     let totalBytes = 0
 
-    const entryIter = Reflect.apply(entriesFn, texturesMap, [])
-    for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
-        const pair = step.value
-        if (!pair || (typeof pair !== 'object' && typeof pair !== 'function')) continue
-        const pairIsArr = Array.isArray(pair)
-        const id = pairIsArr ? (Object.hasOwn(pair, 0) ? pair[0] : undefined) : pair[0]
-        const record = pairIsArr ? (Object.hasOwn(pair, 1) ? pair[1] : undefined) : pair[1]
+    const pairs = []
+    if (isNativeMapObj) {
+        MAP_FOR_EACH.call(texturesMap, (record, id) => appendOwnArrayItem(pairs, [id, record]))
+    } else {
+        const entryIter = Reflect.apply(entriesFn, texturesMap, [])
+        for (let step = entryIter.next(); !step.done; step = entryIter.next()) {
+            const pair = step.value
+            if (!pair || (typeof pair !== 'object' && typeof pair !== 'function')) continue
+            const pairIsArr = Array.isArray(pair)
+            const id = pairIsArr ? (Object.hasOwn(pair, 0) ? pair[0] : undefined) : pair[0]
+            const record = pairIsArr ? (Object.hasOwn(pair, 1) ? pair[1] : undefined) : pair[1]
+            appendOwnArrayItem(pairs, [id, record])
+        }
+    }
+
+    for (let i = 0; i < pairs.length; i++) {
+        const id = pairs[i][0]
+        const record = pairs[i][1]
         if (!isRecord(record)) continue
         const handle = ownProp(record, 'handle')
         if (handle != null) {
-            if (seenHandles.has(handle)) continue
-            seenHandles.add(handle)
+            if (SET_HAS.call(seenHandles, handle)) continue
+            SET_ADD.call(seenHandles, handle)
         }
 
         const format = ownProp(record, 'format') ?? ownProp(record, 'gpuFormat') ?? 'rgba8'
@@ -784,10 +825,10 @@ export function measurePipelineBytes(pipeline, options = {}) {
         if (ownProp(record, 'cube') === true) bytes = safeMultiplyBytes(bytes, 6, 'cube texture bytes')
 
         let category = 'target'
-        if (explicitView.has(id)) category = 'view'
-        else if (explicitOrder.has(id)) category = 'order'
-        else if (explicitObject.has(id)) category = 'object'
-        else if (explicitTarget.has(id)) category = 'target'
+        if (SET_HAS.call(explicitView, id)) category = 'view'
+        else if (SET_HAS.call(explicitOrder, id)) category = 'order'
+        else if (SET_HAS.call(explicitObject, id)) category = 'object'
+        else if (SET_HAS.call(explicitTarget, id)) category = 'target'
         else if (typeof id === 'string' && VIEW_TEXTURE_RE.test(id)) category = 'view'
         else if (typeof id === 'string' && ORDER_TEXTURE_RE.test(id)) category = 'order'
         else if (typeof id === 'string' && OBJECT_TEXTURE_RE.test(id)) category = 'object'
@@ -804,7 +845,7 @@ export function measurePipelineBytes(pipeline, options = {}) {
             mipmaps,
             bytes,
         })
-        handleMap.set(id, handle ?? null)
+        MAP_SET.call(handleMap, id, handle ?? null)
     }
 
     return {
