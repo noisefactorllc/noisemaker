@@ -2138,6 +2138,12 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             }
             const call = resolvedReturnNumericCall(node, direct)
             if (!call) return null
+            if (direct && arraySome(call.args, arg => arg.type === 'Call')) {
+                properties[key] = visibleLets === null
+                    ? { ...call, _varRef: ownProp(node, '_varRef') }
+                    : visibleReturnCall(call, visibleLets, { localLets })
+                continue
+            }
             for (let j = 0; j < call.args.length; j++) {
                 const component = call.args[j]
                 const ref = ownProp(component, '_varRef')
@@ -2206,6 +2212,12 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const [key, node] = entries[i]
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
+        if (direct && typeof ref === 'string' && propValue?.type === 'Call' && isReturnVectorCall(propValue, safeArrayLength(propValue.args))
+            && arraySome(propValue.args, arg => arg?.type === 'Call')
+            && ownProp(ownProp(ownProp(resolved, 'properties'), key), '_varRef') !== ref) {
+            properties[key] = node
+            continue
+        }
         if (direct && isReturnObjectLiteral(node) && isReturnObjectLiteral(propValue)) {
             const nested = returnObjectExpression(node, propValue, visibleLets, options, false, hasSource)
             properties[key] = nested === node ? node : { ...nested, commentsBefore: commentsBefore(node) }
@@ -2339,18 +2351,24 @@ function resolvedReturnArray(resolved, visibleLets) {
     return { type: 'ArrayLiteral', elements }
 }
 
-function resolvedReturnNumericCall(resolved, allowDirectCall = false) {
+function resolvedReturnNumericCall(resolved, allowDirectCall = false, expectedRef = ownProp(resolved, '_varRef')) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
     const args = ownArrayEntries(ownProp(resolved, 'args'))
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
+    if (vector && allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
+        if (typeof expectedRef !== 'string' || ownProp(resolved, '_varRef') !== expectedRef) return null
+        const components = inlineReturnArguments(resolved, null, true)
+        return arrayEvery(components, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false)))
+            ? { type: 'Call', name, args: components } : null
+    }
     if (!vector && !(allowDirectCall && (isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnColorCall({ name }, args.length)))) return null
     if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
     return { type: 'Call', name, args }
 }
 
 function visibleReturnCall(call, visibleLets, options) {
-    if (isReturnVectorCall(call, safeArrayLength(call.args))) return call
+    if (isReturnVectorCall(call, safeArrayLength(call.args)) && !arraySome(call.args, arg => arg.type === 'Call')) return call
     return { ...call, args: visibleReturnArguments(call, visibleLets, options) }
 }
 
@@ -4108,7 +4126,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 return
             }
         }
-        const call = resolvedReturnNumericCall(resolved, true)
+        const call = resolvedReturnNumericCall(resolved, true, source.value.name)
         if (call) {
             const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(call))
             MAP_SET.call(editsByCall, source, { returnValue: common ? call : undefined })
@@ -4710,7 +4728,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
             || (!source && isRecord(value) && typeof ownProp(value, '_varRef') === 'string' && !safeSetHas(visibleLets, ownProp(value, '_varRef')))
         )
         const ref = source ? (value?.type === 'Ident' ? value.name : null) : ownProp(resolved, '_varRef')
-        const call = typeof ref === 'string' && !safeSetHas(visibleLets, ref) && resolvedReturnNumericCall(resolved, true)
+        const call = typeof ref === 'string' && !safeSetHas(visibleLets, ref) && resolvedReturnNumericCall(resolved, true, ref)
         if (detachedRef && (isResolvedScalar || resolvedType === 'Color')) {
             value = { type: resolvedType, value: ownProp(resolved, 'value') }
             text = `return ${formatLetBinding(value, options)}`

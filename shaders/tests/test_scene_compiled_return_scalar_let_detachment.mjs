@@ -1605,3 +1605,81 @@ describe('detached direct aliases of positional numeric and color calls', () => 
         }
     })
 })
+
+describe('whole vector return aliases with scalar signal components', () => {
+    const program = (body, vector = 'vec2(sin(x), v)', extra = '') => {
+        const source = ['search synth', 'let x = 0.8', 'let v = 0.4', extra + 'let a = ' + vector, body, 'render(o0)']
+        const compiled = compile(source.join('\n'))
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    for (const inline of [false, true]) {
+        const mode = inline ? 'inline' : 'direct'
+        const stmt = inline ? 'return { c: /* value */ a }' : 'return /* value */ a'
+        const vectorOf = compiled => {
+            const value = findReturnPlan(compiled).value
+            return inline ? value.properties.c : value
+        }
+        for (const [expr, literal] of [
+            ['vec2(sin(x), v)', 'vec2(sin(0.8), 0.4)'],
+            ['vec3(x, snoise(v), 1)', 'vec3(0.8, snoise(0.4), 1)'],
+            ['vec4(x, v, cos(x), 1)', 'vec4(0.8, 0.4, cos(0.8), 1)']
+        ]) {
+            it('reopens ' + mode + ' ' + expr + ' from active, skipped and source-free returns', () => {
+                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                    const original = program(body, expr)
+                    const saved = unparse({ ...original, vars: [] })
+                    const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    assert.equal(vectorOf(active).type, 'Call')
+                    assert.ok(saved.includes(literal), saved)
+                    assert.equal(saved.split('/* value */').length, 2)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    if (body === stmt) {
+                        const stripped = JSON.parse(JSON.stringify(original))
+                        assert.equal(findReturnPlan(stripped).source, undefined)
+                        assert.ok(unparse({ ...stripped, vars: [] }).includes(literal))
+                    }
+                }
+            })
+        }
+        it('keeps ' + mode + ' vector names editable without capturing shadowed inputs', () => {
+            const original = program(stmt)
+            const detached = { ...original, vars: [] }
+            const ref = inline ? /c:\s*a\b/ : /return a\b/
+            assert.match(unparse(original), ref)
+            assert.match(unparse(detached, {}, { visibleLets: ['a'] }), ref)
+            const partial = unparse({ ...original, vars: original.vars.filter(item => item.name === 'x') })
+            assert.ok(partial.includes('vec2(sin(x), 0.4)'), partial)
+            assert.equal(vectorOf(compile(partial.replace('x = 0.8', 'x = 0.1'))).args[0].args[0].value, 0.1)
+            for (const block of ['if (true)', 'maybe(1)']) {
+                const shadow = program(block + ' { let x = 0.2\n' + stmt + ' }')
+                const saved = unparse({ ...shadow, vars: shadow.vars.filter(item => item.name === 'x') })
+                assert.ok(saved.includes('vec2(sin(0.8), 0.4)'), saved)
+                const local = program(block + ' { let a = vec2(cos(1), 0)\n' + stmt + ' }')
+                assert.match(unparse({ ...local, vars: [] }), ref)
+            }
+        })
+        it('requires agreement across ' + mode + ' shared vector returns', () => {
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const share = expr => unparse({ ...program(part + 'let a = ' + expr + '\nuse(p, _id: "last")'), vars: [] })
+            assert.ok(share('vec2(sin(x), v)').includes('vec2(sin(0.8), 0.4)'))
+            assert.match(share('vec2(sin(v), v)'), inline ? /c:\s*a\b/ : /return a\b/)
+        })
+        it('rejects malformed, nested and aliased inputs in ' + mode + ' vectors', () => {
+            const check = compiled => assert.match(unparse({ ...compiled, vars: [] }), inline ? /c:\s*a\b/ : /return a\b/)
+            for (const arg of ['sin(x: x)', 'sin(x, 1)', 'sin(cos(x))', 'sin(1 / 0)']) {
+                check(program(stmt, 'vec2(' + arg + ', v)'))
+            }
+            check(program(stmt, 'vec2(w, v)', 'let w = sin(x)\n'))
+            const mismatch = program(stmt)
+            vectorOf(mismatch)._varRef = 'other'
+            check(mismatch)
+            const sparse = program(stmt)
+            delete vectorOf(sparse).args[0].args[0]
+            check(sparse)
+        })
+    }
+})
