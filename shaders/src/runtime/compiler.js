@@ -14,6 +14,54 @@ import { includeGiLayout } from '../scene/gi.js'
 
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    let len
+    try {
+        len = value.length
+    } catch {
+        return -1
+    }
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function defineOwnIndex(arr, index, value) {
+    Object.defineProperty(arr, index, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function sortStrings(items) {
+    const out = []
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+        let pos = out.length
+        appendOwnArrayItem(out, item)
+        while (pos > 0 && out[pos - 1] > item) {
+            defineOwnIndex(out, pos, out[pos - 1])
+            pos -= 1
+        }
+        defineOwnIndex(out, pos, item)
+    }
+    return out
+}
+
+function arrayIncludes(array, target) {
+    const len = safeArrayLength(array)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(array, i) && array[i] === target) return true
+    }
+    return false
+}
 
 function isObjectPrototype(proto) {
     if (proto === Object.prototype) return true
@@ -98,13 +146,18 @@ export function compileGraph(source, options = {}) {
     // Stage 1: Parse and validate DSL
     const compilationResult = compile(source)
 
-    if (compilationResult.diagnostics?.length > 0) {
-        const warnings = compilationResult.diagnostics.filter(d => d.severity === 'warning')
-        for (const w of warnings) {
-            console.warn(`[noisemaker] ${w.code}: ${w.message}`)
+    const initialDiagCount = safeArrayLength(compilationResult.diagnostics)
+    if (initialDiagCount > 0) {
+        let hasErrors = false
+        for (let i = 0; i < initialDiagCount; i++) {
+            const d = compilationResult.diagnostics[i]
+            if (d?.severity === 'warning') {
+                console.warn(`[noisemaker] ${d.code}: ${d.message}`)
+            } else if (d?.severity === 'error') {
+                hasErrors = true
+            }
         }
-        const errors = compilationResult.diagnostics.filter(d => d.severity === 'error')
-        if (errors.length > 0) {
+        if (hasErrors) {
             throw {
                 code: 'ERR_COMPILATION_FAILED',
                 diagnostics: compilationResult.diagnostics
@@ -114,7 +167,7 @@ export function compileGraph(source, options = {}) {
 
     // Stage 1b: Compile any scene() program into scene IR. Null for ordinary
     // effect programs, which are unaffected.
-    const known = compilationResult.diagnostics?.length ?? 0
+    const known = initialDiagCount > 0 ? initialDiagCount : 0
     let scenes
     let order
     if (!isLegacy1xEdition(compilationResult)) {
@@ -127,8 +180,18 @@ export function compileGraph(source, options = {}) {
         scenes = compileScenes(compilationResult, { plans, order })
         if (scenes.length > 1) {
             let layout = null
-            for (const { ir } of scenes) {
-                layout = includeGiLayout(layout, ir.gi, ir.lights.some(light => light.shadow === true))
+            for (let i = 0; i < scenes.length; i++) {
+                const { ir } = scenes[i]
+                let hasShadow = false
+                const lights = ir.lights
+                const lightLen = safeArrayLength(lights)
+                for (let j = 0; j < lightLen; j++) {
+                    if (lights[j]?.shadow === true) {
+                        hasShadow = true
+                        break
+                    }
+                }
+                layout = includeGiLayout(layout, ir.gi, hasShadow)
             }
         }
     }
@@ -136,7 +199,9 @@ export function compileGraph(source, options = {}) {
     const sceneIR = scenes
         ? (scenes.length === 1 ? scenes[0].ir : null)
         : compileScene(compilationResult)
-    for (const w of compilationResult.diagnostics?.slice(known) ?? []) {
+    const postDiagCount = safeArrayLength(compilationResult.diagnostics)
+    for (let i = known; i < postDiagCount; i++) {
+        const w = compilationResult.diagnostics[i]
         console.warn(`[noisemaker] ${w.code}: ${w.message}`)
     }
     // Stage 1c: The program's one camera: its camera
@@ -163,7 +228,8 @@ export function compileGraph(source, options = {}) {
     if (multiple) {
         if (sceneDraws.length !== scenes.length) throw new Error('Scene draw count does not match the compiled scenes')
         let lastPass = -1
-        for (const [index, draw] of sceneDraws.entries()) {
+        for (let index = 0; index < sceneDraws.length; index++) {
+            const draw = sceneDraws[index]
             const { step, planIndex, ir } = scenes[index]
             if (draw.step !== step || draw.planIndex !== planIndex ||
                 draw.passIndex <= lastPass || draw.passIndex >= passes.length) {
@@ -171,7 +237,10 @@ export function compileGraph(source, options = {}) {
             }
             draw.ir = ir
             lastPass = draw.passIndex
-            volumeProducers.push(...findSceneVolumeProducers(ir, passes, draw.passIndex))
+            const drawProducers = findSceneVolumeProducers(ir, passes, draw.passIndex)
+            for (let j = 0; j < drawProducers.length; j++) {
+                appendOwnArrayItem(volumeProducers, drawProducers[j])
+            }
         }
         sceneHistoryWriters(sceneDraws, passes)
     }
@@ -277,16 +346,35 @@ const VOLUME_ATLAS_SIZE = 64
  * @returns {Array<{surface: string, producer: object}>} One entry per marched surface with a producer
  */
 function findSceneVolumeProducers(sceneIR, passes, drawStart) {
-    if (!Array.isArray(sceneIR?.nodes) || !Array.isArray(passes)) return []
+    const nodeCount = safeArrayLength(sceneIR?.nodes)
+    const passCount = safeArrayLength(passes)
+    if (nodeCount < 0 || passCount < 0) return []
 
     const marched = new Set()
-    for (const node of sceneIR.nodes) {
-        if (node && typeof node === 'object' && node.type === 'volume' && node.surface) marched.add(node.surface)
+    for (let i = 0; i < nodeCount; i++) {
+        if (!Object.hasOwn(sceneIR.nodes, i)) continue
+        const node = sceneIR.nodes[i]
+        if (node && typeof node === 'object' && node.type === 'volume' && node.surface) SET_ADD.call(marched, node.surface)
     }
     if (marched.size === 0) return []
 
-    const firstSceneIdx = drawStart ?? passes.findIndex(pass => pass && typeof pass === 'object' && Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
-    const sceneStart = firstSceneIdx < 0 ? passes.length : firstSceneIdx
+    let firstSceneIdx = drawStart
+    if (firstSceneIdx === undefined || firstSceneIdx === null) {
+        firstSceneIdx = -1
+        for (let i = 0; i < passCount; i++) {
+            const pass = passes[i]
+            if (!pass || typeof pass !== 'object' || !isRecord(pass.inputs)) continue
+            const inKeys = Object.keys(pass.inputs)
+            for (let k = 0; k < inKeys.length; k++) {
+                if (pass.inputs[inKeys[k]] === SCENE_COLOR_TEXTURE) {
+                    firstSceneIdx = i
+                    break
+                }
+            }
+            if (firstSceneIdx >= 0) break
+        }
+    }
+    const sceneStart = firstSceneIdx < 0 ? passCount : firstSceneIdx
 
     // Texture id -> the latest pass that produced it up to this point in pass
     // order, so each write3d blit resolves to its active producer pass carrying
@@ -294,35 +382,46 @@ function findSceneVolumeProducers(sceneIR, passes, drawStart) {
     const producerOf = new Map()
     const beforeScene = new Map()
     const lastInFrame = new Map()
-    for (let i = 0; i < passes.length; i++) {
+    for (let i = 0; i < passCount; i++) {
+        if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
         if (!pass || typeof pass !== 'object') continue
-        const writtenIds = [
-            ...(pass.outputs && typeof pass.outputs === 'object' ? Object.values(pass.outputs) : []),
-            ...(pass.storageTextures && typeof pass.storageTextures === 'object' ? Object.values(pass.storageTextures) : [])
-        ]
+        const writtenIds = []
+        if (isRecord(pass.outputs)) {
+            const keys = Object.keys(pass.outputs)
+            for (let k = 0; k < keys.length; k++) appendOwnArrayItem(writtenIds, pass.outputs[keys[k]])
+        }
+        if (isRecord(pass.storageTextures)) {
+            const keys = Object.keys(pass.storageTextures)
+            for (let k = 0; k < keys.length; k++) appendOwnArrayItem(writtenIds, pass.storageTextures[keys[k]])
+        }
         // A copy keeps the producer that owned its source at this point in the frame.
         const producer = pass.program === 'blit' && typeof pass.inputs?.src === 'string'
-            ? producerOf.get(pass.inputs.src)
+            ? MAP_GET.call(producerOf, pass.inputs.src)
             : pass
-        for (const texId of writtenIds) {
+        for (let j = 0; j < writtenIds.length; j++) {
+            const texId = writtenIds[j]
             if (typeof texId !== 'string') continue
-            producerOf.set(texId, producer)
+            MAP_SET.call(producerOf, texId, producer)
             if (texId.startsWith('global_')) {
                 const surface = texId.slice('global_'.length)
-                if (marched.has(surface) && producer) {
-                    if (i < sceneStart) beforeScene.set(surface, producer)
-                    lastInFrame.set(surface, producer)
+                if (SET_HAS.call(marched, surface) && producer) {
+                    if (i < sceneStart) MAP_SET.call(beforeScene, surface, producer)
+                    MAP_SET.call(lastInFrame, surface, producer)
                 }
             }
         }
     }
 
+    const marchedList = []
+    SET_FOR_EACH.call(marched, (surface) => appendOwnArrayItem(marchedList, surface))
+    const sortedSurfaces = sortStrings(marchedList)
     const found = []
-    for (const surface of [...marched].sort()) {
-        const producer = beforeScene.get(surface) ?? lastInFrame.get(surface)
+    for (let i = 0; i < sortedSurfaces.length; i++) {
+        const surface = sortedSurfaces[i]
+        const producer = MAP_GET.call(beforeScene, surface) ?? MAP_GET.call(lastInFrame, surface)
         if (!producer) continue
-        found.push({ surface, producer })
+        appendOwnArrayItem(found, { surface, producer })
     }
     return found
 }
@@ -345,14 +444,15 @@ function findSceneVolumeProducers(sceneIR, passes, drawStart) {
  */
 function checkSceneVolumeAtlasSizes(volumeProducers) {
     const errors = []
-    for (const { surface, producer } of volumeProducers) {
+    for (let i = 0; i < volumeProducers.length; i++) {
+        const { surface, producer } = volumeProducers[i]
         const volumeSize = producer.uniforms?.volumeSize
         // A producer that declares no volumeSize is not making a claim about
         // the atlas layout, so there is nothing to contradict.
         if (typeof volumeSize !== 'number') continue
         if (volumeSize === VOLUME_ATLAS_SIZE) continue
 
-        errors.push({
+        appendOwnArrayItem(errors, {
             surface,
             volumeSize,
             message:
@@ -385,7 +485,8 @@ function checkSceneVolumeAtlasSizes(volumeProducers) {
  */
 function collectSceneVolumeAtlasScopes(volumeProducers) {
     const scopes = {}
-    for (const { surface, producer } of volumeProducers) {
+    for (let i = 0; i < volumeProducers.length; i++) {
+        const { surface, producer } = volumeProducers[i]
         if (typeof producer.uniforms?.volumeSize !== 'number') continue
         const scopeName = producer.scopedParams?.volumeSize || 'volumeSize'
         scopes[scopeName] = { surface, size: VOLUME_ATLAS_SIZE }
@@ -404,57 +505,67 @@ function extractTextureSpecs(passes, options, textureSpecs = {}) {
 
     // First, add all effect-defined texture specs (including global_ textures)
     // This ensures custom dimensions are available for pipeline surface creation
-    for (const [texId, effectSpec] of Object.entries(textureSpecs)) {
-        const spec = {
-            // Preserve original dimension specs - use 'screen' as default for dynamic resizing
-            width: ownProp(effectSpec, 'width') || 'screen',
-            height: ownProp(effectSpec, 'height') || 'screen',
-            format: ownProp(effectSpec, 'format') || 'rgba16f',
-            // copyDst is required so the chain-handoff path can target this texture
-            // via copyTextureToTexture, and so updateTextureFromSource /
-            // copyExternalImageToTexture can write into it without Dawn rejecting
-            // with "Destination texture needs to have CopyDst usage".
-            usage: ownProp(effectSpec, 'usage') || ['render', 'sample', 'copySrc', 'copyDst']
+    if (isRecord(textureSpecs)) {
+        const specKeys = Object.keys(textureSpecs)
+        for (let i = 0; i < specKeys.length; i++) {
+            const texId = specKeys[i]
+            const effectSpec = textureSpecs[texId]
+            const spec = {
+                // Preserve original dimension specs - use 'screen' as default for dynamic resizing
+                width: ownProp(effectSpec, 'width') || 'screen',
+                height: ownProp(effectSpec, 'height') || 'screen',
+                format: ownProp(effectSpec, 'format') || 'rgba16f',
+                // copyDst is required so the chain-handoff path can target this texture
+                // via copyTextureToTexture, and so updateTextureFromSource /
+                // copyExternalImageToTexture can write into it without Dawn rejecting
+                // with "Destination texture needs to have CopyDst usage".
+                usage: ownProp(effectSpec, 'usage') || ['render', 'sample', 'copySrc', 'copyDst']
+            }
+            // Handle 3D textures
+            if (ownProp(effectSpec, 'is3D')) {
+                spec.depth = ownProp(effectSpec, 'depth') || ownProp(effectSpec, 'width') || 64
+                spec.is3D = true
+                spec.usage = ['storage', 'sample', 'copySrc', 'copyDst']
+                // Definition-level filtering policy for 3D textures ('nearest' or
+                // 'linear'). The backends read this when creating the 3D texture
+                // and when selecting the sampling mode.
+                const filter = ownProp(effectSpec, 'filter')
+                if (filter) {
+                    spec.filter = filter
+                }
+            } else {
+                // 2D-only allocation policies. `mipmaps` allocates a full mip chain
+                // that the pipeline regenerates after each frame that renders to the
+                // texture. `persistent` preserves contents when the texture is
+                // recreated at a new size (resize / parameter-driven recreation).
+                const mipmaps = ownProp(effectSpec, 'mipmaps')
+                if (mipmaps !== undefined) {
+                    spec.mipmaps = mipmaps
+                }
+                const persistent = ownProp(effectSpec, 'persistent')
+                if (persistent !== undefined) {
+                    spec.persistent = persistent
+                }
+            }
+            MAP_SET.call(textures, texId, spec)
         }
-        // Handle 3D textures
-        if (ownProp(effectSpec, 'is3D')) {
-            spec.depth = ownProp(effectSpec, 'depth') || ownProp(effectSpec, 'width') || 64
-            spec.is3D = true
-            spec.usage = ['storage', 'sample', 'copySrc', 'copyDst']
-            // Definition-level filtering policy for 3D textures ('nearest' or
-            // 'linear'). The backends read this when creating the 3D texture
-            // and when selecting the sampling mode.
-            const filter = ownProp(effectSpec, 'filter')
-            if (filter) {
-                spec.filter = filter
-            }
-        } else {
-            // 2D-only allocation policies. `mipmaps` allocates a full mip chain
-            // that the pipeline regenerates after each frame that renders to the
-            // texture. `persistent` preserves contents when the texture is
-            // recreated at a new size (resize / parameter-driven recreation).
-            const mipmaps = ownProp(effectSpec, 'mipmaps')
-            if (mipmaps !== undefined) {
-                spec.mipmaps = mipmaps
-            }
-            const persistent = ownProp(effectSpec, 'persistent')
-            if (persistent !== undefined) {
-                spec.persistent = persistent
-            }
-        }
-        textures.set(texId, spec)
     }
 
+    const passCount = safeArrayLength(passes)
     // Then collect output textures from passes that aren't already defined
-    for (const pass of passes) {
-        if (pass.outputs) {
-            for (const texId of Object.values(pass.outputs)) {
+    for (let i = 0; i < passCount; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        if (isRecord(pass?.outputs)) {
+            const outKeys = Object.keys(pass.outputs)
+            for (let k = 0; k < outKeys.length; k++) {
+                const texId = pass.outputs[outKeys[k]]
                 // Skip non-string ids, global_ textures (handled via surfaces), and already-defined textures
                 if (typeof texId !== 'string' || texId.startsWith('global_')) continue
                 if (textures.has(texId)) continue
 
                 // Use 'screen' to enable dynamic resizing
-                textures.set(texId, {
+                MAP_SET.call(textures, texId, {
                     width: 'screen',
                     height: 'screen',
                     format: 'rgba16f',
@@ -467,16 +578,28 @@ function extractTextureSpecs(passes, options, textureSpecs = {}) {
     // A pass that writes only through storageTextures has no outputs, so
     // its targets that no effect declares (such as the node's own output
     // when the chain continues past it) are allocated here, with storage usage.
-    for (const pass of passes) {
-        if (!pass.storageTextures) continue
-        for (const texId of Object.values(pass.storageTextures)) {
+    for (let i = 0; i < passCount; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        if (!isRecord(pass?.storageTextures)) continue
+        const stKeys = Object.keys(pass.storageTextures)
+        for (let k = 0; k < stKeys.length; k++) {
+            const texId = pass.storageTextures[stKeys[k]]
             if (typeof texId !== 'string' || texId.startsWith('global_')) continue
-            const spec = textures.get(texId)
+            const spec = MAP_GET.call(textures, texId)
             if (spec) {
-                if (!spec.usage.includes('storage')) spec.usage = [...spec.usage, 'storage']
+                if (!arrayIncludes(spec.usage, 'storage')) {
+                    const nextUsage = []
+                    const uLen = safeArrayLength(spec.usage)
+                    for (let u = 0; u < uLen; u++) {
+                        if (Object.hasOwn(spec.usage, u)) appendOwnArrayItem(nextUsage, spec.usage[u])
+                    }
+                    appendOwnArrayItem(nextUsage, 'storage')
+                    spec.usage = nextUsage
+                }
                 continue
             }
-            textures.set(texId, {
+            MAP_SET.call(textures, texId, {
                 width: 'screen',
                 height: 'screen',
                 format: 'rgba16f',
@@ -536,14 +659,8 @@ function readErrorProp(obj, key) {
 // and an unreadable entry must not interrupt cleanup of a refused graph.
 function readErrorItems(list) {
     const items = []
-    if (!Array.isArray(list)) return items
-    let count
-    try {
-        count = list.length
-    } catch {
-        return items
-    }
-    if (!Number.isSafeInteger(count) || count < 0 || count > MAX_ARRAY_LENGTH) return items
+    const count = safeArrayLength(list)
+    if (count < 0) return items
     for (let i = 0; i < count; i++) {
         try {
             if (Object.hasOwn(list, i)) appendOwnArrayItem(items, list[i])

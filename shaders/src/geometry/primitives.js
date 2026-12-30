@@ -8,12 +8,49 @@ const strips = new Map([
   ['line', buildLineStripGeometry], ['ribbon', buildRibbonGeometry]
 ])
 
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return -1
+  const len = value.length
+  return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function defineOwnIndex(array, index, value) {
+  Object.defineProperty(array, index, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+function appendOwn1(array, a) {
+  defineOwnIndex(array, array.length, a)
+}
+
+function appendOwn2(array, a, b) {
+  const len = array.length
+  defineOwnIndex(array, len, a)
+  defineOwnIndex(array, len + 1, b)
+}
+
+function appendOwn3(array, a, b, c) {
+  const len = array.length
+  defineOwnIndex(array, len, a)
+  defineOwnIndex(array, len + 1, b)
+  defineOwnIndex(array, len + 2, c)
+}
+
 export function isTwoSidedMesh(node) {
-  if (strips.has(ownOption(node, 'meshType'))) return true
+  if (MAP_HAS.call(strips, ownOption(node, 'meshType'))) return true
   const params = ownOption(node, 'meshParams')
   return isRecord(params) && Object.hasOwn(params, 'wireframe')
 }
@@ -56,7 +93,7 @@ export const MAX_PRIMITIVE_COUNTS = Object.freeze({
 // The renderer and the pre-upload instance budget consume the same
 // de-indexed vertex count, including the seam-split icosphere.
 export function createMeshGeometry(meshType, meshParams) {
-  const build = strips.get(meshType)
+  const build = MAP_GET.call(strips, meshType)
   if (build) return triangleList(build(isRecord(meshParams) ? meshParams : undefined))
   let geo
   let loadedCount
@@ -172,10 +209,10 @@ export function createSphere(options = {}) {
       const ny = Math.cos(phi)
       const nz = Math.sin(phi) * Math.sin(theta)
 
-      positions.push(nx * radius, ny * radius, nz * radius)
-      normals.push(nx, ny, nz)
+      appendOwn3(positions, nx * radius, ny * radius, nz * radius)
+      appendOwn3(normals, nx, ny, nz)
       // The rows run from the top pole down, and v is 1 at the top.
-      uvs.push(u, 1 - v)
+      appendOwn2(uvs, u, 1 - v)
     }
   }
 
@@ -189,10 +226,10 @@ export function createSphere(options = {}) {
 
       // Skip degenerate triangles at the poles
       if (y !== 0) {
-        indices.push(a, c, b)
+        appendOwn3(indices, a, c, b)
       }
       if (y !== heightSegments - 1) {
-        indices.push(b, c, d)
+        appendOwn3(indices, b, c, d)
       }
     }
   }
@@ -208,12 +245,14 @@ export function createSphere(options = {}) {
  */
 export function createBox(options = {}) {
   const size = ownOption(options, 'size', [1, 1, 1])
-  const count = Array.isArray(size) ? size.length : 0
+  const count = safeArrayLength(size)
   const dimension = i => finiteDimension(i < count && Object.hasOwn(size, i) ? size[i] : undefined, 1)
   const sx = dimension(0)
   const sy = dimension(1)
   const sz = dimension(2)
-  const [w, h, d] = [sx / 2, sy / 2, sz / 2]
+  const w = sx / 2
+  const h = sy / 2
+  const d = sz / 2
 
   // Each face: 4 unique vertices (for correct normals), 2 triangles
   // 6 faces * 4 verts = 24 vertices, 6 faces * 6 indices = 36 indices
@@ -250,14 +289,14 @@ export function createBox(options = {}) {
     const baseIndex = f * 4
 
     for (let v = 0; v < 4; v++) {
-      positions.push(face.corners[v][0], face.corners[v][1], face.corners[v][2])
-      normals.push(face.normal[0], face.normal[1], face.normal[2])
-      uvs.push(face.uvs[v][0], face.uvs[v][1])
+      appendOwn3(positions, face.corners[v][0], face.corners[v][1], face.corners[v][2])
+      appendOwn3(normals, face.normal[0], face.normal[1], face.normal[2])
+      appendOwn2(uvs, face.uvs[v][0], face.uvs[v][1])
     }
 
     // Two triangles per face
-    indices.push(baseIndex, baseIndex + 2, baseIndex + 1)
-    indices.push(baseIndex, baseIndex + 3, baseIndex + 2)
+    appendOwn3(indices, baseIndex, baseIndex + 2, baseIndex + 1)
+    appendOwn3(indices, baseIndex, baseIndex + 3, baseIndex + 2)
   }
 
   return new Geometry({ positions, normals, uvs, indices })
@@ -340,14 +379,14 @@ export function createCylinder(options = {}) {
 
     // The angle runs to the left seen from outside, so u falls with it.
     // Bottom vertex of side
-    positions.push(nx * radius, -halfH, nz * radius)
-    normals.push(nx, 0, nz)
-    uvs.push(1 - u, 0)
+    appendOwn3(positions, nx * radius, -halfH, nz * radius)
+    appendOwn3(normals, nx, 0, nz)
+    appendOwn2(uvs, 1 - u, 0)
 
     // Top vertex of side
-    positions.push(nx * radius, halfH, nz * radius)
-    normals.push(nx, 0, nz)
-    uvs.push(1 - u, 1)
+    appendOwn3(positions, nx * radius, halfH, nz * radius)
+    appendOwn3(normals, nx, 0, nz)
+    appendOwn2(uvs, 1 - u, 1)
   }
 
   // Side indices
@@ -357,49 +396,49 @@ export function createCylinder(options = {}) {
     const c = a + 2
     const d = a + 3
 
-    indices.push(a, b, c)
-    indices.push(b, d, c)
+    appendOwn3(indices, a, b, c)
+    appendOwn3(indices, b, d, c)
   }
 
   // --- Top cap ---
   const topCenterIdx = positions.length / 3
-  positions.push(0, halfH, 0)
-  normals.push(0, 1, 0)
-  uvs.push(0.5, 0.5)
+  appendOwn3(positions, 0, halfH, 0)
+  appendOwn3(normals, 0, 1, 0)
+  appendOwn2(uvs, 0.5, 0.5)
 
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * Math.PI * 2
     const nx = Math.cos(theta)
     const nz = Math.sin(theta)
 
-    positions.push(nx * radius, halfH, nz * radius)
-    normals.push(0, 1, 0)
-    uvs.push(nx * 0.5 + 0.5, 0.5 - nz * 0.5)
+    appendOwn3(positions, nx * radius, halfH, nz * radius)
+    appendOwn3(normals, 0, 1, 0)
+    appendOwn2(uvs, nx * 0.5 + 0.5, 0.5 - nz * 0.5)
   }
 
   for (let i = 0; i < segments; i++) {
-    indices.push(topCenterIdx, topCenterIdx + 2 + i, topCenterIdx + 1 + i)
+    appendOwn3(indices, topCenterIdx, topCenterIdx + 2 + i, topCenterIdx + 1 + i)
   }
 
   // --- Bottom cap ---
   const botCenterIdx = positions.length / 3
-  positions.push(0, -halfH, 0)
-  normals.push(0, -1, 0)
-  uvs.push(0.5, 0.5)
+  appendOwn3(positions, 0, -halfH, 0)
+  appendOwn3(normals, 0, -1, 0)
+  appendOwn2(uvs, 0.5, 0.5)
 
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * Math.PI * 2
     const nx = Math.cos(theta)
     const nz = Math.sin(theta)
 
-    positions.push(nx * radius, -halfH, nz * radius)
-    normals.push(0, -1, 0)
-    uvs.push(nx * 0.5 + 0.5, nz * 0.5 + 0.5)
+    appendOwn3(positions, nx * radius, -halfH, nz * radius)
+    appendOwn3(normals, 0, -1, 0)
+    appendOwn2(uvs, nx * 0.5 + 0.5, nz * 0.5 + 0.5)
   }
 
   for (let i = 0; i < segments; i++) {
     // Reversed winding for bottom cap
-    indices.push(botCenterIdx, botCenterIdx + 1 + i, botCenterIdx + 2 + i)
+    appendOwn3(indices, botCenterIdx, botCenterIdx + 1 + i, botCenterIdx + 2 + i)
   }
 
   return new Geometry({ positions, normals, uvs, indices })
@@ -421,7 +460,9 @@ export function createTorus(options = {}) {
   const tubeSegmentsIn = ownOption(options, 'tubeSegments', 16)
   const r = Number.isFinite(radiusIn) ? Math.abs(radiusIn) : 1
   const t = Number.isFinite(tubeIn) ? tubeIn : 0.4
-  const [radius, tube] = fitDimensions(r, t, r + Math.abs(t))
+  const fittedTorus = fitDimensions(r, t, r + Math.abs(t))
+  const radius = fittedTorus[0]
+  const tube = fittedTorus[1]
   const segments = segmentCount(segmentsIn, 32)
   const tubeSegments = segmentCount(tubeSegmentsIn, 16, MAX_PRIMITIVE_COUNTS.tubeSegments)
   const positions = []
@@ -447,23 +488,23 @@ export function createTorus(options = {}) {
       const y = tube * sinPhi
       const z = radial * sinTheta
 
-      positions.push(x, y, z)
+      appendOwn3(positions, x, y, z)
 
       // Analytical outward unit normal from the ring center to the surface point.
       // Computing directly from (phi, theta) avoids Float64 cancellation in x - cx
       // when radius >> tube and overflow when radius + tube exceeds MAX_VALUE.
       if (tube !== 0) {
         const sign = tube < 0 ? -1 : 1
-        normals.push(sign * cosPhi * cosTheta, sign * sinPhi, sign * cosPhi * sinTheta)
+        appendOwn3(normals, sign * cosPhi * cosTheta, sign * sinPhi, sign * cosPhi * sinTheta)
       } else {
         // A zero-radius tube collapses the surface onto the ring, where the
         // surface normal is undefined; point it outward instead of dividing
         // by zero.
-        normals.push(cosTheta, 0, sinTheta)
+        appendOwn3(normals, cosTheta, 0, sinTheta)
       }
 
       // The ring angle runs to the left seen from outside, so u falls with it.
-      uvs.push(1 - u, v)
+      appendOwn2(uvs, 1 - u, v)
     }
   }
 
@@ -475,8 +516,8 @@ export function createTorus(options = {}) {
       const c = a + (tubeSegments + 1)
       const d = c + 1
 
-      indices.push(a, b, c)
-      indices.push(b, d, c)
+      appendOwn3(indices, a, b, c)
+      appendOwn3(indices, b, d, c)
     }
   }
 
@@ -501,13 +542,14 @@ export function createGrid(options = {}) {
     const v = 1 - y / rows
     for (let x = 0; x <= cols; x++) {
       const u = x / cols
-      positions.push((u - 0.5) * w, (v - 0.5) * h, 0)
-      normals.push(0, 0, 1)
-      uvs.push(u, v)
+      appendOwn3(positions, (u - 0.5) * w, (v - 0.5) * h, 0)
+      appendOwn3(normals, 0, 0, 1)
+      appendOwn2(uvs, u, v)
       if (x < cols && y < rows) {
         const top = y * (cols + 1) + x
         const bottom = top + cols + 1
-        indices.push(top, bottom + 1, top + 1, top, bottom, bottom + 1)
+        appendOwn3(indices, top, bottom + 1, top + 1)
+        appendOwn3(indices, top, bottom, bottom + 1)
       }
     }
   }
@@ -528,7 +570,9 @@ export function createCone(options = {}) {
   const segmentsIn = ownOption(options, 'segments', 32)
   const r = Number.isFinite(radiusIn) ? Math.abs(radiusIn) : 1
   const h = Number.isFinite(heightIn) ? Math.abs(heightIn) : 2
-  const [radius, height] = fitDimensions(r, h, Math.max(r, h / 2))
+  const fittedCone = fitDimensions(r, h, Math.max(r, h / 2))
+  const radius = fittedCone[0]
+  const height = fittedCone[1]
   const segments = segmentCount(segmentsIn, 32)
   const positions = []
   const normals = []
@@ -562,40 +606,40 @@ export function createCone(options = {}) {
     const cz = Math.sin(theta)
 
     // Base vertex
-    positions.push(cx * radius, -halfH, cz * radius)
-    normals.push(cx * nRadial, nUp, cz * nRadial)
-    uvs.push(1 - u, 0)
+    appendOwn3(positions, cx * radius, -halfH, cz * radius)
+    appendOwn3(normals, cx * nRadial, nUp, cz * nRadial)
+    appendOwn2(uvs, 1 - u, 0)
 
     // Apex vertex, normal taken at the midpoint of the segment it spans
     const thetaMid = ((i + 0.5) / segments) * Math.PI * 2
-    positions.push(0, halfH, 0)
-    normals.push(Math.cos(thetaMid) * nRadial, nUp, Math.sin(thetaMid) * nRadial)
-    uvs.push(1 - (i + 0.5) / segments, 1)
+    appendOwn3(positions, 0, halfH, 0)
+    appendOwn3(normals, Math.cos(thetaMid) * nRadial, nUp, Math.sin(thetaMid) * nRadial)
+    appendOwn2(uvs, 1 - (i + 0.5) / segments, 1)
   }
 
   for (let i = 0; i < segments; i++) {
     const base = i * 2
-    indices.push(base, base + 1, base + 2)
+    appendOwn3(indices, base, base + 1, base + 2)
   }
 
   // --- Base cap ---
   const capCenterIdx = positions.length / 3
-  positions.push(0, -halfH, 0)
-  normals.push(0, -1, 0)
-  uvs.push(0.5, 0.5)
+  appendOwn3(positions, 0, -halfH, 0)
+  appendOwn3(normals, 0, -1, 0)
+  appendOwn2(uvs, 0.5, 0.5)
 
   for (let i = 0; i <= segments; i++) {
     const theta = (i / segments) * Math.PI * 2
     const cx = Math.cos(theta)
     const cz = Math.sin(theta)
 
-    positions.push(cx * radius, -halfH, cz * radius)
-    normals.push(0, -1, 0)
-    uvs.push(cx * 0.5 + 0.5, cz * 0.5 + 0.5)
+    appendOwn3(positions, cx * radius, -halfH, cz * radius)
+    appendOwn3(normals, 0, -1, 0)
+    appendOwn2(uvs, cx * 0.5 + 0.5, cz * 0.5 + 0.5)
   }
 
   for (let i = 0; i < segments; i++) {
-    indices.push(capCenterIdx, capCenterIdx + 1 + i, capCenterIdx + 2 + i)
+    appendOwn3(indices, capCenterIdx, capCenterIdx + 1 + i, capCenterIdx + 2 + i)
   }
 
   return new Geometry({ positions, normals, uvs, indices })
@@ -619,7 +663,9 @@ export function createCapsule(options = {}) {
   const ringsIn = ownOption(options, 'rings', 8)
   const r = Number.isFinite(radiusIn) ? Math.abs(radiusIn) : 0.5
   const h = Number.isFinite(heightIn) ? heightIn : 2
-  const [radius, height] = fitDimensions(r, h, r + Math.max(0, h / 2 - r))
+  const fittedCapsule = fitDimensions(r, h, r + Math.max(0, h / 2 - r))
+  const radius = fittedCapsule[0]
+  const height = fittedCapsule[1]
   const segments = segmentCount(segmentsIn, 32)
   // One ring per hemisphere is the minimum: fewer leaves no latitude band at
   // all, and row/rings divides by zero.
@@ -654,9 +700,9 @@ export function createCapsule(options = {}) {
       const ny = Math.cos(phi)
       const nz = Math.sin(phi) * Math.sin(theta)
 
-      positions.push(nx * radius, ny * radius + yOffset, nz * radius)
-      normals.push(nx, ny, nz)
-      uvs.push(u, 1 - v)
+      appendOwn3(positions, nx * radius, ny * radius + yOffset, nz * radius)
+      appendOwn3(normals, nx, ny, nz)
+      appendOwn2(uvs, u, 1 - v)
     }
   }
 
@@ -669,10 +715,10 @@ export function createCapsule(options = {}) {
 
       // Skip degenerate triangles at the poles
       if (row !== 0) {
-        indices.push(a, c, b)
+        appendOwn3(indices, a, c, b)
       }
       if (row !== rowCount - 2) {
-        indices.push(b, c, d)
+        appendOwn3(indices, b, c, d)
       }
     }
   }
@@ -705,11 +751,13 @@ export function createIcosphere(options = {}, splitSeam = false) {
   }
 
   // Regular icosahedron: three mutually perpendicular golden rectangles
-  const verts = [
+  const rawVerts = [
     [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0],
     [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
     [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]
-  ].map(normalize)
+  ]
+  const verts = []
+  for (let i = 0; i < rawVerts.length; i++) appendOwn1(verts, normalize(rawVerts[i]))
 
   let tris = [
     [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
@@ -721,29 +769,36 @@ export function createIcosphere(options = {}, splitSeam = false) {
   const midpointCache = new Map()
   const getMidpoint = (a, b) => {
     const key = `${Math.min(a, b)}_${Math.max(a, b)}`
-    const cached = midpointCache.get(key)
+    const cached = MAP_GET.call(midpointCache, key)
     if (cached !== undefined) return cached
 
     const va = verts[a]
     const vb = verts[b]
     const idx = verts.length
-    verts.push(normalize([
+    appendOwn1(verts, normalize([
       (va[0] + vb[0]) / 2,
       (va[1] + vb[1]) / 2,
       (va[2] + vb[2]) / 2
     ]))
-    midpointCache.set(key, idx)
+    MAP_SET.call(midpointCache, key, idx)
     return idx
   }
 
   for (let s = 0; s < subdivisions; s++) {
     const next = []
-    for (const [a, b, c] of tris) {
+    for (let i = 0; i < tris.length; i++) {
+      const tri = tris[i]
+      const a = tri[0]
+      const b = tri[1]
+      const c = tri[2]
       const ab = getMidpoint(a, b)
       const bc = getMidpoint(b, c)
       const ca = getMidpoint(c, a)
       // All four children keep the parent's counter-clockwise winding
-      next.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca])
+      appendOwn1(next, [a, ab, ca])
+      appendOwn1(next, [b, bc, ab])
+      appendOwn1(next, [c, ca, bc])
+      appendOwn1(next, [ab, bc, ca])
     }
     tris = next
   }
@@ -752,40 +807,57 @@ export function createIcosphere(options = {}, splitSeam = false) {
   const normals = []
   const uvs = []
 
-  for (const v of verts) {
-    positions.push(v[0] * radius, v[1] * radius, v[2] * radius)
-    normals.push(v[0], v[1], v[2])
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i]
+    appendOwn3(positions, v[0] * radius, v[1] * radius, v[2] * radius)
+    appendOwn3(normals, v[0], v[1], v[2])
     // Start with the shared spherical mapping before assigning face-local UVs.
-    uvs.push(
+    appendOwn2(
+      uvs,
       0.5 - Math.atan2(v[2], v[0]) / (Math.PI * 2),
       0.5 + Math.asin(Math.max(-1, Math.min(1, v[1]))) / Math.PI
     )
   }
 
   const indices = []
-  for (const tri of tris) {
+  for (let tIdx = 0; tIdx < tris.length; tIdx++) {
+    const tri = tris[tIdx]
     if (!splitSeam) {
-      indices.push(...tri)
+      appendOwn3(indices, tri[0], tri[1], tri[2])
       continue
     }
     // Interpolate across the short arc, letting the material wrap after
     // interpolation. Longitude at a pole belongs to the face's own wedge.
-    const pole = tri.findIndex(i => Math.abs(verts[i][1]) === 1)
-    const u = tri.map(i => uvs[2 * i])
-    const edge = pole < 0 ? u : u.filter((_, k) => k !== pole)
-    if (Math.max(...edge) - Math.min(...edge) > 0.5) {
-      for (let k = 0; k < 3; k++) if (u[k] < 0.5) u[k] += 1
+    let pole = -1
+    const u = []
+    for (let k = 0; k < 3; k++) {
+      const vi = tri[k]
+      if (pole < 0 && Math.abs(verts[vi][1]) === 1) pole = k
+      appendOwn1(u, uvs[2 * vi])
     }
-    if (pole >= 0) u[pole] = (u[(pole + 1) % 3] + u[(pole + 2) % 3]) / 2
+    let minEdge = Infinity
+    let maxEdge = -Infinity
+    for (let k = 0; k < 3; k++) {
+      if (k === pole) continue
+      if (u[k] < minEdge) minEdge = u[k]
+      if (u[k] > maxEdge) maxEdge = u[k]
+    }
+    if (maxEdge - minEdge > 0.5) {
+      for (let k = 0; k < 3; k++) {
+        if (u[k] < 0.5) defineOwnIndex(u, k, u[k] + 1)
+      }
+    }
+    if (pole >= 0) defineOwnIndex(u, pole, (u[(pole + 1) % 3] + u[(pole + 2) % 3]) / 2)
     for (let k = 0; k < 3; k++) {
       const i = tri[k]
       if (u[k] === uvs[2 * i]) {
-        indices.push(i)
+        appendOwn1(indices, i)
       } else {
-        indices.push(positions.length / 3)
-        positions.push(positions[3 * i], positions[3 * i + 1], positions[3 * i + 2])
-        normals.push(...verts[i])
-        uvs.push(u[k], uvs[2 * i + 1])
+        appendOwn1(indices, positions.length / 3)
+        appendOwn3(positions, positions[3 * i], positions[3 * i + 1], positions[3 * i + 2])
+        const vi = verts[i]
+        appendOwn3(normals, vi[0], vi[1], vi[2])
+        appendOwn2(uvs, u[k], uvs[2 * i + 1])
       }
     }
   }
