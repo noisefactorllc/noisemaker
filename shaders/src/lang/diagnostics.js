@@ -52,6 +52,7 @@ Object.freeze(diagnostics)
 // without adding fields to the public AST or its serialized form.
 const sourceLocations = new WeakMap()
 const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
 
 function validSourceCoord(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
@@ -59,7 +60,7 @@ function validSourceCoord(value) {
 
 export function rememberSourceLocation(loc, position) {
   if (!loc || typeof loc !== 'object' || Array.isArray(loc) || !position || typeof position !== 'object' || Array.isArray(position)) return
-  sourceLocations.set(loc, {
+  WEAK_MAP_SET.call(sourceLocations, loc, {
     line: Object.hasOwn(loc, 'line') ? loc.line : undefined,
     col: Object.hasOwn(loc, 'col') ? loc.col : undefined,
     source: Object.freeze({
@@ -72,7 +73,7 @@ export function rememberSourceLocation(loc, position) {
 export function copySourceLocation(from, to) {
   if (!from || typeof from !== 'object' || Array.isArray(from) || !to || typeof to !== 'object' || Array.isArray(to)) return
   const saved = WEAK_MAP_GET.call(sourceLocations, from)
-  if (saved) sourceLocations.set(to, saved)
+  if (saved) WEAK_MAP_SET.call(sourceLocations, to, saved)
 }
 
 export function diagnosticLocation(loc) {
