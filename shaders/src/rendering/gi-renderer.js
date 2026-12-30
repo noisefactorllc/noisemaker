@@ -22,6 +22,8 @@ import { WorldLight } from './world-light.js'
 
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 
 function isObjectPrototype(proto) {
   return proto !== null &&
@@ -77,8 +79,8 @@ function readObjectProperty(obj, key) {
   let current = obj
   const seen = new Set()
   for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
-    if (seen.has(current) || isObjectPrototype(current)) return undefined
-    seen.add(current)
+    if (SET_HAS.call(seen, current) || isObjectPrototype(current)) return undefined
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return obj[key]
     current = Object.getPrototypeOf(current)
   }
