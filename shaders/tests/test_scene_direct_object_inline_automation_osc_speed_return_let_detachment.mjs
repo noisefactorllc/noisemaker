@@ -198,7 +198,7 @@ render(o0)`)
             ['osc offset audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: v\b/],
             ['osc seed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: v\b/],
             ['osc seed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: v\b/],
-            ['midi sensitivity audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: v\b/],
+            ['midi sensitivity audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: audio\(band: mid\)/],
             ['deeper nested automation inside midi speed alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = midi(channel: 3, min: inner)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['deeper nested automation inside audio speed alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = audio(band: mid, min: inner)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['non-literal channel alias inside midi speed alias', 'search synth\nlet ch = 3\nlet v = midi(channel: ch)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],

@@ -4906,7 +4906,8 @@ export function validate(ast, options = {}) {
                                 && (type === 'Midi' || type === 'Oscillator' || type === 'Audio')) {
                                 return true
                             }
-                            return field.type === 'Oscillator' && control === 'speed' && (type === 'Midi' || type === 'Audio')
+                            if (field.type === 'Oscillator' && control === 'speed' && (type === 'Midi' || type === 'Audio')) return true
+                            return field.type === 'Midi' && control === 'sensitivity' && (type === 'Oscillator' || type === 'Audio')
                         })) return true
                         const enumFields = field.type === 'Audio'
                             ? ['band']

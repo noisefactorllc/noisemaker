@@ -166,7 +166,7 @@ render(o0)`)
             ['osc max osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(max: v)}\nrender(o0)', /max: v\b/],
             ['midi max midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: v\b/],
             ['audio max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: audio(band: low, max: v)}\nrender(o0)', /max: v\b/],
-            ['midi sensitivity osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: v\b/],
+            ['midi sensitivity osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: osc\(type: sine, speed: 2\)/],
             ['osc speed osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['deeper nested automation inside osc alias', 'search synth\nlet inner = osc(speed: 1)\nlet v = osc(min: inner)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: v\b/],
             ['non-literal speed alias inside osc alias', 'search synth\nlet sp = 2\nlet v = osc(speed: sp)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: v\b/],

@@ -164,7 +164,7 @@ render(o0)`)
             ['osc min osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
             ['midi max osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: osc\(type: sine, speed: 2\)/],
             ['audio max osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: audio(band: mid, max: v)}\nrender(o0)', /max: osc\(type: sine, speed: 2\)/],
-            ['midi sensitivity osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: v\b/],
+            ['midi sensitivity osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: osc\(type: sine, speed: 2\)/],
             ['midi min midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: midi(channel: 1, min: v)}\nrender(o0)', /min: v\b/],
             ['midi min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, min: v)}\nrender(o0)', /min: audio\(band: mid\)/],
             ['audio min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: audio(band: low, min: v)}\nrender(o0)', /min: v\b/],
