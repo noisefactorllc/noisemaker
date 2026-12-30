@@ -52,6 +52,13 @@ test('viewport dimensions cannot establish full coverage with an invalid extent'
     assert.equal(restrictions('screen', '100%').requiresNone, false)
 })
 
+test('media dimensions fall back when they cannot bind as positive finite float32 values', () => {
+    const hooks = createMediaDimensions({ uniforms: { size: 'imageSize' } })
+    const effect = {}
+    hooks.methods.setMediaDimensions.call(effect, Number.MAX_VALUE, Number.MIN_VALUE)
+    assert.deepEqual(hooks.onUpdate.call(effect), { imageSize: [1, 1] })
+})
+
 test('createMediaDimensions requires own uniforms/size and never mutates prototype state', () => {
     assert.throws(
         () => createMediaDimensions(Object.create({ uniforms: { size: 'u_size' } })),

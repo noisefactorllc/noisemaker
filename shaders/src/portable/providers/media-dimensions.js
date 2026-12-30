@@ -32,7 +32,8 @@ function isRecord(value) {
 }
 
 function sanitizeDimension(value) {
-    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
+    const rounded = typeof value === 'number' ? Math.fround(value) : NaN
+    return Number.isFinite(rounded) && rounded > 0 ? value : 1
 }
 
 /**
