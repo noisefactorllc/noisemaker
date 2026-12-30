@@ -443,7 +443,7 @@ fn worldShown(place: vec3f, normal: vec3f) -> bool {
 `
 
 function guideSource(view, key) {
-  const prop = view && typeof view === 'object' && !Array.isArray(view)
+  const prop = view && typeof view === 'object' && !Array.isArray(view) && !ArrayBuffer.isView(view)
     ? Object.getOwnPropertyDescriptor(view, key) : null
   if (!prop || !Object.hasOwn(prop, 'value') || typeof prop.value !== 'string') {
     throw new TypeError(`Expected a guide view with an own ${key} source string`)

@@ -425,6 +425,19 @@ test('the number beside a depth holds the share of as many lights as can cast sh
     }
 })
 
+test('volume shaders ignore buffer views without reading pass options', () => {
+    for (const build of [volumeFragmentGLSL, volumeFragmentWGSL]) {
+        const regular = build()
+        for (const view of [new Float32Array(1), new DataView(new ArrayBuffer(4))]) {
+            Object.defineProperty(view, 'depthOnly', { get() { throw new Error('read depthOnly') } })
+            view.shadows = true
+            assert.equal(build(view), regular)
+            structuredClone(view.buffer, { transfer: [view.buffer] })
+            assert.equal(build(view), regular)
+        }
+    }
+})
+
 test('a caster writes how far it lies before the end of the range, and nothing else', () => {
     // So an empty texel, which holds 0, lies at the end of the range.
     for (const lang of ['glsl', 'wgsl']) {

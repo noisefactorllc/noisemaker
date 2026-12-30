@@ -311,7 +311,8 @@ const WRITES_WGSL = `  output.albedoMetallic = vec4f(albedo, u.u_metallic);
 `
 
 function volumePassOptions(options) {
-  const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+  const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options)
+    ? options : {}
   const depthOnly = Object.hasOwn(opts, 'depthOnly') && opts.depthOnly
   const shadows = !depthOnly && Object.hasOwn(opts, 'shadows') && opts.shadows
   return { depthOnly, shadows }

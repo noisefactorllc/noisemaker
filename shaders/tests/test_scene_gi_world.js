@@ -668,6 +668,17 @@ test('world guide shaders accept only own source strings without reading getters
     }
 })
 
+test('world guide shaders reject buffer views even with own source strings', () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        for (const view of [new Float32Array(1), new DataView(new ArrayBuffer(4))]) {
+            Object.assign(view, guideView(lang))
+            assert.throws(() => worldGatherShader(lang, view, false), TypeError)
+            structuredClone(view.buffer, { transfer: [view.buffer] })
+            assert.throws(() => worldGatherShader(lang, view, false), TypeError)
+        }
+    }
+})
+
 test('world joins reject unknown picture modes before emitting a missing helper', () => {
     for (const lang of ['glsl', 'wgsl']) {
         assert.throws(() => worldJoinShader(lang, guideView(lang), 'invalid'), RangeError)
