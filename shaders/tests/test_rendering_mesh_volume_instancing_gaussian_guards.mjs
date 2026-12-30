@@ -34,6 +34,22 @@ function withArrayPrototypePollution(index, value, fn) {
     }
 }
 
+test('mesh and volume clip planes must stay finite in float32 uniforms', () => {
+    const mesh = new MeshRenderer(null)
+    const volume = new VolumeRenderer(mesh)
+    const camera = {
+        getViewMatrix: () => mat4.create(),
+        getProjectionMatrix: () => mat4.create(),
+    }
+    const node = { meshType: 'box', meshParams: {}, getWorldMatrix: () => mat4.create() }
+    const fog = { surface: 'vol0', getWorldMatrix: () => mat4.create() }
+    for (const clipPlane of [[0, 1, 0, -1e39], new Float64Array([1e39, 0, 0, 1])]) {
+        assert.throws(() => mesh.buildMeshPasses([node], {}, camera, 16, 16, { clipPlane }), /clipPlane/)
+        assert.throws(() => volume.buildVolumePasses([fog], {}, camera, 16, 16, { clipPlane }), /clipPlane/)
+    }
+    assert.equal(isFiniteClipPlane(new Float64Array([0, 1, 0, -1e30])), true)
+})
+
 test('mesh-renderer.js keeps invertOrIdentity JSDoc attached, rejects sparse clip planes, and requires own opts', () => {
     const source = fs.readFileSync(path.join(REPO_ROOT, 'shaders/src/rendering/mesh-renderer.js'), 'utf8')
     assert.match(

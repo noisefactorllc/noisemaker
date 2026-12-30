@@ -263,7 +263,9 @@ export function isFiniteClipPlane(value) {
   if (!isNumericList || value.length !== 4) return false
   const isArr = Array.isArray(value)
   for (let i = 0; i < 4; i++) {
-    if ((isArr && !Object.hasOwn(value, i)) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
+    if (isArr && !Object.hasOwn(value, i)) return false
+    const component = value[i]
+    if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
   }
   return true
 }
