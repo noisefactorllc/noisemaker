@@ -744,3 +744,76 @@ describe('named map ranges sharing scalar bindings', () => {
         }
     }
 })
+
+describe('positional math and noise in paired map range aliases', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        for (const input of ['0.5', 'x', 'sin(x)', 'snoise(x)']) {
+            const statement = expr => 'return ' + (key ? '{c: ' + expr + '}' : expr)
+            const program = (body, from, to) => {
+                const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet a = vec2(' + from + ', 1)\nlet b = vec2(2, ' + to + ')\n' + body + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                return compiled
+            }
+            const call = statement('map(' + input + ', a, b)')
+            const stmt = statement('map(' + input + ', /* from */ a, /* to */ b)')
+            for (const [from, to] of [['sin(v)', '10'], ['0', 'snoise(v)'], ['sin(v)', 'snoise(v)'], ['sin(v)', 'v'], ['snoise(v)', 'v'], ['snoise(v)', '10']]) {
+                const read = text => {
+                    const [x, a, b] = readMapCall(text, key).args
+                    for (const range of [a, b]) {
+                        assert.equal(range.type, 'Call')
+                        assert.equal(range.name, 'vec2')
+                    }
+                    if (input.includes('(')) assert.equal(x.name, input.split('(')[0])
+                    if (from !== '0') assert.equal(a.args[0].name, from.split('(')[0])
+                    if (to === 'snoise(v)') assert.equal(b.args[1].name, 'snoise')
+                    const value = arg => (arg.args?.[0] ?? arg).value
+                    return [value(x), ...a.args.map(value), ...b.args.map(value)]
+                }
+                const values = (x, v) => [input === '0.5' ? 0.5 : x, from === '0' ? 0 : v, 1, 2, to === '10' ? 10 : v]
+                it('restores ' + label + ' ' + input + ' across ' + from + ' and ' + to, () => {
+                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                        const compiled = program(body, from, to)
+                        const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                        const edit = text => text.replace('v = 0.4', 'v = 0.9').replace('x = 0.8', 'x = 0.7')
+                        assert.deepEqual(read(edit(unparse(compiled))), values(0.7, 0.9))
+                        const saved = save()
+                        assert.deepEqual(read(saved), values(0.8, 0.4))
+                        assert.deepEqual(read(edit(save('x', 'v', 'a'))), values(0.7, 0.9))
+                        assert.deepEqual(read(edit(save('v', 'b'))), values(0.8, 0.9))
+                        for (const marker of ['/* from */', '/* to */']) assert.equal(saved.split(marker).length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                    }
+                    const stripped = stripSources(program(stmt, from, to))
+                    assert.deepEqual(read(unparse({ ...stripped, vars: [] })), values(0.8, 0.4))
+                })
+            }
+            it('keeps each visible range name editable with ' + label + ' ' + input, () => {
+                const compiled = program(call, 'sin(v)', 'snoise(v)')
+                const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                assert.match(unparse(compiled), /, a, b\)/)
+                assert.match(save('v', 'a'), /, a, vec2\(2, snoise\(v\)\)\)/)
+                assert.match(save('v', 'b'), /, vec2\(sin\(v\), 1\), b\)/)
+                const binary = program(call, 'max(0, v)', 'snoise(v)')
+                assert.match(unparse({ ...binary, vars: [] }), /, vec2\(max\(0, 0\.4\), 1\), vec2\(2, snoise\(0\.4\)\)\)/)
+            })
+            it('keeps ' + label + ' ' + input + ' signal ranges independent across uses', () => {
+                const pair = body => program(body, 'sin(v)', 'snoise(v)')
+                const part = 'part p { if (true) { ' + call + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = decl => unparse({ ...pair(part + decl + '\nuse(p, _id: "last")'), vars: [] })
+                assert.match(shared(''), /, vec2\(sin\(0\.4\), 1\), vec2\(2, snoise\(0\.4\)\)\)/)
+                assert.match(shared('let a = vec2(sin(0.2), 1)'), /, a, vec2\(2, snoise\(0\.4\)\)\)/)
+                assert.match(shared('let b = vec2(2, snoise(0.3))'), /, vec2\(sin\(0\.4\), 1\), b\)/)
+                const shadow = pair('if (true) { let v = 0.9\n' + call + ' }')
+                const saved = unparse({ ...shadow, vars: shadow.vars.filter(item => item.name === 'v') })
+                assert.match(saved, /, vec2\(sin\(0\.4\), 1\), vec2\(2, snoise\(0\.4\)\)\)/)
+                const repeated = pair(statement('map(' + input + ', a, a)'))
+                assert.match(unparse({ ...repeated, vars: [] }), /, vec2\(sin\(0\.4\), 1\), vec2\(sin\(0\.4\), 1\)\)/)
+                for (const invalid of ['snoise(x: v)', 'cos(sin(v))', 'sin(1 / 0)', 'midi(channel: 3)']) {
+                    assert.match(unparse({ ...program(call, 'sin(v)', invalid), vars: [] }), /, a, b\)/)
+                }
+            })
+        }
+    }
+})
