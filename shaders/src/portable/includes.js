@@ -24,6 +24,7 @@ const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 
 const TYPED_ARRAY_SORT = Object.getPrototypeOf(Uint32Array.prototype).sort
+const MAP_SET = Map.prototype.set
 const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
@@ -238,20 +239,20 @@ export function validateDeclaredIncludes(includes, diagnostics) {
             appendOwnArrayItem(diag, diagnostic('invalid-include-path', itemPath, `${itemPath}: ${JSON.stringify(entry)} must end with .glsl or .wgsl under shared/`))
             continue
         }
-        if (seen.has(entry)) {
+        if (SET_HAS.call(seen, entry)) {
             appendOwnArrayItem(diag, diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} is declared more than once`))
             continue
         }
         const folded = foldCase(entry)
-        if (foldedSeen.has(folded)) {
-            appendOwnArrayItem(diag, diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${foldedSeen.get(folded)}`))
+        if (MAP_HAS.call(foldedSeen, folded)) {
+            appendOwnArrayItem(diag, diagnostic('duplicate-include', itemPath, `${itemPath}: ${entry} collides case-insensitively with ${MAP_GET.call(foldedSeen, folded)}`))
             continue
         }
         if (valid.length > 0 && compareUtf8Bytes(valid[valid.length - 1], entry) >= 0) {
             appendOwnArrayItem(diag, diagnostic('unsorted-includes', itemPath, `${itemPath}: includes must be sorted in UTF-8 lexical order (${valid[valid.length - 1]} before ${entry})`))
         }
-        seen.add(entry)
-        foldedSeen.set(folded, entry)
+        SET_ADD.call(seen, entry)
+        MAP_SET.call(foldedSeen, folded, entry)
         appendOwnArrayItem(valid, entry)
     }
     return valid
@@ -446,7 +447,7 @@ export function resolveStageIncludes(options = {}) {
         ] }
     }
     for (let i = 0; i < declaredCount; i++) {
-        if (Object.hasOwn(declaredList, i)) declaredSet.add(declaredList[i])
+        if (Object.hasOwn(declaredList, i)) SET_ADD.call(declaredSet, declaredList[i])
     }
     const includedInStage = new Set()
     const diagnostics = []
@@ -455,17 +456,17 @@ export function resolveStageIncludes(options = {}) {
         const scanned = scanIncludeDirectives(currentSource, language, currentPath, { isIncluded })
         appendOwnArrayItems(diagnostics, scanned.diagnostics)
         const byLine = new Map()
-        for (const directive of ownArrayItems(scanned.directives)) byLine.set(directive.lineNumber, directive)
+        for (const directive of ownArrayItems(scanned.directives)) MAP_SET.call(byLine, directive.lineNumber, directive)
         let output = ''
 
         for (const line of ownArrayItems(scanned.lines)) {
-            const directive = byLine.get(line.lineNumber)
+            const directive = MAP_GET.call(byLine, line.lineNumber)
             if (!directive) {
                 output += line.body + line.eol
                 continue
             }
             const target = directive.target
-            if (!declaredSet.has(target)) {
+            if (!SET_HAS.call(declaredSet, target)) {
                 appendOwnArrayItem(diagnostics, diagnostic(
                     'undeclared-include',
                     currentPath,
@@ -600,8 +601,8 @@ export function resolvePackageIncludes(options = {}) {
         })
         appendOwnArrayItems(diagnostics, res.diagnostics)
         if (typeof stagePath === 'string') {
-            expandedByStagePath.set(stagePath, res.expanded)
-            reachableByStagePath.set(stagePath, res.reachable)
+            MAP_SET.call(expandedByStagePath, stagePath, res.expanded)
+            MAP_SET.call(reachableByStagePath, stagePath, res.reachable)
         }
         for (const dep of ownArrayItems(res.reachable)) SET_ADD.call(reachedAny, dep)
     }

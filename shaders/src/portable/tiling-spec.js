@@ -11,12 +11,19 @@ export const RADIUS_PX_KEYS = /* @__PURE__ */ Object.freeze(['px', 'renderScale'
 export const RADIUS_PARAM_KEYS = /* @__PURE__ */ Object.freeze(['param', 'scale', 'add', 'min', 'max', 'abs', 'renderScale'])
 export const RADIUS_COMBINE_KEYS = /* @__PURE__ */ Object.freeze(['max', 'sum', 'prod'])
 
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_HAS = Map.prototype.has
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+const SET_VALUES = Set.prototype.values
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 const ARRAY_SORT = Array.prototype.sort
 
 function stringSet(keys) {
     const set = new Set()
     for (let i = 0; i < keys.length; i++) {
-        if (Object.hasOwn(keys, i)) set.add(keys[i])
+        if (Object.hasOwn(keys, i)) SET_ADD.call(set, keys[i])
     }
     return set
 }
@@ -69,7 +76,7 @@ function joinOwnStrings(parts, separator) {
 
 function sortedSetStrings(set) {
     const out = []
-    for (const item of Set.prototype.values.call(set)) {
+    for (const item of SET_VALUES.call(set)) {
         appendOwnArrayItem(out, item)
     }
     ARRAY_SORT.call(out)
@@ -136,7 +143,7 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
     let combineKey
     if (!hasPx && !hasParam) {
         for (let i = 0; i < keys.length; i++) {
-            if (RADIUS_COMBINE_KEY_SET.has(keys[i])) {
+            if (SET_HAS.call(RADIUS_COMBINE_KEY_SET, keys[i])) {
                 combineKey = keys[i]
                 break
             }
@@ -156,7 +163,7 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
     if (hasPx) {
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i]
-            if (!RADIUS_PX_KEY_SET.has(key)) {
+            if (!SET_HAS.call(RADIUS_PX_KEY_SET, key)) {
                 appendOwnArrayItem(diagnostics, {
                     code: 'unknown-field',
                     path: `${basePath}.${key}`,
@@ -186,7 +193,7 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
     if (hasParam) {
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i]
-            if (!RADIUS_PARAM_KEY_SET.has(key)) {
+            if (!SET_HAS.call(RADIUS_PARAM_KEY_SET, key)) {
                 appendOwnArrayItem(diagnostics, {
                     code: 'unknown-field',
                     path: `${basePath}.${key}`,
@@ -320,7 +327,7 @@ export function validateTilingDeclaration(def) {
         return diagnostics
     }
 
-    if (typeof tiling !== 'string' || !TILING_MODE_SET.has(tiling)) {
+    if (typeof tiling !== 'string' || !SET_HAS.call(TILING_MODE_SET, tiling)) {
         appendOwnArrayItem(diagnostics, {
             code: 'invalid-value',
             path: 'tiling',
@@ -474,8 +481,8 @@ function viewportCoversOutputs(viewport, outputs, textures) {
     for (let i = 0; i < outputs.length; i++) {
         const id = outputs[i]
         if (typeof id !== 'string') return false
-        if (checkedTextures.has(id)) {
-            if (!checkedTextures.get(id)) return false
+        if (MAP_HAS.call(checkedTextures, id)) {
+            if (!MAP_GET.call(checkedTextures, id)) return false
             continue
         }
         const spec = Object.hasOwn(textures, id) ? textures[id] : undefined
@@ -489,7 +496,7 @@ function viewportCoversOutputs(viewport, outputs, textures) {
             const specHeight = rawSpecHeight === undefined ? 'screen' : cloneDimSpec(rawSpecHeight)
             covered = dimSpecsEqual(specWidth, widthSpec) && dimSpecsEqual(specHeight, heightSpec)
         }
-        checkedTextures.set(id, covered)
+        MAP_SET.call(checkedTextures, id, covered)
         if (!covered) return false
     }
     return true
@@ -523,9 +530,9 @@ export function inferEffectTilingRestrictions(effectDef) {
             const texName = texNames[i]
             const spec = map[texName]
             allTextures[texName] = spec
-            if (texName.startsWith('global_')) globalRefs.add(texName)
-            if (isRecord(spec) && ownProp(spec, 'persistent') === true && !persistentNames.has(texName)) {
-                persistentNames.add(texName)
+            if (texName.startsWith('global_')) SET_ADD.call(globalRefs, texName)
+            if (isRecord(spec) && ownProp(spec, 'persistent') === true && !SET_HAS.call(persistentNames, texName)) {
+                SET_ADD.call(persistentNames, texName)
                 appendOwnArrayItem(reasons, `declares persistent texture '${texName}'`)
             }
         }
@@ -551,7 +558,7 @@ export function inferEffectTilingRestrictions(effectDef) {
         }
         const drawMode = ownProp(pass, 'drawMode')
         if (typeof drawMode === 'string' && drawMode.length > 0 && drawMode !== 'quad') {
-            scatterDrawModes.add(drawMode)
+            SET_ADD.call(scatterDrawModes, drawMode)
         }
         const passInputs = new Set()
         const inputs = ownProp(pass, 'inputs')
@@ -560,10 +567,10 @@ export function inferEffectTilingRestrictions(effectDef) {
             for (let i = 0; i < inKeys.length; i++) {
                 const ref = inputs[inKeys[i]]
                 if (typeof ref !== 'string') continue
-                passInputs.add(ref)
-                if (ref.startsWith('global_')) globalRefs.add(ref)
+                SET_ADD.call(passInputs, ref)
+                if (ref.startsWith('global_')) SET_ADD.call(globalRefs, ref)
                 if (ref === 'feedback' || ref === 'selfTex' || (ref.startsWith('feedback_') && ref.length > 'feedback_'.length)) {
-                    feedbackInputs.add(ref)
+                    SET_ADD.call(feedbackInputs, ref)
                 }
             }
         }
@@ -580,10 +587,10 @@ export function inferEffectTilingRestrictions(effectDef) {
                 const ref = map[outKeys[i]]
                 appendOwnArrayItem(allPassOutputs, ref)
                 if (typeof ref !== 'string') continue
-                if (ref.startsWith('global_')) globalRefs.add(ref)
-                if (ref.startsWith('feedback_')) feedbackInputs.add(ref)
-                if (!seenOut.has(ref)) {
-                    seenOut.add(ref)
+                if (ref.startsWith('global_')) SET_ADD.call(globalRefs, ref)
+                if (ref.startsWith('feedback_')) SET_ADD.call(feedbackInputs, ref)
+                if (!SET_HAS.call(seenOut, ref)) {
+                    SET_ADD.call(seenOut, ref)
                     appendOwnArrayItem(passOutputs, ref)
                 }
             }
@@ -595,20 +602,20 @@ export function inferEffectTilingRestrictions(effectDef) {
         const partialViewport = Boolean(viewport && !clear && !viewportCoversOutputs(viewport, allPassOutputs, allTextures))
         const partial = Boolean((drawMode && drawMode !== 'quad') || blend || partialViewport)
         if (partial) {
-            for (let i = 0; i < passOutputs.length; i++) passInputs.add(passOutputs[i])
+            for (let i = 0; i < passOutputs.length; i++) SET_ADD.call(passInputs, passOutputs[i])
         }
         appendOwnArrayItem(reads, passInputs)
         appendOwnArrayItem(writes, passOutputs)
         appendOwnArrayItem(definite, !conditions && !partial)
     }
 
-    if (globalRefs.size > 0) {
+    if (SET_SIZE.call(globalRefs) > 0) {
         appendOwnArrayItem(reasons, `uses shared global state (${joinOwnStrings(sortedSetStrings(globalRefs), ', ')})`)
     }
-    if (feedbackInputs.size > 0) {
+    if (SET_SIZE.call(feedbackInputs) > 0) {
         appendOwnArrayItem(reasons, `reads previous-frame feedback (${joinOwnStrings(sortedSetStrings(feedbackInputs), ', ')})`)
     }
-    if (scatterDrawModes.size > 0) {
+    if (SET_SIZE.call(scatterDrawModes) > 0) {
         appendOwnArrayItem(reasons, `uses full-frame geometry draw mode (${joinOwnStrings(sortedSetStrings(scatterDrawModes), ', ')})`)
     }
 
@@ -616,21 +623,21 @@ export function inferEffectTilingRestrictions(effectDef) {
     const written = new Set()
     const readBeforeWrite = new Set()
     for (let i = 0; i < passes.length; i++) {
-        for (const key of Set.prototype.values.call(reads[i])) {
-            if (definitelyWritten.has(key)) continue
-            readBeforeWrite.add(key)
+        for (const key of SET_VALUES.call(reads[i])) {
+            if (SET_HAS.call(definitelyWritten, key)) continue
+            SET_ADD.call(readBeforeWrite, key)
         }
         const passWrites = writes[i]
         for (let j = 0; j < passWrites.length; j++) {
             const key = passWrites[j]
-            written.add(key)
-            if (definite[i]) definitelyWritten.add(key)
+            SET_ADD.call(written, key)
+            if (definite[i]) SET_ADD.call(definitelyWritten, key)
         }
     }
 
     const frameHistoryKeys = []
-    for (const key of Set.prototype.values.call(readBeforeWrite)) {
-        if (written.has(key) && !key.startsWith('global_') && key !== 'outputTex') {
+    for (const key of SET_VALUES.call(readBeforeWrite)) {
+        if (SET_HAS.call(written, key) && !key.startsWith('global_') && key !== 'outputTex') {
             appendOwnArrayItem(frameHistoryKeys, key)
         }
     }

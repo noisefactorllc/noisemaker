@@ -48,18 +48,29 @@ import {
 } from './grammar.js'
 import { arrayIncludes, joinOwnStrings, ownArrayItems, sortOwnArray } from './includes.js'
 
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_HAS = Map.prototype.has
+const MAP_DELETE = Map.prototype.delete
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 // A method a capability adds must not stand in for a lifecycle hook or for a
 // field of the effect.
 // starter is a field registration sets on the effect.
-const RESERVED_METHODS = new Set().add('starter')
+const RESERVED_METHODS = new Set()
+SET_ADD.call(RESERVED_METHODS, 'starter')
 for (const keys of ownArrayItems([LIFECYCLE_KEYS, TOP_LEVEL_KEYS, PACKAGE_ONLY_KEYS, RESERVED_KEYS])) {
-    for (const key of ownArrayItems(keys)) RESERVED_METHODS.add(key)
+    for (const key of ownArrayItems(keys)) SET_ADD.call(RESERVED_METHODS, key)
 }
 // Source text of a function, which data must not carry.
 const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>|^\s*(async\s+)?[A-Za-z_$][\w$]*\s*=>/
-const NUMERIC = new Set().add('number').add('integer')
+const NUMERIC = new Set()
+SET_ADD.call(NUMERIC, 'number')
+SET_ADD.call(NUMERIC, 'integer')
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -180,7 +191,7 @@ function readData(value, path, diagnostics, state = { copies: new Map(), heights
     try {
         return readObject(value, path, diagnostics, state, depth)
     } catch (error) {
-        state.open.delete(value)
+        SET_DELETE.call(state.open, value)
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the descriptor'} could not be read: ${formatError(error)}`))
         return undefined
     }
@@ -188,7 +199,7 @@ function readData(value, path, diagnostics, state = { copies: new Map(), heights
 
 // The levels an object's copy nests, below it.
 function heightOf(value, state) {
-    return value !== null && typeof value === 'object' ? (state.heights.get(value) ?? 0) : 0
+    return value !== null && typeof value === 'object' ? (MAP_GET.call(state.heights, value) ?? 0) : 0
 }
 
 function readObject(value, path, diagnostics, state, depth) {
@@ -197,18 +208,18 @@ function readObject(value, path, diagnostics, state, depth) {
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the descriptor'} is not a plain object`))
         return undefined
     }
-    if (state.open.has(value)) {
+    if (SET_HAS.call(state.open, value)) {
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the descriptor'} refers to itself`))
         return undefined
     }
     // An object already read is used again, here as deep as its copy nests.
-    const height = state.copies.has(value) ? state.heights.get(value) : 0
+    const height = MAP_HAS.call(state.copies, value) ? MAP_GET.call(state.heights, value) : 0
     if (depth + height >= MAX_DEPTH) {
         appendOwnArrayItem(diagnostics, diagnostic('too-deep', path, `${path || 'the descriptor'} nests deeper than ${MAX_DEPTH} levels`))
         return undefined
     }
-    if (state.copies.has(value)) return state.copies.get(value)
-    state.open.add(value)
+    if (MAP_HAS.call(state.copies, value)) return MAP_GET.call(state.copies, value)
+    SET_ADD.call(state.open, value)
     const copy = array ? [] : {}
     const keys = Reflect.ownKeys(value)
     if (array) {
@@ -224,7 +235,7 @@ function readObject(value, path, diagnostics, state, depth) {
         }
         if (count < 0 || index !== count) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the descriptor'} is an array with a hole or a key that is not an index`))
-            state.open.delete(value)
+            SET_DELETE.call(state.open, value)
             return undefined
         }
     }
@@ -249,25 +260,25 @@ function readObject(value, path, diagnostics, state, depth) {
             Object.defineProperty(copy, key, { __proto__: null, value: child, enumerable: true, configurable: true, writable: true })
         }
     }
-    state.open.delete(value)
+    SET_DELETE.call(state.open, value)
     let below = 0
     for (const child of ownArrayItems(Object.values(copy))) {
         if (child !== null && typeof child === 'object') below = Math.max(below, 1 + heightOf(child, state))
     }
-    state.copies.set(value, copy)
+    MAP_SET.call(state.copies, value, copy)
     // Heights are kept for the copies, which are what a later read returns.
-    state.heights.set(value, below)
-    state.heights.set(copy, below)
+    MAP_SET.call(state.heights, value, below)
+    MAP_SET.call(state.heights, copy, below)
     return copy
 }
 
 // A value's JSON form with object keys in sorted order, so that two values
 // compare equal whatever order their keys were written in.
 function canonical(value, active = new Map(), identities = new Map()) {
-    if (active.has(value)) return `<Circular:${active.get(value)}>`
+    if (MAP_HAS.call(active, value)) return `<Circular:${MAP_GET.call(active, value)}>`
     const count = safeArrayLength(value)
     if (count >= 0) {
-        active.set(value, active.size)
+        MAP_SET.call(active, value, MAP_SIZE.call(active))
         try {
             const parts = []
             for (let i = 0; i < count; i++) {
@@ -275,11 +286,11 @@ function canonical(value, active = new Map(), identities = new Map()) {
             }
             return `[${joinOwnStrings(parts, ',')}]`
         } finally {
-            active.delete(value)
+            MAP_DELETE.call(active, value)
         }
     }
     if (isPlainRecord(value)) {
-        active.set(value, active.size)
+        MAP_SET.call(active, value, MAP_SIZE.call(active))
         try {
             const parts = []
             const keys = sortOwnArray(Object.keys(value), (a, b) => a < b ? -1 : a > b ? 1 : 0)
@@ -288,15 +299,15 @@ function canonical(value, active = new Map(), identities = new Map()) {
             }
             return `{${joinOwnStrings(parts, ',')}}`
         } finally {
-            active.delete(value)
+            MAP_DELETE.call(active, value)
         }
     }
     if (typeof value === 'bigint') return `<BigInt:${value.toString()}>`
     if (typeof value === 'number' && !Number.isFinite(value)) return `<Number:${value}>`
     if (typeof value === 'symbol' || (value !== null && typeof value === 'object')) {
         // Collections have no JSON representation. Only the same object matches.
-        if (!identities.has(value)) identities.set(value, identities.size)
-        return `<Identity:${identities.get(value)}>`
+        if (!MAP_HAS.call(identities, value)) MAP_SET.call(identities, value, MAP_SIZE.call(identities))
+        return `<Identity:${MAP_GET.call(identities, value)}>`
     }
     try {
         const json = JSON.stringify(value)
@@ -341,7 +352,7 @@ function checkOptionSchema(schema, path, diagnostics) {
     const maximum = ownProp(schema, 'maximum')
     for (const { 0: key, 1: bound } of ownArrayItems([['minimum', minimum], ['maximum', maximum]])) {
         if (bound === undefined) continue
-        if (!NUMERIC.has(type)) {
+        if (!SET_HAS.call(NUMERIC, type)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.${key}`, `${path}.${key} belongs to a number or integer option`))
         } else if (typeof bound !== 'number') {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.${key}`, `${path}.${key} must be a number`))
@@ -459,11 +470,11 @@ function checkNameList(list, path, diagnostics, check) {
     const seen = new Set()
     for (let index = 0; index < count; index++) {
         const name = Object.hasOwn(list, index) ? list[index] : undefined
-        if (seen.has(name)) {
+        if (SET_HAS.call(seen, name)) {
             appendOwnArrayItem(diagnostics, diagnostic('duplicate-name', `${path}.${index}`, `${path}.${index}: ${JSON.stringify(name)} is listed twice`))
             continue
         }
-        seen.add(name)
+        SET_ADD.call(seen, name)
         check(name, `${path}.${index}`)
     }
 }
@@ -544,7 +555,7 @@ export function normalizeCapabilityDescriptor(raw) {
     const methods = ownProp(data, 'methods')
     if (methods !== undefined) {
         checkNameList(methods, 'methods', diagnostics, (name, path) => {
-            if (typeof name !== 'string' || !IDENTIFIER.test(name) || RESERVED_METHODS.has(name) || name.startsWith('_')) {
+            if (typeof name !== 'string' || !IDENTIFIER.test(name) || SET_HAS.call(RESERVED_METHODS, name) || name.startsWith('_')) {
                 appendOwnArrayItem(diagnostics, diagnostic('invalid-name', path,
                     `${path}: a method name is an identifier that is not private (no leading underscore), a lifecycle hook or a field of an effect`))
             }
@@ -663,7 +674,7 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
     if (type === 'object') checkOptionObject(value, isRecord(properties) ? properties : {}, path, diagnostics, active)
     const items = ownProp(schema, 'items')
     if (type === 'array' && items) {
-        if (active.has(value)) {
+        if (SET_HAS.call(active, value)) {
             appendOwnArrayItem(diagnostics, diagnostic('circular-value', path, `${path} references itself`))
             return
         }
@@ -672,24 +683,24 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
             appendOwnArrayItem(diagnostics, diagnostic('invalid-option', path, `${path} has an invalid array length`))
             return
         }
-        active.add(value)
+        SET_ADD.call(active, value)
         try {
             for (let index = 0; index < count; index++) {
                 const item = Object.hasOwn(value, index) ? value[index] : undefined
                 checkOptionValue(item, items, `${path}.${index}`, diagnostics, active)
             }
         } finally {
-            active.delete(value)
+            SET_DELETE.call(active, value)
         }
     }
 }
 
 function checkOptionObject(value, properties, path, diagnostics, active = new Set()) {
-    if (active.has(value)) {
+    if (SET_HAS.call(active, value)) {
         appendOwnArrayItem(diagnostics, diagnostic('circular-value', path, `${path} references itself`))
         return
     }
-    active.add(value)
+    SET_ADD.call(active, value)
     try {
         for (const key of ownArrayItems(Object.keys(value))) {
             if (!Object.hasOwn(properties, key)) {
@@ -704,7 +715,7 @@ function checkOptionObject(value, properties, path, diagnostics, active = new Se
             }
         }
     } finally {
-        active.delete(value)
+        SET_DELETE.call(active, value)
     }
 }
 

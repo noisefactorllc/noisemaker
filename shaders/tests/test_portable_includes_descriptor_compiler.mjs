@@ -13,6 +13,7 @@ import {
     checkCapabilityDeclarations,
     sameDescriptor,
 } from '../src/portable/descriptor.js'
+import { inferEffectTilingRestrictions } from '../src/portable/tiling-spec.js'
 import { swapGraph } from '../src/runtime/compiler.js'
 
 test('includes helpers handle Symbol, null-prototype, and non-string map keys without TypeError', () => {
@@ -238,4 +239,54 @@ test('GAP-793: scanIncludeDirectives requires own isIncluded option property', (
     assert.deepEqual(ownUndef.diagnostics, [])
     const ownTrue = scanIncludeDirectives('#version 300 es\n', 'glsl', 'main.glsl', { isIncluded: true })
     assert.ok(ownTrue.diagnostics.some(d => d.code === 'forbidden-include-directive'))
+})
+
+function checkCollections(run) {
+    const expected = run()
+    for (const [type, keys] of [
+        [Map, ['has', 'get', 'set', 'delete', 'size']],
+        [Set, ['has', 'add', 'delete', 'values', 'size']]
+    ]) {
+        for (const key of keys) {
+            const old = Object.getOwnPropertyDescriptor(type.prototype, key)
+            const fail = () => { throw new Error(type.name + ' ' + key) }
+            let actual
+            try {
+                Object.defineProperty(type.prototype, key, old.get ? { ...old, get: fail } : { ...old, value: fail })
+                actual = run()
+            } finally {
+                Object.defineProperty(type.prototype, key, old)
+            }
+            assert.deepEqual(actual, expected)
+        }
+    }
+    return expected
+}
+
+test('capability schemas preserve numeric options when collection methods change', () => {
+    const descriptor = { id: 'test/camera', version: 1, options: { zoom: { type: 'number', minimum: 0 } } }
+    const result = checkCollections(() => normalizeCapabilityDescriptors([descriptor]))
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.descriptors[0].options.zoom.minimum, 0)
+    assert.equal(checkCollections(() => sameDescriptor(descriptor, result.descriptors[0])), true)
+})
+
+test('shader include expansion retains dependencies without inherited collection methods', () => {
+    const path = 'shared/camera.glsl'
+    const stagePath = 'glsl/main.glsl'
+    const stageEntries = [{ stagePath, source: '#include "shared/camera.glsl"\nvoid main() {}', language: 'glsl' }]
+    const fileMap = new Map([[path, new TextEncoder().encode('float zoom;')]])
+    const result = checkCollections(() => resolvePackageIncludes({ stageEntries, declaredIncludes: [path], fileMap }))
+    assert.deepEqual(result.diagnostics, [])
+    assert.equal(result.expandedByStagePath.get(stagePath), 'float zoom;\nvoid main() {}')
+    assert.deepEqual(result.reachableByStagePath.get(stagePath), [path])
+})
+
+test('frame history still prevents tiling when collection methods change', () => {
+    const read = { inputs: { image: 'history' }, outputs: { color: 'outputTex' } }
+    const write = { outputs: { color: 'history' }, viewport: { width: 16, height: 16 } }
+    const textures = { history: { width: 16, height: 16 } }
+    const check = passes => checkCollections(() => inferEffectTilingRestrictions({ textures, passes }))
+    assert.equal(check([read, write]).requiresNone, true)
+    assert.equal(check([write, read]).requiresNone, false)
 })
