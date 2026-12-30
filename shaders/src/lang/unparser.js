@@ -1467,6 +1467,40 @@ function builtinIdPart(step, override) {
     return typeof id === 'string' ? `_id: ${formatStringLiteral(id)}` : null
 }
 
+// Use the source only for comments. The editor can change the compiled
+// targets, skip state and identity independently of the original call.
+function formatSurfaceStep(step, override, read, indent) {
+    const source = ownProp(step, 'source')
+    const name = step.op.slice(1)
+    const is3d = name === 'read3d' || name === 'write3d'
+    const args = step.args
+    const target = is3d ? args?.tex3d : args?.tex
+    const surface = target?.name || target
+    const id = builtinIdPart(step, override)
+    const skip = read ? ownProp(override, '_skip') : undefined
+    const skipped = read && (skip !== undefined ? skip === true : args?._skip === true)
+    const named = read && (id || skipped)
+    const entries = []
+    const add = (key, text) => appendOwnArrayItem(entries, { node: ownProp(source, key), text })
+    if (read && id) add('_id', id)
+    const key = is3d ? 'tex3d' : 'surface'
+    add(key, named ? `${key}: ${surface}` : `${surface}`)
+    if (is3d) {
+        const geo = args?.geo?.name || args?.geo
+        add('geo', named ? `geo: ${geo}` : `${geo}`)
+    }
+    if (skipped) add('_skip', '_skip: true')
+    if (!read && id) add('_id', id)
+
+    const snapped = new WeakMap()
+    if (commentsAtEnd(source, snapped).length || arraySome(entries, entry => commentsBefore(entry.node, snapped).length)) {
+        return `${name}(\n${blockLines(entries, source, indent + '  ', snapped)}\n${indent})`
+    }
+    const parts = []
+    for (let i = 0; i < entries.length; i++) appendOwnArrayItem(parts, entries[i].text)
+    return `${name}(${joinOwnStrings(parts, ', ')})`
+}
+
 /**
  * An element id as a string: a compiled step carries it as a string, and a
  * `let` value or a parsed node as a String node.
@@ -2870,56 +2904,16 @@ function unparsePlans(compiled, overrides, options, cursor) {
             }
             const curOverride = stepOverrideSnaps[stepIdx]
 
-            // Handle builtin read operations - always starts a new chain
-            if (step.builtin && step.op === '_read') {
-                // Flush current chain if not empty
-                if (currentChain.length > 0) {
+            // Reads start a chain. Writes stay inline and can pass their input on.
+            if (step.builtin && (step.op === '_read' || step.op === '_read3d' ||
+                step.op === '_write' || step.op === '_write3d')) {
+                const read = step.op === '_read' || step.op === '_read3d'
+                if (read && currentChain.length > 0) {
                     appendOwnArrayItem(chains, currentChain)
                     currentChain = []
                 }
-                const texName = step.args?.tex?.name || step.args?.tex
-                // Check for _skip: overrides take precedence over step.args
-                const overrideSkip = ownProp(curOverride, '_skip')
-                const isSkipped = overrideSkip !== undefined
-                    ? overrideSkip === true
-                    : step.args?._skip === true
-                const idPart = builtinIdPart(step, curOverride)
-                // Positional form with neither _skip nor _id, keyword form with
-                // either, so a call never mixes the two forms
-                let readCode
-                if (isSkipped || idPart) {
-                    readCode = `read(${idPart ? `${idPart}, ` : ''}surface: ${texName}${isSkipped ? ', _skip: true' : ''})`
-                } else {
-                    readCode = `read(${texName})`
-                }
-                appendOwnArrayItem(currentChain, makeChainElement(readCode))
-                cursor.index++
-                continue
-            }
-            // Handle builtin read3d operations - always starts a new chain
-            if (step.builtin && step.op === '_read3d') {
-                // Flush current chain if not empty
-                if (currentChain.length > 0) {
-                    appendOwnArrayItem(chains, currentChain)
-                    currentChain = []
-                }
-                const tex3d = step.args?.tex3d?.name || step.args?.tex3d
-                const geo = step.args?.geo?.name || step.args?.geo
-                // Check for _skip: overrides take precedence over step.args
-                const overrideSkip = ownProp(curOverride, '_skip')
-                const isSkipped = overrideSkip !== undefined
-                    ? overrideSkip === true
-                    : step.args?._skip === true
-                const idPart = builtinIdPart(step, curOverride)
-                // Positional form with neither _skip nor _id, keyword form with
-                // either, so a call never mixes the two forms
-                let read3dCode
-                if (isSkipped || idPart) {
-                    read3dCode = `read3d(${idPart ? `${idPart}, ` : ''}tex3d: ${tex3d}, geo: ${geo}${isSkipped ? ', _skip: true' : ''})`
-                } else {
-                    read3dCode = `read3d(${tex3d}, ${geo})`
-                }
-                appendOwnArrayItem(currentChain, makeChainElement(read3dCode))
+                const indent = currentChain.length ? (inSubchain ? '    ' : '  ') : ''
+                appendOwnArrayItem(currentChain, makeChainElement(formatSurfaceStep(step, curOverride, read, indent)))
                 cursor.index++
                 continue
             }
@@ -2930,24 +2924,6 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 cursor.index++
                 continue
             }
-            // Handle builtin write operations (mid-chain writes)
-            if (step.builtin && step.op === '_write') {
-                const texName = step.args?.tex?.name || step.args?.tex
-                const idPart = builtinIdPart(step, curOverride)
-                appendOwnArrayItem(currentChain, makeChainElement(`write(${texName}${idPart ? `, ${idPart}` : ''})`))
-                cursor.index++
-                continue
-            }
-            // Handle builtin write3d operations (mid-chain write3d)
-            if (step.builtin && step.op === '_write3d') {
-                const tex3dName = step.args?.tex3d?.name || step.args?.tex3d
-                const geoName = step.args?.geo?.name || step.args?.geo
-                const idPart = builtinIdPart(step, curOverride)
-                appendOwnArrayItem(currentChain, makeChainElement(`write3d(${tex3dName}, ${geoName}${idPart ? `, ${idPart}` : ''})`))
-                cursor.index++
-                continue
-            }
-
             // Handle subchain begin marker - starts a subchain block
             if (step.builtin && step.op === '_subchain_begin') {
                 const name = step.args?.name

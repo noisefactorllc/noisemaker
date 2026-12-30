@@ -3125,7 +3125,7 @@ export function validate(ast, options = {}) {
                     }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    appendOwnArrayItem(chain, step)
+                    appendOwnArrayItem(chain, withSource(step, original))
                     current = idx
                     continue
                 }
@@ -3186,7 +3186,7 @@ export function validate(ast, options = {}) {
                     }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    appendOwnArrayItem(chain, step)
+                    appendOwnArrayItem(chain, withSource(step, original))
                     current = idx
                     continue
                 }
@@ -3213,7 +3213,7 @@ export function validate(ast, options = {}) {
                         builtin: true
                     }
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    appendOwnArrayItem(chain, step)
+                    appendOwnArrayItem(chain, withSource(step, original))
                     current = idx
                     continue
                 }
@@ -3251,7 +3251,7 @@ export function validate(ast, options = {}) {
                         builtin: true
                     }
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
-                    appendOwnArrayItem(chain, step)
+                    appendOwnArrayItem(chain, withSource(step, original))
                     current = idx
                     continue
                 }
@@ -4505,9 +4505,8 @@ export function validate(ast, options = {}) {
         return result
     }
 
-    // Control-flow plans keep their parser statement as a non-enumerable
-    // `source`, so the unparser can write conditions and return values as
-    // written. The public compiled plan shape is unchanged.
+    // Keep the original statement or surface call for control-flow expressions
+    // and argument comments without changing the public compiled shape.
     function withSource(plan, stmt) {
         Object.defineProperty(plan, 'source', { __proto__: null, value: stmt, enumerable: false })
         return plan
