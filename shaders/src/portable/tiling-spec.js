@@ -11,10 +11,20 @@ export const RADIUS_PX_KEYS = /* @__PURE__ */ Object.freeze(['px', 'renderScale'
 export const RADIUS_PARAM_KEYS = /* @__PURE__ */ Object.freeze(['param', 'scale', 'add', 'min', 'max', 'abs', 'renderScale'])
 export const RADIUS_COMBINE_KEYS = /* @__PURE__ */ Object.freeze(['max', 'sum', 'prod'])
 
-const TILING_MODE_SET = new Set(TILING_MODES)
-const RADIUS_PX_KEY_SET = new Set(RADIUS_PX_KEYS)
-const RADIUS_PARAM_KEY_SET = new Set(RADIUS_PARAM_KEYS)
-const RADIUS_COMBINE_KEY_SET = new Set(RADIUS_COMBINE_KEYS)
+const ARRAY_SORT = Array.prototype.sort
+
+function stringSet(keys) {
+    const set = new Set()
+    for (let i = 0; i < keys.length; i++) {
+        if (Object.hasOwn(keys, i)) set.add(keys[i])
+    }
+    return set
+}
+
+const TILING_MODE_SET = stringSet(TILING_MODES)
+const RADIUS_PX_KEY_SET = stringSet(RADIUS_PX_KEYS)
+const RADIUS_PARAM_KEY_SET = stringSet(RADIUS_PARAM_KEYS)
+const RADIUS_COMBINE_KEY_SET = stringSet(RADIUS_COMBINE_KEYS)
 
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 
@@ -42,16 +52,16 @@ function appendOwnArrayItem(target, value) {
 }
 
 function appendOwnArrayItems(target, items) {
-    for (let i = 0; i < items.length; i++) {
-        appendOwnArrayItem(target, items[i])
+    for (let i = 0, count = safeArrayLength(items); i < count; i++) {
+        if (Object.hasOwn(items, i)) appendOwnArrayItem(target, items[i])
     }
 }
 
 function joinOwnStrings(parts, separator) {
     let out = ''
-    for (let i = 0; i < parts.length; i++) {
+    for (let i = 0, count = safeArrayLength(parts); i < count; i++) {
         if (i > 0) out += separator
-        out += parts[i]
+        if (Object.hasOwn(parts, i)) out += parts[i]
     }
     return out
 }
@@ -61,7 +71,7 @@ function sortedSetStrings(set) {
     for (const item of Set.prototype.values.call(set)) {
         appendOwnArrayItem(out, item)
     }
-    out.sort()
+    ARRAY_SORT.call(out)
     return out
 }
 
@@ -433,8 +443,8 @@ function dimSpecsEqual(a, b, seen = new WeakMap()) {
         seen.set(a, paired)
     }
     paired.add(b)
-    const ka = Object.keys(a).sort()
-    const kb = Object.keys(b).sort()
+    const ka = ARRAY_SORT.call(Object.keys(a))
+    const kb = ARRAY_SORT.call(Object.keys(b))
     if (ka.length !== kb.length) return false
     for (let i = 0; i < ka.length; i++) {
         if (ka[i] !== kb[i] || !dimSpecsEqual(a[ka[i]], b[kb[i]], seen)) return false
@@ -623,7 +633,7 @@ export function inferEffectTilingRestrictions(effectDef) {
             appendOwnArrayItem(frameHistoryKeys, key)
         }
     }
-    frameHistoryKeys.sort()
+    ARRAY_SORT.call(frameHistoryKeys)
     if (frameHistoryKeys.length > 0) {
         appendOwnArrayItem(reasons, `reads previous-frame internal state (${joinOwnStrings(frameHistoryKeys, ', ')})`)
     }

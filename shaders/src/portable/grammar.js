@@ -104,7 +104,23 @@ export const LAYOUT_ENTRY_KEYS = /* @__PURE__ */ Object.freeze(['name', 'slot', 
 
 export const BYTE_LAYOUT_KEYS = /* @__PURE__ */ Object.freeze(['name', 'offset', 'size', 'type'])
 
-export const DIM_SPEC_KEYS = /* @__PURE__ */ (() => Object.freeze(['param', 'power', 'multiply', 'default', 'paramDefault', 'screenDivide', 'scale', 'clamp', ...INERT_DIM_SPEC_KEYS]))()
+function* ownArrayItems(list) {
+    for (let i = 0; i < list.length; i++) {
+        if (Object.hasOwn(list, i)) yield list[i]
+    }
+}
+
+function containsString(list, key) {
+    for (const item of ownArrayItems(list)) {
+        if (item === key) return true
+    }
+    return false
+}
+
+export const DIM_SPEC_KEYS = /* @__PURE__ */ (() => Object.freeze([
+    'param', 'power', 'multiply', 'default', 'paramDefault', 'screenDivide', 'scale', 'clamp',
+    ...ownArrayItems(INERT_DIM_SPEC_KEYS),
+]))()
 
 // Every top-level field a definition may carry. The lifecycle names and the
 // runtime state belong to JS definitions only: a Portable package is data
@@ -167,9 +183,15 @@ export const POINT_ATTRIBUTE_ROLES = /* @__PURE__ */ Object.freeze([
     'straight-linear-color', 'gaussian-scale', 'gaussian-rotation', 'custom',
 ])
 
-export const DECLARATIVE_TOP_LEVEL_KEYS = /* @__PURE__ */ (() => Object.freeze([...TOP_LEVEL_KEYS.filter(key =>
-    !LIFECYCLE_KEYS.includes(key) && !RUNTIME_STATE_KEYS.includes(key) && key !== 'shaders' && key !== 'paramAliases'),
-...PACKAGE_ONLY_KEYS]))()
+function* declarativeKeys() {
+    for (const key of ownArrayItems(TOP_LEVEL_KEYS)) {
+        if (containsString(LIFECYCLE_KEYS, key) || containsString(RUNTIME_STATE_KEYS, key)) continue
+        if (key !== 'shaders' && key !== 'paramAliases') yield key
+    }
+    yield* ownArrayItems(PACKAGE_ONLY_KEYS)
+}
+
+export const DECLARATIVE_TOP_LEVEL_KEYS = /* @__PURE__ */ (() => Object.freeze([...declarativeKeys()]))()
 
 // A DSL identifier: the form of func, of a version 2 pass name, and of a global's name.
 export const IDENTIFIER_PATTERN = '^[A-Za-z_][A-Za-z0-9_]*$'
@@ -222,4 +244,6 @@ export const UPLOAD_ORIENTATIONS = /* @__PURE__ */ Object.freeze(['flipY', 'none
 
 // Keys that reach the shared operator and enum registries' prototypes. No
 // declaration may carry one at any depth.
-export const RESERVED_KEYS = /* @__PURE__ */ (() => Object.freeze([...Object.getOwnPropertyNames(Object.prototype), 'prototype']))()
+export const RESERVED_KEYS = /* @__PURE__ */ (() => Object.freeze([
+    ...ownArrayItems(Object.getOwnPropertyNames(Object.prototype)), 'prototype',
+]))()

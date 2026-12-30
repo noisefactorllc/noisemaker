@@ -39,6 +39,8 @@ const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
+const ARRAY_SORT = Array.prototype.sort
+
 function safeArrayLength(array) {
     if (!Array.isArray(array)) return -1
     const len = array.length
@@ -56,16 +58,16 @@ function appendOwnArrayItem(target, value) {
 
 function joinOwnStrings(parts, separator) {
     let out = ''
-    for (let i = 0; i < parts.length; i++) {
+    for (let i = 0, count = safeArrayLength(parts); i < count; i++) {
         if (i > 0) out += separator
-        out += parts[i]
+        if (Object.hasOwn(parts, i)) out += parts[i]
     }
     return out
 }
 
 function containsString(list, needle) {
-    for (let i = 0; i < list.length; i++) {
-        if (list[i] === needle) return true
+    for (let i = 0, count = safeArrayLength(list); i < count; i++) {
+        if (Object.hasOwn(list, i) && list[i] === needle) return true
     }
     return false
 }
@@ -430,7 +432,7 @@ function stripFileMapDataV1(fileMapValue) {
 
 function canonicalFileMapManifestV2(fileMapValue) {
     const stripped = {}
-    const sortedPaths = Object.keys(fileMapValue).sort(compareUtf8Bytes)
+    const sortedPaths = ARRAY_SORT.call(Object.keys(fileMapValue), compareUtf8Bytes)
     for (let i = 0; i < sortedPaths.length; i++) {
         const path = sortedPaths[i]
         const file = fileMapValue[path]
@@ -715,7 +717,7 @@ function collectWorkspaceEntries(workspace) {
     for (let i = 0; i < workspace.effects.length; i++) {
         const effect = workspace.effects[i]
         const keys = workspace.version === 2
-            ? Object.keys(effect.files).sort(compareUtf8Bytes)
+            ? ARRAY_SORT.call(Object.keys(effect.files), compareUtf8Bytes)
             : Object.keys(effect.files)
         for (let j = 0; j < keys.length; j++) {
             const path = keys[j]
@@ -723,7 +725,7 @@ function collectWorkspaceEntries(workspace) {
         }
     }
     const assetKeys = workspace.version === 2
-        ? Object.keys(workspace.assets).sort(compareUtf8Bytes)
+        ? ARRAY_SORT.call(Object.keys(workspace.assets), compareUtf8Bytes)
         : Object.keys(workspace.assets)
     for (let i = 0; i < assetKeys.length; i++) {
         const path = assetKeys[i]
@@ -871,7 +873,7 @@ export function workspaceFromEffect(loaded, options = {}) {
     for (const path of Map.prototype.keys.call(filesMap)) {
         appendOwnArrayItem(sortedPaths, path)
     }
-    sortedPaths.sort(compareUtf8Bytes)
+    ARRAY_SORT.call(sortedPaths, compareUtf8Bytes)
     for (let i = 0; i < sortedPaths.length; i++) {
         const path = sortedPaths[i]
         const bytes = filesMap.get(path)
@@ -1086,7 +1088,7 @@ export function unpackWorkspace(packed, options = {}) {
     // Check the complete directory before copying any stored payload.
     const overlap = overlappingZipEntry(entries.values())
     if (overlap) throw new TypeError(overlap.message)
-    for (const [entry, { start, compressedSize: size, crc }] of entries) {
+    for (const { 0: entry, 1: { start, compressedSize: size, crc } } of entries) {
         const data = bytes.slice(start, start + size)
         fail(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`)
         entries.set(entry, data)
