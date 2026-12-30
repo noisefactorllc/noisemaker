@@ -355,9 +355,8 @@ function validateUniformLayout(layout, errors, label) {
         const entryCopy = {}
         for (const key of Object.keys(spec)) {
             if (key === 'name' || key === 'slot' || key === 'components') continue
-            if (!Object.prototype.propertyIsEnumerable.call(spec, key)) continue
             Object.defineProperty(entryCopy, key, {
-                value: spec[key],
+                value: undefined,
                 writable: true,
                 enumerable: true,
                 configurable: true,
@@ -623,15 +622,15 @@ function validateDefault(rawType, value, errors, label) {
         case 'palette':
         case 'button':
             if (!isFiniteNumber(value)) errors.push(`${label}: "default" must be a finite number`)
-            return null
+            return { attempted: false, snap: null }
         case 'int':
             if (!isValidDiscreteIntBound(value)) {
                 errors.push(`${label}: "default" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT}`)
             }
-            return null
+            return { attempted: false, snap: null }
         case 'boolean':
             if (typeof value !== 'boolean') errors.push(`${label}: "default" must be a boolean`)
-            return null
+            return { attempted: false, snap: null }
         case 'vec2':
         case 'vec3':
         case 'vec4':
@@ -641,7 +640,7 @@ function validateDefault(rawType, value, errors, label) {
             if (!snap) {
                 errors.push(`${label}: "default" must be an array of ${dims} finite numbers`)
             }
-            return snap
+            return { attempted: true, snap }
         }
         case 'color':
             if (Array.isArray(value)) {
@@ -649,16 +648,16 @@ function validateDefault(rawType, value, errors, label) {
                 if (!snap) {
                     errors.push(`${label}: "default" must be a 3-component color array`)
                 }
-                return snap
+                return { attempted: true, snap }
             } else if (typeof value !== 'string' || !HEX_COLOR.test(value)) {
                 errors.push(`${label}: "default" must be a 3-component color array or '#rrggbb' string`)
             }
-            return null
+            return { attempted: false, snap: null }
         case 'string':
             if (typeof value !== 'string') {
                 errors.push(`${label}: "default" must be a string`)
             }
-            return null
+            return { attempted: false, snap: null }
         case 'surface':
         case 'volume':
         case 'geometry':
@@ -671,10 +670,10 @@ function validateDefault(rawType, value, errors, label) {
                     errors.push(`${label}: "default" '${value}' does not resolve to a std enum value`)
                 }
             }
-            return null
+            return { attempted: false, snap: null }
         default:
             // Unknown type already reported separately.
-            return null
+            return { attempted: false, snap: null }
     }
 }
 
@@ -698,7 +697,7 @@ function rangeDims(type) {
  * min must not exceed max (componentwise for arrays), and a numeric default
  * must fall inside the declared range.
  */
-function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecSnap, errors, label) {
+function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecResult, errors, label) {
     const type = typeof rawType === 'string' ? rawType : null
     const dims = rangeDims(type)
 
@@ -745,7 +744,7 @@ function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecSnap, erro
     const hasMin = boundValues.min !== undefined
     const hasMax = boundValues.max !== undefined
     const dfltSnap = Array.isArray(dflt)
-        ? (defaultVecSnap ?? snapshotDenseFiniteArray(dflt))
+        ? (defaultVecResult && defaultVecResult.attempted ? defaultVecResult.snap : snapshotDenseFiniteArray(dflt))
         : null
     if (dfltSnap && (hasMin || hasMax)) {
         for (let i = 0; i < dfltSnap.length; i++) {
@@ -775,12 +774,12 @@ function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecSnap, erro
 }
 
 function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, specEnum, errors, label) {
-    if (!Array.isArray(order) || order.length === 0) {
+    const orderCount = Array.isArray(order) ? order.length : 0
+    if (!Array.isArray(order) || orderCount === 0) {
         errors.push(`${label}: "displayOrder" must be a non-empty array of strings`)
         return
     }
     const orderEntries = []
-    const orderCount = order.length
     for (let i = 0; i < orderCount; i++) {
         const entry = Object.hasOwn(order, i) ? order[i] : undefined
         if (typeof entry !== 'string' || entry.length === 0) {
@@ -895,13 +894,13 @@ function validateGlobals(globals, errors, context, preReadEntries) {
             errors.push(`${label}: Unknown type '${formatDiagnosticValue(specType)}'`)
         }
 
-        let defaultVecSnap = null
+        let defaultVecResult = null
         if (specDefault !== undefined) {
-            defaultVecSnap = validateDefault(specType, specDefault, errors, label)
+            defaultVecResult = validateDefault(specType, specDefault, errors, label)
         }
 
         if (specMin !== undefined || specMax !== undefined) {
-            validateRangeBounds(specType, specMin, specMax, specDefault, defaultVecSnap, errors, label)
+            validateRangeBounds(specType, specMin, specMax, specDefault, defaultVecResult, errors, label)
         }
 
         if (specStep !== undefined && !isFiniteNumber(specStep)) {
@@ -1263,17 +1262,19 @@ function validatePass(pass, index, errors, context) {
         } else {
             const viewportSnap = Object.create(null)
             for (const key of Object.keys(passViewport)) {
+                const isDimKey = key === 'width' || key === 'height' || key === 'w' || key === 'h'
+                const isCoordKey = key === 'x' || key === 'y'
+                if (!isDimKey && !isCoordKey) {
+                    errors.push(`${label}.viewport: unknown field '${key}'`)
+                    continue
+                }
                 if (!Object.prototype.propertyIsEnumerable.call(passViewport, key)) continue
                 const val = passViewport[key]
                 viewportSnap[key] = val
-                if (['width', 'height', 'w', 'h'].includes(key)) {
+                if (isDimKey) {
                     validateDimSpec(val, errors, `${label}.viewport.${key}`)
-                } else if (key === 'x' || key === 'y') {
-                    if (!isFiniteNumber(val)) {
-                        errors.push(`${label}.viewport.${key} must be a finite number`)
-                    }
-                } else {
-                    errors.push(`${label}.viewport: unknown field '${key}'`)
+                } else if (!isFiniteNumber(val)) {
+                    errors.push(`${label}.viewport.${key} must be a finite number`)
                 }
             }
             passSnap.viewport = viewportSnap
@@ -1600,11 +1601,11 @@ function validateEffectDefinitionBody(def, errors) {
 
     // --- passes ---
     const sourcePasses = nonObjectProtoProp(source, 'passes')
+    const passCount = Array.isArray(sourcePasses) ? sourcePasses.length : 0
     let passesSnapshot = sourcePasses
-    if (!sourcePasses || !Array.isArray(sourcePasses) || sourcePasses.length === 0) {
+    if (!Array.isArray(sourcePasses) || passCount === 0) {
         errors.push('Missing or empty "passes" array')
     } else {
-        const passCount = sourcePasses.length
         passesSnapshot = new Array(passCount)
         for (let index = 0; index < passCount; index++) {
             const pass = Object.hasOwn(sourcePasses, index) ? sourcePasses[index] : undefined
@@ -1619,11 +1620,11 @@ function validateEffectDefinitionBody(def, errors) {
     // --- cooperating groups ---
     const sourceCooperatingGroups = nonObjectProtoProp(source, 'cooperatingGroups')
     if (sourceCooperatingGroups !== undefined) {
-        if (!Array.isArray(sourceCooperatingGroups) || sourceCooperatingGroups.length === 0) {
+        const groupCount = Array.isArray(sourceCooperatingGroups) ? sourceCooperatingGroups.length : 0
+        if (!Array.isArray(sourceCooperatingGroups) || groupCount === 0) {
             errors.push('"cooperatingGroups" must be a non-empty array')
         } else {
             const seenGroups = new Set()
-            const groupCount = sourceCooperatingGroups.length
             for (let i = 0; i < groupCount; i++) {
                 const entry = Object.hasOwn(sourceCooperatingGroups, i) ? sourceCooperatingGroups[i] : undefined
                 const label = `cooperatingGroups[${i}]`

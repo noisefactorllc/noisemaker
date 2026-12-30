@@ -220,3 +220,60 @@ test('effect-validator.js bounds array loops under growing getters and guards pa
   assert.equal(inheritedSlot1Reads, 0)
   assert.ok(blendErrors.some(msg => msg.includes('"blend" must be a boolean or [src, dst]')))
 })
+
+test('effect-validator.js reads passes.length once, does not retry failed default vector snapshots, and avoids reading unknown viewport getters', () => {
+  // 1. Proxy passes array whose length flips 1 -> 0 must still validate index 0 using the initial length 1.
+  let passLengthReads = 0
+  const rawPasses = [{}]
+  const proxyPasses = new Proxy(rawPasses, {
+    get(target, prop, receiver) {
+      if (prop === 'length') {
+        passLengthReads += 1
+        return passLengthReads === 1 ? 1 : 0
+      }
+      return Reflect.get(target, prop, receiver)
+    }
+  })
+  const proxyErrors = validateEffectDefinition({ name: 'ProxyPasses', passes: proxyPasses })
+  assert.equal(passLengthReads, 1)
+  assert.ok(proxyErrors.some(msg => msg.includes('Pass 0: Missing "program" string')))
+
+  // 2. Failed vec2 default snapshot must not be retried by validateRangeBounds.
+  let vec0Reads = 0
+  const failingVec = [0, 0]
+  Object.defineProperty(failingVec, 0, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      vec0Reads += 1
+      if (vec0Reads === 1) return Number.NaN
+      throw new Error('retried failed vec2 snapshot')
+    }
+  })
+  const vecErrors = validateEffectDefinition({
+    name: 'FailedVec',
+    globals: {
+      v: { type: 'vec2', default: failingVec, min: 0 }
+    },
+    passes: [{ program: 'p0' }]
+  })
+  assert.equal(vec0Reads, 1)
+  assert.ok(vecErrors.some(msg => msg.includes('"default" must be an array of 2 finite numbers')))
+  assert.ok(!vecErrors.some(msg => msg.includes('could not be read')))
+
+  // 3. Unknown viewport field with throwing getter must report unknown field without invoking the getter.
+  let bogusReads = 0
+  const viewport = {
+    x: 0,
+    get bogus() {
+      bogusReads += 1
+      throw new Error('must not read unknown viewport getter')
+    }
+  }
+  const vpErrors = validateEffectDefinition({
+    name: 'ViewportUnknown',
+    passes: [{ program: 'p0', viewport }]
+  })
+  assert.equal(bogusReads, 0)
+  assert.ok(vpErrors.some(msg => msg.includes("Pass 0.viewport: unknown field 'bogus'")))
+})
