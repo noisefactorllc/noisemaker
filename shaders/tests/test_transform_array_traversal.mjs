@@ -83,6 +83,7 @@ test('positional let uses keep their binding and arguments across replacement', 
         const replace = () => replaceEffect(program, 0, 'synth.next')
         const expected = replace()
         assert.equal(expected.success, true, expected.error)
+        assert.deepEqual(withoutCollectionIterator(Set, replace), expected)
         for (const key of ['every', 'slice', 'reverse', 'filter']) {
             const result = without(key, replace)
             assert.deepEqual(result, expected)
@@ -157,4 +158,79 @@ test('explicit registry descriptors keep their own flags when forwarded', () => 
         })
         assert.equal(Object.getOwnPropertyDescriptor(ops, 'synth.original').enumerable, false)
     })
+})
+
+function withoutCollectionIterator(type, run) {
+    const prototype = type.prototype
+    const old = Object.getOwnPropertyDescriptor(prototype, Symbol.iterator)
+    try {
+        Object.defineProperty(prototype, Symbol.iterator, {
+            configurable: true,
+            value() { throw new Error('unexpected ' + type.name + ' iterator') }
+        })
+        return run()
+    } finally {
+        Object.defineProperty(prototype, Symbol.iterator, old)
+    }
+}
+
+test('scene let substitution retains the outer binder without iterating sets', () => {
+    const source = 'search synth\nlet x = i.pos\nscene(iterate(i: 3, mesh("box", pos: [x, 0, 0]))).write(o0)\nrender(o0)'
+    const result = withoutCollectionIterator(Set, () => compile(source))
+    assert.deepEqual(result.diagnostics, [])
+    const iterate = result.plans[0].chain[0].args._ast.args[0]
+    const member = iterate.args[0].kwargs.pos.elements[0]
+    assert.deepEqual(member._outerBinderNames, new Set(['i']))
+})
+
+test('let scope snapshots keep their bindings without iterating maps', () => {
+    const source = 'search synth\nlet x = 2\nlet y = x\nscene(mesh("box", pos: [x, y, 0])).write(o0)\nrender(o0)'
+    const result = withoutCollectionIterator(Map, () => compile(source))
+    assert.deepEqual(result.diagnostics, [])
+    const mesh = result.plans[0].chain[0].args._ast.args[0]
+    assert.deepEqual(mesh.kwargs.pos.elements.map(arg => arg.value), [2, 2, 0])
+})
+
+test('replacement preserves authored arguments without the Set iterator', () => {
+    withStarterOps(new Set(['synth.source', 'synth.next']), () => withOpsMap({}, () => {
+        for (const name of ['source', 'next']) {
+            registerOp('synth.' + name, { name, args: [{ name: 'amount', type: 'float', default: 1 }] })
+        }
+        const program = compile('search synth\nlet base = source()\nbase().write(o0)')
+        const replace = () => replaceEffect(program, 0, 'synth.next', { amount: 2 })
+        const expected = replace()
+        assert.equal(expected.success, true, expected.error)
+        assert.deepEqual(withoutCollectionIterator(Set, replace), expected)
+    }))
+})
+
+test('part expansion copies scope and authored arguments without collection iterators', () => {
+    withStarterOps(new Set(['synth.source']), () => withOpsMap({}, () => {
+        registerOp('synth.source', { name: 'source', args: [] })
+        for (const name of ['blur', 'next']) {
+            registerOp('filter.' + name, { name, args: [{ name: 'amount', type: 'float', default: 1 }] })
+        }
+        const source = 'search synth, filter\npart layer { .blur() }\nsource().use(layer).write(o0)'
+        const program = withoutCollectionIterator(Map, () => compile(source))
+        assert.deepEqual(program.diagnostics, [])
+        const replace = () => replaceEffect(program, 1, 'filter.next', { amount: 2 })
+        const expected = replace()
+        assert.equal(expected.success, true, expected.error)
+        assert.deepEqual(withoutCollectionIterator(Set, replace), expected)
+    }))
+})
+
+test('starter categories load without using the Array iterator', async () => {
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator)
+    let constants
+    try {
+        Object.defineProperty(Array.prototype, Symbol.iterator, { configurable: true, value: unexpected })
+        constants = await import('../src/lang/constants.js?category-iterator')
+    } finally {
+        Object.defineProperty(Array.prototype, Symbol.iterator, previous)
+    }
+    assert.equal(constants.isStarterBlockCategory('Synths'), true)
+    assert.equal(constants.isStarterBlockCategory('Generators'), true)
+    assert.equal(constants.isStarterBlockCategory('Surfaces'), true)
+    assert.equal(constants.isStarterBlockCategory('Mixers'), false)
 })

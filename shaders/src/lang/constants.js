@@ -1,5 +1,8 @@
 const STARTER_BLOCK_CATEGORIES = Object.freeze(['Synths', 'Generators', 'Surfaces'])
-const STARTER_BLOCK_CATEGORY_LOOKUP = new Set(STARTER_BLOCK_CATEGORIES)
+const STARTER_BLOCK_CATEGORY_LOOKUP = new Set()
+for (let i = 0; i < STARTER_BLOCK_CATEGORIES.length; i++) {
+    STARTER_BLOCK_CATEGORY_LOOKUP.add(STARTER_BLOCK_CATEGORIES[i])
+}
 
 const DEFAULT_BLOCK_CATEGORY_TYPE = 'post'
 const BLOCK_CATEGORY_TYPES = Object.freeze({

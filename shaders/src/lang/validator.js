@@ -16,6 +16,22 @@ import { argValueKey } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SET = Map.prototype.set
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_ADD = Set.prototype.add
+
+function copyMap(source) {
+    const result = new Map()
+    MAP_FOR_EACH.call(source, (value, key) => MAP_SET.call(result, key, value))
+    return result
+}
+
+export function copySet(source, target = new Set()) {
+    SET_FOR_EACH.call(source, value => SET_ADD.call(target, value))
+    return target
+}
+
 /**
  * STRICT ALLOWLIST FOR STRING PARAMETERS
  *
@@ -1328,7 +1344,7 @@ export function validate(ast, options = {}) {
         const overrides = new Map()
         const overrideBindings = new Map()
         const outerUseKey = partUseIds.length ? joinOwnArray(partUseIds, '/') : null
-        const outerScope = new Map(symbolLets)
+        const outerScope = copyMap(symbolLets)
         for (const { 0: name, 1: value } of ownArrayItems(Object.entries(use.kwargs || {}))) {
             if (name.startsWith('_')) continue
             let resolved = substitute(clone(value))
@@ -1428,7 +1444,7 @@ export function validate(ast, options = {}) {
         } finally {
             popOwnItem(partStack)
             popOwnItem(partUseIds)
-            for (const { 0: name, 1: previous } of shadowed) {
+            for (const { 0: name, 1: previous } of shadowed.entries()) {
                 if (previous.hasSymbol) symbols.set(name, previous.symbol)
                 else symbols.delete(name)
                 if (previous.hasLet) symbolLets.set(name, previous.letBinding)
@@ -1535,9 +1551,9 @@ export function validate(ast, options = {}) {
     // Nested calls and let bodies may be substituted before bindArguments.
     const literals = new WeakSet()
     function markChoices(call) {
-        for (const { 0: node, 1: def } of enumArguments(call, programSearchOrder)) {
+        MAP_FOR_EACH.call(enumArguments(call, programSearchOrder), (def, node) => {
             if (node.type === 'Ident' && isOwnChoice(def, node.name)) literals.add(node)
-        }
+        })
     }
 
     function isOwnChoice(def, name) {
@@ -1876,8 +1892,8 @@ export function validate(ast, options = {}) {
         if ((node.type === 'Member' && Array.isArray(node.path) && Object.hasOwn(node.path, 0) && blockedNames.has(node.path[0])) ||
             (node.type === 'Ident' && blockedNames.has(node.name))) {
             const existing = node._outerBinderNames
-            const merged = new Set(existing)
-            for (const name of blockedNames) merged.add(name)
+            const merged = existing == null ? new Set() : copySet(existing)
+            copySet(blockedNames, merged)
             Object.defineProperty(node, '_outerBinderNames', { __proto__: null, value: merged, enumerable: false, configurable: true, writable: true })
         }
         for (const value of ownArrayItems(Object.values(node))) markOuterBinders(value, blockedNames, seen)
@@ -2004,7 +2020,7 @@ export function validate(ast, options = {}) {
             expandingNames.add(node.name)
             appendOwnArrayItem(resolving.path, node.name)
             resolving.names.add(node.name)
-            const blockedForOuterLet = inScene && sceneBinders.size > 0 ? new Set(sceneBinders) : null
+            const blockedForOuterLet = inScene && sceneBinders.size > 0 ? copySet(sceneBinders) : null
             let result
             try {
                 result = substitute(stored, resolving)
@@ -2529,7 +2545,7 @@ export function validate(ast, options = {}) {
         }
         letKeys.delete(v)
         recordLetCalls(v.expr)
-        const outerScope = new Map(symbolLets)
+        const outerScope = copyMap(symbolLets)
         let nextLetBinding = null
         const resolving = symbols.has(v.name)
             ? { path: [], names: new Set() }
@@ -4373,7 +4389,7 @@ export function validate(ast, options = {}) {
                     Object.defineProperty(step, 'letCallArgs', { __proto__: null, value: letCallArgs })
                 }
                 if (symbolLets.size > 0 || letSources.size > 0) {
-                    Object.defineProperty(step, 'letBindings', { __proto__: null, value: new Map(symbolLets) })
+                    Object.defineProperty(step, 'letBindings', { __proto__: null, value: copyMap(symbolLets) })
                 }
                 if (partUseIds.length > 0) {
                     Object.defineProperty(step, 'partUseKey', { __proto__: null, value: joinOwnArray(partUseIds, '/') })
@@ -4454,7 +4470,7 @@ export function validate(ast, options = {}) {
             const compiled = compileStmt(s)
             if (compiled) appendOwnArrayItem(result, compiled)
         }
-        for (const { 0: name, 1: previous } of shadowed) {
+        for (const { 0: name, 1: previous } of shadowed.entries()) {
             if (previous.hasSymbol) symbols.set(name, previous.symbol)
             else symbols.delete(name)
             if (previous.hasLet) symbolLets.set(name, previous.letBinding)

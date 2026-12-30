@@ -5,7 +5,7 @@
  * such as replacing effects within chains.
  */
 
-import { isStarterOp } from './validator.js'
+import { copySet, isStarterOp } from './validator.js'
 import { ops } from './ops.js'
 import { getEffect, getAllEffects } from '../runtime/registry.js'
 import { getParamAliases } from './paramAliases.js'
@@ -197,7 +197,7 @@ function someOwnItem(array, test) {
 
 function matchingNames(names, test) {
     const out = []
-    for (const name of names) {
+    for (const name of names.values()) {
         if (test(name)) appendOwnArrayItem(out, name)
     }
     return out
@@ -1357,7 +1357,7 @@ function rebuildReplacedStep(prevStep, {
         if (keptRawKwargs) newStep.rawKwargs = keptRawKwargs
         if (prevStep.sourceArgValues && typeof prevStep.sourceArgValues === 'object') {
             const keptSourceArgValues = {}
-            for (const key of keepUseSiteKeys) {
+            for (const key of keepUseSiteKeys.values()) {
                 if (Object.hasOwn(prevStep.sourceArgValues, key) && Object.hasOwn(stepArgs, key)) {
                     defineOwnDataProp(keptSourceArgValues, key, argValueKey(stepArgs[key]))
                 }
@@ -1987,7 +1987,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             const clonedPlan = clones.get(item.plan)
             const prevStep = clonedPlan.chain[item.chainIndex]
             const stepArgs = deepClone(finalArgs)
-            const stepAuthored = new Set(authoredCanonicalBase)
+            const stepAuthored = copySet(authoredCanonicalBase)
             const keepUseSiteKeys = new Set()
             let keepPosMap = null
 
@@ -2088,10 +2088,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
             const clonedPlan = clones.get(item.plan)
             const prevStep = clonedPlan.chain[item.chainIndex]
             const stepArgs = deepClone(finalArgs)
-            const stepAuthored = new Set(authoredCanonicalBase)
+            const stepAuthored = copySet(authoredCanonicalBase)
             const keepUseSiteKeys = new Set()
 
-            for (const paramName of partPreservedParamNames) {
+            for (const paramName of partPreservedParamNames.values()) {
                 if (Object.hasOwn(prevStep.args || {}, paramName)) {
                     defineOwnDataProp(stepArgs, paramName, deepClone(prevStep.args[paramName]))
                 }
