@@ -1,5 +1,23 @@
 // shaders/src/rendering/own-programs.js
 
+function readObjectProperty(target, key) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return undefined
+  }
+  let current = target
+  while (current !== null && current !== Object.prototype) {
+    if (Object.hasOwn(current, key)) return target[key]
+    current = Object.getPrototypeOf(current)
+  }
+  return undefined
+}
+
+function readProgramTable(backend) {
+  const programs = readObjectProperty(backend, 'programs')
+  const get = readObjectProperty(programs, 'get')
+  return typeof get === 'function' ? { programs, get } : null
+}
+
 /**
  * The programs that one part of the scene renderer compiles for itself, each with the version
  * of its source.
@@ -16,26 +34,31 @@ export class OwnPrograms {
   has(id, version = 0) {
     const compiled = this._compiled.get(id)
     if (compiled === undefined || compiled.version !== version) return false
-    const programs = this._backend?.programs
-    return typeof programs?.get !== 'function' ||
-      (compiled.program !== undefined && compiled.program === programs.get(id))
+    const table = readProgramTable(this._backend)
+    return !table ||
+      (compiled.program !== undefined && compiled.program === Reflect.apply(table.get, table.programs, [id]))
   }
 
   plan(batch, id, spec, version = 0) {
     batch.specs.set(id, spec)
     batch.accept.push(() => {
-      this._compiled.set(id, { version, program: this._backend?.programs?.get?.(id) })
+      const table = readProgramTable(this._backend)
+      const program = table ? Reflect.apply(table.get, table.programs, [id]) : undefined
+      this._compiled.set(id, { version, program })
     })
   }
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
-    if (typeof releaseProgram === 'function') {
-      for (const [id, { version }] of this._compiled) {
-        if (this.has(id, version)) releaseProgram(id)
+    const entries = [...this._compiled]
+    this._compiled.clear()
+    if (typeof releaseProgram !== 'function' || entries.length === 0) return
+    const table = readProgramTable(this._backend)
+    for (const [id, { program }] of entries) {
+      if (!table || (program !== undefined && program === Reflect.apply(table.get, table.programs, [id]))) {
+        releaseProgram(id)
       }
     }
-    this._compiled.clear()
   }
 }
 
@@ -73,19 +96,21 @@ export class GiLightingPrograms {
       throw new Error('Joint scene staging exceeds the GI lighting shader cache limit')
     }
     const cache = this._variants
-    const programs = this._backend?.programs
     const entry = cache.get(count)
-    if (entry && this._shadowed === shadowed && (typeof programs?.get !== 'function' ||
-        (entry.program !== undefined && entry.program === programs.get(entry.id)))) {
-      plan.cached.add(count)
-      return false
+    if (entry && this._shadowed === shadowed) {
+      const table = readProgramTable(this._backend)
+      if (!table || (entry.program !== undefined && entry.program === Reflect.apply(table.get, table.programs, [entry.id]))) {
+        plan.cached.add(count)
+        return false
+      }
     }
 
     // A retry can reuse the initial ID, but a different in-flight layout cannot.
+    const fragment = source()
     const first = this._initialVariant ??= { count, shadowed, id: this.id }
     const id = !cache.size && first.count === count && first.shadowed === shadowed
       ? first.id : `${this._name}@${GiLightingPrograms.nextGeneration()}`
-    batch.specs.set(id, { fragment: source(), perBindingUniforms: true, targets })
+    batch.specs.set(id, { fragment, perBindingUniforms: true, targets })
     plan.pending.set(count, id)
     if (plan.pending.size === 1) batch.accept.push(() => this._install(plan))
     return true
@@ -93,25 +118,44 @@ export class GiLightingPrograms {
 
   _install({ shadowed, cached, pending }) {
     const cache = this._variants
-    const programs = this._backend?.programs
+    const backend = this._backend
+    const table = readProgramTable(backend)
     // A later tree may need the oldest live variant. Protect hits only on install.
     for (const count of cached) this.select(count)
     const compatible = this._shadowed === shadowed
     if (compatible) {
       for (const count of pending.keys()) cache.delete(count)
     }
-    const keep = compatible ? MAX_GI_LIGHTING_PROGRAMS - pending.size : 0
-    while (cache.size > keep) {
+    const keep = compatible ? Math.max(0, MAX_GI_LIGHTING_PROGRAMS - pending.size) : 0
+    const evictLimit = Math.max(0, cache.size - keep)
+    const retiredPrograms = []
+    let deleteProgram
+    let hasDelete = false
+    let checkedDelete = false
+    for (let i = 0; i < evictLimit && cache.size > keep; i++) {
       const oldest = cache.keys().next().value
       const retired = cache.get(oldest)
       cache.delete(oldest)
-      if (retired.program && typeof programs?.get === 'function' && programs.get(retired.id) === retired.program) {
-        programs.delete?.(retired.id)
-        this._backend?.releaseProgram?.(retired.program)
+      if (retired?.program && table && Reflect.apply(table.get, table.programs, [retired.id]) === retired.program) {
+        if (!checkedDelete) {
+          checkedDelete = true
+          deleteProgram = readObjectProperty(table.programs, 'delete')
+          hasDelete = typeof deleteProgram === 'function'
+        }
+        if (hasDelete) Reflect.apply(deleteProgram, table.programs, [retired.id])
+        retiredPrograms.push(retired.program)
+      }
+    }
+    if (retiredPrograms.length > 0) {
+      const releaseProgram = readObjectProperty(backend, 'releaseProgram')
+      if (typeof releaseProgram === 'function') {
+        for (const program of retiredPrograms) {
+          Reflect.apply(releaseProgram, backend, [program])
+        }
       }
     }
     for (const [count, id] of pending) {
-      cache.set(count, { id, program: programs?.get?.(id) })
+      cache.set(count, { id, program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined })
       this.id = id
     }
     this._shadowed = shadowed
@@ -128,12 +172,13 @@ export class GiLightingPrograms {
   }
 
   release(releaseProgram) {
-    if (typeof releaseProgram === 'function') {
-      for (const { id, program } of this._variants.values()) {
-        const live = this._backend?.programs?.get?.(id)
-        if (!live || program === live) releaseProgram(id)
-      }
-    }
+    const entries = [...this._variants.values()]
     this._variants.clear()
+    if (typeof releaseProgram !== 'function' || entries.length === 0) return
+    const table = readProgramTable(this._backend)
+    for (const { id, program } of entries) {
+      const live = table ? Reflect.apply(table.get, table.programs, [id]) : undefined
+      if (!live || program === live) releaseProgram(id)
+    }
   }
 }
