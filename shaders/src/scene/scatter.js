@@ -18,6 +18,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(array, value) {
   Object.defineProperty(array, array.length, {
+    __proto__: null,
     value,
     writable: true,
     enumerable: true,
@@ -279,8 +280,20 @@ export function scatterPath(options = {}) {
     for (let i = 0; i < len; i++) {
       appendOwnArrayItem(points, vector(denseElement(source, i)))
     }
+  } else if (source !== null && (typeof source === 'object' || typeof source === 'function') && typeof source[Symbol.iterator] === 'function') {
+    points = []
+    for (const p of source) {
+      appendOwnArrayItem(points, vector(p))
+    }
+  } else if (source !== null && typeof source === 'object') {
+    const rawLen = Number(source.length)
+    const len = Number.isFinite(rawLen) && rawLen > 0 ? Math.min(Math.trunc(rawLen), MAX_ARRAY_LENGTH) : 0
+    points = []
+    for (let i = 0; i < len; i++) {
+      appendOwnArrayItem(points, vector(source[i]))
+    }
   } else {
-    points = Array.from(source, p => vector(p))
+    throw new TypeError('Expected scatter points iterable')
   }
   const closed = ownOption(options, 'closed') === true
   const path = points.length ? buildPathFrames(points, { closed }) : null

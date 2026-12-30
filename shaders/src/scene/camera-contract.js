@@ -6,6 +6,9 @@ const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
 const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+const PROP_IS_ENUM = Object.prototype.propertyIsEnumerable
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, {
@@ -539,7 +542,7 @@ export class ProgramCamera {
             throw new TypeError('ProgramCamera.set requires a ProgramCamera instance')
         }
         const applied = applyCameraFields(this, state, fields)
-        for (let i = 0; i < applied.length; i++) Set.prototype.add.call(written, applied[i])
+        for (let i = 0; i < applied.length; i++) SET_ADD.call(written, applied[i])
         return this
     }
 
@@ -549,7 +552,7 @@ export class ProgramCamera {
         const fieldNames = Object.keys(CAMERA_FIELDS)
         for (let i = 0; i < fieldNames.length; i++) {
             const name = fieldNames[i]
-            out[name] = this[name]
+            defineOwnIndex(out, name, this[name])
         }
         return out
     }
@@ -584,7 +587,7 @@ function applyCameraFields(camera, state, fields) {
     const fieldNames = Object.keys(fields)
     for (let i = 0; i < fieldNames.length; i++) {
         const name = fieldNames[i]
-        if (!Object.prototype.propertyIsEnumerable.call(fields, name)) continue
+        if (!PROP_IS_ENUM.call(fields, name)) continue
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
         const value = fields[name]
         next[name] = CAMERA_FIELDS[name].type === 'vec3'
@@ -669,7 +672,7 @@ export function clearProgramCameraWrites(camera) {
     if (!written) {
         throw new TypeError('clearProgramCameraWrites requires a ProgramCamera instance')
     }
-    Set.prototype.clear.call(written)
+    SET_CLEAR.call(written)
 }
 
 const CAMERA_FIELD_NAMES = Object.keys(CAMERA_FIELDS)

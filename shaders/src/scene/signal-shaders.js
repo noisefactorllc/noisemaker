@@ -11,7 +11,7 @@ export function lowerSignalBinary(language, op, left, right) {
     const a = `${real}(${left})`
     const b = `${real}(${right})`
     if (op === '%') return `(${a} - trunc(${a} / ${b}) * ${b})`
-    if (!['+', '-', '*', '/'].includes(op)) throw new TypeError('Unknown scene arithmetic operator')
+    if (op !== '+' && op !== '-' && op !== '*' && op !== '/') throw new TypeError('Unknown scene arithmetic operator')
     return `(${a} ${op} ${b})`
 }
 

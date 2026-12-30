@@ -163,41 +163,13 @@ const _builtinDescriptors = [
     { id: 'user',             description: 'User-defined effects' }
 ]
 
-function stringSet(names) {
-    const set = new Set()
-    for (let i = 0, count = names.length; i < count; i++) {
-        if (Object.hasOwn(names, i)) set.add(names[i])
-    }
-    return set
-}
-
-const _namespaces = new Map()
-for (let i = 0; i < _builtinDescriptors.length; i++) {
-    const { id, description } = _builtinDescriptors[i]
-    _namespaces.set(id, Object.freeze({ id, description }))
-}
-
-const _builtinIds = new Set(_namespaces.keys())
-
-/**
- * Names that are reserved but aren't lexer keywords or IO_FUNCTIONS.
- * Registering a namespace with one of these would shadow the function or
- * literal in bare-name resolution.
- *   from        — namespace-override directive (handled in parser; would shadow)
- *   osc         — external-input function (oscillator)
- *   midi        — external-input function (MIDI controller value)
- *   audio       — external-input function (audio FFT/level)
- *   null        — literal handled by validator's bare-name diagnostic
- *   undefined   — literal handled by validator's bare-name diagnostic
- */
-const _RESERVED_FUNCTION_NAMES = ['from', 'osc', 'midi', 'audio', 'null', 'undefined']
-const _RESERVED_FUNCTION_SET = stringSet(_RESERVED_FUNCTION_NAMES)
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
 const MAP_DELETE = Map.prototype.delete
 const MAP_FOR_EACH = Map.prototype.forEach
+const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 
 function isRecord(value) {
@@ -212,6 +184,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -221,12 +194,44 @@ function appendOwnArrayItem(array, value) {
 
 function defineOwnIndex(array, index, value) {
     Object.defineProperty(array, index, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
         configurable: true,
     })
 }
+
+function stringSet(names) {
+    const set = new Set()
+    for (let i = 0, count = names.length; i < count; i++) {
+        if (Object.hasOwn(names, i)) SET_ADD.call(set, names[i])
+    }
+    return set
+}
+
+const _namespaces = new Map()
+for (let i = 0; i < _builtinDescriptors.length; i++) {
+    const { id, description } = _builtinDescriptors[i]
+    MAP_SET.call(_namespaces, id, Object.freeze({ id, description }))
+}
+
+const _builtinIds = new Set()
+MAP_FOR_EACH.call(_namespaces, (_v, id) => SET_ADD.call(_builtinIds, id))
+
+/**
+ * Names that are reserved but aren't lexer keywords or IO_FUNCTIONS.
+ * Registering a namespace with one of these would shadow the function or
+ * literal in bare-name resolution.
+ *   from        — namespace-override directive (handled in parser; would shadow)
+ *   osc         — external-input function (oscillator)
+ *   midi        — external-input function (MIDI controller value)
+ *   audio       — external-input function (audio FFT/level)
+ *   null        — literal handled by validator's bare-name diagnostic
+ *   undefined   — literal handled by validator's bare-name diagnostic
+ */
+const _RESERVED_FUNCTION_NAMES = ['from', 'osc', 'midi', 'audio', 'null', 'undefined']
+const _RESERVED_FUNCTION_SET = stringSet(_RESERVED_FUNCTION_NAMES)
 
 const _ID_PATTERN = /^[a-z][a-zA-Z0-9]*$/
 
@@ -268,7 +273,7 @@ export const NAMESPACE_DESCRIPTIONS = new Proxy({}, {
     },
     getOwnPropertyDescriptor(_, key) {
         if (typeof key === 'string' && MAP_HAS.call(_namespaces, key)) {
-            return { enumerable: true, configurable: true, value: MAP_GET.call(_namespaces, key) }
+            return { __proto__: null, enumerable: true, configurable: true, value: MAP_GET.call(_namespaces, key) }
         }
         return undefined
     },
@@ -311,7 +316,8 @@ const _IO_FUNCTION_SET = stringSet(IO_FUNCTIONS)
  * Live array of valid namespace IDs. Mutated in place by
  * registerNamespace() / unregisterNamespace().
  */
-export const VALID_NAMESPACES = [..._namespaces.keys()]
+export const VALID_NAMESPACES = []
+MAP_FOR_EACH.call(_namespaces, (_v, id) => appendOwnArrayItem(VALID_NAMESPACES, id))
 
 /**
  * Check if a tag ID is valid.

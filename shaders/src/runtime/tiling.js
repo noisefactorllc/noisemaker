@@ -33,11 +33,27 @@ export {
 }
 
 const SURFACE_REF_PATTERN = /^(o[0-7]|vol[0-7]|geo[0-7]|xyz[0-7]|vel[0-7]|rgba[0-7]|mesh[0-7])$/
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_HAS = Set.prototype.has
 const SURFACE_KINDS = new Set()
     .add('output').add('source').add('vol').add('geo')
     .add('xyz').add('vel').add('rgba').add('mesh')
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_BRANCH_DEPTH = 64
+
+function cloneMap(source) {
+    const copy = new Map()
+    MAP_FOR_EACH.call(source, (value, key) => {
+        MAP_SET.call(copy, key, value)
+    })
+    return copy
+}
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -58,6 +74,7 @@ function setOwnProperty(target, key, value) {
         target[key] = value
     } else {
         Object.defineProperty(target, key, {
+            __proto__: null,
             value,
             writable: true,
             enumerable: true,
@@ -68,6 +85,7 @@ function setOwnProperty(target, key, value) {
 
 function appendOwnArrayItem(arr, item) {
     Object.defineProperty(arr, arr.length, {
+        __proto__: null,
         value: item,
         writable: true,
         enumerable: true,
@@ -145,10 +163,10 @@ function resolveAutomationFieldBounds(field, fallback, depth, seen) {
 }
 
 function resolveAutomationNormalizedBoundsTrusted(desc, depth = 0, seen = new Set()) {
-    if (depth > MAX_AUTOMATION_BOUND_DEPTH || seen.has(desc)) {
+    if (depth > MAX_AUTOMATION_BOUND_DEPTH || SET_HAS.call(seen, desc)) {
         return [0, 1]
     }
-    seen.add(desc)
+    SET_ADD.call(seen, desc)
     try {
         const { 0: minLo, 1: minHi } = resolveAutomationFieldBounds(Object.hasOwn(desc, 'min') ? desc.min : undefined, 0, depth, seen)
         const { 0: maxLo, 1: maxHi } = resolveAutomationFieldBounds(Object.hasOwn(desc, 'max') ? desc.max : undefined, 1, depth, seen)
@@ -157,7 +175,7 @@ function resolveAutomationNormalizedBoundsTrusted(desc, depth = 0, seen = new Se
             Math.max(minLo, minHi, maxLo, maxHi)
         ]
     } finally {
-        seen.delete(desc)
+        SET_DELETE.call(seen, desc)
     }
 }
 
@@ -165,13 +183,13 @@ function resolveParamBounds(paramName, paramValues, globals, inputs) {
     if (typeof paramName !== 'string') return [0, 0]
     const spec = ownProp(globals, paramName)
     let raw
-    if (inputs.has(paramName)) {
-        raw = inputs.get(paramName)
+    if (MAP_HAS.call(inputs, paramName)) {
+        raw = MAP_GET.call(inputs, paramName)
     } else {
         raw = isRecord(paramValues) && Object.hasOwn(paramValues, paramName)
             ? paramValues[paramName]
             : ownProp(spec, 'default')
-        inputs.set(paramName, raw)
+        MAP_SET.call(inputs, paramName, raw)
     }
 
     if (typeof raw === 'number' && Number.isFinite(raw)) {
@@ -243,7 +261,7 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     if (typeof spec === 'number') {
         return Number.isFinite(spec) && spec > 0 ? spec : 0
     }
-    if (!isRecord(spec) || depth > MAX_SAMPLING_RADIUS_DEPTH || seen.has(spec)) return 0
+    if (!isRecord(spec) || depth > MAX_SAMPLING_RADIUS_DEPTH || SET_HAS.call(seen, spec)) return 0
 
     if (Object.hasOwn(spec, 'px')) {
         const rawPx = spec.px
@@ -275,7 +293,7 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
         return best
     }
 
-    seen.add(spec)
+    SET_ADD.call(seen, spec)
     try {
         const maxItems = ownProp(spec, 'max')
         if (Array.isArray(maxItems)) {
@@ -324,7 +342,7 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
         }
         return 0
     } finally {
-        seen.delete(spec)
+        SET_DELETE.call(seen, spec)
     }
 }
 
@@ -358,7 +376,7 @@ function surfaceKeyForRef(ref) {
     const ownKind = Object.hasOwn(ref, 'kind') ? ref.kind : undefined
     if (ownName === 'none') return null
     if (ownKind === 'feedback') return typeof ownName === 'string' ? `feedback:${ownName}` : null
-    if (SURFACE_KINDS.has(ownKind) && typeof ownName === 'string' && ownName.length > 0) {
+    if (SET_HAS.call(SURFACE_KINDS, ownKind) && typeof ownName === 'string' && ownName.length > 0) {
         return ownName
     }
     return null
@@ -528,8 +546,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 if (srcBlockers) addBlockers(inheritedBlockers, srcBlockers)
             }
 
-            if (fromIdx !== null && fromIdx !== undefined && tempRadius.has(fromIdx)) {
-                mergeSource(tempRadius.get(fromIdx), tempBlockers.get(fromIdx))
+            if (fromIdx !== null && fromIdx !== undefined && MAP_HAS.call(tempRadius, fromIdx)) {
+                mergeSource(MAP_GET.call(tempRadius, fromIdx), MAP_GET.call(tempBlockers, fromIdx))
             }
 
             if (isRecord(args)) {
@@ -539,12 +557,12 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     if (argName === '_id' || argName === '_seed' || argName === '_skip' || argName === '_drawOp') continue
                     if (!Object.hasOwn(args, argName)) continue
                     const arg = args[argName]
-                    inputs?.set(argName, arg)
+                    if (inputs) MAP_SET.call(inputs, argName, arg)
                     const ownArgKind = isRecord(arg) && Object.hasOwn(arg, 'kind') ? arg.kind : undefined
                     const ownArgIndex = isRecord(arg) && Object.hasOwn(arg, 'index') ? arg.index : undefined
                     if (ownArgKind === 'temp' && typeof ownArgIndex === 'number') {
-                        if (tempRadius.has(ownArgIndex)) {
-                            mergeSource(tempRadius.get(ownArgIndex), tempBlockers.get(ownArgIndex))
+                        if (MAP_HAS.call(tempRadius, ownArgIndex)) {
+                            mergeSource(MAP_GET.call(tempRadius, ownArgIndex), MAP_GET.call(tempBlockers, ownArgIndex))
                         }
                         continue
                     }
@@ -558,8 +576,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                         })
                         continue
                     }
-                    if (surfaceRadius.has(surfKey)) {
-                        mergeSource(surfaceRadius.get(surfKey), surfaceBlockers.get(surfKey))
+                    if (MAP_HAS.call(surfaceRadius, surfKey)) {
+                        mergeSource(MAP_GET.call(surfaceRadius, surfKey), MAP_GET.call(surfaceBlockers, surfKey))
                     } else {
                         addBlocker(inheritedBlockers, {
                             step: temp ?? null,
@@ -587,10 +605,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             const args = ownProp(step, 'args')
 
             if (ownProp(args, '_skip') === true) {
-                const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
-                const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? copyArray(tempBlockers.get(srcTemp)) : []
-                tempRadius.set(temp, upstream)
-                tempBlockers.set(temp, upstreamB)
+                const upstream = srcTemp !== null && MAP_HAS.call(tempRadius, srcTemp) ? MAP_GET.call(tempRadius, srcTemp) : 0
+                const upstreamB = srcTemp !== null && MAP_HAS.call(tempBlockers, srcTemp) ? copyArray(MAP_GET.call(tempBlockers, srcTemp)) : []
+                MAP_SET.call(tempRadius, temp, upstream)
+                MAP_SET.call(tempBlockers, temp, upstreamB)
                 prevTemp = temp
                 chainFinalTemp = temp
                 continue
@@ -600,36 +618,36 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             if (ownProp(step, 'builtin')) {
                 if (op === '_read' || op === '_read3d') {
                     const { maxUpstream, inheritedBlockers } = collectInputState(temp, op, args, from)
-                    tempRadius.set(temp, maxUpstream)
-                    tempBlockers.set(temp, inheritedBlockers)
+                    MAP_SET.call(tempRadius, temp, maxUpstream)
+                    MAP_SET.call(tempBlockers, temp, inheritedBlockers)
                 } else if (op === '_write') {
-                    const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
-                    const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? copyArray(tempBlockers.get(srcTemp)) : []
+                    const upstream = srcTemp !== null && MAP_HAS.call(tempRadius, srcTemp) ? MAP_GET.call(tempRadius, srcTemp) : 0
+                    const upstreamB = srcTemp !== null && MAP_HAS.call(tempBlockers, srcTemp) ? copyArray(MAP_GET.call(tempBlockers, srcTemp)) : []
                     const targetKey = surfaceKeyForRef(ownProp(args, 'tex'))
                     if (targetKey && !targetKey.startsWith('feedback:')) {
-                        surfaceRadius.set(targetKey, upstream)
-                        surfaceBlockers.set(targetKey, copyArray(upstreamB))
+                        MAP_SET.call(surfaceRadius, targetKey, upstream)
+                        MAP_SET.call(surfaceBlockers, targetKey, copyArray(upstreamB))
                     }
-                    tempRadius.set(temp, upstream)
-                    tempBlockers.set(temp, upstreamB)
+                    MAP_SET.call(tempRadius, temp, upstream)
+                    MAP_SET.call(tempBlockers, temp, upstreamB)
                 } else if (op === '_write3d') {
-                    const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
-                    const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? copyArray(tempBlockers.get(srcTemp)) : []
+                    const upstream = srcTemp !== null && MAP_HAS.call(tempRadius, srcTemp) ? MAP_GET.call(tempRadius, srcTemp) : 0
+                    const upstreamB = srcTemp !== null && MAP_HAS.call(tempBlockers, srcTemp) ? copyArray(MAP_GET.call(tempBlockers, srcTemp)) : []
                     const write3dFields = ['tex3d', 'geo']
                     for (let f = 0; f < write3dFields.length; f++) {
                         const targetKey = surfaceKeyForRef(ownProp(args, write3dFields[f]))
                         if (targetKey && !targetKey.startsWith('feedback:')) {
-                            surfaceRadius.set(targetKey, upstream)
-                            surfaceBlockers.set(targetKey, copyArray(upstreamB))
+                            MAP_SET.call(surfaceRadius, targetKey, upstream)
+                            MAP_SET.call(surfaceBlockers, targetKey, copyArray(upstreamB))
                         }
                     }
-                    tempRadius.set(temp, upstream)
-                    tempBlockers.set(temp, upstreamB)
+                    MAP_SET.call(tempRadius, temp, upstream)
+                    MAP_SET.call(tempBlockers, temp, upstreamB)
                 } else {
-                    const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
-                    const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? copyArray(tempBlockers.get(srcTemp)) : []
-                    tempRadius.set(temp, upstream)
-                    tempBlockers.set(temp, upstreamB)
+                    const upstream = srcTemp !== null && MAP_HAS.call(tempRadius, srcTemp) ? MAP_GET.call(tempRadius, srcTemp) : 0
+                    const upstreamB = srcTemp !== null && MAP_HAS.call(tempBlockers, srcTemp) ? copyArray(MAP_GET.call(tempBlockers, srcTemp)) : []
+                    MAP_SET.call(tempRadius, temp, upstream)
+                    MAP_SET.call(tempBlockers, temp, upstreamB)
                 }
                 prevTemp = temp
                 chainFinalTemp = temp
@@ -691,8 +709,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                                 op: stepOp,
                                 reason: `scene environment(${envSurface}) samples full-frame 2D surface '${envSurface}'`
                             })
-                            if (surfaceRadius.has(envSurface)) {
-                                addBlockers(inheritedBlockers, surfaceBlockers.get(envSurface))
+                            if (MAP_HAS.call(surfaceRadius, envSurface)) {
+                                addBlockers(inheritedBlockers, MAP_GET.call(surfaceBlockers, envSurface))
                             } else {
                                 addBlocker(inheritedBlockers, {
                                     step: temp ?? null,
@@ -705,15 +723,15 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                         const seenMeshSurfaces = new Set()
                         const seenVolumeSurfaces = new Set()
                         const readMeshSurface = (surface, source) => {
-                            if (typeof surface !== 'string' || !surface.length || seenMeshSurfaces.has(surface)) return
-                            seenMeshSurfaces.add(surface)
+                            if (typeof surface !== 'string' || !surface.length || SET_HAS.call(seenMeshSurfaces, surface)) return
+                            SET_ADD.call(seenMeshSurfaces, surface)
                             addBlocker(inheritedBlockers, {
                                 step: temp ?? null,
                                 op: stepOp,
                                 reason: `scene ${source}(${surface}) samples full-frame 2D surface '${surface}'`
                             })
-                            if (surfaceRadius.has(surface)) {
-                                addBlockers(inheritedBlockers, surfaceBlockers.get(surface))
+                            if (MAP_HAS.call(surfaceRadius, surface)) {
+                                addBlockers(inheritedBlockers, MAP_GET.call(surfaceBlockers, surface))
                             } else {
                                 addBlocker(inheritedBlockers, {
                                     step: temp ?? null,
@@ -741,12 +759,12 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                                 readMeshSurface(ownProp(ownProp(node, 'deform'), 'heightMap'), 'deform heightMap')
                             } else if (nodeType === 'volume') {
                                 const volSurface = ownProp(node, 'surface')
-                                if (typeof volSurface === 'string' && volSurface.length > 0 && !seenVolumeSurfaces.has(volSurface)) {
-                                    seenVolumeSurfaces.add(volSurface)
-                                    if (surfaceRadius.has(volSurface)) {
-                                        const volRadius = surfaceRadius.get(volSurface)
+                                if (typeof volSurface === 'string' && volSurface.length > 0 && !SET_HAS.call(seenVolumeSurfaces, volSurface)) {
+                                    SET_ADD.call(seenVolumeSurfaces, volSurface)
+                                    if (MAP_HAS.call(surfaceRadius, volSurface)) {
+                                        const volRadius = MAP_GET.call(surfaceRadius, volSurface)
                                         if (volRadius > maxUpstream) maxUpstream = volRadius
-                                        addBlockers(inheritedBlockers, surfaceBlockers.get(volSurface))
+                                        addBlockers(inheritedBlockers, MAP_GET.call(surfaceBlockers, volSurface))
                                     } else {
                                         addBlocker(inheritedBlockers, {
                                             step: temp ?? null,
@@ -760,8 +778,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     }
                 }
 
-                tempRadius.set(temp, maxUpstream)
-                tempBlockers.set(temp, inheritedBlockers)
+                MAP_SET.call(tempRadius, temp, maxUpstream)
+                MAP_SET.call(tempBlockers, temp, inheritedBlockers)
                 prevTemp = temp
                 chainFinalTemp = temp
                 continue
@@ -777,8 +795,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     op,
                     reason: `unknown effect '${opLabel}'`
                 })
-                tempRadius.set(temp, maxUpstream)
-                tempBlockers.set(temp, inheritedBlockers)
+                MAP_SET.call(tempRadius, temp, maxUpstream)
+                MAP_SET.call(tempBlockers, temp, inheritedBlockers)
                 prevTemp = temp
                 chainFinalTemp = temp
                 continue
@@ -845,41 +863,41 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                         op,
                         reason: `effect '${opLabel}' overflowed accumulated overlap radius`
                     })
-                    tempRadius.set(temp, maxUpstream)
+                    MAP_SET.call(tempRadius, temp, maxUpstream)
                 } else {
-                    tempRadius.set(temp, nextRadius)
+                    MAP_SET.call(tempRadius, temp, nextRadius)
                 }
             } else {
-                tempRadius.set(temp, maxUpstream)
+                MAP_SET.call(tempRadius, temp, maxUpstream)
             }
-            tempBlockers.set(temp, inheritedBlockers)
+            MAP_SET.call(tempBlockers, temp, inheritedBlockers)
             prevTemp = temp
             chainFinalTemp = temp
         }
 
         const planFinal = ownProp(plan, 'final')
         const finalTemp = planFinal !== null && planFinal !== undefined ? planFinal : chainFinalTemp
-        if (finalTemp !== null && tempRadius.has(finalTemp)) {
-            appendOwnArrayItem(planTailRadii, tempRadius.get(finalTemp))
-            appendOwnArrayItem(planTailBlockers, tempBlockers.get(finalTemp) || [])
+        if (finalTemp !== null && MAP_HAS.call(tempRadius, finalTemp)) {
+            appendOwnArrayItem(planTailRadii, MAP_GET.call(tempRadius, finalTemp))
+            appendOwnArrayItem(planTailBlockers, MAP_GET.call(tempBlockers, finalTemp) || [])
         }
 
         const planWrite = ownProp(plan, 'write')
-        if (planWrite && finalTemp !== null && tempRadius.has(finalTemp)) {
+        if (planWrite && finalTemp !== null && MAP_HAS.call(tempRadius, finalTemp)) {
             const targetKey = surfaceKeyForRef(planWrite)
             if (targetKey && !targetKey.startsWith('feedback:')) {
-                surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
-                surfaceBlockers.set(targetKey, copyArray(tempBlockers.get(finalTemp)))
+                MAP_SET.call(surfaceRadius, targetKey, MAP_GET.call(tempRadius, finalTemp))
+                MAP_SET.call(surfaceBlockers, targetKey, copyArray(MAP_GET.call(tempBlockers, finalTemp)))
             }
         }
         const planWrite3d = ownProp(plan, 'write3d')
-        if (isRecord(planWrite3d) && finalTemp !== null && tempRadius.has(finalTemp)) {
+        if (isRecord(planWrite3d) && finalTemp !== null && MAP_HAS.call(tempRadius, finalTemp)) {
             const write3dFields = ['tex3d', 'geo']
             for (let f = 0; f < write3dFields.length; f++) {
                 const targetKey = surfaceKeyForRef(ownProp(planWrite3d, write3dFields[f]))
                 if (targetKey && !targetKey.startsWith('feedback:')) {
-                    surfaceRadius.set(targetKey, tempRadius.get(finalTemp))
-                    surfaceBlockers.set(targetKey, copyArray(tempBlockers.get(finalTemp)))
+                    MAP_SET.call(surfaceRadius, targetKey, MAP_GET.call(tempRadius, finalTemp))
+                    MAP_SET.call(surfaceBlockers, targetKey, copyArray(MAP_GET.call(tempBlockers, finalTemp)))
                 }
             }
         }
@@ -889,8 +907,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     // Each reachable arm starts with the same inputs. A dynamic condition
     // needs enough overlap for any arm, without running the host's function.
     function visitBranch(plan, planIndex, state, depth) {
-        if (depth > MAX_BRANCH_DEPTH || activeBranches.has(plan)) return
-        activeBranches.add(plan)
+        if (depth > MAX_BRANCH_DEPTH || SET_HAS.call(activeBranches, plan)) return
+        SET_ADD.call(activeBranches, plan)
         try {
             const arms = [plan]
             const elif = ownProp(plan, 'elif')
@@ -913,8 +931,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     return
                 }
                 const path = {
-                    surfaceRadius: new Map(state.surfaceRadius),
-                    surfaceBlockers: new Map(state.surfaceBlockers),
+                    surfaceRadius: cloneMap(state.surfaceRadius),
+                    surfaceBlockers: cloneMap(state.surfaceBlockers),
                     scenes: state.scenes
                 }
                 visitPlans(body, path, planIndex, depth + 1)
@@ -925,32 +943,32 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             for (let p = 0; p < paths.length; p++) {
                 const path = paths[p]
                 state.scenes = Math.max(state.scenes, path.scenes)
-                path.surfaceRadius.forEach((_, target) => targets.add(target))
+                MAP_FOR_EACH.call(path.surfaceRadius, (_, target) => SET_ADD.call(targets, target))
             }
-            targets.forEach((target) => {
+            SET_FOR_EACH.call(targets, (target) => {
                 let radius = 0
                 const reasons = []
                 for (let p = 0; p < paths.length; p++) {
                     const path = paths[p]
-                    if (!path.surfaceRadius.has(target)) {
+                    if (!MAP_HAS.call(path.surfaceRadius, target)) {
                         addBlocker(reasons, { step: null, op: 'render', reason: `surface '${target}' is not written on every branch` })
                         continue
                     }
-                    radius = Math.max(radius, path.surfaceRadius.get(target))
-                    addBlockers(reasons, path.surfaceBlockers.get(target))
+                    radius = Math.max(radius, MAP_GET.call(path.surfaceRadius, target))
+                    addBlockers(reasons, MAP_GET.call(path.surfaceBlockers, target))
                 }
-                state.surfaceRadius.set(target, radius)
-                state.surfaceBlockers.set(target, reasons)
+                MAP_SET.call(state.surfaceRadius, target, radius)
+                MAP_SET.call(state.surfaceBlockers, target, reasons)
             })
         } finally {
-            activeBranches.delete(plan)
+            SET_DELETE.call(activeBranches, plan)
         }
     }
 
     const active = new Set()
     function visitPlans(list, state, topIndex, depth = 0) {
-        if (!Array.isArray(list) || active.has(list)) return
-        active.add(list)
+        if (!Array.isArray(list) || SET_HAS.call(active, list)) return
+        SET_ADD.call(active, list)
         try {
             const planCount = safeArrayLength(list)
             for (let i = 0; i < planCount; i++) {
@@ -960,7 +978,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 else visitChain(plan, topIndex ?? i, state)
             }
         } finally {
-            active.delete(list)
+            SET_DELETE.call(active, list)
         }
     }
 
@@ -970,9 +988,9 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
 
     const renderKey = surfaceKeyForRef(ownProp(compiled, 'render'))
     let maxOverlap = 0
-    if (renderKey && surfaceRadius.has(renderKey)) {
-        maxOverlap = surfaceRadius.get(renderKey)
-        addBlockers(blockers, surfaceBlockers.get(renderKey))
+    if (renderKey && MAP_HAS.call(surfaceRadius, renderKey)) {
+        maxOverlap = MAP_GET.call(surfaceRadius, renderKey)
+        addBlockers(blockers, MAP_GET.call(surfaceBlockers, renderKey))
     } else if (renderKey) {
         addBlocker(blockers, {
             step: null,
@@ -980,9 +998,9 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             reason: `render target '${renderKey}' is never written in the current frame`
         })
     } else {
-        surfaceRadius.forEach((r, k) => {
+        MAP_FOR_EACH.call(surfaceRadius, (r, k) => {
             if (r > maxOverlap) maxOverlap = r
-            addBlockers(blockers, surfaceBlockers.get(k))
+            addBlockers(blockers, MAP_GET.call(surfaceBlockers, k))
         })
         if (surfaceRadius.size === 0) {
             for (let i = 0; i < planTailRadii.length; i++) {
