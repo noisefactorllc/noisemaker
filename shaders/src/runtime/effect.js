@@ -52,6 +52,16 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readNonObjectProtoProp(obj, key) {
+    if (!isPlainRecord(obj)) return undefined
+    let current = obj
+    while (current !== null && current !== Object.prototype) {
+        if (Object.hasOwn(current, key)) return obj[key]
+        current = Object.getPrototypeOf(current)
+    }
+    return undefined
+}
+
 export class Effect {
     /**
      * @param {object} [config] - Optional configuration object
@@ -157,7 +167,7 @@ export class Effect {
         // When copying an Effect, keep its callback and skip the base dispatcher.
         for (const hook of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
             const key = '_config' + hook[0].toUpperCase() + hook.slice(1)
-            const method = cfg[hook]
+            const method = readNonObjectProtoProp(cfg, hook)
             const callback = method === Effect.prototype[hook] ? ownProp(cfg, key) : method
             if (typeof callback === 'function' && callback !== Effect.prototype[hook]) this[key] = callback
         }
@@ -208,15 +218,18 @@ export class Effect {
  */
 export const DEFAULT_CATEGORY = 'general'
 
+function categoryFromUi(ui) {
+    const category = ownProp(ui, 'category')
+    return typeof category === 'string' && category ? category : DEFAULT_CATEGORY
+}
+
 /**
  * Get the category for a global/uniform specification.
  * @param {object} spec - The global specification
  * @returns {string} The category name (defaults to 'general')
  */
 export function getUniformCategory(spec) {
-    const ui = ownProp(spec, 'ui')
-    const category = ownProp(ui, 'category')
-    return typeof category === 'string' && category ? category : DEFAULT_CATEGORY
+    return categoryFromUi(ownProp(spec, 'ui'))
 }
 
 /**
@@ -243,7 +256,7 @@ export function groupGlobalsByCategory(globals, options = {}) {
         const ui = ownProp(spec, 'ui')
         if (!includeHidden && (ownProp(ui, 'control') === false || ownProp(ui, 'hidden') === true)) continue
 
-        const category = getUniformCategory(spec)
+        const category = categoryFromUi(ui)
 
         if (!Object.hasOwn(categories, category)) {
             categories[category] = []
