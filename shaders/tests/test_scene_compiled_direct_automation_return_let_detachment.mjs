@@ -322,7 +322,7 @@ describe('detached math inputs on inline oscillator properties', () => {
         for (const body of [
             'if (true) { let v = 0.7\nreturn {c: osc(speed: sin(v))} }',
             'return {c: osc(speed: abs(sin(v)))}', 'return {c: osc(offset: sin(x: v))}',
-            'return {c: osc(seed: sin(v))}', 'return {c: osc(speed: unknown(v))}',
+            'return {c: osc(speed: unknown(v))}',
             'return {outer: {c: osc(speed: sin(v))}}', 'return {c: osc(offset: sin(v, 2))}'
         ]) {
             const compiled = program('search synth\nlet v = 0.4\n' + body + '\nrender(o0)')

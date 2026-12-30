@@ -342,12 +342,12 @@ describe('detached numeric arguments in math calls on direct oscillator min, max
         assert.match(unparse({ ...nonFiniteConflict, vars: [] }), /return osc\(type: sine, seed: cos\(v\)\)/)
     })
 
-    it('excludes object properties, named or deeper math, other controls, nested automations, and aliases', () => {
+    it('excludes nested objects, named or deeper math, other controls, nested automations, and aliases', () => {
         const excluded = [
-            ['object prop osc min', 'let v = 0.4\nreturn { o: osc(min: sin(v)) }', /min: sin\(v\)/],
-            ['object prop osc max', 'let v = 0.4\nreturn { o: osc(max: pow(v, 2)) }', /max: pow\(v, 2\)/],
-            ['object prop osc seed', 'let v = 0.4\nreturn { o: osc(seed: cos(v)) }', /seed: cos\(v\)/],
-            ['object prop skipped', 'let v = 0.4\nmaybe(0) { return { o: osc(min: sin(v)) } }', /min: sin\(v\)/],
+            ['nested object osc min', 'let v = 0.4\nreturn { outer: { o: osc(min: sin(v)) } }', /min: sin\(v\)/],
+            ['nested object osc max', 'let v = 0.4\nreturn { outer: { o: osc(max: pow(v, 2)) } }', /max: pow\(v, 2\)/],
+            ['nested object osc seed', 'let v = 0.4\nreturn { outer: { o: osc(seed: cos(v)) } }', /seed: cos\(v\)/],
+            ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { o: osc(min: sin(v)) } } }', /min: sin\(v\)/],
             ['named math unary', 'let v = 0.4\nreturn osc(min: sin(x: v))', /min: sin\(x: v\)/],
             ['named math binary', 'let v = 0.4\nreturn osc(max: pow(a: v, b: 2))', /max: pow\(a: v, b: 2\)/],
             ['deeper math call', 'let v = 0.4\nreturn osc(min: sin(cos(v)))', /min: sin\(cos\(v\)\)/],
