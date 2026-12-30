@@ -1046,3 +1046,67 @@ describe('numeric map inputs in direct returns', () => {
         }
     })
 })
+
+describe('numeric array leaves in nested return literals', () => {
+    for (const [scope, body] of [
+        ['compiled', 'RETURN'],
+        ['branch', 'if (true) { RETURN }'],
+        ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'],
+        ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('retains the nested array in ' + scope + ' returns', () => {
+            const statement = 'return /* root */ {outer: {/* list */ items: v, weight: w /* end */}}'
+            const program = compile('search synth\nlet v = [0, 0.25]\nlet w = 2\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            const read = source => {
+                const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(active.diagnostics, [])
+                const { items, weight } = findReturnPlan(active).value.properties.outer.properties
+                assert.equal(items.type, 'ArrayLiteral')
+                assert.equal(weight.type, 'Number')
+                return [items.elements.map(item => item.value), weight.value]
+            }
+            const live = unparse(program)
+            assert.deepEqual(read(live.replace('[0, 0.25]', '[3, 4]')), [[3, 4], 2])
+            const keep = name => unparse({ ...program, vars: program.vars.filter(variable => variable.name === name) })
+            assert.deepEqual(read(keep('w').replace('w = 2', 'w = 4')), [[0, 0.25], 4])
+            assert.deepEqual(read(keep('v').replace('[0, 0.25]', '[5, 6]')), [[5, 6], 2])
+            const saved = unparse({ ...program, vars: [] })
+            assert.deepEqual(read(saved), [[0, 0.25], 2])
+            for (const marker of ['/* root */', '/* list */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+            assert.equal(unparse(reopened), saved)
+            assert.equal(unparse(program), live)
+        })
+    }
+
+    it('requires agreement per leaf across shared uses', () => {
+        const save = literal => {
+            const program = compile('search synth\nlet v = [1, 2]\nlet w = 3\n' +
+                'part p { if (true) { return {outer: {items: v, weight: w}} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + literal + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save('[1, 2]'), /items: \[1, 2\], weight: 3/)
+        assert.match(save('[3, 4]'), /items: v, weight: 3/)
+    })
+
+    it('keeps local references, unsupported arrays and deeper objects intact', () => {
+        for (const body of [
+            'let v = [1, true]\nreturn {outer: {items: v}}',
+            'let v = [1, 2]\nlet obj = {items: v}\nreturn {outer: obj}',
+            'let v = [[1, 2]]\nreturn {outer: {items: v}}',
+            'let v = [1, 2]\nreturn {outer: {deeper: {items: v}}}',
+            'let v = [1, 2]\nmaybe(1) { let v = [3, 4]\nreturn {outer: {items: v}} }'
+        ]) {
+            const program = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), body.includes('outer: obj') ? /outer: obj\b/ : /items: v\b/)
+        }
+    })
+})

@@ -2082,7 +2082,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
     for (let i = 0; i < entries.length; i++) {
         const [key, node] = entries[i]
         const type = ownProp(node, 'type')
-        if (direct && type === 'ArrayLiteral' && typeof ownProp(node, '_varRef') === 'string') {
+        if (literal && type === 'ArrayLiteral' && typeof ownProp(node, '_varRef') === 'string') {
             const array = resolvedReturnArray(node, visibleLets)
             if (!array) return null
             properties[key] = visibleLets === null ? { ...array, _varRef: ownProp(node, '_varRef') } : array
@@ -2126,8 +2126,9 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets, options, direct = true, literal = direct) {
-    const normalized = resolvedReturnObject(resolved, visibleLets, direct, literal)
+function returnObjectExpression(expression, resolved, visibleLets, options, direct = true) {
+    // Nested properties have already been normalized with their enclosing literal.
+    const normalized = direct ? resolvedReturnObject(resolved, visibleLets, true) : resolved
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
@@ -2138,7 +2139,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
         if (direct && isReturnObjectLiteral(node) && isReturnObjectLiteral(propValue)) {
-            const nested = returnObjectExpression(node, propValue, visibleLets, options, false, true)
+            const nested = returnObjectExpression(node, propValue, visibleLets, options, false)
             properties[key] = nested === node ? node : { ...nested, commentsBefore: commentsBefore(node) }
             if (nested !== node) changed = true
         } else if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && propValue) {
