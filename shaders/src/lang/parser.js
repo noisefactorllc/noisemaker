@@ -2096,6 +2096,17 @@ export function parse(tokens, options = {}) {
         return parsePrimary(comments)
     }
 
+    function memberIndex(index, comments) {
+        return comments ? nextNonComment(index) : index
+    }
+
+    function consumeMember(comments) {
+        if (comments) collectComments(comments)
+        advance() // dot
+        if (comments) collectComments(comments)
+        advance() // segment
+    }
+
     function parsePrimary(comments) {
         const token = peek()
         switch (expressionTokenType()) {
@@ -2181,11 +2192,14 @@ export function parse(tokens, options = {}) {
                 advance()
                 return {type: 'Boolean', value: false, loc: locOf(token)}
             case 'IDENT': {
-                if (token.lexeme === 'Math' && tokens[current + 1]?.type === 'DOT' && tokens[current + 2]?.type === 'IDENT' && tokens[current + 2].lexeme === 'PI') {
-                    advance()
-                    advance()
-                    advance()
-                    return {type: 'Number', value: Math.PI, loc: locOf(token)}
+                if (token.lexeme === 'Math') {
+                    const dot = memberIndex(current + 1, comments)
+                    const segment = memberIndex(dot + 1, comments)
+                    if (tokens[dot]?.type === 'DOT' && tokens[segment]?.type === 'IDENT' && tokens[segment].lexeme === 'PI') {
+                        advance()
+                        consumeMember(comments)
+                        return {type: 'Number', value: Math.PI, loc: locOf(token)}
+                    }
                 }
                 if (SET_HAS.call(RANDOM_FUNCTIONS, token.lexeme) && afterComments(current + 1)?.type === 'LPAREN') {
                     const call = parseCall()
@@ -2207,16 +2221,17 @@ export function parse(tokens, options = {}) {
                 // by a call expression.
                 advance()
                 const path = [token.lexeme]
-                while (peek().type === 'DOT') {
-                    if (isPartLetTailDot(current)) break
-                    const next = tokens[current + 1]
+                while (true) {
+                    const dot = memberIndex(current, comments)
+                    if (tokens[dot]?.type !== 'DOT' || isPartLetTailDot(dot)) break
+                    const segment = memberIndex(dot + 1, comments)
+                    const next = tokens[segment]
                     if (!next) break
-                    if (afterComments(current + 2)?.type === 'LPAREN') break
+                    if (afterComments(segment + 1)?.type === 'LPAREN') break
                     if (!SET_HAS.call(memberTokenTypes, next.type)) {
                         throw parserError('P001', `Expected identifier after '.' at line ${next.line} col ${next.col}`, next)
                     }
-                    advance() // consume '.'
-                    advance() // consume segment token stored in next
+                    consumeMember(comments)
                     appendOwnArrayItem(path, next.lexeme)
                 }
                 const ident = path.length > 1 ? {type: 'Member', path} : {type: 'Ident', name: path[0]}

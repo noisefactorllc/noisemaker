@@ -160,6 +160,21 @@ render(o0)`
   assert.match(text, /sin\(\s+\/\* rate \*\/\s+time \* 2\s+\)/)
 })
 
+programTest('scene member comments retain nested iterate bindings and the value of Math.PI', () => {
+  const { text, scene } = roundTrip(`search synth
+scene(iterate(outer: 3, iterate(inner: 2, mesh("box", pos: [
+  outer /* row */ .index + inner. /* column */ index,
+  outer. // ratio
+    pos * inner /* total */ .count,
+  Math /* half */ . /* turn */ PI / 2
+])))).write(o0)
+render(o0)`)
+  assert.match(text, /\/\* row \*\/\s+\/\* column \*\/\s+outer\.index \+ inner\.index,/)
+  assert.match(text, /\/\/ ratio\s+\/\* total \*\/\s+outer\.pos \* inner\.count,/)
+  assert.match(text, /\/\* half \*\/\s+\/\* turn \*\/\s+1\.5707963267948966/)
+  assert.equal(scene.nodes[2].transform.position[2], Math.PI / 2)
+})
+
 programTest('each scene reference keeps its own comments when the binding is resolved', () => {
   const source = `search synth
 let speed = 2
