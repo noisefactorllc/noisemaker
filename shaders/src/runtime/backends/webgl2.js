@@ -10,6 +10,7 @@ import {
     FULLSCREEN_TRIANGLE_VERTEX_COUNT
 } from '../default-shaders.js'
 import { injectVertexClipGLSL } from '../../scene/camera-contract.js'
+import { isFloat32View } from '../../scene/math.js'
 import { isVectorLike } from '../../scene/node.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
@@ -3562,7 +3563,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const isVector = typedVectors ? isVectorLike : Array.isArray
         switch (uniform.type) {
             case gl.FLOAT:
-                if (value instanceof Float32Array || Array.isArray(value)) {
+                if (isFloat32View(value) || Array.isArray(value)) {
                     gl.uniform1fv(loc, value)
                 } else {
                     gl.uniform1f(loc, value)

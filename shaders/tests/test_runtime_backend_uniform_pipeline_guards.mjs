@@ -26,6 +26,21 @@ function makeWebGPUBackend() {
     return new WebGPUBackend({})
 }
 
+test('WebGL2 uploads float uniform arrays from another realm without scalar coercion', () => {
+    const webgl = makeWebGL2Backend()
+    const calls = []
+    const gl = {
+        FLOAT: 1,
+        uniform1f: (loc, value) => calls.push(['scalar', loc, value]),
+        uniform1fv: (loc, value) => calls.push(['array', loc, value]),
+    }
+    const foreign = runInNewContext('new Float32Array([3, 5])')
+    const uniform = { type: gl.FLOAT, location: 7 }
+    webgl._setUniform(gl, uniform, foreign)
+    webgl._setUniform(gl, uniform, 3)
+    assert.deepEqual(calls, [['array', 7, foreign], ['scalar', 7, 3]])
+})
+
 test('uniform vectors classify foreign numeric arrays like local ones in both backends', () => {
     const [data, signed, unsigned, numeric] = runInNewContext(`[
         new DataView(new ArrayBuffer(16)),
