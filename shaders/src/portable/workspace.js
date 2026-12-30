@@ -323,8 +323,10 @@ export function compareEngineVersion(hostVersion, pinVersion) {
 
 function validateEngine(engine, label = 'workspace.engine') {
     shape(engine, V2_ENGINE_FIELDS, label)
-    fail(parseSemver(engine.noisemaker) !== null,
+    const noisemaker = ownProp(engine, 'noisemaker')
+    fail(parseSemver(noisemaker) !== null,
         `${label}.noisemaker must be a release version MAJOR.MINOR.PATCH[-prerelease]`)
+    return noisemaker
 }
 
 function safeFilePath(path, label) {
@@ -335,8 +337,9 @@ function safeFilePath(path, label) {
     return normalized
 }
 
-function fileMap(files, label) {
+function fileMap(files, label, snapshot = false) {
     record(files, label)
+    const checked = snapshot ? {} : files
     const seen = new Set()
     for (const [path, file] of Object.entries(files)) {
         const folded = foldCase(safeFilePath(path, label))
@@ -354,7 +357,9 @@ function fileMap(files, label) {
             fail(inspected.match, `${label}/${path} data must be a Uint8Array`)
             fail(!inspected.detached, `${label}/${path} data buffer is detached`)
         }
+        if (snapshot) defineOwn(checked, path, { encoding, data })
     }
+    return checked
 }
 
 function rawFileBytes(file) {
@@ -406,7 +411,7 @@ function cloneFileMap(fileMapValue) {
     return cloned
 }
 
-function cloneWorkspace(workspace) {
+function cloneWorkspace(workspace, effects) {
     const base = {
         format: workspace.format,
         version: workspace.version,
@@ -416,7 +421,7 @@ function cloneWorkspace(workspace) {
     if (workspace.version === 2) {
         base.engine = { noisemaker: workspace.engine.noisemaker }
     }
-    base.effects = workspace.effects.map(effect => ({
+    base.effects = effects.map(effect => ({
         id: effect.id,
         files: cloneFileMap(effect.files),
     }))
@@ -444,9 +449,9 @@ export function effectFileMap(effect) {
     const filesObj = isRecord(nested) && !Object.hasOwn(effect, 'encoding') && typeof ownProp(nested, 'encoding') !== 'string'
         ? nested
         : effect
-    fileMap(filesObj, 'effect')
+    const checked = fileMap(filesObj, 'effect', true)
     const out = new Map()
-    for (const [path, file] of Object.entries(filesObj)) {
+    for (const [path, file] of Object.entries(checked)) {
         if (file.encoding === 'utf8') {
             out.set(path, file.data)
         } else {
@@ -514,7 +519,7 @@ function validateMedia(media, assets) {
     }
 }
 
-function validate(workspace) {
+function validate(workspace, checkedEffects = null) {
     record(workspace, 'workspace')
     const version = ownProp(workspace, 'version')
     fail(ownProp(workspace, 'format') === FORMAT && (version === 1 || version === 2),
@@ -542,12 +547,13 @@ function validate(workspace) {
         validId(effectId, 'effect.id')
         fail(!ids.has(effectId), 'duplicate effect.id')
         ids.add(effectId)
-        fileMap(effectFiles, `effect ${effectId}`)
+        const files = fileMap(effectFiles, `effect ${effectId}`, checkedEffects !== null)
         const func = version === 1
-            ? functionNameV1(effectFiles)
-            : functionNameV2(effectFiles, `effects/${effectId}`)
+            ? functionNameV1(files)
+            : functionNameV2(files, `effects/${effectId}`)
         fail(!functions.has(func), 'duplicate effect function identity')
         functions.add(func)
+        if (checkedEffects) checkedEffects.push({ id: effectId, files, func })
     }
     fileMap(workspace.assets, 'assets')
     if (version === 1) {
@@ -691,7 +697,7 @@ export function workspaceFromEffect(loaded, options = {}) {
     const explicitDsl = ownProp(options, 'dsl')
     validId(id, 'id')
     validId(effectId, 'effectId')
-    validateEngine(engine, 'engine')
+    const noisemaker = validateEngine(engine, 'engine')
     const filesMap = packageFiles(loaded)
     const definition = ownProp(loaded, 'definition')
     const dsl = explicitDsl !== undefined ? explicitDsl : ownProp(definition, 'defaultProgram')
@@ -715,7 +721,7 @@ export function workspaceFromEffect(loaded, options = {}) {
         version: 2,
         id,
         revision: 0,
-        engine: { noisemaker: engine.noisemaker },
+        engine: { noisemaker },
         effects: [{ id: effectId, files }],
         assets: {},
         composition: { dsl, effectIds: [effectId] },
@@ -1142,34 +1148,33 @@ export function importSingleEffect(files, options = {}) {
     })
 }
 
-function findEffect(workspace, id) {
-    const effect = workspace.effects.find(effect => effect.id === id)
+function findEffect(effects, id) {
+    const effect = effects.find(effect => effect.id === id)
     fail(effect, `unknown effect: ${formatLabel(id)}`)
     return effect
 }
 
 export function exportEffect(workspace, effectId) {
-    validate(workspace)
-    return cloneFileMap(findEffect(workspace, effectId).files)
+    const effects = []
+    validate(workspace, effects)
+    return cloneFileMap(findEffect(effects, effectId).files)
 }
 
 // Produces a detached candidate. Consumers compile/render it before committing
 // it to history, then compare the current revision again after asynchronous work.
 export function replaceEffect(workspace, effectId, files, options = {}) {
     const expectedRevision = ownProp(options, 'expectedRevision')
-    validate(workspace)
+    const effects = []
+    validate(workspace, effects)
     fail(workspace.revision === expectedRevision, 'workspace revision conflict')
-    const effect = findEffect(workspace, effectId)
-    fileMap(files, `effect ${effectId}`)
-    const prevFunc = workspace.version === 1
-        ? functionNameV1(effect.files)
-        : functionNameV2(effect.files, `effects/${effectId}`)
+    const effect = findEffect(effects, effectId)
+    const checked = fileMap(files, `effect ${effectId}`, true)
     const nextFunc = workspace.version === 1
-        ? functionNameV1(files)
-        : functionNameV2(files, `effects/${effectId}`)
-    fail(prevFunc === nextFunc, 'replacement changes function identity')
-    const candidate = cloneWorkspace(workspace)
-    findEffect(candidate, effectId).files = cloneFileMap(files)
+        ? functionNameV1(checked)
+        : functionNameV2(checked, `effects/${effectId}`)
+    fail(effect.func === nextFunc, 'replacement changes function identity')
+    effect.files = checked
+    const candidate = cloneWorkspace(workspace, effects)
     candidate.revision += 1
     return validate(candidate)
 }

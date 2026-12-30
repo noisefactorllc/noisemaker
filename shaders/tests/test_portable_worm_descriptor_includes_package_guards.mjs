@@ -26,6 +26,7 @@ import {
     exportEffect,
     importSingleEffect,
     packWorkspace,
+    replaceEffect,
     unpackWorkspace,
     workspaceFromEffect,
 } from '../src/portable/workspace.js'
@@ -279,6 +280,55 @@ test('stored workspace rejects overlapping records before checking payloads', ()
         view.setUint32(offset, size + 1, true)
     }
     assert.throws(() => unpackWorkspace(zip), /shares archive bytes/)
+})
+
+test('effectFileMap returns the same text and bytes it validated', () => {
+    for (const encoding of ['utf8', 'binary']) {
+        const data = encoding === 'utf8' ? 'first' : new Uint8Array([1, 2])
+        let reads = 0
+        const file = { encoding, get data() { return ++reads === 1 ? data : null } }
+        const actual = effectFileMap({ 'data.bin': file }).get('data.bin')
+        assert.deepEqual(actual, data)
+        assert.equal(reads, 1)
+        if (encoding === 'binary') assert.notEqual(actual, data)
+    }
+})
+
+function demoWorkspace(engine) {
+    const loaded = loadPortablePackage({
+        'definition.json': JSON.stringify({
+            name: 'Demo', func: 'demo', namespace: 'user', globals: {},
+            passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+        }),
+        'glsl/main.glsl': 'void main() {}',
+    })
+    assert.deepEqual(loaded.diagnostics, [])
+    return workspaceFromEffect(loaded, {
+        id: 'project', effectId: 'demo', engine,
+        dsl: 'search user\ndemo().write(o0)\nrender(o0)',
+    })
+}
+
+test('workspaceFromEffect keeps the checked engine version and export ignores custom lookup', () => {
+    let reads = 0
+    const workspace = demoWorkspace({ get noisemaker() { return ++reads === 1 ? '2.0.0' : '2.0.1' } })
+    assert.equal(workspace.engine.noisemaker, '2.0.0')
+    assert.equal(reads, 1)
+    workspace.effects.find = () => assert.fail('caller lookup')
+    assert.equal(exportEffect(workspace, 'demo')['glsl/main.glsl'].data, 'void main() {}')
+})
+
+test('effect replacement uses the checked effect slots and replacement data', () => {
+    const workspace = demoWorkspace({ noisemaker: '2.0.0' })
+    const files = exportEffect(workspace, 'demo')
+    const data = files['definition.json'].data
+    let reads = 0
+    Object.defineProperty(files['definition.json'], 'data', { get: () => ++reads === 1 ? data : null })
+    workspace.effects.map = () => assert.fail('caller map')
+    const next = replaceEffect(workspace, 'demo', files, { expectedRevision: 0 })
+    assert.equal(next.revision, 1)
+    assert.equal(next.effects[0].files['definition.json'].data, data)
+    assert.equal(reads, 1)
 })
 
 test('a root file named "files" survives workspace export and reload', () => {
