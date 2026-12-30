@@ -301,3 +301,46 @@ test('ray-shapes.js reads box size TypedArrays intrinsically and rejects detache
     else delete Array.prototype[0]
   }
 })
+
+test('ray shapes keep the original box extent when getters add or remove sides', () => {
+  const out = { measures: [0, 0, 0], half: [0, 0, 0] }
+  const growing = [4]
+  let reads = 0
+  Object.defineProperty(growing, 0, { get() { reads++; growing.push(8, 12); return 4 } })
+  assert.equal(rayShapeOf('box', { size: growing }, out), true)
+  assert.equal(reads, 1)
+  assert.deepEqual(out.measures, [4, 1, 1])
+  const shrinking = [1, 2, 3]
+  Object.setPrototypeOf(shrinking, { 1: 77 })
+  Object.defineProperty(shrinking, 0, { get() { delete shrinking[1]; return -6 } })
+  rayShapeOf('box', { size: shrinking }, out)
+  assert.deepEqual(out.measures, [-6, 1, 3])
+  assert.deepEqual(out.half, [3, 0.5, 1.5])
+})
+
+test('ray shapes read every box side before writing overlapping result buffers', () => {
+  const measures = [2, 4, 6]
+  const out = { measures, half: [0, 0, 0] }
+  rayShapeOf('box', { size: measures }, out)
+  assert.deepEqual(out.measures, [2, 4, 6])
+  assert.deepEqual(out.half, [1, 2, 3])
+  const shared = new Float32Array([4, 6, 8, 0])
+  out.half = shared.subarray(1)
+  rayShapeOf('box', { size: shared.subarray(0, 3) }, out)
+  assert.deepEqual(out.measures, [4, 6, 8])
+  assert.deepEqual([...out.half], [2, 3, 4])
+})
+
+test('ray shapes write only the declared components without invoking shadow methods or inherited setters', () => {
+  const fail = () => assert.fail('unexpected output hook')
+  const measures = new Array(4)
+  Object.setPrototypeOf(measures, Object.create(Array.prototype, { 1: { set: fail } }))
+  measures[3] = 17
+  const half = new Float64Array([0, 0, 0, 19])
+  for (const value of [measures, half]) Object.defineProperty(value, 'fill', { get: fail })
+  for (const type of ['sphere', 'icosphere']) {
+    rayShapeOf(type, { radius: 2 }, { measures, half })
+    assert.deepEqual([...measures], [2, 0, 0, 17])
+    assert.deepEqual([...half], [2, 2, 2, 19])
+  }
+})

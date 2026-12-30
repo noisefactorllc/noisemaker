@@ -74,6 +74,35 @@ function dimension(params, name, usual) {
   return Number.isFinite(value) ? Math.abs(value) : usual
 }
 
+function boxSide(size, length, index) {
+  if (index >= length) return 1
+  let side
+  if (Array.isArray(size)) {
+    side = Object.hasOwn(size, index) ? size[index] : undefined
+  } else {
+    try {
+      side = TYPED_ARRAY_AT.call(size, index)
+    } catch {
+      return 1
+    }
+  }
+  return Number.isFinite(side) ? side : 1
+}
+
+function writeComponent(target, index, value) {
+  if (Array.isArray(target) && !Object.hasOwn(target, index)) {
+    Object.defineProperty(target, index, { value, writable: true, enumerable: true, configurable: true })
+  } else {
+    target[index] = value
+  }
+}
+
+function writeTriple(target, x, y, z) {
+  writeComponent(target, 0, x)
+  writeComponent(target, 1, y)
+  writeComponent(target, 2, z)
+}
+
 /**
  * The closed form of a mesh in its own axes.
  * @param {string} meshType
@@ -90,63 +119,61 @@ export function rayShapeOf(meshType, params, out) {
   out.kind = KINDS[meshType]
   out.depth = 0
   out.upright = false
-  measures.fill(0)
   switch (meshType) {
     case 'box': {
       const size = option(params, 'size')
-      const isArr = Array.isArray(size)
-      const typedLen = !isArr ? numericTypedArrayLength(size) : -1
-      for (let i = 0; i < 3; i++) {
-        let side
-        if (isArr) {
-          side = Object.hasOwn(size, i) ? size[i] : undefined
-        } else if (i < typedLen) {
-          try {
-            side = TYPED_ARRAY_AT.call(size, i)
-          } catch {
-            side = undefined
-          }
-        }
-        measures[i] = typeof side === 'number' && Number.isFinite(side) ? side : 1
-        half[i] = Math.abs(measures[i]) / 2
-      }
+      const length = Array.isArray(size) ? size.length : numericTypedArrayLength(size)
+      // The box dimensions may share storage with either output.
+      const x = boxSide(size, length, 0)
+      const y = boxSide(size, length, 1)
+      const z = boxSide(size, length, 2)
+      writeTriple(measures, x, y, z)
+      writeTriple(half, Math.abs(x) / 2, Math.abs(y) / 2, Math.abs(z) / 2)
       return true
     }
     case 'plane':
     case 'grid': {
-      const across = measures[0] = dimension(params, 'width', 1)
-      const along = measures[1] = dimension(params, 'height', 1)
-      half[0] = across / 2
-      half[1] = meshType === 'grid' ? along / 2 : 0
-      half[2] = meshType === 'grid' ? 0 : along / 2
+      const across = dimension(params, 'width', 1)
+      const along = dimension(params, 'height', 1)
+      writeTriple(measures, across, along, 0)
+      writeTriple(half, across / 2, meshType === 'grid' ? along / 2 : 0, meshType === 'grid' ? 0 : along / 2)
       return true
     }
     case 'sphere': {
       const around = count(params, 'segments', 32, 3)
-      half.fill(measures[0] = dimension(params, 'radius', 1))
-      out.depth = measures[0] * (1 - inner(around) * inner(2 * Math.max(2, Math.floor(around / 2))))
+      const radius = dimension(params, 'radius', 1)
+      writeTriple(measures, radius, 0, 0)
+      writeTriple(half, radius, radius, radius)
+      out.depth = radius * (1 - inner(around) * inner(2 * Math.max(2, Math.floor(around / 2))))
       return true
     }
-    case 'icosphere':
-      half.fill(measures[0] = dimension(params, 'radius', 1))
-      out.depth = measures[0] * (1 - icosphereInner(count(params, 'subdivisions', 2, 0)))
+    case 'icosphere': {
+      const radius = dimension(params, 'radius', 1)
+      writeTriple(measures, radius, 0, 0)
+      writeTriple(half, radius, radius, radius)
+      out.depth = radius * (1 - icosphereInner(count(params, 'subdivisions', 2, 0)))
       return true
-    case 'torus':
-      measures[0] = dimension(params, 'radius', 1)
-      half[1] = measures[1] = dimension(params, 'tube', 0.4)
-      half[0] = half[2] = measures[0] + measures[1]
-      out.depth = half[0] * (1 - inner(count(params, 'segments', 32, 3))) + measures[1] * (1 - inner(count(params, 'tubeSegments', 16, 3)))
+    }
+    case 'torus': {
+      const radius = dimension(params, 'radius', 1)
+      const tube = dimension(params, 'tube', 0.4)
+      const outer = radius + tube
+      writeTriple(measures, radius, tube, 0)
+      writeTriple(half, outer, tube, outer)
+      out.depth = outer * (1 - inner(count(params, 'segments', 32, 3))) + tube * (1 - inner(count(params, 'tubeSegments', 16, 3)))
       return true
+    }
     default: {
       const capsule = meshType === 'capsule'
-      half[0] = half[2] = measures[0] = dimension(params, 'radius', capsule ? 0.5 : 1)
-      measures[1] = dimension(params, 'height', 2)
-      // The hemispheres meet when the cylinder between them has zero length.
-      half[1] = capsule ? Math.max(measures[0], measures[1] / 2) : measures[1] / 2
+      const radius = dimension(params, 'radius', capsule ? 0.5 : 1)
+      const height = dimension(params, 'height', 2)
       const around = count(params, 'segments', 32, 3)
+      const flat = !capsule && around <= FLAT_SIDES
+      writeTriple(measures, radius, height, flat ? around : 0)
+      // The hemispheres meet when the cylinder between them has zero length.
+      writeTriple(half, radius, capsule ? Math.max(radius, height / 2) : height / 2, radius)
       out.upright = !capsule
-      if (!capsule && around <= FLAT_SIDES) measures[2] = around
-      else out.depth = measures[0] * (1 - inner(around) * (capsule ? inner(4 * count(params, 'rings', 8, 1)) : 1))
+      if (!flat) out.depth = radius * (1 - inner(around) * (capsule ? inner(4 * count(params, 'rings', 8, 1)) : 1))
       return true
     }
   }
