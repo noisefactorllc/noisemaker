@@ -36,22 +36,22 @@ import {
     IDENTIFIER_PATTERN,
 } from '../portable/grammar.js'
 
-const COOPERATING_GROUP_KEYS = new Set(COOPERATING_GROUP_KEY_LIST)
+const COOPERATING_GROUP_KEYS = new Set(ownArrayItems(COOPERATING_GROUP_KEY_LIST))
 const IDENTIFIER_RE = new RegExp(IDENTIFIER_PATTERN)
 
 // The declaration grammar is shared with the Portable normalizer, the
 // generated schema and the documentation tests (shaders/src/portable/grammar.js).
-const LAYOUT_ENTRY_KEYS = new Set(LAYOUT_ENTRY_KEY_LIST)
+const LAYOUT_ENTRY_KEYS = new Set(ownArrayItems(LAYOUT_ENTRY_KEY_LIST))
 
-const BYTE_LAYOUT_KEYS = new Set(BYTE_LAYOUT_KEY_LIST)
+const BYTE_LAYOUT_KEYS = new Set(ownArrayItems(BYTE_LAYOUT_KEY_LIST))
 
-const DIM_SPEC_KEYS = new Set(DIM_SPEC_KEY_LIST)
+const DIM_SPEC_KEYS = new Set(ownArrayItems(DIM_SPEC_KEY_LIST))
 
-const TOP_LEVEL_KEYS = new Set(TOP_LEVEL_KEY_LIST)
+const TOP_LEVEL_KEYS = new Set(ownArrayItems(TOP_LEVEL_KEY_LIST))
 
-const PIPELINE_INPUTS = new Set(PIPELINE_INPUT_LIST)
+const PIPELINE_INPUTS = new Set(ownArrayItems(PIPELINE_INPUT_LIST))
 
-const PIPELINE_OUTPUTS = new Set(PIPELINE_OUTPUT_LIST)
+const PIPELINE_OUTPUTS = new Set(ownArrayItems(PIPELINE_OUTPUT_LIST))
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
@@ -92,6 +92,30 @@ function safeArrayLength(value, errors, label) {
     if (!errors) return -1
     errors.push(label + ': invalid array length')
     return 0
+}
+
+function* ownArrayItems(items) {
+    const count = safeArrayLength(items)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(items, i)) yield items[i]
+    }
+}
+
+function arrayIncludes(items, target) {
+    for (const value of ownArrayItems(items)) {
+        if (value === target || (Number.isNaN(value) && Number.isNaN(target))) return true
+    }
+    return false
+}
+
+function joinOwnStrings(items, separator) {
+    let text = ''
+    const count = safeArrayLength(items)
+    for (let i = 0; i < count; i++) {
+        if (i > 0) text += separator
+        if (Object.hasOwn(items, i)) text += items[i]
+    }
+    return text
 }
 
 function snapshotDenseFiniteArray(value, expectedLength = null) {
@@ -148,7 +172,7 @@ function formatFeatureValue(value) {
 function resolveStdEnum(pathStr) {
     if (typeof pathStr !== 'string' || pathStr.length === 0) return null
     let node = stdEnums
-    for (const part of pathStr.split('.')) {
+    for (const part of ownArrayItems(pathStr.split('.'))) {
         if (!isObj(node)) return null
         if (Object.hasOwn(node, 'type') && typeof node.type === 'string') return null
         if (Object.hasOwn(node, part) && node[part] !== undefined) {
@@ -180,7 +204,7 @@ function validateDimSpec(spec, errors, label) {
         return
     }
     if (typeof spec === 'string') {
-        if (DIM_KEYWORDS.includes(spec)) return
+        if (arrayIncludes(DIM_KEYWORDS, spec)) return
         if (spec.endsWith('%') && PERCENT_PATTERN.test(spec.slice(0, -1))) {
             if (parseDimensionPercent(spec) === null) {
                 errors.push(`${label}: invalid percentage '${spec}'`)
@@ -194,11 +218,11 @@ function validateDimSpec(spec, errors, label) {
         const specParam = ownProp(spec, 'param')
         const specScreenDivide = ownProp(spec, 'screenDivide')
         const specScale = ownProp(spec, 'scale')
-        for (const key of Object.keys(spec)) {
+        for (const key of ownArrayItems(Object.keys(spec))) {
             if (!DIM_SPEC_KEYS.has(key)) {
                 errors.push(`${label}: unknown dimension field '${key}'`)
             } else if (specParam !== undefined
-                ? ['scale', 'clamp', 'screenDivide'].includes(key)
+                ? arrayIncludes(['scale', 'clamp', 'screenDivide'], key)
                 : specScreenDivide !== undefined
                     ? key !== 'screenDivide' && key !== 'default'
                     : specScale !== undefined && key !== 'scale' && key !== 'clamp') {
@@ -266,7 +290,7 @@ function validateDimSpec(spec, errors, label) {
                     if (isFiniteNumber(clampMin) && isFiniteNumber(clampMax) && clampMin > clampMax) {
                         errors.push(`${label}: "clamp.min" must not exceed "clamp.max"`)
                     }
-                    for (const key of Object.keys(specClamp)) {
+                    for (const key of ownArrayItems(Object.keys(specClamp))) {
                         if (key !== 'min' && key !== 'max') {
                             errors.push(`${label}: unknown clamp field '${key}'`)
                         }
@@ -309,7 +333,7 @@ function validateUniformLayout(layout, errors, label) {
             errors.push(`${label}: byte layout requires a "layout" array`)
             return
         }
-        for (const key of Object.keys(layout)) {
+        for (const key of ownArrayItems(Object.keys(layout))) {
             if (key !== 'type' && key !== 'layout') {
                 errors.push(`${label}: unknown byte-layout field '${key}'`)
             }
@@ -323,7 +347,7 @@ function validateUniformLayout(layout, errors, label) {
                 errors.push(`${entryLabel}: entry must be an object`)
                 continue
             }
-            for (const key of Object.keys(entry)) {
+            for (const key of ownArrayItems(Object.keys(entry))) {
                 if (!BYTE_LAYOUT_KEYS.has(key) && key !== 'components') {
                     errors.push(`${entryLabel}: unknown field '${key}'`)
                 }
@@ -358,7 +382,7 @@ function validateUniformLayout(layout, errors, label) {
         return
     }
     const entries = []
-    for (const [name, spec] of Object.entries(layout)) {
+    for (const { 0: name, 1: spec } of ownArrayItems(Object.entries(layout))) {
         const entryLabel = `${label}['${name}']`
         if (!isObj(spec)) {
             errors.push(`${entryLabel}: layout entry must be an object`)
@@ -372,7 +396,7 @@ function validateUniformLayout(layout, errors, label) {
         const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
         const entryCopy = {}
-        for (const key of Object.keys(spec)) {
+        for (const key of ownArrayItems(Object.keys(spec))) {
             if (key === 'name' || key === 'slot' || key === 'components') continue
             Object.defineProperty(entryCopy, key, {
                 value: undefined,
@@ -420,7 +444,7 @@ function validateLayoutEntry(entry, errors, label) {
         errors.push(`${label}: layout entry must be an object`)
         return null
     }
-    for (const key of Object.keys(entry)) {
+    for (const key of ownArrayItems(Object.keys(entry))) {
         if (!LAYOUT_ENTRY_KEYS.has(key)) {
             errors.push(`${label}: unknown field '${key}'`)
         }
@@ -490,7 +514,13 @@ function checkLayoutConflicts(entries, errors, label) {
                 continue
             }
             if (aSlot !== bSlot) continue
-            const overlap = [...aComponents].some(c => bComponents.includes(c))
+            let overlap = false
+            for (const component of aComponents) {
+                if (bComponents.includes(component)) {
+                    overlap = true
+                    break
+                }
+            }
             if (aComponents === bComponents) {
                 errors.push(`${label}: duplicate layout entries '${formatDiagnosticValue(aName)}' and '${formatDiagnosticValue(bName)}' claim slot ${aSlot} components '${aComponents}'`)
             } else if (overlap) {
@@ -524,7 +554,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
     try {
         const condNot = ownProp(cond, 'not')
         if (condNot !== undefined) {
-            for (const key of Object.keys(cond)) {
+            for (const key of ownArrayItems(Object.keys(cond))) {
                 if (key !== 'not') errors.push(`${label}: unknown enabledBy field '${key}'`)
             }
             validateEnabledBy(condNot, errors, label, context, visited)
@@ -533,12 +563,12 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
         const condAnd = ownProp(cond, 'and')
         const condOr = ownProp(cond, 'or')
         if (condAnd !== undefined || condOr !== undefined) {
-            for (const key of Object.keys(cond)) {
+            for (const key of ownArrayItems(Object.keys(cond))) {
                 if (key !== 'and' && key !== 'or') {
                     errors.push(`${label}: unknown enabledBy field '${key}'`)
                 }
             }
-            for (const [branch, list] of [['and', condAnd], ['or', condOr]]) {
+            for (const { 0: branch, 1: list } of ownArrayItems([['and', condAnd], ['or', condOr]])) {
                 if (list !== undefined) {
                     if (!Array.isArray(list)) {
                         errors.push(`${label}: "enabledBy.${branch}" must be an array`)
@@ -553,8 +583,8 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
             }
             return
         }
-        for (const key of Object.keys(cond)) {
-            if (key !== 'param' && !ENABLED_BY_OPS.includes(key)) {
+        for (const key of ownArrayItems(Object.keys(cond))) {
+            if (key !== 'param' && !arrayIncludes(ENABLED_BY_OPS, key)) {
                 errors.push(`${label}: unknown enabledBy field '${key}'`)
             }
         }
@@ -568,13 +598,13 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
         }
         const opValues = Object.create(null)
         let hasOp = false
-        for (const op of ENABLED_BY_OPS) {
+        for (const op of ownArrayItems(ENABLED_BY_OPS)) {
             const val = ownProp(cond, op)
             opValues[op] = val
             if (val !== undefined) hasOp = true
         }
         if (!hasOp) {
-            errors.push(`${label}: "enabledBy" requires one of ${ENABLED_BY_OPS.join('/')}`)
+            errors.push(`${label}: "enabledBy" requires one of ${joinOwnStrings(ENABLED_BY_OPS, '/')}`)
         }
         if (opValues.in !== undefined && !Array.isArray(opValues.in)) {
             errors.push(`${label}: "enabledBy.in" must be an array`)
@@ -592,8 +622,8 @@ function validateUi(ui, errors, label, context, preReadControl = undefined, hasP
         errors.push(`${label}: must be an object`)
         return
     }
-    for (const key of Object.keys(ui)) {
-        if (!UI_KEYS.includes(key)) {
+    for (const key of ownArrayItems(Object.keys(ui))) {
+        if (!arrayIncludes(UI_KEYS, key)) {
             errors.push(`${label}: unknown field '${key}'`)
         }
     }
@@ -602,7 +632,7 @@ function validateUi(ui, errors, label, context, preReadControl = undefined, hasP
         errors.push(`${label}: "label" must be a non-empty string`)
     }
     const uiControl = hasPreReadControl ? preReadControl : ownProp(ui, 'control')
-    if (uiControl !== undefined && uiControl !== false && !UI_CONTROLS.includes(uiControl)) {
+    if (uiControl !== undefined && uiControl !== false && !arrayIncludes(UI_CONTROLS, uiControl)) {
         errors.push(`${label}: unknown control '${formatDiagnosticValue(uiControl)}'`)
     }
     const uiCategory = ownProp(ui, 'category')
@@ -621,7 +651,7 @@ function validateUi(ui, errors, label, context, preReadControl = undefined, hasP
     if (uiResetOnChange !== undefined && typeof uiResetOnChange !== 'boolean') {
         errors.push(`${label}: "resetOnChange" must be a boolean`)
     }
-    for (const key of ['hint', 'format', 'buttonLabel']) {
+    for (const key of ownArrayItems(['hint', 'format', 'buttonLabel'])) {
         const val = ownProp(ui, key)
         if (val !== undefined && (typeof val !== 'string' || !val)) {
             errors.push(`${label}: "${key}" must be a non-empty string`)
@@ -721,7 +751,7 @@ function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecResult, er
     const dims = rangeDims(type)
 
     const boundValues = Object.create(null)
-    for (const [field, value] of [['min', rawMin], ['max', rawMax]]) {
+    for (const { 0: field, 1: value } of ownArrayItems([['min', rawMin], ['max', rawMax]])) {
         if (value === undefined) continue
         if (isFiniteNumber(value)) {
             if (type === 'int' && !isValidDiscreteIntBound(value)) {
@@ -770,7 +800,7 @@ function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecResult, er
             const min = hasMin ? (boundValues.min.length === 1 ? boundValues.min[0] : boundValues.min[i]) : undefined
             const max = hasMax ? (boundValues.max.length === 1 ? boundValues.max[0] : boundValues.max[i]) : undefined
             if ((min !== undefined && dfltSnap[i] < min) || (max !== undefined && dfltSnap[i] > max)) {
-                errors.push(`${label}: default [${dfltSnap.join(', ')}] is outside the declared range`)
+                errors.push(`${label}: default [${joinOwnStrings(dfltSnap, ', ')}] is outside the declared range`)
                 break
             }
         }
@@ -823,13 +853,13 @@ function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, spe
 
     if (!selectableKeys) return
 
-    const selectableSet = new Set(selectableKeys)
+    const selectableSet = new Set(ownArrayItems(selectableKeys))
     const seenChoices = new Set()
     const seenHeaders = new Set()
     let openHeader = null
     let itemsUnderHeader = 0
 
-    for (const entry of orderEntries) {
+    for (const entry of ownArrayItems(orderEntries)) {
         if (entry.endsWith(':')) {
             if (entry.slice(0, -1).trim().length === 0) {
                 errors.push(`${label}: "displayOrder" header '${entry}' must have a non-empty label`)
@@ -863,7 +893,7 @@ function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, spe
         errors.push(`${label}: "displayOrder" section '${openHeader}' has no choices`)
     }
 
-    for (const choiceName of selectableKeys) {
+    for (const choiceName of ownArrayItems(selectableKeys)) {
         if (!seenChoices.has(choiceName)) {
             errors.push(`${label}: "displayOrder" is missing choice '${choiceName}'`)
         }
@@ -880,15 +910,15 @@ function validateGlobals(globals, errors, context, preReadEntries) {
     }
 
     const uniformOwners = new Map()
-    for (const { key, spec, specType, specUniform } of preReadEntries) {
+    for (const { key, spec, specType, specUniform } of ownArrayItems(preReadEntries)) {
         const label = `Global '${key}'`
         if (!isObj(spec)) {
             errors.push(`${label}: must be an object`)
             continue
         }
 
-        for (const field of Object.keys(spec)) {
-            if (!GLOBAL_SPEC_KEYS.includes(field)) {
+        for (const field of ownArrayItems(Object.keys(spec))) {
+            if (!arrayIncludes(GLOBAL_SPEC_KEYS, field)) {
                 errors.push(`${label}: unknown field '${field}'`)
             }
         }
@@ -909,7 +939,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
 
         if (!specType) {
             errors.push(`${label}: Missing "type"`)
-        } else if (typeof specType !== 'string' || !GLOBAL_TYPES.includes(specType)) {
+        } else if (typeof specType !== 'string' || !arrayIncludes(GLOBAL_TYPES, specType)) {
             errors.push(`${label}: Unknown type '${formatDiagnosticValue(specType)}'`)
         }
 
@@ -925,7 +955,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
         if (specStep !== undefined && !isFiniteNumber(specStep)) {
             errors.push(`${label}: "step" must be a finite number`)
         }
-        for (const field of ['zero', 'randMin', 'randMax', 'randChance']) {
+        for (const field of ownArrayItems(['zero', 'randMin', 'randMax', 'randChance'])) {
             const val = ownProp(spec, field)
             if (val !== undefined && !isFiniteNumber(val)) {
                 errors.push(`${label}: "${field}" must be a finite number`)
@@ -965,10 +995,10 @@ function validateGlobals(globals, errors, context, preReadEntries) {
         }
 
         if (specUnset !== undefined) {
-            if (!INPUT_TEXTURE_TYPES.includes(specType)) {
+            if (!arrayIncludes(INPUT_TEXTURE_TYPES, specType)) {
                 errors.push(`${label}: "unset" is only valid for surface, volume, or geometry globals`)
-            } else if (!UNSET_BEHAVIORS.includes(specUnset)) {
-                errors.push(`${label}: "unset" must be one of ${UNSET_BEHAVIORS.join(', ')}`)
+            } else if (!arrayIncludes(UNSET_BEHAVIORS, specUnset)) {
+                errors.push(`${label}: "unset" must be one of ${joinOwnStrings(UNSET_BEHAVIORS, ', ')}`)
             } else if (specUnset === 'named') {
                 if (typeof specDefault !== 'string' || !specDefault || specDefault === 'none' || specDefault === 'inputTex') {
                     errors.push(`${label}: unset "named" requires a named default resource (not "none" or "inputTex")`)
@@ -988,7 +1018,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
 
         const hasSpecUiObj = isObj(specUi)
         const specUiControl = hasSpecUiObj ? ownProp(specUi, 'control') : undefined
-        if (specUiControl === 'surface' && !INPUT_TEXTURE_TYPES.includes(specType)) {
+        if (specUiControl === 'surface' && !arrayIncludes(INPUT_TEXTURE_TYPES, specType)) {
             errors.push(`${label}: ui.control "surface" is only valid for surface, volume, or geometry globals`)
         }
 
@@ -1001,7 +1031,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
                 const values = []
                 choiceSelectableKeys = []
                 const stringType = specType === 'string'
-                for (const [choiceName, value] of Object.entries(specChoices)) {
+                for (const { 0: choiceName, 1: value } of ownArrayItems(Object.entries(specChoices))) {
                     if (value === null) continue // Section headers in dropdown menus.
                     appendOwnArrayItem(choiceSelectableKeys, choiceName)
                     if (stringType && typeof value !== 'string') {
@@ -1015,7 +1045,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
                     }
                 }
                 const hasDefault = stringType ? typeof specDefault === 'string' : isFiniteNumber(specDefault)
-                if (values.length > 0 && hasDefault && !values.includes(specDefault)) {
+                if (values.length > 0 && hasDefault && !arrayIncludes(values, specDefault)) {
                     errors.push(`${label}: default ${specDefault} is not among the declared choice values`)
                 }
             }
@@ -1051,19 +1081,19 @@ function validateTextureMap(textures, errors, containerName, entries = null) {
         return textures
     }
     const snapshot = Object.create(null)
-    for (const [name, spec] of (entries ?? Object.entries(textures))) {
+    for (const { 0: name, 1: spec } of ownArrayItems(entries ?? Object.entries(textures))) {
         const label = `Texture '${name}'`
         if (!isObj(spec)) {
             errors.push(`${label}: must be an object`)
             continue
         }
-        for (const key of Object.keys(spec)) {
-            if (!TEXTURE_SPEC_KEYS.includes(key)) {
+        for (const key of ownArrayItems(Object.keys(spec))) {
+            if (!arrayIncludes(TEXTURE_SPEC_KEYS, key)) {
                 errors.push(`${label}: unknown field '${key}'`)
             }
         }
         const snapSpec = Object.create(null)
-        for (const dim of ['width', 'height']) {
+        for (const dim of ownArrayItems(['width', 'height'])) {
             const dimVal = ownProp(spec, dim)
             if (dimVal !== undefined) {
                 snapSpec[dim] = dimVal
@@ -1076,7 +1106,7 @@ function validateTextureMap(textures, errors, containerName, entries = null) {
         }
         const format = ownProp(spec, 'format')
         if (format !== undefined) {
-            if (typeof format !== 'string' || !FORMATS.includes(format)) {
+            if (typeof format !== 'string' || !arrayIncludes(FORMATS, format)) {
                 errors.push(`${label}: unknown format '${formatDiagnosticValue(format)}'`)
             }
         }
@@ -1088,7 +1118,7 @@ function validateTextureMap(textures, errors, containerName, entries = null) {
         if (filter !== undefined) {
             if (containerName !== 'textures3d') {
                 errors.push(`${label}: "filter" is only supported on 3D texture specs ("textures3d")`)
-            } else if (!TEXTURE_FILTERS.includes(filter)) {
+            } else if (!arrayIncludes(TEXTURE_FILTERS, filter)) {
                 errors.push(`${label}: unknown filter '${formatDiagnosticValue(filter)}' (expected 'nearest' or 'linear')`)
             }
         }
@@ -1131,8 +1161,8 @@ function validatePass(pass, index, errors, context) {
         errors.push(`${label}: Missing "program" string`)
     }
 
-    for (const key of Object.keys(pass)) {
-        if (!PASS_KEYS.includes(key)) {
+    for (const key of ownArrayItems(Object.keys(pass))) {
+        if (!arrayIncludes(PASS_KEYS, key)) {
             errors.push(`${label}: unknown field '${key}'`)
         }
     }
@@ -1146,13 +1176,13 @@ function validatePass(pass, index, errors, context) {
         errors.push(`${label}: "entryPoint" must be a non-empty string`)
     }
     const passType = ownProp(pass, 'type')
-    if (passType !== undefined && !PASS_TYPES.includes(passType)) {
+    if (passType !== undefined && !arrayIncludes(PASS_TYPES, passType)) {
         errors.push(`${label}: unknown pass type '${formatDiagnosticValue(passType)}'`)
     }
     const passDrawMode = ownProp(pass, 'drawMode')
     if (passDrawMode !== undefined) {
         passSnap.drawMode = passDrawMode
-        if (!DRAW_MODES.includes(passDrawMode)) {
+        if (!arrayIncludes(DRAW_MODES, passDrawMode)) {
             errors.push(`${label}: unknown drawMode '${formatDiagnosticValue(passDrawMode)}'`)
         }
     }
@@ -1164,7 +1194,7 @@ function validatePass(pass, index, errors, context) {
     const passCount = ownProp(pass, 'count')
     if (passCount !== undefined) {
         if (typeof passCount === 'string') {
-            if (!['auto', 'screen', 'input'].includes(passCount)) {
+            if (!arrayIncludes(['auto', 'screen', 'input'], passCount)) {
                 errors.push(`${label}: unknown count '${passCount}'`)
             }
         } else if (!Number.isSafeInteger(passCount) || passCount < 1) {
@@ -1218,9 +1248,9 @@ function validatePass(pass, index, errors, context) {
         if (!isObj(passSamplerTypes)) {
             errors.push(`${label}: "samplerTypes" must be an object mapping sampler names to sampler types`)
         } else {
-            for (const [name, type] of Object.entries(passSamplerTypes)) {
-                if (!SAMPLER_TYPES.includes(type)) {
-                    errors.push(`${label}: samplerTypes '${name}' must be one of ${SAMPLER_TYPES.join(', ')}`)
+            for (const { 0: name, 1: type } of ownArrayItems(Object.entries(passSamplerTypes))) {
+                if (!arrayIncludes(SAMPLER_TYPES, type)) {
+                    errors.push(`${label}: samplerTypes '${name}' must be one of ${joinOwnStrings(SAMPLER_TYPES, ', ')}`)
                 }
             }
         }
@@ -1262,7 +1292,7 @@ function validatePass(pass, index, errors, context) {
             errors.push(`${label}: "storageTextures" must be an object`)
         } else {
             const storageTexSnap = Object.create(null)
-            for (const [binding, texRef] of Object.entries(passStorageTextures)) {
+            for (const { 0: binding, 1: texRef } of ownArrayItems(Object.entries(passStorageTextures))) {
                 storageTexSnap[binding] = texRef
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: storageTextures['${binding}'] must be a non-empty texture reference string`)
@@ -1280,7 +1310,7 @@ function validatePass(pass, index, errors, context) {
             errors.push(`${label}: "viewport" must be an object`)
         } else {
             const viewportSnap = Object.create(null)
-            for (const key of Object.keys(passViewport)) {
+            for (const key of ownArrayItems(Object.keys(passViewport))) {
                 const isDimKey = key === 'width' || key === 'height' || key === 'w' || key === 'h'
                 const isCoordKey = key === 'x' || key === 'y'
                 if (!isDimKey && !isCoordKey) {
@@ -1305,12 +1335,12 @@ function validatePass(pass, index, errors, context) {
         if (!isObj(passConditions)) {
             errors.push(`${label}: "conditions" must be an object`)
         } else {
-            for (const key of Object.keys(passConditions)) {
-                if (!CONDITION_CONTAINER_KEYS.includes(key)) {
+            for (const key of ownArrayItems(Object.keys(passConditions))) {
+                if (!arrayIncludes(CONDITION_CONTAINER_KEYS, key)) {
                     errors.push(`${label}.conditions: unknown field '${key}'`)
                 }
             }
-            for (const listKey of CONDITION_CONTAINER_KEYS) {
+            for (const listKey of ownArrayItems(CONDITION_CONTAINER_KEYS)) {
                 const list = ownProp(passConditions, listKey)
                 if (list === undefined) continue
                 if (!Array.isArray(list)) {
@@ -1324,7 +1354,7 @@ function validatePass(pass, index, errors, context) {
                         errors.push(`${label}.conditions.${listKey}: condition must be an object`)
                         continue
                     }
-                    for (const key of Object.keys(condition)) {
+                    for (const key of ownArrayItems(Object.keys(condition))) {
                         if (key !== 'uniform' && key !== 'equals') {
                             errors.push(`${label}.conditions.${listKey}: unknown condition field '${key}'`)
                         }
@@ -1348,7 +1378,7 @@ function validatePass(pass, index, errors, context) {
         if (!isObj(passUniforms)) {
             errors.push(`${label}: "uniforms" must be an object`)
         } else {
-            for (const [uniformName, value] of Object.entries(passUniforms)) {
+            for (const { 0: uniformName, 1: value } of ownArrayItems(Object.entries(passUniforms))) {
                 // Numeric literals are preserved; strings name runtime uniforms.
                 if (!isFiniteNumber(value) && (typeof value !== 'string' || !value)) {
                     errors.push(`${label}: uniforms['${uniformName}'] must be a finite number or a non-empty string`)
@@ -1362,7 +1392,7 @@ function validatePass(pass, index, errors, context) {
         if (!isObj(passDefines)) {
             errors.push(`${label}: "defines" must be an object`)
         } else {
-            for (const [key, value] of Object.entries(passDefines)) {
+            for (const { 0: key, 1: value } of ownArrayItems(Object.entries(passDefines))) {
                 if (typeof value !== 'string' && !isFiniteNumber(value)) {
                     errors.push(`${label}: defines['${key}'] must be a string or finite number`)
                 }
@@ -1376,7 +1406,7 @@ function validatePass(pass, index, errors, context) {
             errors.push(`${label}: "inputs" must be an object`)
         } else {
             const inputsSnap = Object.create(null)
-            for (const [uniformName, texRef] of Object.entries(passInputs)) {
+            for (const { 0: uniformName, 1: texRef } of ownArrayItems(Object.entries(passInputs))) {
                 inputsSnap[uniformName] = texRef
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: inputs['${uniformName}'] must be a non-empty texture reference string`)
@@ -1399,7 +1429,7 @@ function validatePass(pass, index, errors, context) {
             errors.push(`${label}: "outputs" must be an object`)
         } else {
             const outputsSnap = Object.create(null)
-            for (const [attachment, texRef] of Object.entries(passOutputs)) {
+            for (const { 0: attachment, 1: texRef } of ownArrayItems(Object.entries(passOutputs))) {
                 outputsSnap[attachment] = texRef
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: outputs['${attachment}'] must be a non-empty texture reference string`)
@@ -1467,12 +1497,12 @@ function validateEffectDefinitionBody(def, errors) {
     if (typeof def === 'function' && def.prototype instanceof Effect) {
         diagnoseTopLevelUnknowns = false
         const merged = Object.create(null)
-        for (const key of Object.getOwnPropertyNames(def.prototype)) {
+        for (const key of ownArrayItems(Object.getOwnPropertyNames(def.prototype))) {
             if (key === 'constructor') continue
             const desc = Object.getOwnPropertyDescriptor(def.prototype, key)
             if (desc && 'value' in desc) merged[key] = desc.value
         }
-        for (const key of Object.getOwnPropertyNames(def)) {
+        for (const key of ownArrayItems(Object.getOwnPropertyNames(def))) {
             const desc = Object.getOwnPropertyDescriptor(def, key)
             if (desc && 'value' in desc) merged[key] = desc.value
         }
@@ -1494,13 +1524,13 @@ function validateEffectDefinitionBody(def, errors) {
         externalTexture: sourceExternalTexture
     }
     if (isObj(sourceGlobals)) {
-        for (const [key, spec] of Object.entries(sourceGlobals)) {
+        for (const { 0: key, 1: spec } of ownArrayItems(Object.entries(sourceGlobals))) {
             context.globalKeys.add(key)
             const specType = isObj(spec) ? ownProp(spec, 'type') : undefined
             const specUniform = isObj(spec) ? ownProp(spec, 'uniform') : undefined
             appendOwnArrayItem(globalEntries, { key, spec, specType, specUniform })
             globalsTypeSnapshot[key] = isObj(spec) ? { type: specType } : spec
-            if (INPUT_TEXTURE_TYPES.includes(specType)) context.textureGlobalKeys.add(key)
+            if (arrayIncludes(INPUT_TEXTURE_TYPES, specType)) context.textureGlobalKeys.add(key)
             if (typeof specUniform === 'string' && specUniform) {
                 context.globalUniformNames.add(specUniform)
             }
@@ -1540,7 +1570,7 @@ function validateEffectDefinitionBody(def, errors) {
                 const tag = Object.hasOwn(sourceTags, i) ? sourceTags[i] : undefined
                 if (typeof tag !== 'string' || !tag) {
                     errors.push('"tags" must contain non-empty strings')
-                } else if (!VALID_TAGS.includes(tag)) {
+                } else if (!arrayIncludes(VALID_TAGS, tag)) {
                     errors.push(`Unknown tag '${tag}'`)
                 }
             }
@@ -1567,8 +1597,8 @@ function validateEffectDefinitionBody(def, errors) {
         errors.push('"defaultProgram" must be a string')
     }
     const sourceLoopLevel = nonObjectProtoProp(source, 'loopLevel')
-    if (sourceLoopLevel !== undefined && !LOOP_LEVELS.includes(sourceLoopLevel)) {
-        errors.push(`"loopLevel" must be one of: ${LOOP_LEVELS.join(', ')}`)
+    if (sourceLoopLevel !== undefined && !arrayIncludes(LOOP_LEVELS, sourceLoopLevel)) {
+        errors.push(`"loopLevel" must be one of: ${joinOwnStrings(LOOP_LEVELS, ', ')}`)
     }
     const sourceHidden = nonObjectProtoProp(source, 'hidden')
     if (sourceHidden !== undefined && typeof sourceHidden !== 'boolean') {
@@ -1590,14 +1620,14 @@ function validateEffectDefinitionBody(def, errors) {
         if (!isObj(sourceBuiltinMeshes)) {
             errors.push('"builtinMeshes" must be an object')
         } else {
-            for (const [key, value] of Object.entries(sourceBuiltinMeshes)) {
+            for (const { 0: key, 1: value } of ownArrayItems(Object.entries(sourceBuiltinMeshes))) {
                 if (typeof value !== 'string' || !value) {
                     errors.push(`builtinMeshes['${key}'] must be a non-empty string`)
                 }
             }
         }
     }
-    for (const field of ['outputTex', 'outputTex3d', 'outputGeo', 'outputXyz', 'outputVel', 'outputRgba']) {
+    for (const field of ownArrayItems(['outputTex', 'outputTex3d', 'outputGeo', 'outputXyz', 'outputVel', 'outputRgba'])) {
         const val = nonObjectProtoProp(source, field)
         if (val !== undefined && (typeof val !== 'string' || !val.trim())) {
             errors.push(`"${field}" must be a non-empty string`)
@@ -1605,7 +1635,7 @@ function validateEffectDefinitionBody(def, errors) {
     }
 
     // --- lifecycle hooks must be functions ---
-    for (const hook of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
+    for (const hook of ownArrayItems(['onInit', 'onUpdate', 'onDestroy', 'asyncInit'])) {
         const value = nonObjectProtoProp(source, hook)
         if (value !== undefined && typeof value !== 'function') {
             errors.push(`"${hook}" must be a function`)
@@ -1622,10 +1652,10 @@ function validateEffectDefinitionBody(def, errors) {
     const textureEntries = isObj(sourceTextures) ? Object.entries(sourceTextures) : null
     const texture3dEntries = isObj(sourceTextures3d) ? Object.entries(sourceTextures3d) : null
     if (textureEntries) {
-        for (const [name] of textureEntries) context.declaredTextures.add(name)
+        for (const { 0: name } of ownArrayItems(textureEntries)) context.declaredTextures.add(name)
     }
     if (texture3dEntries) {
-        for (const [name] of texture3dEntries) context.declaredTextures.add(name)
+        for (const { 0: name } of ownArrayItems(texture3dEntries)) context.declaredTextures.add(name)
     }
 
     // --- passes ---
@@ -1661,7 +1691,7 @@ function validateEffectDefinitionBody(def, errors) {
                     errors.push(`${label}: must be an object`)
                     continue
                 }
-                for (const key of Object.keys(entry)) {
+                for (const key of ownArrayItems(Object.keys(entry))) {
                     if (!COOPERATING_GROUP_KEYS.has(key)) {
                         errors.push(`${label}: unknown field '${key}'`)
                     }
@@ -1676,18 +1706,18 @@ function validateEffectDefinitionBody(def, errors) {
                 } else {
                     seenGroups.add(entryGroup)
                 }
-                if (!COOPERATING_GROUP_ROLES.includes(entryRole)) {
-                    errors.push(`${label}: "role" must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`)
+                if (!arrayIncludes(COOPERATING_GROUP_ROLES, entryRole)) {
+                    errors.push(`${label}: "role" must be one of ${joinOwnStrings(COOPERATING_GROUP_ROLES, ', ')}`)
                 }
                 if (!isObj(entryResources) || Object.keys(entryResources).length === 0) {
                     errors.push(`${label}: "resources" must be a non-empty object`)
                 } else {
-                    for (const [texName, access] of Object.entries(entryResources)) {
+                    for (const { 0: texName, 1: access } of ownArrayItems(Object.entries(entryResources))) {
                         if (!texName.startsWith('global_') || texName.length <= 'global_'.length) {
                             errors.push(`${label}: resource '${texName}' must be a global_* texture name`)
                         }
-                        if (!COOPERATING_RESOURCE_ROLES.includes(access)) {
-                            errors.push(`${label}: resource '${texName}' role '${formatDiagnosticValue(access)}' must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`)
+                        if (!arrayIncludes(COOPERATING_RESOURCE_ROLES, access)) {
+                            errors.push(`${label}: resource '${texName}' role '${formatDiagnosticValue(access)}' must be one of ${joinOwnStrings(COOPERATING_RESOURCE_ROLES, ', ')}`)
                         }
                     }
                 }
@@ -1701,7 +1731,7 @@ function validateEffectDefinitionBody(def, errors) {
         if (!isObj(sourceShaders)) {
             errors.push('"shaders" must be an object mapping program names to shader maps')
         } else {
-            for (const [prog, shaders] of Object.entries(sourceShaders)) {
+            for (const { 0: prog, 1: shaders } of ownArrayItems(Object.entries(sourceShaders))) {
                 if (!isObj(shaders)) {
                     errors.push(`shaders['${prog}'] must be an object`)
                 }
@@ -1719,7 +1749,7 @@ function validateEffectDefinitionBody(def, errors) {
         if (!isObj(sourceUniformLayouts)) {
             errors.push('"uniformLayouts" must be an object mapping program names to layouts')
         } else {
-            for (const [prog, layout] of Object.entries(sourceUniformLayouts)) {
+            for (const { 0: prog, 1: layout } of ownArrayItems(Object.entries(sourceUniformLayouts))) {
                 validateUniformLayout(layout, errors, `uniformLayouts['${prog}']`)
             }
         }
@@ -1731,7 +1761,7 @@ function validateEffectDefinitionBody(def, errors) {
         if (!isObj(sourceParamAliases)) {
             errors.push('"paramAliases" must be an object mapping aliases to global names')
         } else {
-            for (const [alias, target] of Object.entries(sourceParamAliases)) {
+            for (const { 0: alias, 1: target } of ownArrayItems(Object.entries(sourceParamAliases))) {
                 if (!alias) {
                     errors.push('paramAliases key must be a non-empty string')
                 } else if (typeof target !== 'string' || !target) {
@@ -1758,13 +1788,13 @@ function validateEffectDefinitionBody(def, errors) {
     if (textures3dSnap !== undefined) tilingSource.textures3d = textures3dSnap
     if (passesSnapshot !== undefined) tilingSource.passes = passesSnapshot
     if (sourceExternalMesh !== undefined) tilingSource.externalMesh = sourceExternalMesh
-    for (const d of validateTilingDeclaration(tilingSource)) {
+    for (const d of ownArrayItems(validateTilingDeclaration(tilingSource))) {
         errors.push(d.message)
     }
 
     // --- top-level unknown-field diagnosis (plain definition objects only) ---
     if (diagnoseTopLevelUnknowns) {
-        for (const key of Object.keys(def)) {
+        for (const key of ownArrayItems(Object.keys(def))) {
             if (!TOP_LEVEL_KEYS.has(key)) {
                 errors.push(`Unknown definition field '${key}'`)
             }
