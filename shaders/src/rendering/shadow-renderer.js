@@ -43,18 +43,85 @@ const SLOTS = Object.freeze(Array.from({ length: MAX_SHADOWED_LIGHTS }, (_, slot
 })))
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
 const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
+const typedArrayAt = TypedArrayProto.at
+
+function isObjectPrototype(proto) {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object') return false
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  return parent === null &&
+    Object.hasOwn(proto, 'constructor') &&
+    Object.hasOwn(proto, 'hasOwnProperty') &&
+    Object.hasOwn(proto, 'toString')
+}
+
+function ownProp(obj, key) {
+  return obj !== null && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
+    ? obj[key]
+    : undefined
+}
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
+}
+
+function setOwnProperty(target, key, value) {
+  if (target === null || typeof target !== 'object') return
+  if (Object.hasOwn(target, key)) {
+    target[key] = value
+  } else {
+    Object.defineProperty(target, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    })
+  }
+}
+
+function appendAccept(list, fn) {
+  if (Array.isArray(list)) {
+    const length = list.length
+    if (!Number.isSafeInteger(length) || length < 0 || length >= MAX_ARRAY_LENGTH) return
+    Object.defineProperty(list, length, {
+      value: fn,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    })
+  } else if (list !== null && typeof list === 'object' && typeof list.push === 'function') {
+    list.push(fn)
+  }
+}
 
 function readObjectProperty(target, key) {
   if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
     return undefined
   }
   let current = target
-  while (current !== null && current !== Object.prototype) {
+  let depth = 0
+  const seen = new Set()
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
+    seen.add(current)
     if (Object.hasOwn(current, key)) return target[key]
-    current = Object.getPrototypeOf(current)
+    try {
+      current = Object.getPrototypeOf(current)
+    } catch {
+      return undefined
+    }
+    depth += 1
   }
   return undefined
 }
@@ -67,7 +134,11 @@ function readProgramTable(backend) {
 
 function readDirection3(value) {
   if (Array.isArray(value)) {
-    if (value.length < 3 || !Object.hasOwn(value, 0)) return null
+    const length = value.length
+    if (!Number.isSafeInteger(length) || length < 3 ||
+        !Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) || !Object.hasOwn(value, 2)) {
+      return null
+    }
     const x = value[0]
     if (typeof x !== 'number' || !Number.isFinite(x) || !Object.hasOwn(value, 1)) return null
     const y = value[1]
@@ -90,9 +161,16 @@ function readDirection3(value) {
     return null
   }
   if (length < 3) return null
-  const x = value[0]
-  const y = value[1]
-  const z = value[2]
+  let x
+  let y
+  let z
+  try {
+    x = typedArrayAt.call(value, 0)
+    y = typedArrayAt.call(value, 1)
+    z = typedArrayAt.call(value, 2)
+  } catch {
+    return null
+  }
   return typeof x === 'number' && typeof y === 'number' && typeof z === 'number' &&
     Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
     ? [x, y, z]
@@ -249,6 +327,7 @@ export class ShadowRenderer {
   _useLightingProgram(count) {
     if (!this._hasLightingProgram(count)) return
     const entry = this._lightingPrograms.get(count)
+    if (!entry) return
     this._touchLightingProgram(count)
     this.lightingProgram = entry.id
   }
@@ -261,7 +340,16 @@ export class ShadowRenderer {
    *   when the frame lights with a program of gi()
    * @param {object} batch - Programs and state to install together
    */
-  plan(config, { lightCount, meshes, copies, volumes, nodes = [] }, batch) {
+  plan(config, needs, batch) {
+    const safeNeeds = needs !== null && typeof needs === 'object' && !Array.isArray(needs) ? needs : null
+    const rawLightCount = ownProp(safeNeeds, 'lightCount')
+    const lightCount = typeof rawLightCount === 'number' && Number.isSafeInteger(rawLightCount) && rawLightCount > 0
+      ? rawLightCount
+      : 0
+    const meshes = Boolean(ownProp(safeNeeds, 'meshes'))
+    const copies = Boolean(ownProp(safeNeeds, 'copies'))
+    const volumes = Boolean(ownProp(safeNeeds, 'volumes'))
+    const nodes = ownProp(safeNeeds, 'nodes')
     const lang = this._shaderLang
     const wgsl = lang === 'wgsl'
     const volume = options => wgsl ? volumeFragmentWGSL(options) : volumeFragmentGLSL(options)
@@ -275,31 +363,34 @@ export class ShadowRenderer {
       [this._receivers.get(INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
       [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
     ]
-    for (const [id, needed, vertex, fragment, output] of programs) {
+    for (let i = 0; i < programs.length; i++) {
+      const [id, needed, vertex, fragment, output] = programs[i]
       if (!needed || this._programs.has(id) || batch.specs.has(id)) continue
       this._programs.plan(batch, id, wgsl
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
     }
-    const nodeCount = Array.isArray(nodes) ? nodes.length : 0
+    const nodeCount = safeArrayLength(nodes)
     for (let i = 0; i < nodeCount; i++) {
       if (!Object.hasOwn(nodes, i)) continue
       const node = nodes[i]
-      if (node === null || typeof node !== 'object') continue
+      if (node === null || typeof node !== 'object' || Array.isArray(node)) continue
       const deform = Object.hasOwn(node, 'deform') ? node.deform : undefined
       if (!deform) continue
       const instances = Object.hasOwn(node, 'instances') ? node.instances : undefined
-      const copies = Array.isArray(instances) && instances.length > 0
-      const receiver = this.receiverFor(copies ? INSTANCED_MESH_PROGRAM : MESH_PROGRAM)
-      for (const base of [copies ? casters.copies : casters.mesh, receiver]) {
+      const hasCopies = safeArrayLength(instances) > 0
+      const receiver = this.receiverFor(hasCopies ? INSTANCED_MESH_PROGRAM : MESH_PROGRAM)
+      const bases = [hasCopies ? casters.copies : casters.mesh, receiver]
+      for (let b = 0; b < 2; b++) {
+        const base = bases[b]
         const id = deformProgram(base, deform)
         if (this._programs.has(id) || batch.specs.has(id)) continue
         const read = base === receiver
         const fragment = read
-          ? (copies ? config.getInstancedMeshFragmentShader(lang, true) : config.getMeshFragmentShader(lang, true))
+          ? (hasCopies ? config.getInstancedMeshFragmentShader(lang, true) : config.getMeshFragmentShader(lang, true))
           : shadowDepthShader(lang)
         this._programs.plan(batch, id, {
-          ...deformVertexStage(lang, deform, copies, read),
+          ...deformVertexStage(lang, deform, hasCopies, read),
           fragment,
           ...(wgsl && (read ? { targets: geometryTargets(true) } : map('none')))
         })
@@ -327,7 +418,7 @@ export class ShadowRenderer {
     plan.pending.set(lightCount, id)
     if (plan.pending.size === 1) {
       // A later tree may need the oldest live program. Protect it only on install.
-      batch.accept.push(() => {
+      appendAccept(batch.accept, () => {
         for (const count of plan.cached) this._touchLightingProgram(count)
         for (const [count, program] of plan.pending) this._registerLightingProgram(count, program)
       })
@@ -346,7 +437,7 @@ export class ShadowRenderer {
    * @param {MeshRenderer} meshRenderer
    */
   prepare(lights, meshNodes, volumeNodes, meshRenderer) {
-    const lightCount = Array.isArray(lights) ? lights.length : 0
+    const lightCount = safeArrayLength(lights)
     this._useLightingProgram(Math.max(lightCount, 1))
     this.count = 0
     let asked = 0
@@ -365,7 +456,8 @@ export class ShadowRenderer {
       const length = Math.hypot(direction[0], direction[1], direction[2])
       if (!(length > 0) || !Number.isFinite(length)) continue
       if (!collected) {
-        this._boxes.collect(meshNodes, volumeNodes, node => meshRenderer.getBounds(node.meshType, node.meshParams))
+        this._boxes.collect(meshNodes, volumeNodes, node =>
+          meshRenderer.getBounds(ownProp(node, 'meshType'), ownProp(node, 'meshParams')))
         collected = true
       }
       for (let k = 0; k < 3; k++) this._direction[k] = direction[k] / length
@@ -375,7 +467,7 @@ export class ShadowRenderer {
       this._lights[this.count++] = i
     }
     for (let i = 0; i < MAX_SHADOWED_LIGHTS; i++) this._describe(this._maps[i], i < this.count)
-    this._lights.fill(-1, this.count)
+    for (let i = this.count; i < MAX_SHADOWED_LIGHTS; i++) this._lights[i] = -1
   }
 
   /** Write what the shaders read of a map. */
@@ -424,7 +516,10 @@ export class ShadowRenderer {
    * So all views share one table of copies. WebGPU uploads it at once and draws from
    * it at the end of the frame.
    */
-  draw(frameState, { meshRenderer, volumeRenderer }, meshNodes, volumeNodes, materials, emitters, viewCount) {
+  draw(frameState, renderers, meshNodes, volumeNodes, materials, emitters, viewCount) {
+    const meshRenderer = readObjectProperty(renderers, 'meshRenderer')
+    const volumeRenderer = readObjectProperty(renderers, 'volumeRenderer')
+    const frameIndex = readObjectProperty(frameState, 'frameIndex')
     for (let i = 0; i < this.count; i++) {
       const { slot, view, camera } = this._maps[i]
       const meshPasses = meshRenderer.buildMeshPasses(meshNodes, materials, camera, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, {
@@ -437,26 +532,47 @@ export class ShadowRenderer {
         cullMode: 'none',
         leaveOut: view.idle,
         viewCount,
-        frame: frameState.frameIndex,
+        frame: frameIndex,
         emitters
       })
-      for (const pass of meshPasses) {
-        pass.uniforms.u_shadowScale = view.range / view.texel
-        pass.program = deformProgram(pass.instanceCount === undefined ? this._casters.mesh : this._casters.copies, pass.deform)
+      const meshPassCount = safeArrayLength(meshPasses)
+      for (let j = 0; j < meshPassCount; j++) {
+        if (!Object.hasOwn(meshPasses, j)) continue
+        const pass = meshPasses[j]
+        if (pass === null || typeof pass !== 'object' || Array.isArray(pass)) continue
+        const passUniforms = ownProp(pass, 'uniforms')
+        if (passUniforms !== null && typeof passUniforms === 'object') {
+          setOwnProperty(passUniforms, 'u_shadowScale', view.range / view.texel)
+        }
+        const instanceCount = ownProp(pass, 'instanceCount')
+        const deform = ownProp(pass, 'deform')
+        setOwnProperty(pass, 'program', deformProgram(instanceCount === undefined ? this._casters.mesh : this._casters.copies, deform))
       }
       this._drawPasses(meshPasses, frameState)
       const volumePasses = volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, {
         outputs: slot.outputs,
         passId: slot.passId,
-        firstClear: meshPasses.length === 0
+        firstClear: meshPassCount === 0
       })
-      for (const pass of volumePasses) pass.program = this._casters.volume
+      const volumePassCount = safeArrayLength(volumePasses)
+      for (let j = 0; j < volumePassCount; j++) {
+        if (!Object.hasOwn(volumePasses, j)) continue
+        const pass = volumePasses[j]
+        if (pass === null || typeof pass !== 'object' || Array.isArray(pass)) continue
+        setOwnProperty(pass, 'program', this._casters.volume)
+      }
       this._drawPasses(volumePasses, frameState)
     }
   }
 
   _drawPasses(passes, frameState) {
-    for (const pass of passes) pass.drawBuffers = 1
+    const passCount = safeArrayLength(passes)
+    for (let i = 0; i < passCount; i++) {
+      if (!Object.hasOwn(passes, i)) continue
+      const pass = passes[i]
+      if (pass === null || typeof pass !== 'object' || Array.isArray(pass)) continue
+      setOwnProperty(pass, 'drawBuffers', 1)
+    }
     this.backend.executePasses(passes, frameState)
   }
 
@@ -465,27 +581,35 @@ export class ShadowRenderer {
    * @param {object} pass - Pass descriptor
    */
   receive(pass) {
-    const { inputs, uniforms } = pass
-    pass.program = deformProgram(this.receiverFor(pass.program), pass.deform)
+    if (pass === null || typeof pass !== 'object' || Array.isArray(pass)) return
+    const inputs = ownProp(pass, 'inputs')
+    const uniforms = ownProp(pass, 'uniforms')
+    const program = ownProp(pass, 'program')
+    const deform = ownProp(pass, 'deform')
+    setOwnProperty(pass, 'program', deformProgram(this.receiverFor(program), deform))
     for (let i = 0; i < MAX_SHADOWED_LIGHTS; i++) {
       const { slot, side, over, depth, from, read } = this._maps[i]
-      uniforms[slot.side] = side
-      uniforms[slot.over] = over
-      uniforms[slot.depth] = depth
-      uniforms[slot.from] = from
-      uniforms[slot.map] = read
-      inputs[slot.input] = i < this.count ? slot.texture : 'scene_albedo_fallback'
+      setOwnProperty(uniforms, slot.side, side)
+      setOwnProperty(uniforms, slot.over, over)
+      setOwnProperty(uniforms, slot.depth, depth)
+      setOwnProperty(uniforms, slot.from, from)
+      setOwnProperty(uniforms, slot.map, read)
+      setOwnProperty(inputs, slot.input, i < this.count ? slot.texture : 'scene_albedo_fallback')
     }
   }
 
   /** Tell a lighting pass which lights the shares in the G-buffer belong to. */
   light(pass) {
-    pass.uniforms.u_shadowLights = this._lights
+    const uniforms = ownProp(pass, 'uniforms')
+    setOwnProperty(uniforms, 'u_shadowLights', this._lights)
   }
 
   /** Take back what light() gave to a lighting pass. */
   unlight(pass) {
-    delete pass.uniforms.u_shadowLights
+    const uniforms = ownProp(pass, 'uniforms')
+    if (uniforms !== null && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'u_shadowLights')) {
+      delete uniforms.u_shadowLights
+    }
   }
 
   /**
@@ -500,17 +624,22 @@ export class ShadowRenderer {
     const hasRelease = typeof releaseProgram === 'function'
     const release = hasRelease ? id => attempt(() => releaseProgram(id)) : null
     this.count = 0
-    for (const map of this._maps) {
+    for (let i = 0; i < this._maps.length; i++) {
+      const map = this._maps[i]
       if (!map.created) continue
       map.created = false
       attempt(() => this.backend.destroyTexture(map.slot.texture))
     }
-    const entries = [...this._lightingPrograms.values()]
+    const entries = []
+    this._lightingPrograms.forEach(entry => {
+      entries[entries.length] = entry
+    })
     this._lightingPrograms.clear()
     this.lightingProgram = null
     if (release && entries.length > 0) {
       const table = readProgramTable(this.backend)
-      for (const entry of entries) {
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]
         if (table && entry.program !== undefined && Reflect.apply(table.get, table.programs, [entry.id]) !== entry.program) continue
         release(entry.id)
       }

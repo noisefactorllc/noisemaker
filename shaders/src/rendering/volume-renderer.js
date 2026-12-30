@@ -39,7 +39,7 @@ const DEFAULT_OUTPUTS = Object.freeze({
  * need no rescaling. One entry in the shared geometry cache serves every volume
  * in the program.
  */
-const BOX_PARAMS = Object.freeze({ size: [2, 2, 2] })
+const BOX_PARAMS = Object.freeze({ size: Object.freeze([2, 2, 2]) })
 
 /**
  * Resolution of the global vol0..vol7 atlases.
@@ -65,16 +65,91 @@ const VOLUME_ATLAS_SIZE = 64
 const VOLUME_MODES = Object.freeze(Object.assign(Object.create(null), { smooth: 0, voxel: 1 }))
 const DEFAULT_VOLUME_MODE = 0
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayAt = TypedArrayProto.at
+const typedArraySet = TypedArrayProto.set
+
+function isObjectPrototype(proto) {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object') return false
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  return parent === null &&
+    Object.hasOwn(proto, 'constructor') &&
+    Object.hasOwn(proto, 'hasOwnProperty') &&
+    Object.hasOwn(proto, 'toString')
+}
+
 function ownProp(obj, key) {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-function isMatrix16(value) {
-  const isArray = Array.isArray(value)
-  if ((isArray ? value.length : numericViewLength(value)) < 16) return false
+function readObjectProperty(target, key) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
+    return undefined
+  }
+  let current = target
+  let depth = 0
+  const seen = new Set()
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
+    seen.add(current)
+    if (Object.hasOwn(current, key)) return target[key]
+    try {
+      current = Object.getPrototypeOf(current)
+    } catch {
+      return undefined
+    }
+    depth += 1
+  }
+  return undefined
+}
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
+}
+
+function appendOwnArrayItem(arr, item) {
+  Object.defineProperty(arr, arr.length, {
+    value: item,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
+function readMatrix16(value, out) {
+  if (Array.isArray(value)) {
+    const length = value.length
+    if (!Number.isSafeInteger(length) || length < 16 || length > MAX_ARRAY_LENGTH) return false
+    for (let i = 0; i < 16; i++) {
+      if (!Object.hasOwn(value, i)) return false
+    }
+    for (let i = 0; i < 16; i++) {
+      if (!Object.hasOwn(value, i)) return false
+      const component = value[i]
+      if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
+      out[i] = component
+    }
+    return true
+  }
+  if (numericViewLength(value) < 16) return false
   for (let i = 0; i < 16; i++) {
-    const component = isArray ? Object.getOwnPropertyDescriptor(value, i)?.value : value[i]
+    let component
+    try {
+      component = typedArrayAt.call(value, i)
+    } catch {
+      return false
+    }
     if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
+    out[i] = component
   }
   return true
 }
@@ -220,6 +295,9 @@ export class VolumeRenderer {
         passes: [],
         viewMatrix: mat4.create(),
         projMatrix: mat4.create(),
+        scratchView: mat4.create(),
+        scratchProj: mat4.create(),
+        scratchModel: mat4.create(),
         rayRect: [0, 0, 1, 1],
         rayHalf: [1, 1, 0, 0]
       }
@@ -251,6 +329,7 @@ export class VolumeRenderer {
     // The texture names derive from the geometry handle, so rebuild if it moves.
     if (state && state.meshId === handle.meshId) return state
 
+    const modelMatrix = mat4.create()
     const invModelMatrix = mat4.create()
     const normalMatrix = mat4.create()
     const baseColorRgba = [0, 0, 0, 1]
@@ -323,6 +402,7 @@ export class VolumeRenderer {
       pass,
       uniforms,
       inputs,
+      modelMatrix,
       invModelMatrix,
       normalMatrix,
       baseColorRgba,
@@ -362,12 +442,15 @@ export class VolumeRenderer {
     const variant = this._variantState(passId)
     const passes = variant.passes
     passes.length = 0
-    const volumeCount = Array.isArray(volumeNodes) ? volumeNodes.length : 0
+    const volumeCount = safeArrayLength(volumeNodes)
     if (volumeCount === 0) return passes
-    if (!this.meshRenderer || typeof this.meshRenderer.getGeometry !== 'function') {
+    const getGeometry = readObjectProperty(this.meshRenderer, 'getGeometry')
+    if (typeof getGeometry !== 'function') {
       throw new TypeError('VolumeRenderer.buildVolumePasses requires a meshRenderer with getGeometry()')
     }
-    if (!camera || typeof camera.getViewMatrix !== 'function' || typeof camera.getProjectionMatrix !== 'function') {
+    const getViewMatrix = readObjectProperty(camera, 'getViewMatrix')
+    const getProjectionMatrix = readObjectProperty(camera, 'getProjectionMatrix')
+    if (typeof getViewMatrix !== 'function' || typeof getProjectionMatrix !== 'function') {
       throw new TypeError('VolumeRenderer.buildVolumePasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
     if (!isRayExtent(width) || !isRayExtent(height)) {
@@ -387,7 +470,7 @@ export class VolumeRenderer {
       clipEnabled = 1
     }
 
-    const geometry = this.meshRenderer.getGeometry('box', BOX_PARAMS)
+    const geometry = Reflect.apply(getGeometry, this.meshRenderer, ['box', BOX_PARAMS])
     if (!geometry) return passes
     const handle = {
       meshId: ownProp(geometry, 'meshId'),
@@ -401,18 +484,20 @@ export class VolumeRenderer {
     }
 
     const aspect = width / height
-    const rawView = camera.getViewMatrix()
-    if (!isMatrix16(rawView)) {
+    const rawView = Reflect.apply(getViewMatrix, camera, [])
+    if (!readMatrix16(rawView, variant.scratchView)) {
       throw new TypeError('VolumeRenderer.buildVolumePasses: camera.getViewMatrix() must return a 16-element matrix')
     }
-    const rawProj = camera.getProjectionMatrix(aspect)
-    if (!isMatrix16(rawProj)) {
+    const rawProj = Reflect.apply(getProjectionMatrix, camera, [aspect])
+    if (!readMatrix16(rawProj, variant.scratchProj)) {
       throw new TypeError('VolumeRenderer.buildVolumePasses: camera.getProjectionMatrix() must return a 16-element matrix')
     }
-    const viewMatrix = mat4.copy(variant.viewMatrix, rawView)
-    const projMatrix = mat4.copy(variant.projMatrix, rawProj)
+    typedArraySet.call(variant.viewMatrix, variant.scratchView)
+    typedArraySet.call(variant.projMatrix, variant.scratchProj)
+    const viewMatrix = variant.viewMatrix
+    const projMatrix = variant.projMatrix
     setRayFrame(variant.rayRect, variant.rayHalf, camera, projMatrix, width, height)
-    const cameraPos = finiteVector(camera._position, 3, DEFAULT_CAMERA_POSITION)
+    const cameraPos = finiteVector(readObjectProperty(camera, '_position'), 3, DEFAULT_CAMERA_POSITION)
     const firstClear = ownProp(safeOpts, 'firstClear') === true
     const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
 
@@ -420,10 +505,10 @@ export class VolumeRenderer {
       if (!Object.hasOwn(volumeNodes, i)) continue
       const node = volumeNodes[i]
       if (!node || typeof node !== 'object' || Array.isArray(node)) continue
-      const getWorldMatrix = node.getWorldMatrix
+      const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
       if (typeof getWorldMatrix !== 'function') continue
-      const modelMatrix = Reflect.apply(getWorldMatrix, node, [])
-      if (!isMatrix16(modelMatrix)) continue
+      const rawModel = Reflect.apply(getWorldMatrix, node, [])
+      if (!readMatrix16(rawModel, variant.scratchModel)) continue
 
       const materialId = ownProp(node, 'materialId')
       const hasValidMatId = (typeof materialId === 'string' && materialId.length > 0) || Number.isFinite(materialId)
@@ -439,13 +524,14 @@ export class VolumeRenderer {
 
       const surface = ownProp(node, 'surface')
       const state = this._passState(passId, node, handle, surface)
-      const { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba } = state
+      const { pass, uniforms, inputs, modelMatrix, invModelMatrix, normalMatrix, baseColorRgba } = state
 
-      if (state.surface !== surface) {
+      if (!Object.is(state.surface, surface)) {
         state.surface = surface
         inputs.u_volumeAtlas = `global_${formatDiagnosticText(surface)}`
       }
 
+      typedArraySet.call(modelMatrix, variant.scratchModel)
       // World -> local carries the ray into the box's own [-1,1] space. A
       // singular transform has no such inverse; identity (and one warning) is
       // the honest answer, because an unchecked invert would leave the reused
@@ -471,7 +557,7 @@ export class VolumeRenderer {
       uniforms.u_projectionMatrix = projMatrix
       uniforms.u_cameraPos = cameraPos
       uniforms.u_meshTexWidth = handle.texWidth
-      uniforms.u_threshold = boundedNumber(node.threshold, 0.5, 0, 1)
+      uniforms.u_threshold = boundedNumber(ownProp(node, 'threshold'), 0.5, 0, 1)
       // Rewritten every frame like every other uniform here: the pass state is
       // reused in place, so a mode written only at construction would pin the
       // node to whatever it was built with.
@@ -491,7 +577,7 @@ export class VolumeRenderer {
       uniforms.u_rayRect = variant.rayRect
       uniforms.u_rayHalf = variant.rayHalf
 
-      passes.push(pass)
+      appendOwnArrayItem(passes, pass)
     }
     return passes
   }
