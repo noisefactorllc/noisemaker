@@ -2113,6 +2113,12 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             const rawArgs = ownProp(node, 'args')
             const count = safeArrayLength(rawArgs)
             if (ownProp(node, 'kwargs') || !isInlineReturnPropertyCall({ name }, count, MATH_ARITY)) return null
+            if (name === 'colorMix') {
+                const call = resolvedReturnColorMix(node, true)
+                if (!call) return null
+                properties[key] = call
+                continue
+            }
             const args = []
             for (let j = 0; j < count; j++) {
                 const component = ownArrayItem(rawArgs, j)
@@ -2181,6 +2187,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const entry = resArgs[j]
                     const argRef = ownProp(arg, 'type') === 'Ident' ? ownProp(arg, 'name') : ownProp(arg, '_varRef')
                     if (!entry || typeof argRef !== 'string' || safeSetHas(visibleLets, argRef)) continue
+                    if (ownProp(node, 'name') === 'colorMix' && ownProp(entry, '_varRef') !== argRef) continue
                     if (ownProp(entry, 'type') === 'Number' && Number.isFinite(ownProp(entry, 'value'))) {
                         nodeArgs[j] = { type: 'Number', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         argsChanged = true
@@ -2250,10 +2257,12 @@ function resolvedReturnVector(resolved) {
     return resolvedReturnNumericCall(resolved, false)
 }
 
-function resolvedReturnColorMix(resolved) {
+function resolvedReturnColorMix(resolved, inline = false) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
-        || !arrayEvery(args, arg => !ownProp(arg, '_varRef'))) return null
+        || ownProp(args[0], '_varRef') || ownProp(args[1], '_varRef')) return null
+    const ref = ownProp(args[2], '_varRef')
+    if (inline ? typeof ref !== 'string' : ref) return null
     const amount = ownProp(args[2], 'value')
     if (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount)) return null
     for (let i = 0; i < 2; i++) {
@@ -2261,7 +2270,7 @@ function resolvedReturnColorMix(resolved) {
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = { type: 'Color', value }
     }
-    args[2] = { type: 'Number', value: amount }
+    args[2] = inline ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
     return { type: 'Call', name: 'colorMix', args }
 }
 
@@ -3759,6 +3768,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             retainShared(field, previous, false)
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
+                            && ownProp(field, 'name') !== 'colorMix'
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {
                             const args = denseArray(ownProp(field, 'args'))
                             const prevArgs = denseArray(ownProp(previous, 'args'))

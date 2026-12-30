@@ -329,6 +329,7 @@ export function isReturnVectorCall(call, count) {
 
 export function isInlineReturnPropertyCall(call, count, mathArity) {
     return isReturnVectorCall(call, count) || isReturnColorCall(call, count) || isReturnMathCall(call, count, mathArity)
+        || (!call.kwargs && call.name === 'colorMix' && count === 3)
 }
 
 export function isReturnColorCall(call, count) {
