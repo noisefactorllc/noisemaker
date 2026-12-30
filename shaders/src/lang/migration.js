@@ -208,8 +208,18 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(list, item) {
     Object.defineProperty(list, list.length, {
-        value: item, writable: true, enumerable: true, configurable: true
+        __proto__: null, value: item, writable: true, enumerable: true, configurable: true
     })
+}
+
+function* ownArrayItems(list) {
+    for (let i = 0, count = safeArrayLength(list); i < count; i++) {
+        if (Object.hasOwn(list, i)) yield list[i]
+    }
+}
+
+function appendOwnArrayItems(list, items) {
+    for (const item of ownArrayItems(items)) appendOwnArrayItem(list, item)
 }
 
 function programLists(program) {
@@ -265,7 +275,7 @@ export function migrate(source, options = {}) {
     // Keep the original entries for custom rules, including their receivers.
     // Revision selection and dispatch must agree even for accessor properties.
     const candidates = []
-    for (const entry of entries) {
+    for (const entry of ownArrayItems(entries)) {
         appendOwnArrayItem(candidates, { entry, revision: ownProp(entry, 'revision') })
     }
     const current = revisionOf(candidates)
@@ -288,7 +298,7 @@ export function migrate(source, options = {}) {
     const report = []
     const rules = []
     const renames = []
-    for (const { entry, revision } of candidates) {
+    for (const { entry, revision } of ownArrayItems(candidates)) {
         if (!isValidMigrationRevision(revision)) continue
         const kind = ownProp(entry, 'kind')
         if (kind === 'rule' && revision > from) {
@@ -300,7 +310,7 @@ export function migrate(source, options = {}) {
     }
     const renamesFor = (kind, revision) => {
         const matches = []
-        for (const row of renames) {
+        for (const row of ownArrayItems(renames)) {
             if (row.kind !== kind || row.revision !== revision) continue
             // Resolve only the fields requested by a built-in rule.
             row.fields ??= {
@@ -316,7 +326,7 @@ export function migrate(source, options = {}) {
         return matches
     }
     rules.sort((a, b) => Number(b.pragmaFirst) - Number(a.pragmaFirst) || a.revision - b.revision)
-    for (const { entry: rule, revision: ruleRevision } of rules) {
+    for (const { entry: rule, revision: ruleRevision } of ownArrayItems(rules)) {
         const ruleName = ownProp(rule, 'name')
         const ruleApply = ownOrSubclassProp(rule, 'apply')
         if (ruleApply != null && typeof ruleApply !== 'function') {
@@ -614,7 +624,7 @@ function rebuildArgs(src, span, { remove = new Set(), set = new Map(), add = [] 
     const appendAdditions = () => {
         for (let i = 0, count = safeArrayLength(add); i < count; i++) {
             if (!Object.hasOwn(add, i)) continue
-            const [name, value] = add[i]
+            const { 0: name, 1: value } = add[i]
             appendOwnArrayItem(texts, `${name}: ${value}`)
         }
     }
@@ -857,11 +867,11 @@ export function migrateCamera(text) {
     const pairs = bracePairs(src.tokens)
     const blockOf = i => {
         let inner = null
-        for (const pair of pairs) if (pair.open < i && i < pair.close && (!inner || pair.open > inner.open)) inner = pair
+        for (const pair of ownArrayItems(pairs)) if (pair.open < i && i < pair.close && (!inner || pair.open > inner.open)) inner = pair
         return inner
     }
-    const topLevel = new Set(ast.vars ?? [])
-    const unpaired = [...letDefs]
+    const topLevel = new Set(ownArrayItems(ast.vars ?? []))
+    const unpaired = [...ownArrayItems(letDefs)]
     const lets = []
     src.tokens.forEach((t, index) => {
         if (t.type !== 'LET') return
@@ -883,7 +893,7 @@ export function migrateCamera(text) {
         const def = candidates.find(within) ?? candidates.find(d => !d.expr?.loc)
         if (!def) return
         unpaired.splice(unpaired.indexOf(def), 1)
-        lets.push({ def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
+        appendOwnArrayItem(lets, { def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
     })
     // Whether a let is defined before an offset, outside its own value.
     const before = (l, offset) => l.start < offset && !(offset >= src.start(l.exprIndex) && offset < l.end)
@@ -917,10 +927,10 @@ export function migrateCamera(text) {
         if (node.type === 'Ident') {
             const l = letAtToken(node.name, at)
             if (!l || l === AMBIGUOUS || seen.has(l)) return null
-            const value = readValue(l.def.expr, l.exprIndex, new Set([...seen, l]))
+            const value = readValue(l.def.expr, l.exprIndex, new Set(ownArrayItems([...seen, l])))
             if (!value) return null
             if (inline && value.kind === 'descriptor' && value.lets.some(k => letAtToken(k.name, at) !== k)) return null
-            return { ...value, via: l, lets: [l, ...value.lets] }
+            return { ...value, via: l, lets: [l, ...ownArrayItems(value.lets)] }
         }
         if (!DESCRIPTORS.has(node.type)) return null
         const span = src.args(at)
@@ -931,36 +941,36 @@ export function migrateCamera(text) {
         if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
         const fields = {}
         const read = []
-        for (const field of ['min', 'max', 'speed', 'offset', 'seed']) {
+        for (const field of ownArrayItems(['min', 'max', 'speed', 'offset', 'seed'])) {
             const item = span.items.find(i => i.name === field)
             if (!item) continue
             const value = readValue(node[field], item.value, seen, field === 'min' || field === 'max')
             if (!value) return null
             fields[field] = value
-            read.push(...value.lets)
+            appendOwnArrayItems(read, value.lets)
         }
         return { kind: 'descriptor', node, index: at, span, fields, lets: read }
     }
 
     const renderers = []
-    for (const call of calls) {
+    for (const call of ownArrayItems(calls)) {
         const index = src.indexAt(call.loc)
         if (index === undefined) continue
         const span = src.args(index)
         if (!span) continue
         const meta = RENDERERS[call.name]
         const r = { call, span, index, start: src.start(index), line: call.loc.line, ...meta }
-        r.items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+        r.items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
         const positional = span.items.filter(i => !i.name).length
         if (r.items.has('rotation') || r.items.has('translation')) {
-            report.push({ kind: 'skipped', renderer: r.id, line: r.line, note: 'The renderer already takes rotation and translation, so the camera rules leave it as written.' })
+            appendOwnArrayItem(report, { kind: 'skipped', renderer: r.id, line: r.line, note: 'The renderer already takes rotation and translation, so the camera rules leave it as written.' })
             continue
         }
         if (positional > POSITIONAL_LIMIT[r.kind]) {
-            report.push({ kind: 'unsupported', renderer: r.id, line: r.line, note: 'A camera input is written as a positional argument, so the camera rules leave the renderer as written.' })
+            appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, note: 'A camera input is written as a positional argument, so the camera rules leave the renderer as written.' })
             continue
         }
-        renderers.push(r)
+        appendOwnArrayItem(renderers, r)
     }
     renderers.sort((a, b) => a.start - b.start)
 
@@ -970,8 +980,8 @@ export function migrateCamera(text) {
         return l && l !== AMBIGUOUS ? l.def.expr : null
     })
     if (scene?.unreadable) {
-        for (const r of renderers) {
-            report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: scene.unreadable, value: scene.text, note: "The rules cannot read this value of the scene's camera, so the renderer is not composed with it and is left as written." })
+        for (const r of ownArrayItems(renderers)) {
+            appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: scene.unreadable, value: scene.text, note: "The rules cannot read this value of the scene's camera, so the renderer is not composed with it and is left as written." })
         }
         return { source: applyEdits(parseable, edits, text, header), report }
     }
@@ -993,7 +1003,7 @@ export function migrateCamera(text) {
             if (bound) {
                 const expr = bound.def.expr
                 if (expr?.type === 'Number') return { ...base, kind: 'literal', value: expr.value }
-                const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set([bound])) : null
+                const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set(ownArrayItems([bound]))) : null
                 return value ? { ...base, kind: 'let', let: bound, value } : { ...base, kind: 'other' }
             }
             const enumName = enumIdentifierOf(node)
@@ -1020,7 +1030,7 @@ export function migrateCamera(text) {
     }
 
     // The view mode, and whether the renderer can draw in perspective.
-    for (const r of renderers) {
+    for (const r of ownArrayItems(renderers)) {
         const vm = input(r, 'viewMode')
         r.viewModeInput = vm
         if (r.kind === 'landscape') {
@@ -1036,7 +1046,7 @@ export function migrateCamera(text) {
             else if (vm.kind === 'literal' && [0, 1, 2].includes(Math.round(vm.value))) r.mode = MODE_NAMES[Math.round(vm.value)]
             else if (isBound(vm)) {
                 r.mode = 'bound'
-                const [lo, hi] = intervalOf(vm.value)
+                const { 0: lo, 1: hi } = intervalOf(vm.value)
                 const reach = [LEGACY.pointsViewMode.min + lo * 2, LEGACY.pointsViewMode.min + hi * 2]
                 const rounds = k => reach[1] >= k - 0.5 && reach[0] < k + 0.5
                 r.reach = { flat: rounds(0), ortho: rounds(1), perspective: rounds(2) }
@@ -1049,15 +1059,15 @@ export function migrateCamera(text) {
 
     // An input that the rules cannot read (an expression, a draw, a name that
     // is not a let) leaves its renderer as written.
-    for (const r of [...renderers]) {
+    for (const r of ownArrayItems([...ownArrayItems(renderers)])) {
         const isometric = r.kind === 'landscape' && r.mode !== 'perspective'
-        const read = isometric ? ['zoom'] : r.kind === 'landscape' ? [...CAMERA_INPUTS, 'zoom']
-            : r.kind === 'billboard' ? [...CAMERA_INPUTS, ...DISTANCES] : CAMERA_INPUTS
+        const read = isometric ? ['zoom'] : r.kind === 'landscape' ? [...ownArrayItems(CAMERA_INPUTS), 'zoom']
+            : r.kind === 'billboard' ? [...ownArrayItems(CAMERA_INPUTS), ...ownArrayItems(DISTANCES)] : CAMERA_INPUTS
         const unreadable = read.find(name => ['other', 'enum'].includes(input(r, name).kind)) ??
             (r.kind !== 'landscape' && r.viewModeInput.kind === 'other' ? 'viewMode' : null) ??
             (r.kind !== 'landscape' && r.viewModeInput.kind === 'enum' && !(r.viewModeInput.value in VIEW_MODES) ? 'viewMode' : null)
         if (unreadable) {
-            report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: unreadable, value: src.valueText(r.items.get(unreadable)), note: 'The camera rules cannot read this value, so the renderer is left as written.' })
+            appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: unreadable, value: src.valueText(r.items.get(unreadable)), note: 'The camera rules cannot read this value, so the renderer is left as written.' })
             renderers.splice(renderers.indexOf(r), 1)
         }
     }
@@ -1072,7 +1082,7 @@ export function migrateCamera(text) {
         if (i.kind === 'let') return i.let.block ? null : [i.let]
         const read = i.value.lets
         if (read.some(l => l.block)) return null
-        const after = Math.max(-1, ...read.map(l => l.end))
+        const after = Math.max(-1, ...ownArrayItems(read.map(l => l.end)))
         return read.every(l => letFor(l.name, after, false) === l) ? read : null
     }
     // The renderer that sets F gives its binding to the camera statement,
@@ -1082,7 +1092,7 @@ export function migrateCamera(text) {
         for (;;) {
             const first = renderers.find(r => r.canPerspective)
             if (!first || !isBound(first.fov) || cameraLets(first.fov)) break
-            report.push({ kind: 'unsupported', renderer: first.id, line: first.line, input: 'fieldOfView', value: src.valueText(first.fov.item), note: 'The field of view reads a let that the program camera, at the top level, cannot read, so the renderer is left as written.' })
+            appendOwnArrayItem(report, { kind: 'unsupported', renderer: first.id, line: first.line, input: 'fieldOfView', value: src.valueText(first.fov.item), note: 'The field of view reads a let that the program camera, at the top level, cannot read, so the renderer is left as written.' })
             renderers.splice(renderers.indexOf(first), 1)
         }
         if (!renderers.length) {
@@ -1103,7 +1113,7 @@ export function migrateCamera(text) {
         if (i.kind === 'descriptor') return remapText(src, i.value, remap, target, r, report)
         const use = { input: i, remap, target, suffix, renderer: r }
         const list = letUses.get(i.let) ?? []
-        list.push(use)
+        appendOwnArrayItem(list, use)
         letUses.set(i.let, list)
         return use
     }
@@ -1119,7 +1129,7 @@ export function migrateCamera(text) {
             cameraFov = bindingText(fInput, remapOf(1, 0, LEGACY.fieldOfView, RANGE.fov), 'fov', 'Fov', fRenderer)
         }
     }
-    for (const r of renderers) {
+    for (const r of ownArrayItems(renderers)) {
         const w = { remove: new Set(), add: [], set: new Map() }
         writes.set(r, w)
         const written = name => r.items.has(name)
@@ -1127,10 +1137,10 @@ export function migrateCamera(text) {
             if (!written(name)) return
             w.remove.add(name)
             const i = input(r, name)
-            report.push({ kind: 'dropped', renderer: r.id, line: r.line, input: name, value: isBound(i) ? src.valueText(i.item) : valueOf(i, LEGACY[name] ?? {}), note })
+            appendOwnArrayItem(report, { kind: 'dropped', renderer: r.id, line: r.line, input: name, value: isBound(i) ? src.valueText(i.item) : valueOf(i, LEGACY[name] ?? {}), note })
         }
-        for (const name of CAMERA_INPUTS) if (written(name)) w.remove.add(name)
-        for (const name of [...CAMERA_INPUTS, 'zoom', 'lightDirection', ...DISTANCES]) {
+        for (const name of ownArrayItems(CAMERA_INPUTS)) if (written(name)) w.remove.add(name)
+        for (const name of ownArrayItems([...ownArrayItems(CAMERA_INPUTS), 'zoom', 'lightDirection', ...ownArrayItems(DISTANCES)])) {
             if (r.call.kwargs?.[name]) removedNodes.add(r.call.kwargs[name])
         }
 
@@ -1143,16 +1153,16 @@ export function migrateCamera(text) {
         if (isometric) {
             if (r.mode === 'bound') {
                 w.set.set('viewMode', 'ortho')
-                report.push({ kind: 'dropped', renderer: r.id, line: r.line, input: 'viewMode', value: src.valueText(r.viewModeInput.item), note: 'A bound landscape view mode does not compile in 1.x, so the program takes the isometric view.' })
+                appendOwnArrayItem(report, { kind: 'dropped', renderer: r.id, line: r.line, input: 'viewMode', value: src.valueText(r.viewModeInput.item), note: 'A bound landscape view mode does not compile in 1.x, so the program takes the isometric view.' })
             }
-            for (const name of CAMERA_INPUTS) drop(name, 'The input has no effect in the isometric view.')
+            for (const name of ownArrayItems(CAMERA_INPUTS)) drop(name, 'The input has no effect in the isometric view.')
             rotation = ISOMETRIC_ROTATION.map(formatNumber)
             translation = ['0', '0', '0']
             const zl = input(r, 'zoom')
             if (written('zoom')) w.remove.add('zoom')
             zoom = zoomOf(r, [{ input: zl, spec: LEGACY.zoom }], ISOMETRIC_ZOOM)
             light = lightOf(r, input(r, 'lightDirection'), ISO_MATRIX)
-            report.push(entry(2, r, 'viewMode', 'ortho', 'The isometric view keeps 1.x framing at aspect 0.866 and wider, and is narrower than 1.x on narrower outputs.'))
+            appendOwnArrayItem(report, entry(2, r, 'viewMode', 'ortho', 'The isometric view keeps 1.x framing at aspect 0.866 and wider, and is narrower than 1.x on narrower outputs.'))
         } else {
             rotation = ['rotateX', 'rotateY', 'rotateZ'].map(name => {
                 const i = input(r, name)
@@ -1176,7 +1186,7 @@ export function migrateCamera(text) {
                     fold = focalLength(fov) / focalLength(against)
                 }
                 if (isBound(r.fov) && (perspectiveCount > 1 || scene)) {
-                    report.push(entry(3, r, 'fieldOfView', atTimeZero(r.fov, LEGACY.fieldOfView),
+                    appendOwnArrayItem(report, entry(3, r, 'fieldOfView', atTimeZero(r.fov, LEGACY.fieldOfView),
                         r === fRenderer && !scene
                             ? "The binding goes to the camera's fov. Every other renderer is folded against its value at time 0."
                             : 'The renderer is folded at its field of view at time 0.'))
@@ -1188,7 +1198,7 @@ export function migrateCamera(text) {
                         ? ownFov !== null && ownFov === scene.fov
                         : r === fRenderer || (ownFov !== null && !isBound(fInput) && ownFov === F0)
                     if (!exact) {
-                        report.push(entry(9, r, 'viewMode', src.valueText(r.viewModeInput.item),
+                        appendOwnArrayItem(report, entry(9, r, 'viewMode', src.valueText(r.viewModeInput.item),
                             `The perspective zoom is written. Its orthographic frames are scaled by ${formatNumber(fold)}.`))
                     }
                 }
@@ -1197,7 +1207,7 @@ export function migrateCamera(text) {
             }
             const factors = [{ input: input(r, 'viewScale'), spec: LEGACY.viewScale }]
             if (r.kind === 'landscape') {
-                factors.push({ input: input(r, 'zoom'), spec: LEGACY.zoom })
+                appendOwnArrayItem(factors, { input: input(r, 'zoom'), spec: LEGACY.zoom })
                 if (written('zoom')) w.remove.add('zoom')
             }
             zoom = zoomOf(r, factors, fold)
@@ -1205,21 +1215,21 @@ export function migrateCamera(text) {
                 light = lightOf(r, input(r, 'lightDirection'), null)
             }
             if (r.kind !== 'landscape' && r.canOrtho) {
-                report.push(entry(1, r, 'viewMode', r.mode === 'bound' ? src.valueText(r.viewModeInput.item) : r.mode, 'On a non-square output the orthographic view is aspect-correct, so the horizontal framing changes by the aspect.'))
+                appendOwnArrayItem(report, entry(1, r, 'viewMode', r.mode === 'bound' ? src.valueText(r.viewModeInput.item) : r.mode, 'On a non-square output the orthographic view is aspect-correct, so the horizontal framing changes by the aspect.'))
             }
         }
         if (r.kind !== 'landscape') {
-            report.push(entry(8, r, 'viewMode', r.mode === 'bound' ? src.valueText(r.viewModeInput.item) : r.mode, 'In a tiled export the particles take the sub-frustum of their tile, so the tiles join.'))
+            appendOwnArrayItem(report, entry(8, r, 'viewMode', r.mode === 'bound' ? src.valueText(r.viewModeInput.item) : r.mode, 'In a tiled export the particles take the sub-frustum of their tile, so the tiles join.'))
         }
 
         // Under a scene's camera: the content transform composes with it.
         if (scene) {
             const bound = isometric ? [] : [['rotation', ['rotateX', 'rotateY', 'rotateZ']], ['translation', ['posX', 'posY', 'posZ']]]
-                .map(([target, names]) => [target, names.filter(name => isBound(input(r, name)))])
-                .filter(([, names]) => names.length)
+                .map(({ 0: target, 1: names }) => [target, names.filter(name => isBound(input(r, name)))])
+                .filter(({ 1: names }) => names.length)
             if (bound.length) {
-                for (const [target, names] of bound) {
-                    report.push(entry(5, r, target, names.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                for (const { 0: target, 1: names } of ownArrayItems(bound)) {
+                    appendOwnArrayItem(report, entry(5, r, target, names.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
                         "The renderer keeps its own bindings, and its framing follows the scene's camera."))
                 }
             } else {
@@ -1230,35 +1240,35 @@ export function migrateCamera(text) {
                 rotation = eulerDegrees(composed).map(formatNumber)
                 translation = moved.map(v => {
                     if (v < RANGE.translation.min || v > RANGE.translation.max) {
-                        report.push(entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
+                        appendOwnArrayItem(report, entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
                         return formatNumber(Math.min(RANGE.translation.max, Math.max(RANGE.translation.min, v)))
                     }
                     return formatNumber(v)
                 })
                 if (light?.literal) light = lightOf(r, input(r, 'lightDirection'), isometric ? matmul3(scene.basis, ISO_MATRIX) : scene.basis)
-                else if (light && !isometric) report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
+                else if (light && !isometric) appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
             }
         }
         if (r.kind === 'landscape' && (isometric || scene)) {
             const notes = []
-            if (isometric) notes.push("The isometric view's geometry output changes: its depth scale and origin, and the frame of its normals.")
-            if (scene) notes.push("In a scene program the landscape's geometry normals are in the world frame.")
-            report.push(entry(7, r, 'viewMode', isometric ? 'ortho' : 'perspective', notes.join(' ')))
+            if (isometric) appendOwnArrayItem(notes, "The isometric view's geometry output changes: its depth scale and origin, and the frame of its normals.")
+            if (scene) appendOwnArrayItem(notes, "In a scene program the landscape's geometry normals are in the world frame.")
+            appendOwnArrayItem(report, entry(7, r, 'viewMode', isometric ? 'ortho' : 'perspective', notes.join(' ')))
         }
 
-        w.add.push(['rotation', rotation], ['translation', translation], ['zoom', zoom])
+        appendOwnArrayItems(w.add, [['rotation', rotation], ['translation', translation], ['zoom', zoom]])
         if (light) {
             w.remove.add('lightDirection')
-            w.add.push(['lightDirection', light.text])
+            appendOwnArrayItem(w.add, ['lightDirection', light.text])
         }
         if (r.kind === 'billboard') {
-            for (const name of DISTANCES) {
+            for (const name of ownArrayItems(DISTANCES)) {
                 const i = input(r, name)
                 if (written(name)) w.remove.add(name)
                 const value = isBound(i)
                     ? bindingText(i, remapOf(1 / 40, 0, LEGACY[name], RANGE.distance), name, name[0].toUpperCase() + name.slice(1), r)
                     : formatNumber(valueOf(i, LEGACY[name]) / 40)
-                w.add.push([name, value])
+                appendOwnArrayItem(w.add, [name, value])
             }
         }
         r.write = w
@@ -1270,10 +1280,10 @@ export function migrateCamera(text) {
     function zoomOf(r, factors, fold) {
         let k = fold
         const bound = factors.filter(f => isBound(f.input))
-        for (const f of factors) if (!isBound(f.input)) k *= valueOf(f.input, f.spec)
+        for (const f of ownArrayItems(factors)) if (!isBound(f.input)) k *= valueOf(f.input, f.spec)
         if (bound.length === 0) {
             if (k < RANGE.zoom.min || k > RANGE.zoom.max) {
-                report.push(entry(6, r, 'zoom', k, 'The folded zoom is outside 0.01 to 100, so it is clamped.'))
+                appendOwnArrayItem(report, entry(6, r, 'zoom', k, 'The folded zoom is outside 0.01 to 100, so it is clamped.'))
                 k = Math.min(RANGE.zoom.max, Math.max(RANGE.zoom.min, k))
             }
             return formatNumber(k)
@@ -1281,10 +1291,10 @@ export function migrateCamera(text) {
         // A perspective landscape with both bound: zoom keeps its binding.
         let keep = bound[bound.length - 1]
         if (bound.length > 1) {
-            for (const f of bound.slice(0, -1)) {
+            for (const f of ownArrayItems(bound.slice(0, -1))) {
                 const v = atTimeZero(f.input, f.spec)
                 k *= v
-                report.push(entry(4, r, f.input.name, v, `Both zoom and viewScale are bound, so viewScale is folded at its value at time 0, ${formatNumber(v)}.`))
+                appendOwnArrayItem(report, entry(4, r, f.input.name, v, `Both zoom and viewScale are bound, so viewScale is folded at its value at time 0, ${formatNumber(v)}.`))
             }
         }
         const remap = remapOf(k, 0, keep.spec, RANGE.zoom)
@@ -1300,9 +1310,9 @@ export function migrateCamera(text) {
             if (!parts || parts.length !== 3 || parts.some(p => p.type !== 'Number' && !(p.type === 'Unary' && p.arg?.type === 'Number'))) return null
             return parts.map(p => p.type === 'Number' ? p.value : -p.arg.value)
         }
-        const value = i.kind === 'default' ? [...LEGACY.lightDirection.default] : literalOf(i.node)
+        const value = i.kind === 'default' ? [...ownArrayItems(LEGACY.lightDirection.default)] : literalOf(i.node)
         if (!value) {
-            if (rotate) report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
+            if (rotate) appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
             return { text: src.valueText(i.item), literal: false }
         }
         if (!rotate) return { text: vec3Text(value.map(formatNumber)), literal: true }
@@ -1316,37 +1326,37 @@ export function migrateCamera(text) {
     // The lets that a converted input reads. A let read with one conversion
     // is remapped in place; a let read with different conversions, or also
     // read as written, is copied into one let for each conversion.
-    const letNames = new Set(idents.map(n => n.name).concat(lets.map(l => l.name)))
-    for (const t of src.tokens) if (t.type === 'IDENT') letNames.add(t.lexeme)
-    for (const [bound, uses] of letUses) {
+    const letNames = new Set(ownArrayItems(idents.map(n => n.name).concat(lets.map(l => l.name))))
+    for (const t of ownArrayItems(src.tokens)) if (t.type === 'IDENT') letNames.add(t.lexeme)
+    for (const { 0: bound, 1: uses } of letUses) {
         const descriptorIndex = bound.exprIndex
         const original = src.slice(descriptorIndex, bound.last)
         const groups = new Map()
-        for (const use of uses) {
+        for (const use of ownArrayItems(uses)) {
             const textOf = remapText(src, use.input.value, use.remap, use.target, use.renderer, report)
             const list = groups.get(textOf) ?? []
-            list.push(use)
+            appendOwnArrayItem(list, use)
             groups.set(textOf, list)
         }
-        const convertedIdents = new Set(uses.map(u => u.input.node))
+        const convertedIdents = new Set(ownArrayItems(uses.map(u => u.input.node)))
         const readAsWritten = idents.some(n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
         const inPlace = !readAsWritten && groups.size === 1
-        for (const [textOf, list] of groups) {
+        for (const { 0: textOf, 1: list } of groups) {
             if (textOf === original) {
-                for (const use of list) use.name = bound.name
+                for (const use of ownArrayItems(list)) use.name = bound.name
                 continue
             }
             if (inPlace) {
-                edits.push({ start: src.start(descriptorIndex), end: bound.end, text: textOf })
-                for (const use of list) use.name = bound.name
+                appendOwnArrayItem(edits, { start: src.start(descriptorIndex), end: bound.end, text: textOf })
+                for (const use of ownArrayItems(list)) use.name = bound.name
                 continue
             }
             let name = `${bound.name}${list[0].suffix}`
             for (let n = 2; letNames.has(name); n++) name = `${bound.name}${list[0].suffix}${n}`
             letNames.add(name)
             const indent = bindingIndent(parseable, bound.start)
-            edits.push({ start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
-            for (const use of list) use.name = name
+            appendOwnArrayItem(edits, { start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
+            for (const use of ownArrayItems(list)) use.name = name
         }
     }
     const resolve = v => typeof v === 'string' ? v : v.name
@@ -1356,11 +1366,11 @@ export function migrateCamera(text) {
         cameraAfter = cameraFov.input.let.end
     }
 
-    for (const r of renderers) {
+    for (const r of ownArrayItems(renderers)) {
         const w = r.write
-        const add = w.add.map(([name, value]) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
+        const add = w.add.map(({ 0: name, 1: value }) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
         const text = rebuildArgs(src, r.span, { remove: w.remove, set: w.set, add })
-        edits.push({ start: src.start(r.span.open), end: src.end(r.span.close), text })
+        appendOwnArrayItem(edits, { start: src.start(r.span.open), end: src.end(r.span.close), text })
     }
 
     // The program camera: one statement, written once, at the top level of a
@@ -1373,12 +1383,12 @@ export function migrateCamera(text) {
         const latest = read.length ? read.reduce((a, b) => (b.end > a.end ? b : a)) : null
         if (cameraAfter !== null || latest) {
             const at = cameraAfter ?? latest.end
-            edits.push({ start: at, end: at, text: `\n${statement}` })
+            appendOwnArrayItem(edits, { start: at, end: at, text: `\n${statement}` })
         } else {
-            edits.push(headerInsertion(parseable, header.tokens, header.last, statement))
+            appendOwnArrayItem(edits, headerInsertion(parseable, header.tokens, header.last, statement))
         }
     } else if (cameraStatements.length && !scene) {
-        report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
+        appendOwnArrayItem(report, { kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -1400,7 +1410,7 @@ function migrationBuiltin(ns, revision) {
 function collectUseTargetNames(target, out) {
     if (!target || typeof target !== 'object') return
     if (Array.isArray(target)) {
-        for (const item of target) collectUseTargetNames(item, out)
+        for (const item of ownArrayItems(target)) collectUseTargetNames(item, out)
         return
     }
     if (target.type === 'Ident' && typeof target.name === 'string') {
@@ -1408,7 +1418,7 @@ function collectUseTargetNames(target, out) {
         return
     }
     if (target.type === 'Random' && Array.isArray(target.args)) {
-        for (const arg of target.args) collectUseTargetNames(arg, out)
+        for (const arg of ownArrayItems(target.args)) collectUseTargetNames(arg, out)
     }
 }
 
@@ -1521,7 +1531,7 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
         let changed = true
         while (changed) {
             changed = false
-            for (const part of parts) {
+            for (const part of ownArrayItems(parts)) {
                 const partLets = partUseLets.get(part?.name)
                 if (!partLets) continue
                 walkWithLets(part, noop, partLets, (useNode, useLets) => {
@@ -1530,7 +1540,7 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
             }
         }
 
-        for (const part of parts) {
+        for (const part of ownArrayItems(parts)) {
             const partLets = partUseLets.get(part?.name) ?? partDeclLets.get(part) ?? outerLets
             walkWithLets(part, visit, partLets)
         }
@@ -1544,7 +1554,7 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
         visit(node, outerLets)
         walkWithLets(node.condition, visit, outerLets, onUse)
         walkBlockWithLets(node.then, visit, outerLets, onUse)
-        for (const branch of node.elif ?? []) {
+        for (const branch of ownArrayItems(node.elif ?? [])) {
             if (!branch || typeof branch !== 'object') continue
             walkWithLets(branch.condition, visit, outerLets, onUse)
             walkBlockWithLets(branch.then, visit, outerLets, onUse)
@@ -1564,7 +1574,7 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
         onUse(node, outerLets)
     }
     if (typeof node.type === 'string') visit(node, outerLets)
-    for (const [key, value] of Object.entries(node)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(node))) {
         if (key === 'loc') continue
         walkWithLets(value, visit, outerLets, onUse)
     }
@@ -1613,7 +1623,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
     if (!rawMoves.length) return { source: text, report: [] }
 
     const movesByLeaf = new Map()
-    for (const entry of rawMoves) {
+    for (const entry of ownArrayItems(rawMoves)) {
         const fromDot = entry.from.lastIndexOf('.')
         const toDot = entry.to.lastIndexOf('.')
         if (fromDot <= 0 || toDot <= 0) continue
@@ -1626,7 +1636,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
             toLeaf: entry.to.slice(toDot + 1)
         }
         if (!movesByLeaf.has(move.fromLeaf)) movesByLeaf.set(move.fromLeaf, [])
-        movesByLeaf.get(move.fromLeaf).push(move)
+        appendOwnArrayItem(movesByLeaf.get(move.fromLeaf), move)
     }
     if (!movesByLeaf.size) return { source: text, report: [] }
 
@@ -1656,11 +1666,11 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
             if (!move) return
             const nsSpan = fromNamespaceSpan(src.tokens, callIndex)
             if (!nsSpan) return
-            edits.push({ start: src.start(nsSpan.nsStart), end: src.end(nsSpan.nsEnd), text: move.toNs })
+            appendOwnArrayItem(edits, { start: src.start(nsSpan.nsStart), end: src.end(nsSpan.nsEnd), text: move.toNs })
             if (move.fromLeaf !== move.toLeaf) {
-                edits.push({ start: src.start(callIndex), end: src.end(callIndex), text: move.toLeaf })
+                appendOwnArrayItem(edits, { start: src.start(callIndex), end: src.end(callIndex), text: move.toLeaf })
             }
-            report.push({
+            appendOwnArrayItem(report, {
                 kind: 'renameEffect',
                 line: node.loc.line,
                 from: move.from,
@@ -1676,7 +1686,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
 
         let matched = null
         let fromIdx = Infinity
-        for (const move of candidates) {
+        for (const move of ownArrayItems(candidates)) {
             const idx = searchOrder.indexOf(move.fromNs)
             if (idx !== -1 && idx < fromIdx) {
                 fromIdx = idx
@@ -1694,12 +1704,12 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
                 return
             }
             if (matched.fromLeaf === matched.toLeaf) {
-                edits.push({ start: src.start(callIndex), end: src.start(callIndex), text: `from(${matched.toNs}, ` })
+                appendOwnArrayItem(edits, { start: src.start(callIndex), end: src.start(callIndex), text: `from(${matched.toNs}, ` })
             } else {
-                edits.push({ start: src.start(callIndex), end: src.end(callIndex), text: `from(${matched.toNs}, ${matched.toLeaf}` })
+                appendOwnArrayItem(edits, { start: src.start(callIndex), end: src.end(callIndex), text: `from(${matched.toNs}, ${matched.toLeaf}` })
             }
-            edits.push({ start: src.end(span.close), end: src.end(span.close), text: ')' })
-            report.push({
+            appendOwnArrayItem(edits, { start: src.end(span.close), end: src.end(span.close), text: ')' })
+            appendOwnArrayItem(report, {
                 kind: 'renameEffect',
                 line: node.loc.line,
                 from: matched.from,
@@ -1708,9 +1718,9 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
             })
         } else if (toIdx === -1 && matched.fromLeaf === matched.toLeaf) {
             if (!appendNamespaces.includes(matched.toNs)) {
-                appendNamespaces.push(matched.toNs)
+                appendOwnArrayItem(appendNamespaces, matched.toNs)
             }
-            report.push({
+            appendOwnArrayItem(report, {
                 kind: 'renameEffect',
                 line: node.loc.line,
                 from: matched.from,
@@ -1722,7 +1732,7 @@ function migrateMoveEffects(text, { renamesFor, revision }) {
 
     if (appendNamespaces.length && header.search?.last !== undefined && header.search.last >= 0) {
         const at = src.end(header.search.last)
-        edits.push({ start: at, end: at, text: `, ${appendNamespaces.join(', ')}` })
+        appendOwnArrayItem(edits, { start: at, end: at, text: `, ${appendNamespaces.join(', ')}` })
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -1959,7 +1969,7 @@ const DISCRETE_INT_TARGETS = freezeTable({
 // through each standard enum slot. Registered signatures take precedence.
 // The value of color.hsv is 2, which means srgb on noise and hsv on bitwise.
 function colorSlots(preceding, choices = { mono: 0, rgb: 1 }) {
-    return [...preceding.map(name => ({ name })), { name: 'colorMode', choices }]
+    return [...ownArrayItems(preceding.map(name => ({ name }))), { name: 'colorMode', choices }]
 }
 
 const STANDARD_SLOTS = freezeTable({
@@ -1993,7 +2003,7 @@ function migrateBareEnumMembers(text) {
             src ??= new Source(parseable)
             if (previousSignificant(src.tokens, src.indexAt(call.loc))?.type !== 'DOT') return
         }
-        for (const [node, spec] of enumArguments(call, ast.namespace.searchOrder, STANDARD_SLOTS)) {
+        for (const { 0: node, 1: spec } of enumArguments(call, ast.namespace.searchOrder, STANDARD_SLOTS)) {
             const bare = bareMemberName(node, spec)
             if (bare === undefined || !node.position) continue
             const { start, end } = node.position
@@ -2058,7 +2068,7 @@ function migrateDiscreteInts(text) {
         // then consume positional arguments in source order against unfilled slots.
         const kwSlots = new Set()
         const aliasMap = target.aliases || null
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             if (!item.name) continue
             const canonical = (aliasMap && Object.hasOwn(aliasMap, item.name) && aliasMap[item.name]) || item.name
             kwSlots.add(canonical)
@@ -2066,7 +2076,7 @@ function migrateDiscreteInts(text) {
         const unfilledSlots = target.argNames.filter((name) => !kwSlots.has(name))
 
         let posIndex = 0
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             let paramName = null
             let astArg = null
             if (item.name) {
@@ -2087,7 +2097,7 @@ function migrateDiscreteInts(text) {
             const raw = astArg.value
             const coerced = coerceDiscreteInt(raw, { min: paramSpec.min, max: paramSpec.max })
             if (!coerced.ok) {
-                report.push({
+                appendOwnArrayItem(report, {
                     kind: 'discreteInt',
                     line: node.loc.line,
                     effect: target.effect,
@@ -2102,8 +2112,8 @@ function migrateDiscreteInts(text) {
             const currentText = src.slice(item.value, item.last)
             if (currentText === replacement) continue
 
-            edits.push({ start: src.start(item.value), end: src.end(item.last), text: replacement })
-            report.push({
+            appendOwnArrayItem(edits, { start: src.start(item.value), end: src.end(item.last), text: replacement })
+            appendOwnArrayItem(report, {
                 kind: 'discreteInt',
                 line: node.loc.line,
                 effect: target.effect,
@@ -2129,11 +2139,11 @@ function removeArgumentRuns(src, span, removed, edits) {
         const prev = items[i - 1]
         while (i + 1 < itemCount && removed.has(items[i + 1])) i++
         const next = items[i + 1]
-        if (next) edits.push({ start: src.start(first.lead), end: src.start(next.lead), text: '' })
+        if (next) appendOwnArrayItem(edits, { start: src.start(first.lead), end: src.start(next.lead), text: '' })
         else if (prev) {
             const start = src.start(previousSignificant(src.tokens, first.lead, true))
-            edits.push({ start, end: src.end(items[i].last), text: '' })
-        } else edits.push({ start: src.end(span.open), end: src.start(span.close), text: '' })
+            appendOwnArrayItem(edits, { start, end: src.end(items[i].last), text: '' })
+        } else appendOwnArrayItem(edits, { start: src.end(span.open), end: src.start(span.close), text: '' })
     }
     return span.items.filter(item => !removed.has(item))
 }
@@ -2148,7 +2158,7 @@ function migrateInputTextures(text, { renamesFor, revision }) {
     if (!rawRenames.length) return { source: text, report: [] }
 
     const renamesByLeaf = new Map()
-    for (const entry of rawRenames) {
+    for (const entry of ownArrayItems(rawRenames)) {
         const dot = entry.op.lastIndexOf('.')
         if (dot <= 0) continue
         const ns = entry.op.slice(0, dot)
@@ -2188,7 +2198,7 @@ function migrateInputTextures(text, { renamesFor, revision }) {
             const isChainHead = prevTok?.type !== 'DOT'
             if (isChainHead && lets.has(node.name)) return
             const hasRegisteredOps = Object.keys(ops).length > 0
-            for (const ns of searchOrder) {
+            for (const ns of ownArrayItems(searchOrder)) {
                 if (hasRegisteredOps && ops[`${ns}.${node.name}`]) {
                     if (nsMap.has(ns)) matchedNs = ns
                     break
@@ -2206,20 +2216,20 @@ function migrateInputTextures(text, { renamesFor, revision }) {
         if (!matchedNs) return
 
         const paramMap = nsMap.get(matchedNs)
-        const presentNames = new Set(span.items.filter(item => item.name).map(item => item.name))
+        const presentNames = new Set(ownArrayItems(span.items.filter(item => item.name).map(item => item.name)))
 
         const removed = new Set()
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             if (!item.name) continue
             const to = paramMap.get(item.name)
             if (!to) continue
             if (presentNames.has(to)) {
                 removed.add(item)
             } else {
-                edits.push({ start: src.start(item.first), end: src.end(item.first), text: to })
+                appendOwnArrayItem(edits, { start: src.start(item.first), end: src.end(item.first), text: to })
                 presentNames.add(to)
             }
-            report.push({
+            appendOwnArrayItem(report, {
                 kind: 'renameParam',
                 line: node.loc.line,
                 op: `${matchedNs}.${node.name}`,
@@ -2237,7 +2247,7 @@ function migrateInputTextures(text, { renamesFor, revision }) {
 // The parser binds positionals to the slots that no keyword filled, even
 // when a keyword lies between two positionals. Use the saved call's layout.
 function positionalNames(span, order, renames = new Map()) {
-    const filled = new Set(span.items.map(i => renames.get(i.name) ?? i.name))
+    const filled = new Set(ownArrayItems(span.items.map(i => renames.get(i.name) ?? i.name)))
     return order.filter(key => !filled.has(renames.get(key) ?? key))
 }
 
@@ -2266,7 +2276,7 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
             : value.type === 'Midi' ? ['channel', 'mode', 'min', 'max', 'sensitivity'] : ['band', 'min', 'max']
         const open = positionalNames(span, order)
         const fields = {}
-        for (const arg of span.items) {
+        for (const arg of ownArrayItems(span.items)) {
             const name = arg.name ?? open.shift()
             if (name !== 'min' && name !== 'max') continue
             arg.name = name
@@ -2282,7 +2292,7 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
         if (!signed) return src.valueText(item)
         const binding = read(value)
         if (!binding) return null
-        const [lo, hi] = intervalOf(binding)
+        const { 0: lo, 1: hi } = intervalOf(binding)
         if (lo < 0.5 && hi > 0.5) return null
         const remap = remapOf(360, hi > 0.5 ? -360 : 0, { min: 0, max: 1 }, { min: -180, max: 180 })
         return remapText(src, binding, remap, target, { id: 'tiles', line: value.loc.line }, report)
@@ -2296,23 +2306,23 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
         const edits = []
         const numbers = []
         let pos = 0
-        for (const arg of span.items) {
+        for (const arg of ownArrayItems(span.items)) {
             if (arg.name === 'seed') continue
             const n = arg.name ? node.kwargs?.[arg.name] : node.args[pos++]
             if (n?.type !== 'Number' || !Number.isFinite(n.value) || n.value < 0 || n.value > 1) return null
-            numbers.push(n.value)
-            edits.push({ start: src.start(arg.value) - src.start(item.value), end: src.end(arg.last) - src.start(item.value), text: degrees(n.value) })
+            appendOwnArrayItem(numbers, n.value)
+            appendOwnArrayItem(edits, { start: src.start(arg.value) - src.start(item.value), end: src.end(arg.last) - src.start(item.value), text: degrees(n.value) })
         }
         if (node.fn === 'rand') {
             if (!numbers.length && !signed) {
                 const point = src.end(span.open) - src.start(item.value)
-                edits.push({ start: point, end: point, text: span.items.length ? '0, 360, ' : '0, 360' })
+                appendOwnArrayItem(edits, { start: point, end: point, text: span.items.length ? '0, 360, ' : '0, 360' })
             } else if (numbers.length !== 2) return null
-            else if (signed && Math.max(...numbers) > 0.5) {
-                if (Math.min(...numbers) < 0.5) return null
+            else if (signed && Math.max(...ownArrayItems(numbers)) > 0.5) {
+                if (Math.min(...ownArrayItems(numbers)) < 0.5) return null
                 // At half a turn either sign is exact. Keep this interval
                 // continuous on the negative side of the signed range.
-                for (const [i, n] of numbers.entries()) if (n === 0.5) edits[i].text = '-180'
+                for (const { 0: i, 1: n } of numbers.entries()) if (n === 0.5) edits[i].text = '-180'
             }
         }
         return applyEdits(src.valueText(item), edits, '', {})
@@ -2323,16 +2333,16 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
 // Revision 12 converts Tiles' turn inputs to degrees and retires the
 // VJ band controls. Only backdrop is a direct input rename.
 function migrateCollectionInputs(text, { renamesFor, revision }) {
-    const tileInputs = new Map(Object.entries(TILE_TURN_INPUTS).map(([to, from]) => [from, to]))
-    const moved = new Map(renamesFor('renameEffect', 11).map(e => [e.from, e.to]))
+    const tileInputs = new Map(ownArrayItems(Object.entries(TILE_TURN_INPUTS).map(({ 0: to, 1: from }) => [from, to])))
+    const moved = new Map(ownArrayItems(renamesFor('renameEffect', 11).map(e => [e.from, e.to])))
     const targets = new Map()
-    for (const original of TILE_TURN_OPS) {
+    for (const original of ownArrayItems(TILE_TURN_OPS)) {
         const op = moved.get(original) ?? original
         targets.set(op, tileInputs)
     }
-    for (const e of renamesFor('renameParam', revision)) {
+    for (const e of ownArrayItems(renamesFor('renameParam', revision))) {
         if (e.op.startsWith('vj.')) {
-            targets.set(e.op, new Map([[e.from, e.to]]))
+            targets.set(e.op, new Map(ownArrayItems([[e.from, e.to]])))
         }
     }
 
@@ -2368,10 +2378,10 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
         if (!valueCalls) {
             valueCalls = new Set()
             const { infoByDecl, collectTransitiveAliases } = letBindings()
-            for (const [decl, info] of infoByDecl) {
+            for (const { 0: decl, 1: info } of infoByDecl) {
                 if (decl.expr?.type === 'Ident' || decl.expr?.type === 'Call') continue
-                for (const call of info.calls) valueCalls.add(call.node)
-                for (const alias of collectTransitiveAliases(decl)) {
+                for (const call of ownArrayItems(info.calls)) valueCalls.add(call.node)
+                for (const alias of ownArrayItems(collectTransitiveAliases(decl))) {
                     for (const call of infoByDecl.get(alias).calls) valueCalls.add(call.node)
                 }
             }
@@ -2381,16 +2391,16 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
 
     const retired = (ns, key) => ns === 'vj' && ['bass', 'mid', 'treble'].includes(key)
     const rewriteArguments = (node, span, matchedNs, name, paramMap, slots) => {
-        const presentNames = new Set(span.items.filter(item => item.name).map(item => item.name))
+        const presentNames = new Set(ownArrayItems(span.items.filter(item => item.name).map(item => item.name)))
         const removed = new Set()
         let pos = 0
 
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             const from = item.name ?? slots[pos]
             const value = item.name ? node.kwargs?.[from] : node.args?.[pos++]
             if (retired(matchedNs, from)) {
                 removed.add(item)
-                report.push({
+                appendOwnArrayItem(report, {
                     kind: 'droppedParam', line: node.loc.line, effect: `vj/${name}`,
                     input: from, value: src.valueText(item),
                     note: `Dropped the retired ${from} input of vj/${name}.`
@@ -2402,11 +2412,11 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
             if (presentNames.has(to)) {
                 removed.add(item)
             } else {
-                if (item.name) edits.push({ start: src.start(item.first), end: src.end(item.first), text: to })
+                if (item.name) appendOwnArrayItem(edits, { start: src.start(item.first), end: src.end(item.first), text: to })
                 if (matchedNs === 'tiles') {
                     const replacement = tileDegrees(src, item, value, to, resolveLet, report)
                     if (replacement === null) {
-                        report.push({
+                        appendOwnArrayItem(report, {
                             kind: 'failed', effect: matchedNs + '/' + name, line: node.loc.line,
                             input: from, value: src.valueText(item), conversion: from + ' in turns to ' + to + ' in degrees',
                             note: 'This input cannot be converted to degrees without changing its values. The original program is preserved.'
@@ -2414,12 +2424,12 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
                         continue
                     }
                     if (replacement !== src.valueText(item)) {
-                        edits.push({ start: src.start(item.value), end: src.end(item.last), text: replacement })
+                        appendOwnArrayItem(edits, { start: src.start(item.value), end: src.end(item.last), text: replacement })
                     }
                 }
                 presentNames.add(to)
             }
-            if (matchedNs === 'vj') report.push({
+            if (matchedNs === 'vj') appendOwnArrayItem(report, {
                 kind: 'renameParam',
                 line: node.loc.line,
                 op: `${matchedNs}.${name}`,
@@ -2450,7 +2460,7 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
             if (matches(node.namespace.name)) matchedNs = node.namespace.name
         } else {
             if (lets.has(node.name) && !callsThroughValue(node)) return
-            for (const ns of searchOrder) {
+            for (const ns of ownArrayItems(searchOrder)) {
                 if (ops[`${ns}.${node.name}`]) {
                     if (matches(ns)) matchedNs = ns
                     break
@@ -2478,13 +2488,15 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
         const analysis = letBindings()
         const mixed = items => items.some(item => item.name) && items.some(item => !item.name)
         const uses = [{ node, span, slots, mixed: mixed(span.items), stillMixed: mixed(kept) }]
-        for (const use of uses) {
+        // Each partial binding can enqueue further calls in this local worklist.
+        for (let index = 0; index < uses.length; index++) {
+            const use = uses[index]
             const decl = analysis.bindingOfExpr.get(use.node)
             if (!decl || !analysis.hasAnyCalls(decl)) continue
             const count = use.span.items.filter(arg => !arg.name).length
-            for (const alias of [decl, ...analysis.collectTransitiveAliases(decl)]) {
+            for (const alias of ownArrayItems([decl, ...ownArrayItems(analysis.collectTransitiveAliases(decl))])) {
                 const info = analysis.infoByDecl.get(alias)
-                const fail = () => report.push({
+                const fail = () => appendOwnArrayItem(report, {
                     kind: 'failed', effect: matchedNs + '/' + node.name, line: alias.expr?.loc?.line ?? loc.line,
                     input: alias.name, value: 'let ' + alias.name, conversion: 'effect input migration',
                     note: 'The saved arguments bind to different inputs at different call sites. The original program is preserved.'
@@ -2493,9 +2505,9 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
                     fail()
                     continue
                 }
-                for (const call of info.calls) {
+                for (const call of ownArrayItems(info.calls)) {
                     if (!call.span || call.node.namespace?.fromOverride) continue
-                    const combined = { items: [...use.span.items, ...call.span.items] }
+                    const combined = { items: [...ownArrayItems(use.span.items), ...ownArrayItems(call.span.items)] }
                     const isMixed = use.mixed || mixed(call.span.items)
                     const merged = isMixed ? positionalNames(combined, order, paramMap) : order
                     if (use.slots.slice(0, count).some((slot, i) => slot !== merged[i])) {
@@ -2515,7 +2527,7 @@ function migrateCollectionInputs(text, { renamesFor, revision }) {
                             continue
                         }
                     }
-                    if (call.enclosingVarAssign) uses.push({ node: call.node, span: combined, slots: merged, mixed: isMixed, stillMixed })
+                    if (call.enclosingVarAssign) appendOwnArrayItem(uses, { node: call.node, span: combined, slots: merged, mixed: isMixed, stillMixed })
                 }
             }
         }
@@ -2561,7 +2573,7 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
     const kw = node.kwargs ?? {}
     const nodeIndex = src.indexAt(node.loc)
     const nodeSpan = nodeIndex === undefined ? null : src.args(nodeIndex)
-    const items = new Map((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i]))
+    const items = new Map(ownArrayItems((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i])))
     let unreadable = !nodeSpan || nodeSpan.items.some(i => !i.name) ? 'camera' : null
     const valueOf = name => {
         const v = kw[name]
@@ -2644,12 +2656,12 @@ export function migrateMeshAndLitCamera(text) {
     const idents = []
     const letDefs = []
     walk(ast, node => {
-        if (node.type === 'Call' && node.name === 'meshRender') meshCalls.push(node)
-        else if (node.type === 'Call' && node.name === 'renderLit3d') litCalls.push(node)
-        else if (node.type === 'Call' && RENDERERS[node.name]) other3dCalls.push(node)
-        else if (node.type === 'Call' && node.name === 'scene') scenes.push(node)
-        else if (node.type === 'Ident') idents.push(node)
-        else if (node.type === 'VarAssign') letDefs.push(node)
+        if (node.type === 'Call' && node.name === 'meshRender') appendOwnArrayItem(meshCalls, node)
+        else if (node.type === 'Call' && node.name === 'renderLit3d') appendOwnArrayItem(litCalls, node)
+        else if (node.type === 'Call' && RENDERERS[node.name]) appendOwnArrayItem(other3dCalls, node)
+        else if (node.type === 'Call' && node.name === 'scene') appendOwnArrayItem(scenes, node)
+        else if (node.type === 'Ident') appendOwnArrayItem(idents, node)
+        else if (node.type === 'VarAssign') appendOwnArrayItem(letDefs, node)
     })
 
     if (!meshCalls.length && !litCalls.length) {
@@ -2662,11 +2674,11 @@ export function migrateMeshAndLitCamera(text) {
     const pairs = bracePairs(src.tokens)
     const blockOf = i => {
         let inner = null
-        for (const pair of pairs) if (pair.open < i && i < pair.close && (!inner || pair.open > inner.open)) inner = pair
+        for (const pair of ownArrayItems(pairs)) if (pair.open < i && i < pair.close && (!inner || pair.open > inner.open)) inner = pair
         return inner
     }
-    const topLevel = new Set(ast.vars ?? [])
-    const unpaired = [...letDefs]
+    const topLevel = new Set(ownArrayItems(ast.vars ?? []))
+    const unpaired = [...ownArrayItems(letDefs)]
     const lets = []
     src.tokens.forEach((t, index) => {
         if (t.type !== 'LET') return
@@ -2685,7 +2697,7 @@ export function migrateMeshAndLitCamera(text) {
         const def = candidates.find(within) ?? candidates.find(d => !d.expr?.loc)
         if (!def) return
         unpaired.splice(unpaired.indexOf(def), 1)
-        lets.push({ def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
+        appendOwnArrayItem(lets, { def, name, index, exprIndex, last, start: src.start(index), end: src.end(last), block })
     })
     const before = (l, offset) => l.start < offset && !(offset >= src.start(l.exprIndex) && offset < l.end)
     const letFor = (name, offset, inBlock) => {
@@ -2705,10 +2717,10 @@ export function migrateMeshAndLitCamera(text) {
         if (node.type === 'Ident') {
             const l = letAtToken(node.name, at)
             if (!l || l === AMBIGUOUS || seen.has(l)) return null
-            const value = readValue(l.def.expr, l.exprIndex, new Set([...seen, l]))
+            const value = readValue(l.def.expr, l.exprIndex, new Set(ownArrayItems([...seen, l])))
             if (!value) return null
             if (inline && value.kind === 'descriptor' && value.lets.some(k => letAtToken(k.name, at) !== k)) return null
-            return { ...value, via: l, lets: [l, ...value.lets] }
+            return { ...value, via: l, lets: [l, ...ownArrayItems(value.lets)] }
         }
         if (!DESCRIPTORS.has(node.type)) return null
         const span = src.args(at)
@@ -2719,13 +2731,13 @@ export function migrateMeshAndLitCamera(text) {
         if (node.oscType && !['Ident', 'Member', 'Number'].includes(node.oscType.type)) return null
         const fields = {}
         const read = []
-        for (const field of ['min', 'max', 'speed', 'offset', 'seed']) {
+        for (const field of ownArrayItems(['min', 'max', 'speed', 'offset', 'seed'])) {
             const item = span.items.find(i => i.name === field)
             if (!item) continue
             const value = readValue(node[field], item.value, seen, field === 'min' || field === 'max')
             if (!value) return null
             fields[field] = value
-            read.push(...value.lets)
+            appendOwnArrayItems(read, value.lets)
         }
         return { kind: 'descriptor', node, index: at, span, fields, lets: read }
     }
@@ -2743,7 +2755,7 @@ export function migrateMeshAndLitCamera(text) {
                 const expr = bound.def.expr
                 if (expr?.type === 'Number') return { ...base, kind: 'literal', value: expr.value }
                 if (expr?.type === 'Unary' && expr.arg?.type === 'Number') return { ...base, kind: 'literal', value: -expr.arg.value }
-                const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set([bound])) : null
+                const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set(ownArrayItems([bound]))) : null
                 return value ? { ...base, kind: 'let', let: bound, value } : { ...base, kind: 'other' }
             }
             const enumName = enumIdentifierOf(node)
@@ -2770,7 +2782,7 @@ export function migrateMeshAndLitCamera(text) {
         if (node.type === 'Ident' && at !== undefined) {
             const l = letAtToken(node.name, at)
             if (!l || l === AMBIGUOUS || seen.has(l)) return null
-            return resolveLiteralNumber(l.def.expr, l.exprIndex, new Set([...seen, l]))
+            return resolveLiteralNumber(l.def.expr, l.exprIndex, new Set(ownArrayItems([...seen, l])))
         }
         return null
     }
@@ -2780,17 +2792,17 @@ export function migrateMeshAndLitCamera(text) {
         if (node.type === 'Ident' && at !== undefined) {
             const l = letAtToken(node.name, at)
             if (!l || l === AMBIGUOUS || seen.has(l)) return null
-            return resolveLiteralVec3(l.def.expr, l.exprIndex, new Set([...seen, l]))
+            return resolveLiteralVec3(l.def.expr, l.exprIndex, new Set(ownArrayItems([...seen, l])))
         }
         const parts = node.type === 'ArrayLiteral' ? node.elements
             : node.type === 'Call' && node.name === 'vec3' ? node.args : null
         if (!parts || parts.length !== 3) return null
         const values = []
-        for (const p of parts) {
+        for (const p of ownArrayItems(parts)) {
             const pAt = src.indexAt(p.loc) ?? at
             const n = resolveLiteralNumber(p, pAt, seen)
             if (n === null) return null
-            values.push(n)
+            appendOwnArrayItem(values, n)
         }
         return values
     }
@@ -2798,21 +2810,21 @@ export function migrateMeshAndLitCamera(text) {
     const failM3 = (rendererId, line, inputName, value, conversion, note) => ({
         source: text,
         failed: true,
-        report: [...report, { kind: 'failed', renderer: rendererId, line, input: inputName, value, conversion, note }]
+        report: [...ownArrayItems(report), { kind: 'failed', renderer: rendererId, line, input: inputName, value, conversion, note }]
     })
 
     // Partition meshRender and renderLit3d calls into unmigrated vs already-migrated.
     const meshRenderers = []
-    for (const call of meshCalls) {
+    for (const call of ownArrayItems(meshCalls)) {
         const index = src.indexAt(call.loc)
         if (index === undefined) continue
         const span = src.args(index)
         if (!span) continue
-        const items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+        const items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
         const hasNew = ['offset', 'rotation', 'translation', 'zoom'].some(k => items.has(k))
         const hasLegacy = MESH_LEGACY_INPUTS.some(k => items.has(k))
         if (hasNew && !hasLegacy) {
-            report.push({ kind: 'skipped', renderer: 'render/meshRender', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
+            appendOwnArrayItem(report, { kind: 'skipped', renderer: 'render/meshRender', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
             continue
         }
         const positional = span.items.filter(i => !i.name).length
@@ -2821,21 +2833,21 @@ export function migrateMeshAndLitCamera(text) {
                 'meshRender positional camera/transform argument',
                 'A meshRender camera or transform input is written positionally, so migration cannot rewrite it safely; the original program is preserved.')
         }
-        meshRenderers.push({ call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/meshRender', kind: 'mesh' })
+        appendOwnArrayItem(meshRenderers, { call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/meshRender', kind: 'mesh' })
     }
     meshRenderers.sort((a, b) => a.start - b.start)
 
     const litRenderers = []
-    for (const call of litCalls) {
+    for (const call of ownArrayItems(litCalls)) {
         const index = src.indexAt(call.loc)
         if (index === undefined) continue
         const span = src.args(index)
         if (!span) continue
-        const items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+        const items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
         const hasNew = ['rotation', 'translation', 'zoom'].some(k => items.has(k))
         const hasLegacy = items.has('cameraPosition')
         if (hasNew && !hasLegacy) {
-            report.push({ kind: 'skipped', renderer: 'render/renderLit3d', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
+            appendOwnArrayItem(report, { kind: 'skipped', renderer: 'render/renderLit3d', line: call.loc.line, note: 'The renderer already takes the program camera transform inputs, so the rule leaves it as written.' })
             continue
         }
         const positional = span.items.filter(i => !i.name).length
@@ -2844,7 +2856,7 @@ export function migrateMeshAndLitCamera(text) {
                 'cameraPosition -> rigid model transform and image zoom',
                 'render/renderLit3d cameraPosition is written positionally, so migration cannot convert it safely; the original program is preserved.')
         }
-        litRenderers.push({ call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/renderLit3d', kind: 'lit3d' })
+        appendOwnArrayItem(litRenderers, { call, span, index, start: src.start(index), line: call.loc.line, items, id: 'render/renderLit3d', kind: 'lit3d' })
     }
     litRenderers.sort((a, b) => a.start - b.start)
 
@@ -2862,12 +2874,12 @@ export function migrateMeshAndLitCamera(text) {
         } else if (litCalls.length > 0) {
             perspectiveConflict = { id: 'render/renderLit3d', line: litCalls[0].loc?.line ?? 1 }
         } else {
-            for (const call of other3dCalls) {
+            for (const call of ownArrayItems(other3dCalls)) {
                 const index = src.indexAt(call.loc)
                 if (index === undefined) continue
                 const span = src.args(index)
                 if (!span) continue
-                const items = new Map(span.items.filter(i => i.name).map(i => [i.name, i]))
+                const items = new Map(ownArrayItems(span.items.filter(i => i.name).map(i => [i.name, i])))
                 const meta = RENDERERS[call.name]
                 const r = { call, span, items, ...meta }
                 const vm = input(r, 'viewMode')
@@ -2880,7 +2892,7 @@ export function migrateMeshAndLitCamera(text) {
                         (vm.kind === 'literal' && Math.round(vm.value) === 2)) {
                         needsPerspective = true
                     } else if (isBound(vm)) {
-                        const [lo, hi] = intervalOf(vm.value)
+                        const { 0: lo, 1: hi } = intervalOf(vm.value)
                         const reach = [LEGACY.pointsViewMode.min + lo * 2, LEGACY.pointsViewMode.min + hi * 2]
                         needsPerspective = reach[1] >= 1.5 && reach[0] < 2.5
                     }
@@ -2905,10 +2917,10 @@ export function migrateMeshAndLitCamera(text) {
 
     // M3 Preflight 2: Validate every renderLit3d cameraPosition directly from
     // the raw parsed AST before any conversion.
-    for (const r of litRenderers) {
+    for (const r of ownArrayItems(litRenderers)) {
         const item = r.items.get('cameraPosition')
         const node = r.call.kwargs?.cameraPosition
-        let camPos = [...LIT3D_LEGACY.cameraPosition.default]
+        let camPos = [...ownArrayItems(LIT3D_LEGACY.cameraPosition.default)]
         if (item && node) {
             const literal = resolveLiteralVec3(node, item.value)
             if (!literal) {
@@ -2941,8 +2953,8 @@ export function migrateMeshAndLitCamera(text) {
 
     // M3 Preflight 3: Validate all meshRender legacy inputs are readable
     // literals or bindings before writing any edit.
-    for (const r of meshRenderers) {
-        for (const name of MESH_LEGACY_INPUTS) {
+    for (const r of ownArrayItems(meshRenderers)) {
+        for (const name of ownArrayItems(MESH_LEGACY_INPUTS)) {
             const i = input(r, name)
             if (i.kind === 'other' || i.kind === 'enum') {
                 return failM3(
@@ -2988,8 +3000,8 @@ export function migrateMeshAndLitCamera(text) {
         }
         const u0 = unitAtTimeZero(configOf(fovVal))
         topCam.fov = RANGE.fov.min + u0 * (RANGE.fov.max - RANGE.fov.min)
-        for (const r of litRenderers) {
-            report.push(entry(3, r, 'fov', topCam.fov, 'render/renderLit3d zoom is folded against the program camera fov at time 0.'))
+        for (const r of ownArrayItems(litRenderers)) {
+            appendOwnArrayItem(report, entry(3, r, 'fov', topCam.fov, 'render/renderLit3d zoom is folded against the program camera fov at time 0.'))
         }
     }
 
@@ -2999,7 +3011,7 @@ export function migrateMeshAndLitCamera(text) {
         if (i.kind === 'descriptor') return remapText(src, i.value, remap, target, r, report)
         const use = { input: i, remap, target, suffix, renderer: r }
         const list = letUses.get(i.let) ?? []
-        list.push(use)
+        appendOwnArrayItem(list, use)
         letUses.set(i.let, list)
         return use
     }
@@ -3013,14 +3025,14 @@ export function migrateMeshAndLitCamera(text) {
             ? { pos: scene.pos, basis: scene.basis, fov: scene.fov }
             : topCam
                 ? { pos: topCam.pos, basis: topCam.basis, fov: topCam.fov }
-                : { pos: [...MIGRATED_CAMERA.pos], basis: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], fov: 60 }
+                : { pos: [...ownArrayItems(MIGRATED_CAMERA.pos)], basis: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], fov: 60 }
 
         if (!scene && !topCam) {
             newCameraStatement = `camera(pos: ${arrayText(MIGRATED_CAMERA.pos)}, target: ${arrayText(MIGRATED_CAMERA.target)}, up: ${arrayText(MIGRATED_CAMERA.up)}, fov: 60, height: ${MIGRATED_CAMERA.height})`
         }
 
         const rawZoom = 2 * Math.tan(cam.fov * Math.PI / 360)
-        for (const r of litRenderers) {
+        for (const r of ownArrayItems(litRenderers)) {
             const w = { remove: new Set(), add: [], set: new Map() }
             if (r.items.has('cameraPosition')) w.remove.add('cameraPosition')
             if (r.items.has('lightDirection')) w.remove.add('lightDirection')
@@ -3030,14 +3042,14 @@ export function migrateMeshAndLitCamera(text) {
             const moved = apply3(cam.basis, [0, 0, -r.view.d]).map((v, k) => v + cam.pos[k])
             const translation = moved.map(v => {
                 if (v < RANGE.translation.min || v > RANGE.translation.max) {
-                    report.push(entry(6, r, 'translation', v, 'The migrated translation is outside ±100 world units, so it is clamped.'))
+                    appendOwnArrayItem(report, entry(6, r, 'translation', v, 'The migrated translation is outside ±100 world units, so it is clamped.'))
                     return formatNumber(Math.min(RANGE.translation.max, Math.max(RANGE.translation.min, v)))
                 }
                 return formatNumber(v)
             })
             let zoomNum = rawZoom
             if (zoomNum < RANGE.zoom.min || zoomNum > RANGE.zoom.max) {
-                report.push(entry(6, r, 'zoom', zoomNum, 'The migrated zoom is outside 0.01 to 100, so it is clamped.'))
+                appendOwnArrayItem(report, entry(6, r, 'zoom', zoomNum, 'The migrated zoom is outside 0.01 to 100, so it is clamped.'))
                 zoomNum = Math.min(RANGE.zoom.max, Math.max(RANGE.zoom.min, zoomNum))
             }
 
@@ -3047,7 +3059,7 @@ export function migrateMeshAndLitCamera(text) {
             const lightNode = r.call.kwargs?.lightDirection
             const rawLight = lightItem && lightNode
                 ? resolveLiteralVec3(lightNode, lightItem.value)
-                : [...LIT3D_LEGACY.lightDirection.default]
+                : [...ownArrayItems(LIT3D_LEGACY.lightDirection.default)]
             let lightText
             if (rawLight) {
                 const f32 = Math.fround
@@ -3055,16 +3067,16 @@ export function migrateMeshAndLitCamera(text) {
                 const dir = sq <= f32(1e-6) ? [0, 1, 0] : normalize(rawLight)
                 lightText = vec3Text(apply3(composed, dir).map(formatNumber))
             } else {
-                report.push({ kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
+                appendOwnArrayItem(report, { kind: 'unsupported', renderer: r.id, line: r.line, input: 'lightDirection', note: 'The light direction is not a literal, so it is written unchanged.' })
                 lightText = src.valueText(lightItem)
             }
 
-            w.add.push(
+            appendOwnArrayItems(w.add, [
                 ['rotation', rotation],
                 ['translation', translation],
                 ['zoom', formatNumber(zoomNum)],
                 ['lightDirection', lightText]
-            )
+            ])
             r.write = w
         }
     }
@@ -3087,7 +3099,7 @@ export function migrateMeshAndLitCamera(text) {
             } else {
                 camHeight = MESH_MIGRATED_CAMERA.height
             }
-            camPos = [...MESH_MIGRATED_CAMERA.pos]
+            camPos = [...ownArrayItems(MESH_MIGRATED_CAMERA.pos)]
             camBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
             newCameraStatement = `camera(pos: ${arrayText(MESH_MIGRATED_CAMERA.pos)}, target: ${arrayText(MESH_MIGRATED_CAMERA.target)}, up: ${arrayText(MESH_MIGRATED_CAMERA.up)}, fov: ${MESH_MIGRATED_CAMERA.fov}, height: ${formatNumber(camHeight)})`
         } else if (topCam) {
@@ -3096,7 +3108,7 @@ export function migrateMeshAndLitCamera(text) {
             camBasis = topCam.basis
         } else {
             camHeight = MESH_MIGRATED_CAMERA.height
-            camPos = [...MESH_MIGRATED_CAMERA.pos]
+            camPos = [...ownArrayItems(MESH_MIGRATED_CAMERA.pos)]
             camBasis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
             newCameraStatement = `camera(pos: ${arrayText(MESH_MIGRATED_CAMERA.pos)}, target: ${arrayText(MESH_MIGRATED_CAMERA.target)}, up: ${arrayText(MESH_MIGRATED_CAMERA.up)}, fov: ${MESH_MIGRATED_CAMERA.fov}, height: ${formatNumber(camHeight)})`
         }
@@ -3104,9 +3116,9 @@ export function migrateMeshAndLitCamera(text) {
         const composeWithCamera = Boolean(topCam)
         const isOnAxisCamera = topCam && isIdentityBasis(camBasis) && Math.abs(camPos[0]) <= 1e-6 && Math.abs(camPos[1]) <= 1e-6
 
-        for (const r of meshRenderers) {
+        for (const r of ownArrayItems(meshRenderers)) {
             const w = { remove: new Set(), add: [], set: new Map() }
-            for (const name of MESH_LEGACY_INPUTS) {
+            for (const name of ownArrayItems(MESH_LEGACY_INPUTS)) {
                 if (r.items.has(name)) w.remove.add(name)
                 if (r.call.kwargs?.[name]) removedNodes.add(r.call.kwargs[name])
             }
@@ -3124,11 +3136,11 @@ export function migrateMeshAndLitCamera(text) {
             })
 
             let translation = [
-                ...['posX', 'posY'].map(name => {
+                ...ownArrayItems(['posX', 'posY'].map(name => {
                     const i = input(r, name)
                     if (!isBound(i)) return formatNumber(valueOf(i, MESH_LEGACY[name]))
                     return bindingText(i, remapOf(1, 0, MESH_LEGACY[name], MESH_RANGE.translation), 'translation', 'Translation', r)
-                }),
+                })),
                 '0'
             ]
 
@@ -3141,7 +3153,7 @@ export function migrateMeshAndLitCamera(text) {
                 if (!isBound(vs)) {
                     let k = valueOf(vs, MESH_LEGACY.viewScale) * fold
                     if (k < MESH_RANGE.zoom.min || k > MESH_RANGE.zoom.max) {
-                        report.push(entry(6, r, 'zoom', k, 'The folded zoom is outside 0.01 to 100, so it is clamped.'))
+                        appendOwnArrayItem(report, entry(6, r, 'zoom', k, 'The folded zoom is outside 0.01 to 100, so it is clamped.'))
                         k = Math.min(MESH_RANGE.zoom.max, Math.max(MESH_RANGE.zoom.min, k))
                     }
                     zoom = formatNumber(k)
@@ -3157,19 +3169,19 @@ export function migrateMeshAndLitCamera(text) {
                     if (isOnAxisCamera) {
                         let z = camPos[2] - 10
                         if (z < MESH_RANGE.translation.min || z > MESH_RANGE.translation.max) {
-                            report.push(entry(6, r, 'translation', z, 'The composed translation is outside ±100 world units, so it is clamped.'))
+                            appendOwnArrayItem(report, entry(6, r, 'translation', z, 'The composed translation is outside ±100 world units, so it is clamped.'))
                             z = Math.min(MESH_RANGE.translation.max, Math.max(MESH_RANGE.translation.min, z))
                         }
                         translation[2] = formatNumber(z)
-                        report.push(entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
+                        appendOwnArrayItem(report, entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
                             'render/meshRender is composed 10 units in front of the existing program camera to preserve 1.x orthographic framing and depth range.'))
                     } else {
                         if (boundRot.length) {
-                            report.push(entry(5, r, 'rotation', boundRot.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                            appendOwnArrayItem(report, entry(5, r, 'rotation', boundRot.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
                                 'The renderer keeps its own bindings, and its framing follows the program camera.'))
                         }
                         if (boundPos.length) {
-                            report.push(entry(5, r, 'translation', boundPos.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
+                            appendOwnArrayItem(report, entry(5, r, 'translation', boundPos.map(name => `${name}: ${src.valueText(r.items.get(name))}`).join(', '),
                                 'The renderer keeps its own bindings, and its framing follows the program camera.'))
                         }
                     }
@@ -3181,68 +3193,68 @@ export function migrateMeshAndLitCamera(text) {
                     rotation = signedEulerDegrees(composed).map(formatNumber)
                     translation = moved.map(v => {
                         if (v < MESH_RANGE.translation.min || v > MESH_RANGE.translation.max) {
-                            report.push(entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
+                            appendOwnArrayItem(report, entry(6, r, 'translation', v, 'The composed translation is outside ±100 world units, so it is clamped.'))
                             return formatNumber(Math.min(MESH_RANGE.translation.max, Math.max(MESH_RANGE.translation.min, v)))
                         }
                         return formatNumber(v)
                     })
-                    report.push(entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
+                    appendOwnArrayItem(report, entry(7, r, 'translation', `vec3(${translation.join(', ')})`,
                         'render/meshRender is composed 10 units in front of the existing program camera to preserve 1.x orthographic framing and depth range.'))
                 }
             }
 
-            w.add.push(['offset', offset], ['rotation', rotation], ['translation', translation], ['zoom', zoom])
+            appendOwnArrayItems(w.add, [['offset', offset], ['rotation', rotation], ['translation', translation], ['zoom', zoom]])
             r.write = w
         }
     }
 
     // Remap or copy shared lets by the program-camera migration rules.
-    const letNames = new Set(idents.map(n => n.name).concat(lets.map(l => l.name)))
-    for (const t of src.tokens) if (t.type === 'IDENT') letNames.add(t.lexeme)
-    for (const [bound, uses] of letUses) {
+    const letNames = new Set(ownArrayItems(idents.map(n => n.name).concat(lets.map(l => l.name))))
+    for (const t of ownArrayItems(src.tokens)) if (t.type === 'IDENT') letNames.add(t.lexeme)
+    for (const { 0: bound, 1: uses } of letUses) {
         const descriptorIndex = bound.exprIndex
         const original = src.slice(descriptorIndex, bound.last)
         const groups = new Map()
-        for (const use of uses) {
+        for (const use of ownArrayItems(uses)) {
             const textOf = remapText(src, use.input.value, use.remap, use.target, use.renderer, report)
             const list = groups.get(textOf) ?? []
-            list.push(use)
+            appendOwnArrayItem(list, use)
             groups.set(textOf, list)
         }
-        const convertedIdents = new Set(uses.map(u => u.input.node))
+        const convertedIdents = new Set(ownArrayItems(uses.map(u => u.input.node)))
         const readAsWritten = idents.some(n => n.name === bound.name && !convertedIdents.has(n) && !removedNodes.has(n))
         const inPlace = !readAsWritten && groups.size === 1
-        for (const [textOf, list] of groups) {
+        for (const { 0: textOf, 1: list } of groups) {
             if (textOf === original) {
-                for (const use of list) use.name = bound.name
+                for (const use of ownArrayItems(list)) use.name = bound.name
                 continue
             }
             if (inPlace) {
-                edits.push({ start: src.start(descriptorIndex), end: bound.end, text: textOf })
-                for (const use of list) use.name = bound.name
+                appendOwnArrayItem(edits, { start: src.start(descriptorIndex), end: bound.end, text: textOf })
+                for (const use of ownArrayItems(list)) use.name = bound.name
                 continue
             }
             let name = `${bound.name}${list[0].suffix}`
             for (let n = 2; letNames.has(name); n++) name = `${bound.name}${list[0].suffix}${n}`
             letNames.add(name)
             const indent = bindingIndent(parseable, bound.start)
-            edits.push({ start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
-            for (const use of list) use.name = name
+            appendOwnArrayItem(edits, { start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
+            for (const use of ownArrayItems(list)) use.name = name
         }
     }
     const resolve = v => typeof v === 'string' ? v : v.name
 
-    for (const r of [...litRenderers, ...meshRenderers]) {
+    for (const r of ownArrayItems([...ownArrayItems(litRenderers), ...ownArrayItems(meshRenderers)])) {
         const w = r.write
-        const add = w.add.map(([name, value]) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
+        const add = w.add.map(({ 0: name, 1: value }) => [name, Array.isArray(value) ? vec3Text(value.map(resolve)) : resolve(value)])
         const rewritten = rebuildArgs(src, r.span, { remove: w.remove, set: w.set, add })
-        edits.push({ start: src.start(r.span.open), end: src.end(r.span.close), text: rewritten })
+        appendOwnArrayItem(edits, { start: src.start(r.span.open), end: src.end(r.span.close), text: rewritten })
     }
 
     if (newCameraStatement) {
-        edits.push(headerInsertion(parseable, header.tokens, header.last, newCameraStatement))
+        appendOwnArrayItem(edits, headerInsertion(parseable, header.tokens, header.last, newCameraStatement))
     } else if (cameraStatements.length && !scene) {
-        report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
+        appendOwnArrayItem(report, { kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
     }
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -3278,7 +3290,7 @@ const CLASSIC_NOISE_PALETTE_PARAMS = new Set([
 
 const PALETTE_NAME_BY_INDEX = (() => {
     const map = new Map()
-    for (const [name, entry] of Object.entries(stdEnums.palette ?? {})) {
+    for (const { 0: name, 1: entry } of ownArrayItems(Object.entries(stdEnums.palette ?? {}))) {
         if (entry && typeof entry.value === 'number') map.set(entry.value, name)
     }
     return map
@@ -3348,7 +3360,7 @@ function bindingsOfEnvEntry(entry) {
 function mergeEnvIntoPartState(state, snapEnv) {
     if (!state.initialized) {
         state.initialized = true
-        for (const [k, v] of snapEnv.entries()) {
+        for (const { 0: k, 1: v } of snapEnv.entries()) {
             state.map.set(k, v?.kind === 'ambiguous'
                 ? { kind: 'ambiguous', bindings: new Set(v.bindings) }
                 : v)
@@ -3356,27 +3368,27 @@ function mergeEnvIntoPartState(state, snapEnv) {
         return true
     }
     let changed = false
-    for (const [k, prev] of state.map.entries()) {
+    for (const { 0: k, 1: prev } of state.map.entries()) {
         if (!snapEnv.has(k)) {
             if (prev?.kind !== 'ambiguous') {
-                state.map.set(k, { kind: 'ambiguous', bindings: new Set(bindingsOfEnvEntry(prev)) })
+                state.map.set(k, { kind: 'ambiguous', bindings: new Set(ownArrayItems(bindingsOfEnvEntry(prev))) })
                 changed = true
             }
             continue
         }
         const next = snapEnv.get(k)
         if (prev === next) continue
-        const merged = new Set(bindingsOfEnvEntry(prev))
+        const merged = new Set(ownArrayItems(bindingsOfEnvEntry(prev)))
         const beforeSize = merged.size
-        for (const b of bindingsOfEnvEntry(next)) merged.add(b)
+        for (const b of ownArrayItems(bindingsOfEnvEntry(next))) merged.add(b)
         if (prev?.kind !== 'ambiguous' || merged.size > beforeSize) {
             state.map.set(k, { kind: 'ambiguous', bindings: merged })
             changed = true
         }
     }
-    for (const [k, next] of snapEnv.entries()) {
+    for (const { 0: k, 1: next } of snapEnv.entries()) {
         if (!state.map.has(k)) {
-            state.map.set(k, { kind: 'ambiguous', bindings: new Set(bindingsOfEnvEntry(next)) })
+            state.map.set(k, { kind: 'ambiguous', bindings: new Set(ownArrayItems(bindingsOfEnvEntry(next))) })
             changed = true
         }
     }
@@ -3426,7 +3438,7 @@ function analyzeClassicLetBindings(ast, src) {
                     overrides = new Set()
                     partOverrides.set(name, overrides)
                 }
-                for (const key of Object.keys(useNode.kwargs)) {
+                for (const key of ownArrayItems(Object.keys(useNode.kwargs))) {
                     if (!overrides.has(key)) {
                         overrides.add(key)
                         changed = true
@@ -3440,7 +3452,7 @@ function analyzeClassicLetBindings(ast, src) {
     const walkExpr = (node, env, record, onUse, enclosingVarAssign = null, inUseOverride = false) => {
         if (!node || typeof node !== 'object') return
         if (Array.isArray(node)) {
-            for (const item of node) walkExpr(item, env, record, onUse, null, false)
+            for (const item of ownArrayItems(node)) walkExpr(item, env, record, onUse, null, false)
             return
         }
         if (node.type === 'VarAssign') {
@@ -3461,14 +3473,14 @@ function analyzeClassicLetBindings(ast, src) {
                 } else if (entry) {
                     const callIndex = src.indexAt(node.loc)
                     const span = callIndex !== undefined ? src.args(callIndex) : null
-                    getInfo(entry).calls.push({ node, callIndex, span, enclosingVarAssign, inUseOverride })
+                    appendOwnArrayItem(getInfo(entry).calls, { node, callIndex, span, enclosingVarAssign, inUseOverride })
                 }
             }
             if (Array.isArray(node.args)) {
-                for (const arg of node.args) walkExpr(arg, env, record, onUse, null, false)
+                for (const arg of ownArrayItems(node.args)) walkExpr(arg, env, record, onUse, null, false)
             }
             if (node.kwargs && typeof node.kwargs === 'object') {
-                for (const val of Object.values(node.kwargs)) walkExpr(val, env, record, onUse, null, false)
+                for (const val of ownArrayItems(Object.values(node.kwargs))) walkExpr(val, env, record, onUse, null, false)
             }
             return
         }
@@ -3476,12 +3488,12 @@ function analyzeClassicLetBindings(ast, src) {
             if (record && typeof node.name === 'string' && env.has(node.name)) {
                 const entry = env.get(node.name)
                 if (entry?.kind === 'ambiguous') {
-                    for (const decl of entry.bindings) getInfo(decl).identUses.push(node)
+                    for (const decl of entry.bindings) appendOwnArrayItem(getInfo(decl).identUses, node)
                 } else if (entry) {
                     if (enclosingVarAssign) {
-                        getInfo(entry).aliases.push(enclosingVarAssign)
+                        appendOwnArrayItem(getInfo(entry).aliases, enclosingVarAssign)
                     } else {
-                        getInfo(entry).identUses.push(node)
+                        appendOwnArrayItem(getInfo(entry).identUses, node)
                     }
                 }
             }
@@ -3490,14 +3502,14 @@ function analyzeClassicLetBindings(ast, src) {
         if (node.type === 'Use') {
             if (onUse) onUse(node, env)
             if (node.kwargs && typeof node.kwargs === 'object') {
-                for (const val of Object.values(node.kwargs)) walkExpr(val, env, record, onUse, null, true)
+                for (const val of ownArrayItems(Object.values(node.kwargs))) walkExpr(val, env, record, onUse, null, true)
             }
             return
         }
         if (node.type === 'IfStmt') {
             walkExpr(node.condition, env, record, onUse, null)
             walkBlock(node.then, env, record, onUse)
-            for (const branch of node.elif ?? []) {
+            for (const branch of ownArrayItems(node.elif ?? [])) {
                 if (!branch || typeof branch !== 'object') continue
                 walkExpr(branch.condition, env, record, onUse, null)
                 walkBlock(branch.then, env, record, onUse)
@@ -3518,7 +3530,7 @@ function analyzeClassicLetBindings(ast, src) {
         if (node.type === 'Read' || node.type === 'Write' || node.type === 'Read3D' || node.type === 'Write3D') {
             return
         }
-        for (const [key, value] of Object.entries(node)) {
+        for (const { 0: key, 1: value } of ownArrayItems(Object.entries(node))) {
             if (key === 'loc' || key === 'namespace') continue
             walkExpr(value, env, record, onUse, null)
         }
@@ -3527,7 +3539,7 @@ function analyzeClassicLetBindings(ast, src) {
     const walkBlock = (statements, outerEnv, record, onUse, overrideNames = null) => {
         if (!Array.isArray(statements)) return
         const env = new Map(outerEnv)
-        for (const stmt of statements) {
+        for (const stmt of ownArrayItems(statements)) {
             if (!stmt || typeof stmt !== 'object') continue
             if (stmt.type === 'VarAssign') {
                 walkExpr(stmt, env, record, onUse, null)
@@ -3598,7 +3610,7 @@ function analyzeClassicLetBindings(ast, src) {
         let changed = true
         while (changed) {
             changed = false
-            for (const part of parts) {
+            for (const part of ownArrayItems(parts)) {
                 const state = partStates.get(part?.name)
                 if (!state?.initialized) continue
                 walkBlock(part.body, state.map, false, (useNode, useEnv) => {
@@ -3607,7 +3619,7 @@ function analyzeClassicLetBindings(ast, src) {
             }
         }
 
-        for (const part of parts) {
+        for (const part of ownArrayItems(parts)) {
             const state = partStates.get(part?.name)
             const partEnv = state?.initialized ? state.map : (partDeclEnvs.get(part) ?? new Map())
             walkBlock(part.body, partEnv, true, null, partOverrides.get(part?.name) ?? null)
@@ -3615,13 +3627,13 @@ function analyzeClassicLetBindings(ast, src) {
     }
 
     const collectTransitiveAliases = (decl) => {
-        const visited = new Set([decl])
-        const queue = [...(infoByDecl.get(decl)?.aliases ?? [])]
+        const visited = new Set(ownArrayItems([decl]))
+        const queue = [...ownArrayItems(infoByDecl.get(decl)?.aliases ?? [])]
         while (queue.length) {
             const alias = queue.shift()
             if (visited.has(alias)) continue
             visited.add(alias)
-            for (const next of infoByDecl.get(alias)?.aliases ?? []) queue.push(next)
+            for (const next of infoByDecl.get(alias)?.aliases ?? []) appendOwnArrayItem(queue, next)
         }
         visited.delete(decl)
         return [...visited]
@@ -3631,7 +3643,7 @@ function analyzeClassicLetBindings(ast, src) {
         const info = infoByDecl.get(decl)
         if (!info) return false
         if (info.calls.length > 0 || info.ambiguousCall) return true
-        for (const alias of collectTransitiveAliases(decl)) {
+        for (const alias of ownArrayItems(collectTransitiveAliases(decl))) {
             const aInfo = infoByDecl.get(alias)
             if (aInfo && (aInfo.calls.length > 0 || aInfo.ambiguousCall)) return true
         }
@@ -3668,11 +3680,11 @@ function planClassicLetTarget(analysis, src, targetNode, chainSteps, {
     const aliases = analysis.collectTransitiveAliases(letDecl)
     const aliasCalls = []
     let aliasAmbiguous = false
-    for (const alias of aliases) {
+    for (const alias of ownArrayItems(aliases)) {
         const aInfo = analysis.infoByDecl.get(alias)
         if (!aInfo) continue
         if (aInfo.ambiguousCall) aliasAmbiguous = true
-        aliasCalls.push(...aInfo.calls)
+        appendOwnArrayItems(aliasCalls, aInfo.calls)
     }
 
     const called = info.calls.length > 0 || info.ambiguousCall || aliasCalls.length > 0 || aliasAmbiguous
@@ -3699,8 +3711,8 @@ function planClassicLetTarget(analysis, src, targetNode, chainSteps, {
         }
     }
 
-    const allCalls = isSplit ? info.calls : [...info.calls, ...aliasCalls]
-    for (const call of allCalls) {
+    const allCalls = isSplit ? info.calls : [...ownArrayItems(info.calls), ...ownArrayItems(aliasCalls)]
+    for (const call of ownArrayItems(allCalls)) {
         if (call.callIndex === undefined || !call.span) {
             return fail(`Call site of let '${letDecl.name}' (${effectName}) could not be located in source; the original program is preserved.`)
         }
@@ -3713,7 +3725,7 @@ function planClassicLetTarget(analysis, src, targetNode, chainSteps, {
         if (isSplit && call.enclosingVarAssign && analysis.hasAnyCalls(call.enclosingVarAssign)) {
             return fail(`let '${call.enclosingVarAssign.name}' wraps a call to split ${effectName} let '${letDecl.name}' and is itself called; the original program is preserved.`)
         }
-        for (const item of call.span.items) {
+        for (const item of ownArrayItems(call.span.items)) {
             if (!item.name) {
                 return fail(`Call site of let '${letDecl.name}' (${effectName}) passes a positional argument '${src.valueText(item)}' whose slot does not match the merged core effect; the original program is preserved.`)
             }
@@ -3743,7 +3755,7 @@ function planClassicLetTarget(analysis, src, targetNode, chainSteps, {
 function editsOverlap(edits) {
     const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
     let last = Infinity
-    for (const e of sorted) {
+    for (const e of ownArrayItems(sorted)) {
         if (e.end > last) return true
         last = e.start
     }
@@ -3789,7 +3801,7 @@ function migrateMergeClassicNoise(text) {
     const failM3 = (line, inputName, value, conversion, note) => ({
         source: text,
         failed: true,
-        report: [...report, { kind: 'failed', effect: 'classicNoisedeck/noise', line, input: inputName, value, conversion, note }]
+        report: [...ownArrayItems(report), { kind: 'failed', effect: 'classicNoisedeck/noise', line, input: inputName, value, conversion, note }]
     })
 
     const targets = []
@@ -3806,7 +3818,7 @@ function migrateMergeClassicNoise(text) {
             if (!nsSpan) return
             const fromClose = src.next(span.close)
             if (src.tokens[fromClose]?.type !== 'RPAREN') return
-            targets.push({ node, callIndex, span, fromOverride: true, nsSpan, fromClose })
+            appendOwnArrayItem(targets, { node, callIndex, span, fromOverride: true, nsSpan, fromClose })
             return
         }
 
@@ -3817,7 +3829,7 @@ function migrateMergeClassicNoise(text) {
         if (synthIdx !== -1 && synthIdx < classicIdx) return
         if (hasCustomBefore(classicIdx)) return
 
-        targets.push({ node, callIndex, span, fromOverride: false })
+        appendOwnArrayItem(targets, { node, callIndex, span, fromOverride: false })
     })
 
     if (!targets.length) return { source: text, report }
@@ -3825,23 +3837,23 @@ function migrateMergeClassicNoise(text) {
     const letAnalysis = analyzeClassicLetBindings(ast, src)
 
     const formatFilterStep = (name, argsList, skipped = false) => {
-        const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
+        const finalArgs = skipped ? [...ownArrayItems(argsList), '_skip: true'] : argsList
         const callText = `${name}(${finalArgs.join(', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
-    for (const target of targets) {
+    for (const target of ownArrayItems(targets)) {
         const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
         const line = node.loc?.line ?? 1
 
         // Bind both keyword and positional arguments to classicNoisedeck/noise's
         // canonical parameter slots.
-        const kwNames = new Set(span.items.filter(i => i.name).map(i => i.name))
+        const kwNames = new Set(ownArrayItems(span.items.filter(i => i.name).map(i => i.name)))
         const unfilled = CLASSIC_NOISE_ARG_NAMES.filter(name => !kwNames.has(name))
         const bound = new Map()
         const itemParamNames = new Map()
         let posIdx = 0
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             let paramName
             let astArg
             if (item.name) {
@@ -3901,7 +3913,7 @@ function migrateMergeClassicNoise(text) {
                 rewrittenHueRotationText = formatEndpoint(doubledHue)
                 resolvedColorMode = 'hsv'
                 isLegacyColorMode5 = true
-                report.push({
+                appendOwnArrayItem(report, {
                     kind: 'colorMode',
                     line,
                     effect: 'classicNoisedeck/noise',
@@ -3929,10 +3941,10 @@ function migrateMergeClassicNoise(text) {
             const amtNum = plainNumberValue(src, refractAmtEntry.astArg, refractAmtEntry.item)
             if (amtNum === null || amtNum !== 0) {
                 const refractArgs = [`amount: ${refractAmtEntry.valueText}`]
-                if (mayDraw) refractArgs.push('_drawOp: "classicNoisedeck.noise"')
-                chainSteps.push(formatFilterStep('refract', refractArgs, isSkipped))
+                if (mayDraw) appendOwnArrayItem(refractArgs, '_drawOp: "classicNoisedeck.noise"')
+                appendOwnArrayItem(chainSteps, formatFilterStep('refract', refractArgs, isSkipped))
                 if (refractModeEntry) {
-                    report.push({
+                    appendOwnArrayItem(report, {
                         kind: 'droppedParam',
                         line,
                         effect: 'classicNoisedeck/noise',
@@ -3966,11 +3978,11 @@ function migrateMergeClassicNoise(text) {
                     const mText = mNum !== null && Object.prototype.hasOwnProperty.call(CLASSIC_NOISE_METRIC_NAMES, mNum)
                         ? CLASSIC_NOISE_METRIC_NAMES[mNum]
                         : metricEntry.valueText
-                    kaleidoArgs.push(`metric: ${mText}`)
+                    appendOwnArrayItem(kaleidoArgs, `metric: ${mText}`)
                 }
-                kaleidoArgs.push('speed: 0')
-                if (mayDraw) kaleidoArgs.push('_drawOp: "classicNoisedeck.noise"')
-                chainSteps.push(formatFilterStep('kaleido', kaleidoArgs, isSkipped))
+                appendOwnArrayItem(kaleidoArgs, 'speed: 0')
+                if (mayDraw) appendOwnArrayItem(kaleidoArgs, '_drawOp: "classicNoisedeck.noise"')
+                appendOwnArrayItem(chainSteps, formatFilterStep('kaleido', kaleidoArgs, isSkipped))
             }
         }
 
@@ -3985,7 +3997,7 @@ function migrateMergeClassicNoise(text) {
                         `classicNoisedeck/noise explicit paletteMode '${paletteModeEntry.valueText}' has no filter/palette equivalent; the original program is preserved.`)
                 }
             }
-            for (const coeff of CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS) {
+            for (const coeff of ownArrayItems(CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS)) {
                 const cEntry = bound.get(coeff)
                 if (cEntry) {
                     return failM3(line, coeff, cEntry.valueText,
@@ -3997,7 +4009,7 @@ function migrateMergeClassicNoise(text) {
             const paletteArgs = []
             const palEntry = bound.get('palette')
             if (!palEntry) {
-                paletteArgs.push('index: fiveG')
+                appendOwnArrayItem(paletteArgs, 'index: fiveG')
             } else {
                 const pNum = plainNumberValue(src, palEntry.astArg, palEntry.item)
                 if (pNum !== null) {
@@ -4007,22 +4019,22 @@ function migrateMergeClassicNoise(text) {
                             'classicNoisedeck/noise palette -> filter/palette index',
                             `classicNoisedeck/noise palette index '${palEntry.valueText}' is out of range; the original program is preserved.`)
                     }
-                    paletteArgs.push(`index: ${pName}`)
+                    appendOwnArrayItem(paletteArgs, `index: ${pName}`)
                 } else {
-                    paletteArgs.push(`index: ${palEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `index: ${palEntry.valueText}`)
                 }
             }
 
             const cycleEntry = bound.get('cyclePalette')
             if (!cycleEntry) {
-                paletteArgs.push('rotation: fwd')
+                appendOwnArrayItem(paletteArgs, 'rotation: fwd')
             } else {
                 const cNum = plainNumberValue(src, cycleEntry.astArg, cycleEntry.item)
                 const cIdent = cNum === null ? enumIdentifierOf(cycleEntry.astArg) : null
-                if (cNum === 0 || cIdent === 'off') paletteArgs.push('rotation: none')
-                else if (cNum === 1 || cIdent === 'forward') paletteArgs.push('rotation: fwd')
-                else if (cNum === -1 || cIdent === 'backward') paletteArgs.push('rotation: back')
-                else paletteArgs.push(`rotation: ${cycleEntry.valueText}`)
+                if (cNum === 0 || cIdent === 'off') appendOwnArrayItem(paletteArgs, 'rotation: none')
+                else if (cNum === 1 || cIdent === 'forward') appendOwnArrayItem(paletteArgs, 'rotation: fwd')
+                else if (cNum === -1 || cIdent === 'backward') appendOwnArrayItem(paletteArgs, 'rotation: back')
+                else appendOwnArrayItem(paletteArgs, `rotation: ${cycleEntry.valueText}`)
             }
 
             const rotPalEntry = bound.get('rotatePalette')
@@ -4035,9 +4047,9 @@ function migrateMergeClassicNoise(text) {
                             'classicNoisedeck/noise rotatePalette -> filter/palette offset',
                             `classicNoisedeck/noise rotatePalette '${rotPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
                     }
-                    paletteArgs.push(`offset: ${coerced.value}`)
+                    appendOwnArrayItem(paletteArgs, `offset: ${coerced.value}`)
                 } else {
-                    paletteArgs.push(`offset: ${rotPalEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `offset: ${rotPalEntry.valueText}`)
                 }
             }
 
@@ -4051,14 +4063,14 @@ function migrateMergeClassicNoise(text) {
                             'classicNoisedeck/noise repeatPalette -> filter/palette repeat',
                             `classicNoisedeck/noise repeatPalette '${repPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
                     }
-                    paletteArgs.push(`repeat: ${coerced.value}`)
+                    appendOwnArrayItem(paletteArgs, `repeat: ${coerced.value}`)
                 } else {
-                    paletteArgs.push(`repeat: ${repPalEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `repeat: ${repPalEntry.valueText}`)
                 }
             }
 
-            if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.noise"')
-            chainSteps.push(formatFilterStep('palette', paletteArgs, isSkipped))
+            if (mayDraw) appendOwnArrayItem(paletteArgs, '_drawOp: "classicNoisedeck.noise"')
+            appendOwnArrayItem(chainSteps, formatFilterStep('palette', paletteArgs, isSkipped))
         }
 
         // Validate/coerce speed if literal float.
@@ -4076,7 +4088,7 @@ function migrateMergeClassicNoise(text) {
                 const nextText = String(coerced.value)
                 if (nextText !== speedEntry.valueText) {
                     coercedSpeedText = nextText
-                    report.push({
+                    appendOwnArrayItem(report, {
                         kind: 'discreteInt',
                         line,
                         effect: 'synth.noise',
@@ -4090,23 +4102,23 @@ function migrateMergeClassicNoise(text) {
         }
 
         // Rebuild noise(...) argument list preserving original formatting/comments.
-        const droppedParams = new Set([
+        const droppedParams = new Set(ownArrayItems([
             'refractMode', 'refractAmt', 'kaleido', 'metric',
             ...CLASSIC_NOISE_PALETTE_PARAMS
-        ])
+        ]))
         if (isLegacyColorMode5) {
             droppedParams.add('ridges')
         }
         const argTexts = []
         let wroteColorMode = false
         let wroteHueRotation = false
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             const paramName = itemParamNames.get(item)
             if (droppedParams.has(paramName)) continue
             const lead = src.leadText(item)
             if (paramName === 'xScale') {
-                argTexts.push(`${lead}scaleX: ${src.valueText(item)}`)
-                report.push({
+                appendOwnArrayItem(argTexts, `${lead}scaleX: ${src.valueText(item)}`)
+                appendOwnArrayItem(report, {
                     kind: 'renameParam',
                     line,
                     op: 'classicNoisedeck.noise',
@@ -4115,8 +4127,8 @@ function migrateMergeClassicNoise(text) {
                     note: "Renamed 'xScale' to 'scaleX' on classicNoisedeck.noise."
                 })
             } else if (paramName === 'yScale') {
-                argTexts.push(`${lead}scaleY: ${src.valueText(item)}`)
-                report.push({
+                appendOwnArrayItem(argTexts, `${lead}scaleY: ${src.valueText(item)}`)
+                appendOwnArrayItem(report, {
                     kind: 'renameParam',
                     line,
                     op: 'classicNoisedeck.noise',
@@ -4125,27 +4137,27 @@ function migrateMergeClassicNoise(text) {
                     note: "Renamed 'yScale' to 'scaleY' on classicNoisedeck.noise."
                 })
             } else if (paramName === 'colorMode') {
-                argTexts.push(`${lead}colorMode: ${resolvedColorMode}`)
+                appendOwnArrayItem(argTexts, `${lead}colorMode: ${resolvedColorMode}`)
                 wroteColorMode = true
             } else if (paramName === 'hueRotation' && rewrittenHueRotationText !== null) {
-                argTexts.push(`${lead}hueRotation: ${rewrittenHueRotationText}`)
+                appendOwnArrayItem(argTexts, `${lead}hueRotation: ${rewrittenHueRotationText}`)
                 wroteHueRotation = true
             } else if (paramName === 'speed' && coercedSpeedText !== null) {
-                argTexts.push(`${lead}speed: ${coercedSpeedText}`)
+                appendOwnArrayItem(argTexts, `${lead}speed: ${coercedSpeedText}`)
             } else if (!item.name) {
-                argTexts.push(`${lead}${paramName}: ${src.valueText(item)}`)
+                appendOwnArrayItem(argTexts, `${lead}${paramName}: ${src.valueText(item)}`)
             } else {
-                argTexts.push(src.slice(item.lead, item.last))
+                appendOwnArrayItem(argTexts, src.slice(item.lead, item.last))
             }
         }
         if (!wroteColorMode) {
-            argTexts.push(`colorMode: ${resolvedColorMode}`)
+            appendOwnArrayItem(argTexts, `colorMode: ${resolvedColorMode}`)
         }
         if (rewrittenHueRotationText !== null && !wroteHueRotation) {
-            argTexts.push(`hueRotation: ${rewrittenHueRotationText}`)
+            appendOwnArrayItem(argTexts, `hueRotation: ${rewrittenHueRotationText}`)
         }
         if (mayDraw && !bound.has('_drawOp')) {
-            argTexts.push('_drawOp: "classicNoisedeck.noise"')
+            appendOwnArrayItem(argTexts, '_drawOp: "classicNoisedeck.noise"')
         }
 
         const openEnd = src.end(span.open)
@@ -4175,7 +4187,7 @@ function migrateMergeClassicNoise(text) {
             effectName: 'classicNoisedeck/noise',
             unsafeParams: CLASSIC_NOISE_UNSAFE_CALL_PARAMS,
             intParams: CLASSIC_NOISE_INT_CALL_PARAMS,
-            extraUnsafeParams: isLegacyColorMode5 ? new Set(['ridges', 'hueRotation']) : null
+            extraUnsafeParams: isLegacyColorMode5 ? new Set(ownArrayItems(['ridges', 'hueRotation'])) : null
         })
         if (letPlan.mode === 'fail') {
             return failM3(line, letPlan.inputName, letPlan.value, letPlan.conversion, letPlan.note)
@@ -4185,19 +4197,19 @@ function migrateMergeClassicNoise(text) {
         if (fromOverride) {
             const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
             const afterNoise = parseable.slice(src.end(span.close), src.end(fromClose))
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(nsSpan.nsStart),
                 end: src.end(fromClose),
                 text: `synth${nsBefore}noise${rebuiltArgs}${afterNoise}${targetSuffix}`
             })
         } else if (canBareSynth) {
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(callIndex),
                 end: src.end(span.close),
                 text: `noise${rebuiltArgs}${targetSuffix}`
             })
         } else {
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(callIndex),
                 end: src.end(span.close),
                 text: `from(synth, noise${rebuiltArgs})${targetSuffix}`
@@ -4205,13 +4217,13 @@ function migrateMergeClassicNoise(text) {
         }
 
         if (letPlan.mode === 'splitAtCalls') {
-            for (const call of letPlan.calls) {
+            for (const call of ownArrayItems(letPlan.calls)) {
                 const pos = src.end(call.span.close)
-                edits.push({ start: pos, end: pos, text: chainSuffix })
+                appendOwnArrayItem(edits, { start: pos, end: pos, text: chainSuffix })
             }
         }
 
-        report.push({
+        appendOwnArrayItem(report, {
             kind: 'mergeEffect',
             line,
             from: 'classicNoisedeck.noise',
@@ -4271,7 +4283,7 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
 
         if (node.namespace?.fromOverride || node.namespace?.explicit) {
             if (node.namespace.name !== 'classicNoisedeck') return
-            matches.push({ effect: `classicNoisedeck/${node.name}`, line: node.loc?.line ?? 1 })
+            appendOwnArrayItem(matches, { effect: `classicNoisedeck/${node.name}`, line: node.loc?.line ?? 1 })
             return
         }
 
@@ -4281,12 +4293,12 @@ function migrateRetireClassicEffects(text, { from = 0 } = {}) {
         if (classicIdx === -1 || hasCustomBeforeClassic) return
         if (node.name === 'noise3d' && synth3dIdx !== -1 && synth3dIdx < classicIdx) return
 
-        matches.push({ effect: `classicNoisedeck/${node.name}`, line: node.loc?.line ?? 1 })
+        appendOwnArrayItem(matches, { effect: `classicNoisedeck/${node.name}`, line: node.loc?.line ?? 1 })
     })
 
     if (!matches.length) return { source: text, report: [] }
 
-    const uniqueEffects = [...new Set(matches.map(m => m.effect))]
+    const uniqueEffects = [...new Set(ownArrayItems(matches.map(m => m.effect)))]
     if (from > 0 || (header.pragma && !header.pragma.legacy)) {
         const reason = from > 0
             ? `carries earlier 2.x migration revision ${from}`
@@ -4362,7 +4374,7 @@ function migrateMergeClassicShapes(text) {
     const failM3 = (line, inputName, value, conversion, note) => ({
         source: text,
         failed: true,
-        report: [...report, { kind: 'failed', effect: 'classicNoisedeck/shapes', line, input: inputName, value, conversion, note }]
+        report: [...ownArrayItems(report), { kind: 'failed', effect: 'classicNoisedeck/shapes', line, input: inputName, value, conversion, note }]
     })
 
     const targets = []
@@ -4379,7 +4391,7 @@ function migrateMergeClassicShapes(text) {
             if (!nsSpan) return
             const fromClose = src.next(span.close)
             if (src.tokens[fromClose]?.type !== 'RPAREN') return
-            targets.push({ node, callIndex, span, fromOverride: true, nsSpan, fromClose })
+            appendOwnArrayItem(targets, { node, callIndex, span, fromOverride: true, nsSpan, fromClose })
             return
         }
 
@@ -4389,7 +4401,7 @@ function migrateMergeClassicShapes(text) {
         if (classicIdx === -1) return
         if (hasCustomBefore(classicIdx)) return
 
-        targets.push({ node, callIndex, span, fromOverride: false })
+        appendOwnArrayItem(targets, { node, callIndex, span, fromOverride: false })
     })
 
     if (!targets.length) return { source: text, report }
@@ -4397,21 +4409,21 @@ function migrateMergeClassicShapes(text) {
     const letAnalysis = analyzeClassicLetBindings(ast, src)
 
     const formatFilterStep = (name, argsList, skipped = false) => {
-        const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
+        const finalArgs = skipped ? [...ownArrayItems(argsList), '_skip: true'] : argsList
         const callText = `${name}(${finalArgs.join(', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
-    for (const target of targets) {
+    for (const target of ownArrayItems(targets)) {
         const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
         const line = node.loc?.line ?? 1
 
-        const kwNames = new Set(span.items.filter(i => i.name).map(i => i.name))
+        const kwNames = new Set(ownArrayItems(span.items.filter(i => i.name).map(i => i.name)))
         const unfilled = CLASSIC_SHAPES_ARG_NAMES.filter(name => !kwNames.has(name))
         const bound = new Map()
         const itemParamNames = new Map()
         let posIdx = 0
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             let paramName
             let astArg
             if (item.name) {
@@ -4441,7 +4453,7 @@ function migrateMergeClassicShapes(text) {
                     `classicNoisedeck/shapes explicit paletteMode '${paletteModeEntry.valueText}' has no filter/palette equivalent; the original program is preserved.`)
             }
         }
-        for (const coeff of CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS) {
+        for (const coeff of ownArrayItems(CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS)) {
             const cEntry = bound.get(coeff)
             if (cEntry) {
                 return failM3(line, coeff, cEntry.valueText,
@@ -4481,14 +4493,14 @@ function migrateMergeClassicShapes(text) {
 
             const cycleEntry = bound.get('cyclePalette')
             if (!cycleEntry) {
-                paletteArgs.push('rotation: fwd')
+                appendOwnArrayItem(paletteArgs, 'rotation: fwd')
             } else {
                 const cNum = plainNumberValue(src, cycleEntry.astArg, cycleEntry.item)
                 const cIdent = cNum === null ? enumIdentifierOf(cycleEntry.astArg) : null
-                if (cNum === 0 || cIdent === 'off') paletteArgs.push('rotation: none')
-                else if (cNum === 1 || cIdent === 'forward') paletteArgs.push('rotation: fwd')
-                else if (cNum === -1 || cIdent === 'backward') paletteArgs.push('rotation: back')
-                else paletteArgs.push(`rotation: ${cycleEntry.valueText}`)
+                if (cNum === 0 || cIdent === 'off') appendOwnArrayItem(paletteArgs, 'rotation: none')
+                else if (cNum === 1 || cIdent === 'forward') appendOwnArrayItem(paletteArgs, 'rotation: fwd')
+                else if (cNum === -1 || cIdent === 'backward') appendOwnArrayItem(paletteArgs, 'rotation: back')
+                else appendOwnArrayItem(paletteArgs, `rotation: ${cycleEntry.valueText}`)
             }
 
             const rotPalEntry = bound.get('rotatePalette')
@@ -4501,9 +4513,9 @@ function migrateMergeClassicShapes(text) {
                             'classicNoisedeck/shapes rotatePalette -> filter/palette offset',
                             `classicNoisedeck/shapes rotatePalette '${rotPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
                     }
-                    paletteArgs.push(`offset: ${coerced.value}`)
+                    appendOwnArrayItem(paletteArgs, `offset: ${coerced.value}`)
                 } else {
-                    paletteArgs.push(`offset: ${rotPalEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `offset: ${rotPalEntry.valueText}`)
                 }
             }
 
@@ -4517,19 +4529,19 @@ function migrateMergeClassicShapes(text) {
                             'classicNoisedeck/shapes repeatPalette -> filter/palette repeat',
                             `classicNoisedeck/shapes repeatPalette '${repPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
                     }
-                    paletteArgs.push(`repeat: ${coerced.value}`)
+                    appendOwnArrayItem(paletteArgs, `repeat: ${coerced.value}`)
                 } else {
-                    paletteArgs.push(`repeat: ${repPalEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `repeat: ${repPalEntry.valueText}`)
                 }
             }
 
-            if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.shapes"')
-            chainSteps.push(formatFilterStep('palette', paletteArgs, isSkipped))
+            if (mayDraw) appendOwnArrayItem(paletteArgs, '_drawOp: "classicNoisedeck.shapes"')
+            appendOwnArrayItem(chainSteps, formatFilterStep('palette', paletteArgs, isSkipped))
         }
 
         // Validate/coerce speedA and speedB to int by the discrete-integer rounding rule.
         const coercedSpeedTexts = new Map()
-        for (const speedParam of ['speedA', 'speedB']) {
+        for (const speedParam of ownArrayItems(['speedA', 'speedB'])) {
             const speedEntry = bound.get(speedParam)
             if (!speedEntry) continue
             const sNum = plainNumberValue(src, speedEntry.astArg, speedEntry.item)
@@ -4543,7 +4555,7 @@ function migrateMergeClassicShapes(text) {
                 const nextText = String(coerced.value)
                 if (nextText !== speedEntry.valueText) {
                     coercedSpeedTexts.set(speedParam, nextText)
-                    report.push({
+                    appendOwnArrayItem(report, {
                         kind: 'discreteInt',
                         line,
                         effect: 'synth.shape',
@@ -4558,20 +4570,20 @@ function migrateMergeClassicShapes(text) {
 
         // Rebuild shape(...) argument list preserving original formatting/comments.
         const argTexts = []
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             const paramName = itemParamNames.get(item)
             if (CLASSIC_NOISE_PALETTE_PARAMS.has(paramName)) continue
             const lead = src.leadText(item)
             if (coercedSpeedTexts.has(paramName)) {
-                argTexts.push(`${lead}${paramName}: ${coercedSpeedTexts.get(paramName)}`)
+                appendOwnArrayItem(argTexts, `${lead}${paramName}: ${coercedSpeedTexts.get(paramName)}`)
             } else if (!item.name) {
-                argTexts.push(`${lead}${paramName}: ${src.valueText(item)}`)
+                appendOwnArrayItem(argTexts, `${lead}${paramName}: ${src.valueText(item)}`)
             } else {
-                argTexts.push(src.slice(item.lead, item.last))
+                appendOwnArrayItem(argTexts, src.slice(item.lead, item.last))
             }
         }
         if (mayDraw && !bound.has('_drawOp')) {
-            argTexts.push('_drawOp: "classicNoisedeck.shapes"')
+            appendOwnArrayItem(argTexts, '_drawOp: "classicNoisedeck.shapes"')
         }
 
         const openEnd = src.end(span.open)
@@ -4610,19 +4622,19 @@ function migrateMergeClassicShapes(text) {
         if (fromOverride) {
             const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
             const afterCall = parseable.slice(src.end(span.close), src.end(fromClose))
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(nsSpan.nsStart),
                 end: src.end(fromClose),
                 text: `synth${nsBefore}shape${rebuiltArgs}${afterCall}${targetSuffix}`
             })
         } else if (canBareSynth) {
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(callIndex),
                 end: src.end(span.close),
                 text: `shape${rebuiltArgs}${targetSuffix}`
             })
         } else {
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(callIndex),
                 end: src.end(span.close),
                 text: `from(synth, shape${rebuiltArgs})${targetSuffix}`
@@ -4630,13 +4642,13 @@ function migrateMergeClassicShapes(text) {
         }
 
         if (letPlan.mode === 'splitAtCalls') {
-            for (const call of letPlan.calls) {
+            for (const call of ownArrayItems(letPlan.calls)) {
                 const pos = src.end(call.span.close)
-                edits.push({ start: pos, end: pos, text: chainSuffix })
+                appendOwnArrayItem(edits, { start: pos, end: pos, text: chainSuffix })
             }
         }
 
-        report.push({
+        appendOwnArrayItem(report, {
             kind: 'mergeEffect',
             line,
             from: 'classicNoisedeck.shapes',
@@ -4709,7 +4721,7 @@ function migrateMergeClassicCellNoise(text) {
     const failM3 = (line, inputName, value, conversion, note) => ({
         source: text,
         failed: true,
-        report: [...report, { kind: 'failed', effect: 'classicNoisedeck/cellNoise', line, input: inputName, value, conversion, note }]
+        report: [...ownArrayItems(report), { kind: 'failed', effect: 'classicNoisedeck/cellNoise', line, input: inputName, value, conversion, note }]
     })
 
     const targets = []
@@ -4726,7 +4738,7 @@ function migrateMergeClassicCellNoise(text) {
             if (!nsSpan) return
             const fromClose = src.next(span.close)
             if (src.tokens[fromClose]?.type !== 'RPAREN') return
-            targets.push({ node, callIndex, span, fromOverride: true, nsSpan, fromClose })
+            appendOwnArrayItem(targets, { node, callIndex, span, fromOverride: true, nsSpan, fromClose })
             return
         }
 
@@ -4736,7 +4748,7 @@ function migrateMergeClassicCellNoise(text) {
         if (classicIdx === -1) return
         if (hasCustomBefore(classicIdx)) return
 
-        targets.push({ node, callIndex, span, fromOverride: false })
+        appendOwnArrayItem(targets, { node, callIndex, span, fromOverride: false })
     })
 
     if (!targets.length) return { source: text, report }
@@ -4744,23 +4756,23 @@ function migrateMergeClassicCellNoise(text) {
     const letAnalysis = analyzeClassicLetBindings(ast, src)
 
     const formatFilterStep = (name, argsList, skipped = false) => {
-        const finalArgs = skipped ? [...argsList, '_skip: true'] : argsList
+        const finalArgs = skipped ? [...ownArrayItems(argsList), '_skip: true'] : argsList
         const callText = `${name}(${finalArgs.join(', ')})`
         return canBareFilter ? `.${callText}` : `.from(filter, ${callText})`
     }
 
-    for (const target of targets) {
+    for (const target of ownArrayItems(targets)) {
         const { node, callIndex, span, fromOverride, nsSpan, fromClose } = target
         const line = node.loc?.line ?? 1
 
         // Bind both keyword and positional arguments to classicNoisedeck/cellNoise's
         // canonical parameter slots.
-        const kwNames = new Set(span.items.filter(i => i.name).map(i => i.name))
+        const kwNames = new Set(ownArrayItems(span.items.filter(i => i.name).map(i => i.name)))
         const unfilled = CLASSIC_CELL_NOISE_ARG_NAMES.filter(name => !kwNames.has(name))
         const bound = new Map()
         const itemParamNames = new Map()
         let posIdx = 0
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             let paramName
             let astArg
             if (item.name) {
@@ -4782,10 +4794,10 @@ function migrateMergeClassicCellNoise(text) {
 
         // M3 failure: tex, texInfluence, and texIntensity have no core form.
         const texFailures = []
-        for (const texParam of CLASSIC_CELL_NOISE_UNSUPPORTED_TEX_PARAMS) {
+        for (const texParam of ownArrayItems(CLASSIC_CELL_NOISE_UNSUPPORTED_TEX_PARAMS)) {
             const tEntry = bound.get(texParam)
             if (tEntry) {
-                texFailures.push({
+                appendOwnArrayItem(texFailures, {
                     kind: 'failed',
                     effect: 'classicNoisedeck/cellNoise',
                     line,
@@ -4797,7 +4809,7 @@ function migrateMergeClassicCellNoise(text) {
             }
         }
         if (texFailures.length > 0) {
-            return { source: text, failed: true, report: [...report, ...texFailures] }
+            return { source: text, failed: true, report: [...ownArrayItems(report), ...ownArrayItems(texFailures)] }
         }
 
         // Resolve colorMode: 0/mono (default), 1/monoInverse -> .invert(), 2/palette -> .palette(...).
@@ -4822,7 +4834,7 @@ function migrateMergeClassicCellNoise(text) {
         const chainSteps = []
         const isSkipped = isCallSkipped(bound)
         if (modeKind === 'monoInverse') {
-            chainSteps.push(formatFilterStep('invert', mayDraw ? ['_drawOp: "classicNoisedeck.cellNoise"'] : [], isSkipped))
+            appendOwnArrayItem(chainSteps, formatFilterStep('invert', mayDraw ? ['_drawOp: "classicNoisedeck.cellNoise"'] : [], isSkipped))
         } else if (modeKind === 'palette') {
             const paletteModeEntry = bound.get('paletteMode')
             if (paletteModeEntry) {
@@ -4833,7 +4845,7 @@ function migrateMergeClassicCellNoise(text) {
                         `classicNoisedeck/cellNoise explicit paletteMode '${paletteModeEntry.valueText}' has no filter/palette equivalent; the original program is preserved.`)
                 }
             }
-            for (const coeff of CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS) {
+            for (const coeff of ownArrayItems(CLASSIC_NOISE_UNSUPPORTED_PALETTE_PARAMS)) {
                 const cEntry = bound.get(coeff)
                 if (cEntry) {
                     return failM3(line, coeff, cEntry.valueText,
@@ -4845,7 +4857,7 @@ function migrateMergeClassicCellNoise(text) {
             const paletteArgs = []
             const palEntry = bound.get('palette')
             if (!palEntry) {
-                paletteArgs.push('index: netOfGems')
+                appendOwnArrayItem(paletteArgs, 'index: netOfGems')
             } else {
                 const pNum = plainNumberValue(src, palEntry.astArg, palEntry.item)
                 if (pNum !== null) {
@@ -4855,22 +4867,22 @@ function migrateMergeClassicCellNoise(text) {
                             'classicNoisedeck/cellNoise palette -> filter/palette index',
                             `classicNoisedeck/cellNoise palette index '${palEntry.valueText}' is out of range; the original program is preserved.`)
                     }
-                    paletteArgs.push(`index: ${pName}`)
+                    appendOwnArrayItem(paletteArgs, `index: ${pName}`)
                 } else {
-                    paletteArgs.push(`index: ${palEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `index: ${palEntry.valueText}`)
                 }
             }
 
             const cycleEntry = bound.get('cyclePalette')
             if (!cycleEntry) {
-                paletteArgs.push('rotation: fwd')
+                appendOwnArrayItem(paletteArgs, 'rotation: fwd')
             } else {
                 const cNum = plainNumberValue(src, cycleEntry.astArg, cycleEntry.item)
                 const cIdent = cNum === null ? enumIdentifierOf(cycleEntry.astArg) : null
-                if (cNum === 0 || cIdent === 'off') paletteArgs.push('rotation: none')
-                else if (cNum === 1 || cIdent === 'forward') paletteArgs.push('rotation: fwd')
-                else if (cNum === -1 || cIdent === 'backward') paletteArgs.push('rotation: back')
-                else paletteArgs.push(`rotation: ${cycleEntry.valueText}`)
+                if (cNum === 0 || cIdent === 'off') appendOwnArrayItem(paletteArgs, 'rotation: none')
+                else if (cNum === 1 || cIdent === 'forward') appendOwnArrayItem(paletteArgs, 'rotation: fwd')
+                else if (cNum === -1 || cIdent === 'backward') appendOwnArrayItem(paletteArgs, 'rotation: back')
+                else appendOwnArrayItem(paletteArgs, `rotation: ${cycleEntry.valueText}`)
             }
 
             const rotPalEntry = bound.get('rotatePalette')
@@ -4883,9 +4895,9 @@ function migrateMergeClassicCellNoise(text) {
                             'classicNoisedeck/cellNoise rotatePalette -> filter/palette offset',
                             `classicNoisedeck/cellNoise rotatePalette '${rotPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
                     }
-                    paletteArgs.push(`offset: ${coerced.value}`)
+                    appendOwnArrayItem(paletteArgs, `offset: ${coerced.value}`)
                 } else {
-                    paletteArgs.push(`offset: ${rotPalEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `offset: ${rotPalEntry.valueText}`)
                 }
             }
 
@@ -4899,14 +4911,14 @@ function migrateMergeClassicCellNoise(text) {
                             'classicNoisedeck/cellNoise repeatPalette -> filter/palette repeat',
                             `classicNoisedeck/cellNoise repeatPalette '${repPalEntry.valueText}' cannot be represented as an exact integer; the original program is preserved.`)
                     }
-                    paletteArgs.push(`repeat: ${coerced.value}`)
+                    appendOwnArrayItem(paletteArgs, `repeat: ${coerced.value}`)
                 } else {
-                    paletteArgs.push(`repeat: ${repPalEntry.valueText}`)
+                    appendOwnArrayItem(paletteArgs, `repeat: ${repPalEntry.valueText}`)
                 }
             }
 
-            if (mayDraw) paletteArgs.push('_drawOp: "classicNoisedeck.cellNoise"')
-            chainSteps.push(formatFilterStep('palette', paletteArgs, isSkipped))
+            if (mayDraw) appendOwnArrayItem(paletteArgs, '_drawOp: "classicNoisedeck.cellNoise"')
+            appendOwnArrayItem(chainSteps, formatFilterStep('palette', paletteArgs, isSkipped))
         }
 
         // Validate/coerce speed (int 0..5) and seed (int 1..100) if literal float.
@@ -4924,7 +4936,7 @@ function migrateMergeClassicCellNoise(text) {
                 const nextText = String(coerced.value)
                 if (nextText !== speedEntry.valueText) {
                     coercedSpeedText = nextText
-                    report.push({
+                    appendOwnArrayItem(report, {
                         kind: 'discreteInt',
                         line,
                         effect: 'synth.cell',
@@ -4951,7 +4963,7 @@ function migrateMergeClassicCellNoise(text) {
                 const nextText = String(coerced.value)
                 if (nextText !== seedEntry.valueText) {
                     coercedSeedText = nextText
-                    report.push({
+                    appendOwnArrayItem(report, {
                         kind: 'discreteInt',
                         line,
                         effect: 'synth.cell',
@@ -4965,20 +4977,20 @@ function migrateMergeClassicCellNoise(text) {
         }
 
         // Rebuild cell(...) argument list preserving original formatting/comments.
-        const droppedParams = new Set([
+        const droppedParams = new Set(ownArrayItems([
             'colorMode',
             ...CLASSIC_NOISE_PALETTE_PARAMS
-        ])
+        ]))
         const argTexts = []
         let wroteCellSmooth = false
-        for (const item of span.items) {
+        for (const item of ownArrayItems(span.items)) {
             const paramName = itemParamNames.get(item)
             if (droppedParams.has(paramName)) continue
             const lead = src.leadText(item)
             if (paramName === 'smooth') {
-                argTexts.push(`${lead}cellSmooth: ${src.valueText(item)}`)
+                appendOwnArrayItem(argTexts, `${lead}cellSmooth: ${src.valueText(item)}`)
                 wroteCellSmooth = true
-                report.push({
+                appendOwnArrayItem(report, {
                     kind: 'renameParam',
                     line,
                     op: 'classicNoisedeck.cellNoise',
@@ -4987,20 +4999,20 @@ function migrateMergeClassicCellNoise(text) {
                     note: "Renamed 'smooth' to 'cellSmooth' on classicNoisedeck.cellNoise."
                 })
             } else if (paramName === 'speed' && coercedSpeedText !== null) {
-                argTexts.push(`${lead}speed: ${coercedSpeedText}`)
+                appendOwnArrayItem(argTexts, `${lead}speed: ${coercedSpeedText}`)
             } else if (paramName === 'seed' && coercedSeedText !== null) {
-                argTexts.push(`${lead}seed: ${coercedSeedText}`)
+                appendOwnArrayItem(argTexts, `${lead}seed: ${coercedSeedText}`)
             } else if (!item.name) {
-                argTexts.push(`${lead}${paramName}: ${src.valueText(item)}`)
+                appendOwnArrayItem(argTexts, `${lead}${paramName}: ${src.valueText(item)}`)
             } else {
-                argTexts.push(src.slice(item.lead, item.last))
+                appendOwnArrayItem(argTexts, src.slice(item.lead, item.last))
             }
         }
         if (!wroteCellSmooth) {
-            argTexts.push('cellSmooth: 11')
+            appendOwnArrayItem(argTexts, 'cellSmooth: 11')
         }
         if (mayDraw && !bound.has('_drawOp')) {
-            argTexts.push('_drawOp: "classicNoisedeck.cellNoise"')
+            appendOwnArrayItem(argTexts, '_drawOp: "classicNoisedeck.cellNoise"')
         }
 
         const openEnd = src.end(span.open)
@@ -5039,19 +5051,19 @@ function migrateMergeClassicCellNoise(text) {
         if (fromOverride) {
             const nsBefore = parseable.slice(src.end(nsSpan.nsEnd), src.start(callIndex))
             const afterCellNoise = parseable.slice(src.end(span.close), src.end(fromClose))
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(nsSpan.nsStart),
                 end: src.end(fromClose),
                 text: `synth${nsBefore}cell${rebuiltArgs}${afterCellNoise}${targetSuffix}`
             })
         } else if (canBareSynth) {
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(callIndex),
                 end: src.end(span.close),
                 text: `cell${rebuiltArgs}${targetSuffix}`
             })
         } else {
-            edits.push({
+            appendOwnArrayItem(edits, {
                 start: src.start(callIndex),
                 end: src.end(span.close),
                 text: `from(synth, cell${rebuiltArgs})${targetSuffix}`
@@ -5059,13 +5071,13 @@ function migrateMergeClassicCellNoise(text) {
         }
 
         if (letPlan.mode === 'splitAtCalls') {
-            for (const call of letPlan.calls) {
+            for (const call of ownArrayItems(letPlan.calls)) {
                 const pos = src.end(call.span.close)
-                edits.push({ start: pos, end: pos, text: chainSuffix })
+                appendOwnArrayItem(edits, { start: pos, end: pos, text: chainSuffix })
             }
         }
 
-        report.push({
+        appendOwnArrayItem(report, {
             kind: 'mergeEffect',
             line,
             from: 'classicNoisedeck.cellNoise',
@@ -5093,8 +5105,8 @@ function bracePairs(tokens) {
     const pairs = []
     const open = []
     tokens.forEach((t, i) => {
-        if (t.type === 'LBRACE') open.push(i)
-        else if (t.type === 'RBRACE' && open.length) pairs.push({ open: open.pop(), close: i })
+        if (t.type === 'LBRACE') appendOwnArrayItem(open, i)
+        else if (t.type === 'RBRACE' && open.length) appendOwnArrayItem(pairs, { open: open.pop(), close: i })
     })
     return pairs
 }
@@ -5147,7 +5159,7 @@ function remapText(src, v, remap, target, r, report) {
     const head = src.text.slice(src.start(index), src.start(span.open))
     const set = new Map()
     const add = []
-    for (const [field, fallback] of [['min', 0], ['max', 1]]) {
+    for (const { 0: field, 1: fallback } of ownArrayItems([['min', 0], ['max', 1]])) {
         const item = span.items.find(i => i.name === field)
         const child = v.fields[field]
         if (child?.kind === 'descriptor') {
@@ -5157,12 +5169,12 @@ function remapText(src, v, remap, target, r, report) {
         const value = child ? child.value : fallback
         let next = remap.alpha + remap.beta * value
         if (next < 0 || next > 1) {
-            report.push(entry(6, r, target, next, `The binding's ${field} is outside its range after the conversion, so it is clamped.`))
+            appendOwnArrayItem(report, entry(6, r, target, next, `The binding's ${field} is outside its range after the conversion, so it is clamped.`))
             next = Math.min(1, Math.max(0, next))
         }
         const textOf = formatEndpoint(next)
         if (item) set.set(field, textOf)
-        else if (next !== fallback) add.push([field, textOf])
+        else if (next !== fallback) appendOwnArrayItem(add, [field, textOf])
     }
     return head + rebuildArgs(src, span, { set, add })
 }
@@ -5176,8 +5188,8 @@ function remapText(src, v, remap, target, r, report) {
 function sceneCamera(scenes, src, report, edits, letValue) {
     if (!scenes.length) return null
     let node = null
-    for (const s of scenes) {
-        for (const a of s.args ?? []) {
+    for (const s of ownArrayItems(scenes)) {
+        for (const a of ownArrayItems(s.args ?? [])) {
             if (a?.type === 'Call' && a.name === 'camera') { node = a; break }
             if (a?.type === 'Chain' && a.chain?.[0]?.type === 'Call' && a.chain[0].name === 'camera') { node = a.chain[0]; break }
         }
@@ -5186,7 +5198,7 @@ function sceneCamera(scenes, src, report, edits, letValue) {
     const kw = node?.kwargs ?? {}
     const nodeIndex = node ? src.indexAt(node.loc) : undefined
     const nodeSpan = nodeIndex === undefined ? null : src.args(nodeIndex)
-    const items = new Map((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i]))
+    const items = new Map(ownArrayItems((nodeSpan?.items ?? []).filter(i => i.name).map(i => [i.name, i])))
     let unreadable = node && (!nodeSpan || nodeSpan.items.some(i => !i.name)) ? 'camera' : null
     const valueOf = name => {
         const v = kw[name]
@@ -5219,14 +5231,14 @@ function sceneCamera(scenes, src, report, edits, letValue) {
     if (node && pos.every((v, k) => v === target[k])) {
         const span = nodeSpan
         if (span) {
-            const set = new Map([['pos', '[0, 0, 0]'], ['target', '[0, 0, -1]']])
+            const set = new Map(ownArrayItems([['pos', '[0, 0, 0]'], ['target', '[0, 0, -1]']]))
             const add = []
-            const names = new Set(span.items.map(i => i.name))
-            if (!names.has('pos')) add.push(['pos', '[0, 0, 0]'])
-            if (!names.has('target')) add.push(['target', '[0, 0, -1]'])
+            const names = new Set(ownArrayItems(span.items.map(i => i.name)))
+            if (!names.has('pos')) appendOwnArrayItem(add, ['pos', '[0, 0, 0]'])
+            if (!names.has('target')) appendOwnArrayItem(add, ['target', '[0, 0, -1]'])
             if (names.has('up')) set.set('up', '[0, 1, 0]')
-            edits.push({ start: src.start(span.open), end: src.end(span.close), text: rebuildArgs(src, span, { set, add }) })
-            report.push({ kind: 'camera', line: node.loc.line, input: 'target', value: target, note: 'The camera\'s target equals its position, so it is written as the identity view that 1.x shows.' })
+            appendOwnArrayItem(edits, { start: src.start(span.open), end: src.end(span.close), text: rebuildArgs(src, span, { set, add }) })
+            appendOwnArrayItem(report, { kind: 'camera', line: node.loc.line, input: 'target', value: target, note: 'The camera\'s target equals its position, so it is written as the identity view that 1.x shows.' })
         }
         pos = [0, 0, 0]
         target = [0, 0, -1]
@@ -5249,7 +5261,7 @@ function walk(node, visit) {
         return
     }
     if (typeof node.type === 'string') visit(node)
-    for (const [key, value] of Object.entries(node)) {
+    for (const { 0: key, 1: value } of ownArrayItems(Object.entries(node))) {
         if (key === 'loc') continue
         walk(value, visit)
     }
@@ -5261,7 +5273,7 @@ function applyEdits(parseable, edits, original, header) {
     const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
     let text = header.pragma ? original : parseable
     let last = Infinity
-    for (const e of sorted) {
+    for (const e of ownArrayItems(sorted)) {
         if (e.end > last) throw new Error('migration edits overlap')
         text = text.slice(0, e.start) + e.text + text.slice(e.end)
         last = e.start

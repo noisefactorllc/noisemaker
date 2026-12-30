@@ -519,3 +519,88 @@ test('rotationMatrix diagnoses malformed lengths without stringifying invalid ar
     assert.throws(() => rotationMatrix(invalid), /3-element numeric vector/)
     assert.equal(stringified, false)
 })
+
+function withInheritedArraySetter(fn, slot = 0) {
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, slot)
+    try {
+        Object.defineProperty(Array.prototype, slot, {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, slot, original)
+        else delete Array.prototype[slot]
+        Array.prototype.length = length
+    }
+}
+
+test('camera migration keeps edits and reports under inherited slot setters', () => {
+    for (const renderer of ['renderLandscape3d()', 'meshRender(rotateX: 0.5)', 'renderLit3d()']) {
+        const source = 'search synth, render\nnoise().' + renderer + '.write(o0)\nrender(o0)'
+        const expected = migrate(source)
+        assert.notEqual(expected.source, source)
+        assert.match(expected.source, /^camera\(pos:/m)
+        assert.deepEqual(expected.report.map(item => item.kind),
+            renderer === 'renderLandscape3d()' ? ['case', 'case'] : [])
+        for (const slot of [0, 1]) {
+            assert.deepEqual(withInheritedArraySetter(() => migrate(source), slot), expected)
+        }
+    }
+})
+
+test('effect renames preserve the pragma and namespace under inherited slot setters', () => {
+    const entries = [
+        { kind: 'rule', revision: 2, name: 'moveEffects' },
+        { kind: 'renameEffect', revision: 2, from: 'synth.noise', to: 'filter.noise' },
+    ]
+    const input = 'search user, synth\nshaders 2.0\nnoise().write(o0)'
+    for (const slot of [0, 1]) {
+        const result = withInheritedArraySetter(() => migrate(input, { entries }), slot)
+        assert.equal(result.source, 'search user, synth, filter\nshaders 2.0\nmigration 2\nnoise().write(o0)')
+    }
+})
+
+test('camera migration retains failure diagnostics under inherited slot setters', () => {
+    const source = 'search synth, render\nmigration 4\ncamera(pos: [1, 0, 0], target: [1.000000001, 0, 0])\n' +
+        'noise().meshRender().write(o0)\nrender(o0)'
+    const expected = migrateMeshAndLitCamera(source)
+    assert.equal(expected.failed, true)
+    for (const slot of [0, 1]) {
+        assert.deepEqual(withInheritedArraySetter(() => migrateMeshAndLitCamera(source), slot), expected)
+    }
+})
+
+test('migration dispatch reads the captured rule list without array iteration', () => {
+    const source = 'search synth\nnoise().write(o0)'
+    const rule = { revision: 1, kind: 'rule', apply: text => ({ source: text, report: ['ok'] }) }
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator)
+    let result
+    try {
+        Object.defineProperty(Array.prototype, Symbol.iterator, {
+            configurable: true,
+            get() { throw new Error('unexpected array iteration') },
+        })
+        result = migrate(source, { entries: [rule] })
+    } finally {
+        Object.defineProperty(Array.prototype, Symbol.iterator, original)
+    }
+    assert.deepEqual(result.report, ['ok'])
+    assert.equal(result.source, 'search synth\nmigration 1\nnoise().write(o0)')
+})
+
+test('migration visits calls added by successive partial bindings', () => {
+    const source = [
+        'search vj',
+        'migration 11',
+        'let base = tessera',
+        'let tile = base(zoom: 0.25)',
+        'let fixed = tile(phase: 0.5)',
+        'fixed(backdrop: 0.35).write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const result = migrate(source)
+    assert.equal(result.source, source.replace('migration 11', 'migration 12').replace('backdrop:', 'bgAlpha:'))
+    assert.deepEqual(result.report.map(entry => entry.line), [6])
+})
