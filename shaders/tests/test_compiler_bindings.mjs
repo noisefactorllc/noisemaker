@@ -95,6 +95,7 @@ test('a first declaration closing a bare alias cycle fails compilation with S001
         assert.equal(error.code, 'ERR_COMPILATION_FAILED')
         assert.deepEqual(error.diagnostics.map(d => [d.code, d.severity, d.identifier]), [['S001', 'error', 'noise']])
         assert.match(error.diagnostics[0].message, /noise -> a -> noise/)
+        assert.deepEqual(error.diagnostics[0].location, { line: 2, column: 9 })
         return true
     })
 })

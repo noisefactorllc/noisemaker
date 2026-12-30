@@ -22,6 +22,16 @@ test('a first bare self-alias reports a cycle even when the output is independen
     ])
 })
 
+test('an automation cycle points to the repeated identifier with or without a scene', () => {
+    for (const output of ['noise()', 'scene(mesh("box"))']) {
+        for (const [expr, column] of [['amp', 11], ['osc(speed: amp)', 22]]) {
+            const result = compileBinding(`let amp = ${expr}\n${output}`)
+            const cycle = result.diagnostics.find(d => d.code === 'S001' && d.identifier === 'amp')
+            assert.deepEqual(cycle?.location, { line: 3, column }, `${expr} in ${output}`)
+        }
+    }
+})
+
 test('an unknown saved self-call is diagnosed when used as a starter', () => {
     const result = compileBinding('let a = a()\na()')
     assert.deepEqual(result.diagnostics.map(d => [d.code, d.severity]), [['S001', 'error'], ['S005', 'error']])

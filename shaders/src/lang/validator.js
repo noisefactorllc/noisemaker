@@ -1341,6 +1341,11 @@ export function validate(ast, options = {}) {
         if (!source || typeof source !== 'object' || !copy || typeof copy !== 'object') return copy
         if (typeof source.toJSON === 'function') return copy
         copySourceLocation(source, copy)
+        // Identifier positions are private, so JSON drops them when copying a let.
+        if (!isLegacy1x && copy.type === 'Ident') {
+            const loc = literalSource(source)
+            if (loc) literalSources.set(copy, loc)
+        }
         if (source._choiceLiteral && !Object.prototype.hasOwnProperty.call(copy, '_choiceLiteral')) {
             Object.defineProperty(copy, '_choiceLiteral', { value: true, enumerable: false, configurable: true, writable: true })
         }
@@ -1679,7 +1684,8 @@ export function validate(ast, options = {}) {
             const cycleKey = cycle.join(' -> ')
             if (!reportedAutomationCycles.has(cycleKey)) {
                 reportedAutomationCycles.add(cycleKey)
-                pushDiag('S001', node, `Automation cycle detected: ${cycleKey}`)
+                const loc = !isLegacy1x && !node.loc && literalSource(node)
+                pushDiag('S001', loc ? { ...node, loc } : node, `Automation cycle detected: ${cycleKey}`)
             }
             return {type:'Number', value:0, _automationInvalid:true}
         }
