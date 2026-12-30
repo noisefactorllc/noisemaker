@@ -16,6 +16,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { Pipeline } from '../src/runtime/pipeline.js'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const read = (relative) => readFileSync(`${repoRoot}/${relative}`, 'utf8')
@@ -35,7 +36,7 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         // The feedback set is reads-before-write intersected with writes.
         assert.match(pipeline, /const readBeforeWriteSurfaces = new Set\(\)/)
         assert.match(pipeline,
-            /\[\.\.\.readBeforeWriteSurfaces\]\.filter\(name => writtenSurfaces\.has\(name\)\)/)
+            /this\._feedbackSurfaces = new Set\(\)\s+for \(const name of readBeforeWriteSurfaces\) \{\s+if \(writtenSurfaces\.has\(name\)\) this\._feedbackSurfaces\.add\(name\)\s+\}/)
         // swapBuffers persists state surfaces, feedback surfaces, and explicitly
         // persistent globals: it asks keepsFinalBindings(), which holds all three.
         assert.match(pipeline,
@@ -44,6 +45,18 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         assert.match(pipeline,
             /\n    keepsFinalBindings\(name\) \{\n\s+return isStateSurfaceName\(name\) \|\| this\._feedbackSurfaces\?\.has\(name\) === true \|\|\s+this\.graph\?\.textures\?\.get\?\.\(`global_\$\{name\}`\)\?\.persistent === true\n/,
             'keepsFinalBindings() no longer keeps state, feedback and persistent surfaces')
+    })
+
+    test('only a surface read before a later write keeps feedback bindings', () => {
+        const passes = [
+            { id: 'first', inputs: { prior: 'global_o0', external: 'global_o2' }, outputs: { out: 'global_o1' } },
+            { id: 'second', inputs: { temp: 'global_o1' }, outputs: { out: 'global_o0' } }
+        ]
+        const instance = new Pipeline({ passes, textures: new Map() }, { createTexture() {} })
+        instance.createSurfaces()
+        assert.equal(instance.keepsFinalBindings('o0'), true)
+        assert.equal(instance.keepsFinalBindings('o1'), false)
+        assert.equal(instance.keepsFinalBindings('o2'), false)
     })
 
     test('a mipmapped persistent source resamples on WebGPU resize even at matching dimensions', () => {
