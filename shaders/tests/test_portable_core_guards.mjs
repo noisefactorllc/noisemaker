@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import {
     capabilityUseOf,
@@ -30,6 +31,52 @@ function detachBuffer(bytes) {
     return { ab, view }
 }
 
+test('portable definition and pass records exclude foreign buffer views', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(4))')
+    Object.defineProperty(view, 'loadedShaders', { get() { assert.fail('read view option') } })
+    assert.equal(normalizePortableDefinition(view).diagnostics[0]?.code, 'not-an-object')
+    assert.deepEqual(normalizePortableDefinition({}, view), normalizePortableDefinition({}))
+    assert.throws(() => toPortablePackage(view), TypeError)
+    Object.assign(view, { name: 'main', program: 'paint' })
+    assert.throws(() => toPortablePackage({ passes: [view] }), TypeError)
+    const result = normalizePortableDefinition({ format: PORTABLE_FORMAT, version: PORTABLE_VERSION, passes: { main: view } })
+    assert.ok(result.diagnostics.some(d => d.path === 'passes.main' && d.code === 'invalid-value'))
+})
+
+test('capability declarations reject buffer views without reading their fields', () => {
+    const view = runInNewContext('new Uint8Array(0)')
+    Object.defineProperty(view, 'id', { get() { assert.fail('read view id') } })
+    const result = checkCapabilityDeclarations({ capabilities: [view] })
+    assert.equal(result.diagnostics[0]?.path, 'capabilities.0')
+    assert.equal(result.complete, false)
+    assert.equal(sameDescriptor(view, new Uint8Array(0)), false)
+    assert.equal(sameDescriptor(view, view), true)
+})
+
+test('capability array options reject invalid lengths before reading items', () => {
+    const samples = new Proxy([], { get() { return -1 } })
+    const descriptor = { id: 'test/demo', version: 1, options: { samples: { type: 'array', items: { type: 'integer' } } } }
+    const definition = { capabilities: [{ id: 'test/demo', version: 1, options: { samples } }] }
+    const result = checkCapabilityDeclarations(definition, [descriptor])
+    assert.equal(result.diagnostics[0]?.path, 'capabilities.0.options.samples')
+    assert.equal(result.complete, false)
+})
+
+test('invalid list lengths cannot silently discard passes or capability requirements', () => {
+    for (const length of [-1, 0.5, '0', 2 ** 32, Infinity]) {
+        const list = new Proxy([], {
+            get(target, key) { return key === 'length' ? length : target[key] },
+            getOwnPropertyDescriptor() { assert.fail('read an index with invalid length') },
+        })
+        assert.throws(() => toPortablePackage({ passes: list }), TypeError)
+        const pkg = normalizePortableDefinition({ format: PORTABLE_FORMAT, version: PORTABLE_VERSION, capabilities: list })
+        assert.ok(pkg.diagnostics.some(d => d.path === 'capabilities' && d.code === 'invalid-value'))
+        assert.equal(normalizeCapabilityDescriptors(list).diagnostics[0]?.code, 'invalid-value')
+        assert.equal(checkCapabilityDeclarations({ capabilities: list }).complete, false)
+        assert.equal(sameDescriptor(list, []), false)
+    }
+})
+
 test('portable pass export reads the list and names once and keeps its initial extent', () => {
     let lists = 0, names = 0
     const passes = [{
@@ -44,6 +91,19 @@ test('portable pass export reads the list and names once and keeps its initial e
     assert.deepEqual(result.passes, { main: { program: 'paint' } })
     assert.equal(lists, 1)
     assert.equal(names, 1)
+})
+
+test('descriptor comparison detects cyclic arrays before reading their length again', () => {
+    let reads = 0
+    const items = []
+    const proxy = new Proxy(items, { get(target, key) {
+        if (key === 'length') assert.equal(++reads, 1)
+        return target[key]
+    } })
+    items.push(proxy)
+    const other = []
+    other.push(other)
+    assert.equal(sameDescriptor(proxy, other), true)
 })
 
 test('descriptor comparison ignores array growth during comparison', () => {

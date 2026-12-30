@@ -44,7 +44,13 @@ export const PACKAGE_KEYS = Object.freeze([...MARKER_KEYS, ...DECLARATIVE_TOP_LE
 const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>|^\s*(async\s+)?[A-Za-z_$][\w$]*\s*=>/
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(array) {
+    if (!Array.isArray(array)) return -1
+    const length = array.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
 }
 
 function ownProp(obj, key) {
@@ -149,9 +155,18 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
     }
     state.open.add(value)
     try {
+        if (ArrayBuffer.isView(value)) {
+            diagnostics.push(diagnostic('invalid-value', path, `${path} cannot contain a buffer view`))
+            return undefined
+        }
         if (Array.isArray(value)) {
+            const count = safeArrayLength(value)
+            if (count < 0) {
+                diagnostics.push(diagnostic('invalid-value', path, `${path} has an invalid array length`))
+                return undefined
+            }
             const copy = []
-            for (let i = 0, count = value.length; i < count; i++) {
+            for (let i = 0; i < count; i++) {
                 const childPath = join(path, i)
                 const prop = Object.getOwnPropertyDescriptor(value, i)
                 if (!prop) {
@@ -746,11 +761,12 @@ export function toPortablePackage(declaration) {
         if (!PACKAGE_KEYS.includes(key) || MARKER_KEYS.includes(key)) continue
         if (key === 'passes') {
             const passes = ownProp(declaration, 'passes')
-            if (!Array.isArray(passes)) {
+            const count = safeArrayLength(passes)
+            if (count < 0) {
                 throw new TypeError('toPortablePackage requires declaration.passes to be an array')
             }
             pkg.passes = {}
-            for (let index = 0, count = passes.length; index < count; index++) {
+            for (let index = 0; index < count; index++) {
                 const entry = Object.hasOwn(passes, index) ? passes[index] : undefined
                 if (!isRecord(entry)) {
                     throw new TypeError(`toPortablePackage pass at index ${index} must be an object`)

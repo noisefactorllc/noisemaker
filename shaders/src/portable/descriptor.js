@@ -58,7 +58,13 @@ const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>
 const NUMERIC = new Set(['number', 'integer'])
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(array) {
+    if (!Array.isArray(array)) return -1
+    const length = array.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
 }
 
 function isPlainRecord(value) {
@@ -233,12 +239,13 @@ function readObject(value, path, diagnostics, state, depth) {
 // A value's JSON form with object keys in sorted order, so that two values
 // compare equal whatever order their keys were written in.
 function canonical(value, active = new Map(), identities = new Map()) {
-    if (Array.isArray(value)) {
-        if (active.has(value)) return `<Circular:${active.get(value)}>`
+    if (active.has(value)) return `<Circular:${active.get(value)}>`
+    const count = safeArrayLength(value)
+    if (count >= 0) {
         active.set(value, active.size)
         try {
             const parts = []
-            for (let i = 0, count = value.length; i < count; i++) {
+            for (let i = 0; i < count; i++) {
                 parts.push(Object.hasOwn(value, i) ? canonical(value[i], active, identities) : '<hole>')
             }
             return `[${parts.join(',')}]`
@@ -247,7 +254,6 @@ function canonical(value, active = new Map(), identities = new Map()) {
         }
     }
     if (isPlainRecord(value)) {
-        if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
             const parts = []
@@ -261,7 +267,7 @@ function canonical(value, active = new Map(), identities = new Map()) {
     }
     if (typeof value === 'bigint') return `<BigInt:${value.toString()}>`
     if (typeof value === 'number' && !Number.isFinite(value)) return `<Number:${value}>`
-    if (typeof value === 'symbol' || isRecord(value)) {
+    if (typeof value === 'symbol' || (value !== null && typeof value === 'object')) {
         // Collections have no JSON representation. Only the same object matches.
         if (!identities.has(value)) identities.set(value, identities.size)
         return `<Identity:${identities.get(value)}>`
@@ -544,11 +550,12 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
         ? index => formatValue(pathOf(index))
         : index => `${basePath}.${index}`
     if (list === undefined || list === null) return { descriptors, diagnostics }
-    if (!Array.isArray(list)) {
+    const count = safeArrayLength(list)
+    if (count < 0) {
         return { descriptors, diagnostics: [diagnostic('invalid-value', typeof pathOf === 'string' ? pathOf : '', 'capability descriptors are a list')] }
     }
     const sources = []
-    for (let index = 0, count = list.length; index < count; index++) {
+    for (let index = 0; index < count; index++) {
         const path = at(index)
         let property
         try {
@@ -608,9 +615,14 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
             diagnostics.push(diagnostic('circular-value', path, `${path} references itself`))
             return
         }
+        const count = safeArrayLength(value)
+        if (count < 0) {
+            diagnostics.push(diagnostic('invalid-option', path, `${path} has an invalid array length`))
+            return
+        }
         active.add(value)
         try {
-            for (let index = 0, count = value.length; index < count; index++) {
+            for (let index = 0; index < count; index++) {
                 const item = Object.hasOwn(value, index) ? value[index] : undefined
                 checkOptionValue(item, items, `${path}.${index}`, diagnostics, active)
             }
@@ -698,7 +710,10 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
         ? definition.capabilities
         : null
     const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
-    const declarationCount = declarations.length
+    const declarationCount = safeArrayLength(declarations)
+    if (declarationCount < 0) {
+        diagnostics.push(diagnostic('invalid-value', 'capabilities', 'capabilities has an invalid array length'))
+    }
     const ownGlobals = isRecord(definition) && Object.hasOwn(definition, 'globals')
         ? definition.globals
         : undefined
