@@ -16,6 +16,7 @@ function readAt(buffer, isArr, isView, index) {
 function writeOutAt(out, isView, index, value) {
   if (!isView && !Object.hasOwn(out, index)) {
     Object.defineProperty(out, index, {
+      __proto__: null,
       value,
       writable: true,
       enumerable: true,
