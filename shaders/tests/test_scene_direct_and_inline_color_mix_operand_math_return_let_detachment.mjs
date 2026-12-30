@@ -335,7 +335,7 @@ describe('detached math arguments within positional colorMix color components in
             ['non-finite NaN inline', 'let v = 0 / 0\nreturn { c: colorMix(#000000, hsl(cos(v), 0.2, 0.5), 0.5) }', /cos\(v\)/],
             ['automation inside math direct', 'let m = midi(channel: 3)\nreturn colorMix(rgb(sin(m), 0, 1), #ffffff, 0.5)', /sin\(m\)/],
             ['automation direct channel in rgb', 'let m = midi(channel: 3)\nreturn colorMix(rgb(m, 0, 1), #ffffff, 0.5)', /rgb\(m, 0, 1\)/],
-            ['aliased math inside rgb', 'let v = 0.4\nlet s = sin(v)\nreturn colorMix(rgb(s, 0, 1), #ffffff, 0.5)', /rgb\(s, 0, 1\)/],
+            ['deeper aliased math inside rgb', 'let v = 0.4\nlet s = sin(cos(v))\nreturn colorMix(rgb(s, 0, 1), #ffffff, 0.5)', /rgb\(s, 0, 1\)/],
             ['aliased rgb operand', 'let v = 0.4\nlet col = rgb(sin(v), 0, 1)\nreturn colorMix(col, #ffffff, 0.5)', /colorMix\(col,/],
             ['aliased colorMix direct', 'let v = 0.4\nlet m = colorMix(rgb(sin(v), 0, 1), #ffffff, 0.5)\nreturn m', /return m/],
             ['aliased colorMix inline', 'let v = 0.4\nlet m = colorMix(rgb(sin(v), 0, 1), #ffffff, 0.5)\nreturn { c: m }', /c: m/]
@@ -433,6 +433,104 @@ describe('positional colorMix amount aliases', () => {
                 const override = decl => unparse({ ...program(both + decl + '\nuse(p, _id: "last")', signal), vars: [] })
                 assert.match(override('let a = #ffffff'), /colorMix\(a, #00ff00, (sin|snoise)\(/)
                 assert.match(override('let w = cos(v)'), /colorMix\(#ff0000, #00ff00, w\)/)
+            })
+        }
+    }
+})
+
+describe('detached signal aliases within positional colorMix endpoints', () => {
+    const program = source => {
+        const result = compile(source)
+        assert.deepEqual(result.diagnostics, [])
+        return result
+    }
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const read = text => readColorMix(text, inline ? 'c' : null)
+        const wrap = expr => 'return ' + (inline ? '{ c: ' + expr + ' }' : expr)
+        const defs = 'search synth\nlet x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet u = snoise(1, v)\n'
+
+        it('preserves ' + shape + ' local names without rebinding an expanded outer color', () => {
+            const body = wrap('colorMix(a, rgb(w, 0, 0), x)')
+            const source = defs + 'let a = rgb(w, 0, 0)\nif (true) { let v = 0.9\nlet w = cos(v)\n' + body + ' }\nrender(o0)'
+            const compiled = program(source)
+            const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => ['v', 'w'].includes(item.name)) })
+            assert.match(saved, /colorMix\(rgb\(sin\(0\.4\), 0, 0\), rgb\(w, 0, 0\), 0\.8\)/)
+            assert.equal(unparse(program(saved)), saved)
+        })
+
+        it('keeps ' + shape + ' conflicting shared aliases and expands the agreeing opposite endpoint', () => {
+            const shared = (left, rebind) => {
+                const stmt = wrap('colorMix(' + left + ', b, x)')
+                const source = defs + 'let a = rgb(w, 0, 0)\nlet b = rgb(0, u, 0)\npart p { if (true) { ' + stmt
+                    + ' } }\nmaybe(0) { use(p, _id: "first") }\n' + rebind + '\nuse(p, _id: "last")\nrender(o0)'
+                return unparse({ ...program(source), vars: [] })
+            }
+            assert.match(shared('a', 'let a = rgb(u, 0, 0)'), /colorMix\(a, rgb\(0, snoise\(1, 0\.4\), 0\), 0\.8\)/)
+            assert.match(shared('rgb(w, 0, 0)', 'let w = cos(v)'), /colorMix\(rgb\(w, 0, 0\), rgb\(0, snoise\(1, 0\.4\), 0\), 0\.8\)/)
+            assert.match(shared('a', 'let a = rgb(w, 0, 0)'), /colorMix\(rgb\(sin\(0\.4\), 0, 0\), rgb\(0, snoise\(1, 0\.4\), 0\), 0\.8\)/)
+        })
+
+        it('leaves unsupported ' + shape + ' aliases untouched', () => {
+            for (const signal of ['sin(v, 1)', 'sin(cos(v))', 'snoise(x: v)', 'sin(1 / 0)']) {
+                const source = defs + 'let t = ' + signal + '\nlet a = rgb(t, 0, 1)\n'
+                const compiled = program(source + wrap('colorMix(a, #ffffff, 0.5)') + '\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /colorMix\(a, #ffffff, 0\.5\)/)
+            }
+        })
+
+        for (const color of ['rgb', 'rgba', 'hsl']) {
+            const tail = color === 'rgba' ? ', 0, 1)' : ', 0)'
+            const left = color + '(w, 0' + tail
+            const right = color + '(0, u' + tail
+            const build = body => program(defs + 'let a = ' + left + '\nlet b = ' + right + '\n' + body + '\nrender(o0)')
+            for (const pair of [left + ', ' + right, 'a, ' + right, left + ', b', 'a, b']) {
+                for (const amount of ['0.8', 'x']) {
+                    it('restores ' + shape + ' ' + color + ' endpoints ' + pair + ' with ' + amount, () => {
+                        const compiled = build(wrap('colorMix(/* keep */ ' + pair + ', ' + amount + ')'))
+                        const live = unparse(compiled)
+                        const saved = unparse({ ...compiled, vars: [] })
+                        const [a, b, mix] = read(saved).args
+                        assert.equal(a.name, color)
+                        assert.equal(b.name, color)
+                        assert.equal(a.args[0].name, 'sin')
+                        assert.equal(a.args[0].args[0].value, 0.4)
+                        assert.equal(b.args[1].name, 'snoise')
+                        assert.deepEqual(b.args[1].args.map(arg => arg.value), [1, 0.4])
+                        assert.equal(mix.value, 0.8)
+                        assert.equal(saved.split('/* keep */').length, 2)
+                        assert.equal(unparse(program(saved)), saved)
+                        assert.equal(unparse(compiled), live)
+                    })
+                }
+            }
+            it('keeps live ' + shape + ' ' + color + ' operand bindings and detached children distinct', () => {
+                const compiled = build(wrap('colorMix(a, b, x)'))
+                const save = names => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                const visible = save(['v', 'u', 'w'])
+                assert.ok(visible.includes('colorMix(' + left + ', ' + right + ', 0.8)'))
+                const [a, b] = read(visible.replace('v = 0.4', 'v = 0.9')).args
+                assert.equal(a.args[0].args[0].value, 0.9)
+                assert.equal(b.args[1].args[1].value, 0.9)
+                const child = save(['v'])
+                assert.ok(child.includes('sin(v)'))
+                assert.ok(child.includes('snoise(1, v)'))
+                assert.equal(unparse(program(child)), child)
+                const plan = { ...stripSources(compiled), vars: [] }
+                assert.match(unparse(plan, {}, { visibleLets: ['a', 'b'] }), /colorMix\(a, b, 0\.8\)/)
+                assert.ok(unparse(plan, {}, { visibleLets: ['w', 'u'] }).includes('colorMix(' + left + ', ' + right + ', 0.8)'))
+                const sourceFree = unparse(plan)
+                assert.equal(read(sourceFree).args[0].args[0].args[0].value, 0.4)
+            })
+
+            it('retains skipped ' + shape + ' ' + color + ' endpoints on reopen', () => {
+                const expr = wrap('colorMix(a, b, 0.8)')
+                const compiled = build('part p { if (true) { ' + expr + ' } }\nmaybe(0) { use(p) }')
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.ok(saved.includes('sin(0.4)'))
+                assert.ok(saved.includes('snoise(1, 0.4)'))
+                assert.deepEqual(program(saved).compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(program(saved)), saved)
             })
         }
     }

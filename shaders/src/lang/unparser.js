@@ -2260,14 +2260,15 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             || isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY))
                         && ownProp(entry, 'type') === 'Call'
                     if ((mix || range || componentAlias) && ownProp(entry, '_varRef') !== argRef) continue
-                    const amount = mix && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs') && ownProp(entry, 'type') === 'Call'
-                    if (range || amount || componentAlias || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
+                    const mixCall = mix && nodeArgs.length === 3 && !ownProp(node, 'kwargs') && ownProp(entry, 'type') === 'Call'
+                    if (range || mixCall || componentAlias || (mix && j < 2 && ownProp(entry, 'type') === 'Color')) {
                         if (safeSetHas(visibleLets, argRef)) {
                             if (ownProp(arg, 'type') === 'Ident') continue
                             nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
                         } else {
-                            nodeArgs[j] = range || amount || componentAlias
-                                ? { ...entry, _varRef: undefined, commentsBefore: commentsBefore(arg) }
+                            nodeArgs[j] = range || mixCall || componentAlias
+                                ? { ...entry, args: mixCall && j < 2 ? visibleReturnArguments(entry, visibleLets, options) : entry.args,
+                                    _varRef: undefined, commentsBefore: commentsBefore(arg) }
                                 : { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         }
                         argsChanged = true
@@ -2344,9 +2345,15 @@ function resolvedReturnVector(resolved) {
 }
 
 function resolvedMixColorCall(node) {
-    if (ownProp(node, 'type') !== 'Call' || ownProp(node, '_varRef')
-        || !isReturnColorCall(node, safeArrayLength(ownProp(node, 'args')))) return null
-    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, null, true) }
+    const raw = ownProp(node, 'args')
+    if (ownProp(node, 'type') !== 'Call' || !isReturnColorCall(node, safeArrayLength(raw))) return null
+    const ref = ownProp(node, '_varRef')
+    const args = inlineReturnArguments(node, null, 'component')
+    const call = { type: 'Call', name: node.name, args }
+    if (!ref) return call
+    const hasAlias = arraySome(args, arg => arg?.type === 'Call' && ownProp(arg, '_varRef'))
+    return typeof ref === 'string' && hasAlias && arrayEvery(args, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false)))
+        ? { ...call, _varRef: ref } : null
 }
 
 function resolvedSignalAlias(node, visibleLets, localLets) {
@@ -2574,7 +2581,8 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 continue
             }
         }
-        const allowSignalAlias = (sameCall && allowNestedMath === 'mapRange') || (allowNestedMath === true && nestedMath)
+        const allowSignalAlias = (sameCall && (allowNestedMath === 'mapRange' || allowNestedMath === 'mixColor'))
+            || (allowNestedMath === true && nestedMath)
         const signalAlias = allowSignalAlias && resolvedSignalAlias(component, null, null)
         if (signalAlias) {
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
@@ -2648,12 +2656,15 @@ function colorMixReturnOperands(call, resolved, prior) {
             && arg?.type === 'Call' && !ownProp(arg, '_varRef') && isReturnColorCall(arg, safeArrayLength(arg.args))
             && (!prior || Array.isArray(priorColor))) {
             const nested = resolvedMixColorCall(component)
-            if (nested && arg.name === nested.name) {
+            if (nested && !ownProp(nested, '_varRef') && arg.name === nested.name) {
                 appendOwnArrayItem(positional, numericReturnComponents(fromPlan ? nested : arg, nested, nested.args.length, priorColor, false, 'mixColor'))
                 continue
             }
         }
-        const color = sameArgs ? colorReturnValue(arg, component, fromPlan) : undefined
+        const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
+        const endpoint = sameArgs && count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
+            && typeof ref === 'string' && ownProp(component, '_varRef') === ref && resolvedMixColorCall(component)
+        const color = endpoint || (sameArgs ? colorReturnValue(arg, component, fromPlan) : undefined)
         const matches = color !== undefined && (!prior || (priorColor && argValueKey(priorColor) === argValueKey(color)))
         appendOwnArrayItem(positional, matches ? color : undefined)
     }
@@ -2712,13 +2723,14 @@ function applyColorMixReturnOperands(expression, operands, visible, options) {
                 }
                 continue
             }
-            if (i === 2 && operand?.type === 'Call' && arg) {
+            if (operand?.type === 'Call' && arg) {
                 const ref = ownProp(operand, '_varRef')
                 if (safeSetHas(visible, ref)) {
                     if (arg.type === 'Ident') continue
                     args[i] = { type: 'Ident', name: ref, commentsBefore: commentsBefore(arg) }
                 } else {
-                    const values = inlineReturnArguments(operand, visible, false, ownProp(options, 'localLets'))
+                    const values = i < 2 ? visibleReturnArguments(operand, visible, options)
+                        : inlineReturnArguments(operand, visible, false, ownProp(options, 'localLets'))
                     args[i] = { type: 'Call', name: operand.name, args: values, commentsBefore: commentsBefore(arg) }
                 }
                 argsChanged = true
@@ -2795,6 +2807,29 @@ function returnExpression(source, options, resolved) {
     return colorMixOperands ? applyColorMixReturnOperands(result, colorMixOperands, visible, options) : result
 }
 
+function visibleReturnArguments(entry, visible, options) {
+    const localLets = ownProp(options, 'localLets')
+    const keepChildRef = refName => typeof refName === 'string' && safeSetHas(visible, refName) && !safeSetHas(localLets, refName)
+    const stripRef = item => {
+        const itemRef = ownProp(item, '_varRef')
+        return typeof itemRef === 'string' && !keepChildRef(itemRef) ? { ...item, _varRef: undefined } : item
+    }
+    const rangeArgs = denseArray(entry.args)
+    const nextArgs = []
+    for (let j = 0; j < rangeArgs.length; j++) {
+        const item = rangeArgs[j]
+        if (item?.type === 'Call' && !keepChildRef(ownProp(item, '_varRef'))) {
+            const callArgs = denseArray(item.args)
+            const nextCallArgs = []
+            for (let k = 0; k < callArgs.length; k++) appendOwnArrayItem(nextCallArgs, stripRef(callArgs[k]))
+            appendOwnArrayItem(nextArgs, { ...item, args: nextCallArgs, _varRef: undefined })
+        } else {
+            appendOwnArrayItem(nextArgs, stripRef(item))
+        }
+    }
+    return nextArgs
+}
+
 function applyReturnComponents(result, components, visible, options) {
     if (components) {
         const args = denseArray(result.args)
@@ -2822,25 +2857,7 @@ function applyReturnComponents(result, components, visible, options) {
                     args[i] = { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
                     changed = true
                 } else if (range) {
-                    const localLets = ownProp(options, 'localLets')
-                    const keepChildRef = refName => typeof refName === 'string' && safeSetHas(visible, refName) && !safeSetHas(localLets, refName)
-                    const stripRef = item => {
-                        const itemRef = ownProp(item, '_varRef')
-                        return typeof itemRef === 'string' && !keepChildRef(itemRef) ? { ...item, _varRef: undefined } : item
-                    }
-                    const rangeArgs = denseArray(entry.args)
-                    const nextArgs = []
-                    for (let j = 0; j < rangeArgs.length; j++) {
-                        const item = rangeArgs[j]
-                        if (item?.type === 'Call' && !keepChildRef(ownProp(item, '_varRef'))) {
-                            const callArgs = denseArray(item.args)
-                            const nextCallArgs = []
-                            for (let k = 0; k < callArgs.length; k++) appendOwnArrayItem(nextCallArgs, stripRef(callArgs[k]))
-                            appendOwnArrayItem(nextArgs, { ...item, args: nextCallArgs, _varRef: undefined })
-                        } else {
-                            appendOwnArrayItem(nextArgs, stripRef(item))
-                        }
-                    }
+                    const nextArgs = visibleReturnArguments(entry, visible, options)
                     args[i] = { ...entry, args: nextArgs, commentsBefore: commentsBefore(arg) }
                     changed = true
                 } else if (entry && entry.kind === 'automation') {
