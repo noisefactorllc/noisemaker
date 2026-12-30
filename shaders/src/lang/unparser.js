@@ -2061,6 +2061,15 @@ function callHasLetAstExpression(call, snapped) {
     return false
 }
 
+function resolvedReturnVector(resolved) {
+    if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
+    const name = ownProp(resolved, 'name')
+    const args = denseArray(ownProp(resolved, 'args'))
+    if (args.length < 2 || args.length > 4 || name !== `vec${args.length}`) return null
+    if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
+    return { type: 'Call', name, args }
+}
+
 function returnExpression(source, options) {
     const expression = source.value
     const components = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnComponents
@@ -3035,16 +3044,11 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 return
             }
         }
-        if (type === 'Call' && !ownProp(resolved, 'kwargs')) {
-            const name = ownProp(resolved, 'name')
-            const args = denseArray(ownProp(resolved, 'args'))
-            if (args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
-                && arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) {
-                const vector = { type, name, args }
-                const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(vector))
-                MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
-                return
-            }
+        const vector = resolvedReturnVector(resolved)
+        if (vector) {
+            const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(vector))
+            MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
+            return
         }
         if (scalar) {
             const value = ownProp(resolved, 'value')
@@ -3432,7 +3436,14 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
                 }
             }
         }
-        text = value ? `return ${formatLetBinding(value, options)}` : 'return'
+        const ref = source ? (value?.type === 'Ident' ? value.name : null) : ownProp(resolved, '_varRef')
+        const visible = ownProp(options, 'visibleLets')
+        const vector = typeof ref === 'string' && !safeSetHas(visible, ref) && resolvedReturnVector(resolved)
+        if (vector) {
+            text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visible)}`
+        } else {
+            text = value ? `return ${formatLetBinding(value, options)}` : 'return'
+        }
     } else if (plan.type === 'VarAssign') {
         // A `let` inside a block body
         text = `let ${plan.name} = ${formatLetBinding(plan.expr, options)}`

@@ -333,3 +333,59 @@ render(o0)`)
         assert.match(unparse({ ...compiled, vars: [] }), /return vec2\(v, 0\.2\)/)
     })
 })
+
+describe('compiled vector return aliases', () => {
+    for (const [scope, body] of [
+        ['top-level', 'return /* result */ v'],
+        ['branch', 'if (true) { return /* result */ v }']
+    ]) {
+        for (const source of [true, false]) {
+            it(`restores a detached ${scope} vector ${source ? 'with' : 'without'} parser metadata`, () => {
+                for (const numbers of [[0.2, 0.3], [0, -2, 3], [0.125, 0.25, 0.5, 1]]) {
+                    const name = `vec${numbers.length}`
+                    const literal = `${name}(${numbers.join(', ')})`
+                    const compiled = compile(`search synth\nlet v = ${literal}\n${body}\nrender(o0)`)
+                    assert.deepEqual(compiled.diagnostics, [])
+                    const program = source ? compiled : JSON.parse(JSON.stringify(compiled))
+                    if (!source) assert.equal(findReturnPlan(program).source, undefined)
+                    const live = unparse(program)
+                    assert.match(live, /return v\b/)
+                    const edited = compile(live.replace(literal, 'vec2(0.75, 0)'))
+                    assert.deepEqual(edited.diagnostics, [])
+                    assert.deepEqual(findReturnPlan(edited).value.args.map(arg => arg.value), [0.75, 0])
+                    const detached = { ...program, vars: [] }
+                    const saved = unparse(detached)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    const { value } = findReturnPlan(reopened)
+                    assert.equal(value.type, 'Call')
+                    assert.equal(value.name, name)
+                    assert.deepEqual(value.args.map(arg => arg.value), numbers)
+                    if (source) assert.equal(saved.split('/* result */').length, 2)
+                    assert.equal(unparse(reopened), saved)
+                    assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /return v\b/)
+                    assert.equal(unparse(program), live)
+                }
+            })
+        }
+    }
+
+    it('keeps surviving components and block-local vector declarations editable', () => {
+        const compiled = compile(`search synth
+let x = 0.2
+let v = vec2(x, 0.3)
+if (true) { return v } else { let v = vec2(1, 2)
+return v }
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name !== 'v') })
+        assert.match(saved, /return vec2\(x, 0\.3\)/)
+        assert.match(saved, /let v = vec2\(1, 2\)\s+return v\b/)
+        const edited = compile(saved.replace('x = 0.2', 'x = 0.8'))
+        assert.deepEqual(edited.diagnostics, [])
+        assert.equal(findReturnPlan(edited).value.args[0].value, 0.8)
+        const detached = compile(unparse({ ...compiled, vars: [] }))
+        assert.deepEqual(detached.diagnostics, [])
+        assert.equal(findReturnPlan(detached).value.args[0].value, 0.2)
+    })
+})
