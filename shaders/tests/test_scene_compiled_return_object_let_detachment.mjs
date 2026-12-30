@@ -256,6 +256,85 @@ describe('detached map properties in direct returns', () => {
     })
 })
 
+describe('detached range components of returned map properties', () => {
+    const read = source => {
+        const { c } = returnFields(source)
+        assert.equal(c.name, 'map')
+        const [x, from, to] = c.args
+        const vector = arg => {
+            assert.equal(arg.name, 'vec2')
+            assert.deepEqual(arg.args.map(n => n.type), ['Number', 'Number'])
+            return arg.args.map(n => n.value)
+        }
+        return [x.value, vector(from), vector(to)]
+    }
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(0) { RETURN }', 'maybe(1) { RETURN }']) {
+        it('preserves inline range components and siblings in ' + body, () => {
+            for (const expr of ['map(0.5, vec2(0, v), vec2(0, 10))', 'map(0, vec2(0, 1), vec2(v, 0))',
+                'map(0.5, /* from */ vec2(/* first */ v, w /* end */), vec2(w, /* last */ v))']) {
+                const source = 'search synth\nlet v = 0.4\nlet w = 2\n' +
+                    body.replace('RETURN', 'return {/* field */ c: ' + expr + ', on: true}') + '\nrender(o0)'
+                const original = compile(source)
+                assert.deepEqual(original.diagnostics, [])
+                for (const compiled of body.includes('maybe') ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('v = 0.4', 'v = 0')), read(source.replace('v = 0.4', 'v = 0')))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                    assert.deepEqual(read(partial.replace('w = 2', 'w = 4')), read(source.replace('w = 2', 'w = 4')))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), read(source))
+                    assert.equal(returnFields(saved).on.value, true)
+                    if (compiled === original && expr.includes('/* from */')) {
+                        for (const marker of ['/* field */', '/* from */', '/* first */', '/* end */', '/* last */']) {
+                            assert.equal(saved.split(marker).length, 2)
+                        }
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.ok(!reopened.plans.some(plan => plan.type === 'Return'))
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('keeps local edits and preserves shared disagreement', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn {c: map(0, vec2(v, 1), vec2(0, 10))} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /vec2\(v, 1\)/)
+        assert.deepEqual(read(saved.replace('v = 2', 'v = 4')), [0, [4, 1], [0, 10]])
+        const save = n => {
+            const compiled = compile('search synth\nlet v = 1\nlet w = 2\n' +
+                'part p { if (true) { return {c: map(0, vec2(v, 1), vec2(0, 10)), other: w} } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(1), /c: map\(0, vec2\(1, 1\), vec2\(0, 10\)\), other: 2/)
+        assert.match(save(3), /c: map\(0, vec2\(v, 1\), vec2\(0, 10\)\), other: 2/)
+    })
+
+    it('requires the component binding to match the returned property', () => {
+        const program = compile('search synth\nlet v = 0.4\nreturn {c: map(0.5, vec2(0, v), vec2(0, 10))}\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        program.plans[0].value.properties.c.args[1].args[1]._varRef = 'other'
+        assert.match(unparse({ ...program, vars: [] }), /c: map\(0\.5, vec2\(0, v\), vec2\(0, 10\)\)/)
+    })
+
+    it('leaves mixed input, named controls, automation and nested object properties alone', () => {
+        for (const expr of ['map(v, vec2(0, v), vec2(0, 10))', 'map(0, vec2(v, 1), to: vec2(0, 10))',
+            'map(0, vec2(v, 1), vec2(0, 10), false)', 'map(0, vec2(v, 1), vec2(midi(channel: 2), 2))',
+            'map(0, vec2(v, 1 / 0), vec2(0, 1))', '{d: map(0, vec2(v, 1), vec2(0, 1))}']) {
+            const compiled = compile('search synth\nlet v = 2\nreturn {c: ' + expr + '}\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})
+
 describe('detached numeric components in inline call properties', () => {
     const values = (source, name) => {
         const { c } = returnFields(source)

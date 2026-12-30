@@ -2201,6 +2201,16 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const arg = nodeArgs[j]
                     const entry = resArgs[j]
                     const argRef = ownProp(arg, 'type') === 'Ident' ? ownProp(arg, 'name') : ownProp(arg, '_varRef')
+                    if (ownProp(node, 'name') === 'map' && j > 0 && !argRef && entry && !ownProp(entry, '_varRef')
+                        && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2) {
+                        const components = numericReturnComponents(hasSource ? arg : entry, entry, 2)
+                        const vector = applyReturnComponents(arg, components, visibleLets, options)
+                        if (vector !== arg) {
+                            nodeArgs[j] = { ...vector, commentsBefore: commentsBefore(arg) }
+                            argsChanged = true
+                        }
+                        continue
+                    }
                     if (!entry || typeof argRef !== 'string') continue
                     const mix = ownProp(node, 'name') === 'colorMix'
                     const range = ownProp(node, 'name') === 'map' && j > 0
@@ -2320,7 +2330,8 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         args[0] = allowInputRef && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
-    const inlineRanges = allowRangeRefs && !allowInputRef && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
+    const inlineRanges = allowRangeRefs && x !== null && !ownProp(x, '_varRef')
+        && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
         if (ref && (!allowRangeRefs || ownProp(x, '_varRef'))) return null
@@ -2328,8 +2339,11 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         if (range?.name !== 'vec2') return null
         for (let j = 0; j < range.args.length; j++) {
             const component = range.args[j]
-            if (!inlineRanges && ownProp(component, '_varRef')) return null
-            range.args[j] = { type: 'Number', value: ownProp(component, 'value') }
+            const componentRef = ownProp(component, '_varRef')
+            if (!inlineRanges && componentRef) return null
+            const value = ownProp(component, 'value')
+            range.args[j] = allowInputRef && typeof componentRef === 'string'
+                ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value }
         }
         args[i] = allowInputRef && typeof ref === 'string' ? { ...range, _varRef: ref } : range
     }
