@@ -2245,56 +2245,132 @@ function numericReturnKeywords(call, resolved, prior) {
     return values
 }
 
+function colorReturnValue(arg, component, fromPlan) {
+    const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
+    if (typeof ref !== 'string' || ownProp(component, '_varRef') !== ref || ownProp(component, 'type') !== 'Color') return undefined
+    const components = returnColorComponents(ownProp(component, 'value'))
+    return components ? { type: 'Color', value: components } : undefined
+}
+
+function colorMixReturnOperands(call, resolved, prior) {
+    if (call?.type !== 'Call' || call.name !== 'colorMix') return null
+    const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === 'colorMix'
+    const count = safeArrayLength(call.args)
+    const resArgs = ownProp(resolved, 'args')
+    const sameArgs = sameCall && safeArrayLength(resArgs) === count
+    const fromPlan = call === resolved
+    const positional = []
+    for (let i = 0; i < Math.min(count, 2); i++) {
+        const color = sameArgs ? colorReturnValue(ownArrayItem(call.args, i), ownArrayItem(resArgs, i), fromPlan) : undefined
+        const priorColor = prior ? ownArrayItem(prior.positional, i) : undefined
+        const matches = color !== undefined && (!prior || (priorColor && argValueKey(priorColor) === argValueKey(color)))
+        appendOwnArrayItem(positional, matches ? color : undefined)
+    }
+    const named = Object.create(null)
+    if (isRecord(call.kwargs)) {
+        const resKwargs = sameCall ? ownProp(resolved, 'kwargs') : null
+        const fields = ['a', 'b']
+        for (let i = 0; i < fields.length; i++) {
+            const key = fields[i]
+            const color = isRecord(resKwargs)
+                ? colorReturnValue(ownProp(call.kwargs, key), ownProp(resKwargs, key), fromPlan) : undefined
+            const priorColor = prior ? ownProp(prior.named, key) : undefined
+            const matches = color !== undefined && (!prior || (priorColor && argValueKey(priorColor) === argValueKey(color)))
+            if (matches) named[key] = color
+        }
+    }
+    return { positional, named }
+}
+
+function applyColorMixReturnOperands(expression, operands, visible) {
+    if (!operands) return expression
+    let argsChanged = false
+    const args = denseArray(expression.args)
+    if (Array.isArray(operands.positional)) {
+        for (let i = 0; i < operands.positional.length && i < args.length; i++) {
+            const color = ownArrayItem(operands.positional, i)
+            const arg = args[i]
+            if (!color || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+            args[i] = { type: 'Color', value: color.value, commentsBefore: commentsBefore(arg) }
+            argsChanged = true
+        }
+    }
+    let nextKwargs = expression.kwargs
+    if (isRecord(operands.named) && isRecord(expression.kwargs)) {
+        const keys = Object.keys(operands.named)
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i]
+            const color = ownProp(operands.named, key)
+            const arg = ownProp(expression.kwargs, key)
+            if (!color || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+            if (nextKwargs === expression.kwargs) nextKwargs = { ...nextKwargs }
+            nextKwargs[key] = { type: 'Color', value: color.value, commentsBefore: commentsBefore(arg) }
+        }
+    }
+    if (!argsChanged && nextKwargs === expression.kwargs) return expression
+    const next = { ...expression, commentsAtEnd: commentsAtEnd(expression) }
+    if (argsChanged) next.args = args
+    if (nextKwargs !== expression.kwargs) next.kwargs = nextKwargs
+    return next
+}
+
 function returnExpression(source, options, resolved) {
     const expression = source.value
     const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), source)
     let components = edit?.returnComponents
     let keywords = edit?.returnKeywords
-    if (!components && resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
-        const count = safeArrayLength(expression.args)
-        if (isReturnVectorCall(expression, count)) components = numericReturnComponents(expression, resolved, count, undefined, true)
-        else if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
-        else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
+    let colorMixOperands = edit?.returnColorMixOperands
+    if (resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
+        if (!components) {
+            const count = safeArrayLength(expression.args)
+            if (isReturnVectorCall(expression, count)) components = numericReturnComponents(expression, resolved, count, undefined, true)
+            else if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
+            else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
+        }
+        if (!colorMixOperands) colorMixOperands = colorMixReturnOperands(expression, resolved)
     }
     const visible = ownProp(options, 'visibleLets')
+    let result = expression
     if (keywords) {
-        let kwargs = expression.kwargs
+        let kwargs = result.kwargs
         const keys = Object.keys(keywords)
         for (let i = 0; i < keys.length; i++) {
             const key = keys[i]
-            const arg = ownProp(expression.kwargs, key)
+            const arg = ownProp(result.kwargs, key)
             if (!arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
-            if (kwargs === expression.kwargs) kwargs = { ...kwargs }
+            if (kwargs === result.kwargs) kwargs = { ...kwargs }
             kwargs[key] = { type: 'Number', value: keywords[key], commentsBefore: commentsBefore(arg) }
         }
-        return kwargs === expression.kwargs ? expression : { ...expression, kwargs, commentsAtEnd: commentsAtEnd(expression) }
-    }
-    if (!components) return expression
-    const args = denseArray(expression.args)
-    if (args.length !== components.length) return expression
-    const sceneFormat = hasSceneComments(expression)
-    let changed = false
-    for (let i = 0; i < args.length; i++) {
-        const entry = ownArrayItem(components, i)
-        const arg = args[i]
-        if (entry === undefined || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
-        if (typeof entry === 'number') {
-            args[i] = { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
-            changed = true
-        } else if (entry && entry.kind === 'automation') {
-            if (sceneFormat) {
-                const stripped = { ...entry.node, _varRef: undefined, commentsBefore: commentsBefore(arg) }
-                args[i] = directAutomationReturnExpression(stripped, entry.node, visible, false, options, true)
-                changed = true
-            } else {
-                const text = formatResolvedAutomation(entry.node, options)
-                if (typeof text !== 'string') continue
-                args[i] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(arg) }
-                changed = true
+        if (kwargs !== result.kwargs) result = { ...result, kwargs, commentsAtEnd: commentsAtEnd(result) }
+    } else if (components) {
+        const args = denseArray(result.args)
+        if (args.length === components.length) {
+            const sceneFormat = hasSceneComments(result)
+            let changed = false
+            for (let i = 0; i < args.length; i++) {
+                const entry = ownArrayItem(components, i)
+                const arg = args[i]
+                if (entry === undefined || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+                if (typeof entry === 'number') {
+                    args[i] = { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
+                    changed = true
+                } else if (entry && entry.kind === 'automation') {
+                    if (sceneFormat) {
+                        const stripped = { ...entry.node, _varRef: undefined, commentsBefore: commentsBefore(arg) }
+                        args[i] = directAutomationReturnExpression(stripped, entry.node, visible, false, options, true)
+                        changed = true
+                    } else {
+                        const text = formatResolvedAutomation(entry.node, options)
+                        if (typeof text !== 'string') continue
+                        args[i] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(arg) }
+                        changed = true
+                    }
+                }
             }
+            if (changed) result = { ...result, args, commentsAtEnd: commentsAtEnd(result) }
         }
     }
-    return changed ? { ...expression, args, commentsAtEnd: commentsAtEnd(expression) } : expression
+    return colorMixOperands ? applyColorMixReturnOperands(result, colorMixOperands, visible) : result
 }
 
 const AUTOMATION_NUMERIC_CONTROL_FIELDS = Object.freeze({
@@ -3543,6 +3619,17 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         if (call?.type !== 'Call') return recordAliasReturn(plan)
+        if (call.name === 'colorMix') {
+            const existing = MAP_GET.call(editsByCall, source)
+            const returnColorMixOperands = colorMixReturnOperands(call, ownProp(plan, 'value'), existing?.returnColorMixOperands)
+            const returnKeywords = call.kwargs
+                ? numericReturnKeywords(call, ownProp(plan, 'value'), existing?.returnKeywords) : null
+            const next = { ...existing }
+            if (returnColorMixOperands) next.returnColorMixOperands = returnColorMixOperands
+            if (returnKeywords) next.returnKeywords = returnKeywords
+            if (returnColorMixOperands || returnKeywords) MAP_SET.call(editsByCall, source, next)
+            return
+        }
         if (call.kwargs) {
             const prior = MAP_GET.call(editsByCall, source)?.returnKeywords
             const returnKeywords = numericReturnKeywords(call, ownProp(plan, 'value'), prior)

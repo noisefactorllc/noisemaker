@@ -4878,6 +4878,13 @@ export function validate(ast, options = {}) {
                 && safeArrayLength(stmt.value.args) === 0 && stmt.value.kwargs
                 && someOwnArray(SIGNAL_PARAMETERS.hsl, key => ownProp(stmt.value.kwargs, key)?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
+            } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
+                && ((Array.isArray(stmt.value.args)
+                    && ((Object.hasOwn(stmt.value.args, 0) && stmt.value.args[0]?.type === 'Ident')
+                        || (Object.hasOwn(stmt.value.args, 1) && stmt.value.args[1]?.type === 'Ident')))
+                    || ownProp(stmt.value.kwargs, 'a')?.type === 'Ident'
+                    || ownProp(stmt.value.kwargs, 'b')?.type === 'Ident')) {
+                appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const { name, args } = stmt.value
                 const count = safeArrayLength(args)
