@@ -2408,8 +2408,10 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const singleWholeRange = Boolean(ref1) !== Boolean(ref2)
         || (allowInputRef && visibleLets !== null
             && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
-    const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && singleWholeRange))
-    const opposite = allowWholeRange && !literalInput
+    const pairedRanges = (typeof ref1 === 'string' && typeof ref2 === 'string')
+        || (allowInputRef && visibleLets !== null && args[1] === null && args[2] === null)
+    const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && (singleWholeRange || pairedRanges)))
+    const opposite = allowWholeRange && singleWholeRange && !literalInput
         ? resolvedReturnVector(ref1 ? args[2] : args[1]) : null
     const allowRangeComponents = allowRangeRefs && (literalInput
         || (opposite?.name === 'vec2' && arrayEvery(opposite.args, arg => !ownProp(arg, '_varRef'))))
@@ -4166,11 +4168,11 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                     && Object.is(args[0].value, prevArgs[0].value)
                                 const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
                                 const mixedRanges = args.length === 3
-                                    && ((literalSharedInput
-                                            && ((opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
-                                                    && arraySome(opposite.args, component => ownProp(component, '_varRef')
-                                                        || (component?.type === 'Call' && arraySome(component.args, arg => ownProp(arg, '_varRef')))))
-                                                || (wholeRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2]))))
+                                    && (((literalSharedInput || scalarInput || signalInput)
+                                            && wholeRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2]))
+                                        || (literalSharedInput && opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
+                                            && arraySome(opposite.args, component => ownProp(component, '_varRef')
+                                                || (component?.type === 'Call' && arraySome(component.args, arg => ownProp(arg, '_varRef')))))
                                         || ((scalarInput || signalInput)
                                             && ((wholeRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2]))
                                                 || (inlineRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2])))))

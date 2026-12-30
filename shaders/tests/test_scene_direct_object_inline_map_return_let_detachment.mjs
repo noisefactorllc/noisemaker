@@ -132,7 +132,15 @@ render(o0)`)
         assert.match(shared(0.7), /c: map\(a, vec2\(0, 1\), vec2\(0, 10\)\), other: 3/)
     })
 
-    it('excludes nested objects, extra arguments, named controls, whole range aliases, and automation', () => {
+    it('restores both literal range aliases and their input in an inline map', () => {
+        const compiled = compile('search synth\nlet v = 0.4\nlet r = vec2(0, 1)\nlet t = vec2(0, 10)\nreturn {c: map(v, r, t)}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /c: map\(0\.4, vec2\(0, 1\), vec2\(0, 10\)\)/)
+        assert.deepEqual(readInlineMap(saved), [0.4, 0, 1, 0, 10])
+    })
+
+    it('excludes nested objects, extra arguments, named controls, invalid ranges, and automation', () => {
         const cases = [
             ['nested object inline map', 'search synth\nlet v = 0.4\nreturn {outer: {c: map(v, vec2(0, 1), vec2(0, 10))}}\nrender(o0)', /c: map\(v, vec2\(0, 1\), vec2\(0, 10\)\)/],
             ['1-arg map', 'search synth\nlet v = 0.4\nreturn {c: map(v)}\nrender(o0)', /c: map\(v\)/],
@@ -142,7 +150,7 @@ render(o0)`)
             ['mixed keyword map controls', 'search synth\nlet v = 0.4\nreturn {c: map(v, from: vec2(0, 1), to: vec2(0, 10))}\nrender(o0)', /from: vec2\(0, 1\),\s*to: vec2\(0, 10\),\s*v/],
             ['clamp keyword map', 'search synth\nlet v = 0.4\nreturn {c: map(v, vec2(0, 1), vec2(0, 10), clamp: true)}\nrender(o0)', /clamp: true,\s*v/],
             ['automation input', 'search synth\nlet m = midi(channel: 3)\nreturn {c: map(m, vec2(0, 1), vec2(0, 10))}\nrender(o0)', /c: map\(m, vec2\(0, 1\), vec2\(0, 10\)\)/],
-            ['two aliased vec2 ranges', 'search synth\nlet v = 0.4\nlet r = vec2(0, 1)\nlet t = vec2(0, 10)\nreturn {c: map(v, r, t)}\nrender(o0)', /c: map\(v, r, t\)/],
+            ['short second range alias', 'search synth\nlet v = 0.4\nlet r = vec2(0, 1)\nlet t = vec2(0)\nreturn {c: map(v, r, t)}\nrender(o0)', /c: map\(v, r, t\)/],
             ['non-finite component of an aliased vec2 range', 'search synth\nlet v = 0.4\nlet a = 1 / 0\nlet r = vec2(a, 1)\nreturn {c: map(v, r, vec2(0, 10))}\nrender(o0)', /c: map\(v, r, vec2\(0, 10\)\)/],
             ['non-finite range alias', 'search synth\nlet v = 0.4\nlet lo = 1 / 0\nreturn {c: map(v, vec2(lo, 1), vec2(0, 10))}\nrender(o0)', /c: map\(v, vec2\(lo, 1\), vec2\(0, 10\)\)/],
             ['non-vec2 range', 'search synth\nlet v = 0.4\nreturn {c: map(v, vec3(0, 1, 2), vec2(0, 10))}\nrender(o0)', /c: map\(v, vec3\(0, 1, 2\), vec2\(0, 10\)\)/],

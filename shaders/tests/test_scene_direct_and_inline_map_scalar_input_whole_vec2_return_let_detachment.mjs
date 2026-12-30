@@ -318,8 +318,8 @@ describe('detached scalar map input paired with a whole vec2 alias and opposite 
         assert.match(unparse({ ...inlineTampered, vars: [] }), /c: map\(0\.8, bounds, vec2\(0, 0\.4\)\)/)
 
         const excluded = [
-            ['two whole vec2 aliases direct', 'let a = vec2(0, 1)\nlet b = vec2(0, 10)\nlet x = 0.8\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
-            ['two whole vec2 aliases inline', 'let a = vec2(0, 1)\nlet b = vec2(0, 10)\nlet x = 0.8\nreturn { c: map(x, a, b) }', /c: map\(x, a, b\)/],
+            ['non-finite first range direct', 'let a = vec2(0, 1 / 0)\nlet b = vec2(0, 10)\nlet x = 0.8\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
+            ['non-finite first range inline', 'let a = vec2(0, 1 / 0)\nlet b = vec2(0, 10)\nlet x = 0.8\nreturn { c: map(x, a, b) }', /c: map\(x, a, b\)/],
             ['non-literal whole vec2 alias direct', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(x, bounds, vec2(0, v))', /map\(0\.8, bounds, vec2\(0, v\)\)/],
             ['non-literal whole vec2 alias inline', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(x, bounds, vec2(0, v)) }', /c: map\(x, bounds, vec2\(0, v\)\)/],
             ['named whole vec2 alias with literal opposite inline', 'let a = 0\nlet bounds = vec2(x: a, y: 1)\nlet x = 0.8\nreturn { c: map(x, bounds, vec2(0, 10)) }', /c: map\(x, bounds, vec2\(0, 10\)\)/],
@@ -327,10 +327,10 @@ describe('detached scalar map input paired with a whole vec2 alias and opposite 
             ['deeper math in opposite vec2 inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(x, bounds, vec2(0, sin(cos(v)))) }', /c: map\(x, bounds, vec2\(0, sin\(cos\(v\)\)\)\)/],
             ['named snoise in opposite vec2 direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(x, vec2(snoise(x: v), 1), bounds)', /map\(0\.8, vec2\(snoise\(x: v\), 1\), bounds\)/],
             ['named snoise in opposite vec2 inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(x, vec2(snoise(x: v), 1), bounds) }', /c: map\(x, vec2\(snoise\(x: v\), 1\), bounds\)/],
-            ['math input with two whole vec2 aliases direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nreturn map(sin(x), bounds, bounds)', /map\(sin\(0\.8\), bounds, bounds\)/],
-            ['math input with two whole vec2 aliases inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nreturn { c: map(sin(x), bounds, bounds) }', /c: map\(sin\(x\), bounds, bounds\)/],
-            ['snoise input with two whole vec2 aliases direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nreturn map(snoise(x), bounds, bounds)', /map\(snoise\(0\.8\), bounds, bounds\)/],
-            ['snoise input with two whole vec2 aliases inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nreturn { c: map(snoise(x), bounds, bounds) }', /c: map\(snoise\(x\), bounds, bounds\)/],
+            ['math input with repeated named range direct', 'let bounds = vec2(x: 0, y: 1)\nlet x = 0.8\nreturn map(sin(x), bounds, bounds)', /map\(sin\(0\.8\), bounds, bounds\)/],
+            ['math input with repeated named range inline', 'let bounds = vec2(x: 0, y: 1)\nlet x = 0.8\nreturn { c: map(sin(x), bounds, bounds) }', /c: map\(sin\(x\), bounds, bounds\)/],
+            ['snoise input with repeated short range direct', 'let bounds = vec2(0)\nlet x = 0.8\nreturn map(snoise(x), bounds, bounds)', /map\(snoise\(0\.8\), bounds, bounds\)/],
+            ['snoise input with repeated short range inline', 'let bounds = vec2(0)\nlet x = 0.8\nreturn { c: map(snoise(x), bounds, bounds) }', /c: map\(snoise\(x\), bounds, bounds\)/],
             ['automation input direct', 'let bounds = vec2(0, 1)\nlet m = midi(channel: 3)\nlet v = 0.4\nreturn map(m, bounds, vec2(0, v))', /map\(m, bounds, vec2\(0, v\)\)/],
             ['automation range alias inline', 'let m = midi(channel: 3)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(x, m, vec2(0, v)) }', /c: map\(x, m, vec2\(0, v\)\)/],
             ['automation opposite component direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet m = midi(channel: 3)\nreturn map(x, bounds, vec2(0, m))', /map\(0\.8, bounds, vec2\(0, m\)\)/],
