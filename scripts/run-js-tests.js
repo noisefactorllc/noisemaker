@@ -71,6 +71,7 @@ const testEntries = [
   { file: 'test/effectsRegistry.test.js', parity: false },
   { file: 'test/effects-parity.test.js', parity: true },
   { file: 'test/effects.test.js', parity: true }, // Most tests use Python-generated fixtures
+  { file: 'shaders/tests/test_effects_rotate_glyphmap_blendlayers_centermask_guards.mjs', parity: false },
   { file: 'test/effects-fixture.test.js', parity: true },
   { file: 'test/composer.test.js', parity: false },
   { file: 'test/composer-tensor-guards.test.js', parity: false },

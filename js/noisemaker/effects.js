@@ -2553,8 +2553,8 @@ export function blendLayers(control, shape, feather = 1, ...layers) {
   const edge = Math.fround(1 - feather)
   const out = new Float32Array(h * w * c)
   for (let i = 0; i < h * w; i++) {
-    const f0 = floors[i] % layerCount
-    const f1 = (floors[i] + 1) % layerCount
+    const f0 = ((floors[i] % layerCount) + layerCount) % layerCount
+    const f1 = (((floors[i] + 1) % layerCount) + layerCount) % layerCount
     const base = i * c
     const fract = Math.fround(scaled[i] - Math.floor(scaled[i]))
     let t = 0
@@ -2585,6 +2585,11 @@ export function centerMask(
   assertEffectTensor(edges, "centerMask edges")
   assertEffectShape(shape, "centerMask")
   assertFiniteEffectParam(power, "centerMask", "power")
+  if (power < 0) {
+    throw new RangeError(
+      `centerMask power must be a non-negative finite number, received ${formatEffectValue(power)}`,
+    )
+  }
   const run = () => {
     const [h, w, c] = shape
     const cx = (w - 1) / 2
@@ -5421,7 +5426,7 @@ export async function rotate(tensor, shape, time, speed, angle = null) {
   padded = await rotate2D(padded, padded.shape, (angle * Math.PI) / 180)
   return await cropTensor(padded, padded.shape, shape)
 }
-register("rotate", rotate, { angle: 0 })
+register("rotate", rotate, { angle: null })
 
 async function _pixelSort(tensor, shape, angle, darkest) {
   const ctx = tensor.ctx
@@ -5604,6 +5609,8 @@ export async function glyphMap(
 ) {
   assertEffectTensor(tensor, "glyphMap")
   assertEffectShape(shape, "glyphMap")
+  assertPositiveFiniteEffectParam(zoom, "glyphMap", "zoom")
+  assertFiniteEffectParam(alpha, "glyphMap", "alpha")
   if (mask === null || mask === undefined) mask = ValueMask.truetype
   const ctx = tensor.ctx
   let glyphShape
