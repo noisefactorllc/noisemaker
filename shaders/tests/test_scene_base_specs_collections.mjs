@@ -106,3 +106,39 @@ test('_baseSpecs skips already-compiled base programs and honors disabled flags 
     }))
     assert.deepEqual([...minimalSpecs.keys()], ['scene_tonemap_present'])
 })
+
+for (const method of ['has', 'set']) {
+    test(`_collectTreeSpecs retains wave and forward variants after Map.prototype.${method} changes`, () => {
+        const variants = [
+            'scene_mesh_gbuf_deform_wave',
+            'scene_mesh_instanced_gbuf_deform_wave',
+            'scene_forward_alpha_000'
+        ]
+        const tree = { settings: {}, materials: { m: { blend: { mode: 'alpha' } } } }
+        const deform = { mode: 'wave', strength: 1, frequency: 1 }
+        const mesh = { deform }
+        const copies = { deform, instances: [{}] }
+        const forward = { materialId: 'm' }
+        const collect = renderer => renderer._collectTreeSpecs(
+            tree, [], false, [mesh, mesh, copies, copies], { forward: [forward, forward] }, [], false
+        ).specs
+        const renderer = makeRenderer(method === 'has' ? 'glsl' : 'wgsl')
+        renderer.gbufferConfig = new GBufferConfig(4, 4)
+        const baseline = collect(renderer)
+        const original = Map.prototype[method]
+        let first, cached
+        try {
+            Map.prototype[method] = method === 'has' ? () => true : function () { return this }
+            first = collect(renderer)
+            for (const id of variants) renderer._basePrograms.add(id)
+            cached = collect(renderer)
+        } finally {
+            Map.prototype[method] = original
+        }
+        assert.deepEqual([...first.keys()].filter(id => variants.includes(id)), variants)
+        for (const id of variants) {
+            assert.deepEqual(first.get(id), baseline.get(id))
+            assert.equal(cached.has(id), false)
+        }
+    })
+}

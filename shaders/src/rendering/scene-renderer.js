@@ -2370,9 +2370,9 @@ export class SceneRenderer {
         if (!deform) continue
         const instanced = HAS_INSTANCES(node)
         const id = deformProgram(instanced ? INSTANCED_MESH_PROGRAM : 'scene_mesh_gbuf', deform)
-        if (SET_HAS.call(this._basePrograms, id) || specs.has(id)) continue
+        if (SET_HAS.call(this._basePrograms, id) || MAP_HAS.call(specs, id)) continue
         const lang = this._shaderLang
-        specs.set(id, {
+        MAP_SET.call(specs, id, {
           ...deformVertexStage(lang, deform, instanced),
           fragment: instanced ? this.gbufferConfig.getInstancedMeshFragmentShader(lang) : this.gbufferConfig.getMeshFragmentShader(lang),
           targets: geometryTargets(false)
@@ -2398,9 +2398,9 @@ export class SceneRenderer {
         const blendMode = ownProp(blend, 'mode')
         const deform = ownProp(node, 'deform')
         const id = deformProgram(forwardId(instanced, hasSurface, hasFog, blendMode), deform)
-        if (SET_HAS.call(this._basePrograms, id) || specs.has(id)) continue
+        if (SET_HAS.call(this._basePrograms, id) || MAP_HAS.call(specs, id)) continue
         const shader = buildForwardMeshShaders({ instanced, hasSurface, hasFog, blendMode })
-        specs.set(id, {
+        MAP_SET.call(specs, id, {
           ...shader[this._shaderLang],
           ...(deform && deformVertexStage(this._shaderLang, deform, instanced, false, true)),
           targets: mapItems(['back', 'front', 'none'], cullMode => ({
