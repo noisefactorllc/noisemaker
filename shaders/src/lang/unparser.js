@@ -62,14 +62,15 @@ const UNREAD = Symbol('unread')
  * @param {object} osc - Oscillator configuration object
  * @returns {string} DSL representation of the oscillator
  */
-function formatOscillator(osc, preReadAst = UNREAD) {
+function formatOscillator(osc, preReadAst = UNREAD, preReadAstType = UNREAD) {
     const ownOscType = ownProp(osc, 'oscType')
     if (ownOscType && typeof ownOscType === 'object' && Object.hasOwn(ownOscType, 'type') && ownOscType.type) {
         return formatLetExpr(osc)
     }
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(osc, '_ast')) : preReadAst
-    if (ownAst && ownProp(ownAst, 'type') === 'Oscillator') {
-        return formatLetExpr(ownAst)
+    const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
+    if (ownAst && ownAstType === 'Oscillator') {
+        return formatLetExpr(ownAst, undefined, undefined, undefined, ownAstType)
     }
     const typeName = indexedName(oscKindNames, ownOscType, 'sine')
     const parts = [`type: ${typeName}`]
@@ -638,14 +639,15 @@ function formatColorLiteral(components) {
     return a >= 1 ? base : `${base}${hex(a)}`
 }
 
-function formatMidi(midi, preReadAst = UNREAD) {
+function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD) {
     const ownChannel = ownProp(midi, 'channel')
     const ownZone = ownProp(midi, 'zone')
     if ((ownChannel && typeof ownChannel === 'object') ||
         (ownZone && typeof ownZone === 'object')) return formatLetExpr(midi)
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(midi, '_ast')) : preReadAst
-    if (ownAst && ownProp(ownAst, 'type') === 'Midi') {
-        return formatLetExpr(ownAst)
+    const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
+    if (ownAst && ownAstType === 'Midi') {
+        return formatLetExpr(ownAst, undefined, undefined, undefined, ownAstType)
     }
     const parts = ownZone !== undefined
         ? [`zone: ${ownZone === 0 ? 'lower' : 'upper'}`]
@@ -691,13 +693,14 @@ function formatMidi(midi, preReadAst = UNREAD) {
  * @param {object} audio - Audio configuration object
  * @returns {string} DSL representation of the audio() call
  */
-function formatAudio(audio, preReadAst = UNREAD) {
+function formatAudio(audio, preReadAst = UNREAD, preReadAstType = UNREAD) {
     const ownBand = ownProp(audio, 'band')
     const channel = ownProp(audio, 'channel')
     if ((ownBand && typeof ownBand === 'object') || (channel && typeof channel === 'object')) return formatLetExpr(audio)
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(audio, '_ast')) : preReadAst
-    if (ownAst && ownProp(ownAst, 'type') === 'Audio') {
-        return formatLetExpr(ownAst)
+    const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
+    if (ownAst && ownAstType === 'Audio') {
+        return formatLetExpr(ownAst, undefined, undefined, undefined, ownAstType)
     }
     const bandName = indexedName(audioBandNames, ownBand, 'low')
     const parts = [`band: ${bandName}`]
@@ -881,7 +884,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
     // Arrow-function arguments compile to {fn} objects that keep their
     // parser Func node, which carries the let name when one was used.
     if (earlyAstType === 'Func') {
-        return formatLetExpr(earlyAst, safeOptions)
+        return formatLetExpr(earlyAst, safeOptions, undefined, undefined, earlyAstType)
     }
 
     if (typeof value === 'boolean') {
@@ -969,13 +972,13 @@ function formatValue(value, spec, options = {}, sourceForm) {
     if (valueRecord) {
         const ownOscillator = ownProp(valueRecord, 'oscillator')
         if (ownType === 'Oscillator' || ownOscillator === true) {
-            return formatOscillator(value, earlyAst)
+            return formatOscillator(value, earlyAst, earlyAstType)
         }
         if (ownType === 'Midi') {
-            return formatMidi(value, earlyAst)
+            return formatMidi(value, earlyAst, earlyAstType)
         }
         if (ownType === 'Audio') {
-            return formatAudio(value, earlyAst)
+            return formatAudio(value, earlyAst, earlyAstType)
         }
     }
 
@@ -1080,15 +1083,15 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         // Handle oscillator AST from _ast property
         if (earlyAstType === 'Oscillator') {
-            return formatOscillator(value, earlyAst)
+            return formatOscillator(value, earlyAst, earlyAstType)
         }
         // Handle MIDI AST from _ast property
         if (earlyAstType === 'Midi') {
-            return formatMidi(value, earlyAst)
+            return formatMidi(value, earlyAst, earlyAstType)
         }
         // Handle Audio AST from _ast property
         if (earlyAstType === 'Audio') {
-            return formatAudio(value, earlyAst)
+            return formatAudio(value, earlyAst, earlyAstType)
         }
         // Handle Read node (pipeline built-in)
         if (ownType === 'Read') {
@@ -1301,9 +1304,15 @@ function unparseCall(call, options = {}) {
         for (const arg of denseArray(callLeadingArgs)) parts.push(formatArgument(arg, null))
     }
 
+    const callKwargsRecord = ownRecord(callKwargs)
     const idEntry = kwargEntries.find(([k]) => k === '_id')
+    const rawId = idEntry
+        ? idEntry[1]
+        : (callKwargsRecord && Object.hasOwn(callKwargsRecord, '_id') && !Object.prototype.propertyIsEnumerable.call(callKwargsRecord, '_id')
+            ? callKwargsRecord._id
+            : undefined)
     // The element id goes first among the keywords
-    const elementId = elementIdValue(idEntry ? idEntry[1] : undefined)
+    const elementId = elementIdValue(rawId)
     if (elementId !== undefined) {
         parts.push(`_id: ${formatStringLiteral(elementId)}`)
     }
@@ -1441,14 +1450,14 @@ function appendDeviceIdentity(parts, expr) {
  * @param {object} options - Unparse options
  * @returns {string} DSL source for the expression
  */
-function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLetExpr(node, options)) {
+function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLetExpr(node, options), preReadType = UNREAD) {
     if (!expr) return 'null'
     const ownVarRef = ownProp(expr, '_varRef')
     if (ownVarRef) return ownVarRef
 
     // Helper: extract numeric value from an AST Number node
     const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
-    const exprType = ownProp(expr, 'type')
+    const exprType = preReadType === UNREAD ? ownProp(expr, 'type') : preReadType
 
     switch (exprType) {
         case 'Random': {
@@ -1839,9 +1848,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     const rawPlans = snappedPlans ?? ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? (snappedPlans ?? ownArrayEntries(rawPlans)) : []
     const visitPlans = planChains
-        ? plans.map(plan => (planChains.has(plan)
-            ? { chain: planChains.get(plan), then: ownProp(plan, 'then'), elif: ownProp(plan, 'elif'), else: ownProp(plan, 'else') }
-            : plan))
+        ? plans.map(plan => (planChains.has(plan) ? { chain: planChains.get(plan) } : plan))
         : plans
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
@@ -2076,6 +2083,16 @@ export function unparse(compiled, overrides = {}, options = {}) {
     return unparsePlans(compiled, overrides, options, { index: 0 })
 }
 
+function snapshotStepOverride(raw) {
+    if (!raw || typeof raw !== 'object') return null
+    const snap = Object.create(null)
+    for (const [k, v] of Object.entries(raw)) snap[k] = v
+    for (const special of ['_skip', '_id']) {
+        if (!(special in snap) && Object.hasOwn(raw, special)) snap[special] = raw[special]
+    }
+    return snap
+}
+
 // Branch arms share one step sequence. Standalone and inline programs start at zero.
 function unparsePlans(compiled, overrides, options, cursor) {
     if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return ''
@@ -2238,11 +2255,14 @@ function unparsePlans(compiled, overrides, options, cursor) {
         // The compiler flattens inline surface producers into the plan. Rebuild
         // those dependency chains as arguments, retaining each producer's edits.
         const stepsByTemp = new Map()
+        const stepOverrideSnaps = new Array(planChain.length)
         for (let index = 0; index < planChain.length; index++) {
             const step = planChain[index]
             if (!step || typeof step !== 'object') continue
+            const snappedOverride = snapshotStepOverride(ownProp(overrides, cursor.index + index))
+            stepOverrideSnaps[index] = snappedOverride
             stepsByTemp.set(step.temp, {
-                step, override: ownProp(overrides, cursor.index + index) || {}
+                step, override: snappedOverride || {}
             })
         }
         const collectDependencies = (index, collected) => {
@@ -2311,7 +2331,8 @@ function unparsePlans(compiled, overrides, options, cursor) {
         let currentChain = []
         let inSubchain = false  // Track subchain context for proper indentation
 
-        for (const step of planChain) {
+        for (let stepIdx = 0; stepIdx < planChain.length; stepIdx++) {
+            const step = planChain[stepIdx]
             if (!step || typeof step !== 'object') {
                 cursor.index++
                 continue
@@ -2328,7 +2349,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 }
                 return elem
             }
-            const curOverride = ownProp(overrides, cursor.index)
+            const curOverride = stepOverrideSnaps[stepIdx]
 
             // Handle builtin read operations - always starts a new chain
             if (step.builtin && step.op === '_read') {
@@ -2339,9 +2360,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 }
                 const texName = step.args?.tex?.name || step.args?.tex
                 // Check for _skip: overrides take precedence over step.args
-                const hasOverride = ownProp(curOverride, '_skip') !== undefined
-                const isSkipped = hasOverride
-                    ? ownProp(curOverride, '_skip') === true
+                const overrideSkip = ownProp(curOverride, '_skip')
+                const isSkipped = overrideSkip !== undefined
+                    ? overrideSkip === true
                     : step.args?._skip === true
                 const idPart = builtinIdPart(step, curOverride)
                 // Positional form with neither _skip nor _id, keyword form with
@@ -2366,9 +2387,9 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 const tex3d = step.args?.tex3d?.name || step.args?.tex3d
                 const geo = step.args?.geo?.name || step.args?.geo
                 // Check for _skip: overrides take precedence over step.args
-                const hasOverride = ownProp(curOverride, '_skip') !== undefined
-                const isSkipped = hasOverride
-                    ? ownProp(curOverride, '_skip') === true
+                const overrideSkip = ownProp(curOverride, '_skip')
+                const isSkipped = overrideSkip !== undefined
+                    ? overrideSkip === true
                     : step.args?._skip === true
                 const idPart = builtinIdPart(step, curOverride)
                 // Positional form with neither _skip nor _id, keyword form with

@@ -55,9 +55,12 @@ function ownProp(obj, key) {
 function readNonObjectProtoProp(obj, key) {
     if (!isPlainRecord(obj)) return undefined
     let current = obj
-    while (current !== null && current !== Object.prototype) {
+    while (current !== null) {
+        const next = Object.getPrototypeOf(current)
+        // Stop at any realm's root Object.prototype (only the receiver itself may have a null prototype).
+        if (current !== obj && next === null) break
         if (Object.hasOwn(current, key)) return obj[key]
-        current = Object.getPrototypeOf(current)
+        current = next
     }
     return undefined
 }

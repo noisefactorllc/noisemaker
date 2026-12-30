@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 
 import { Effect, groupGlobalsByCategory } from '../src/runtime/effect.js'
 import { formatValue, unparse } from '../src/lang/unparser.js'
@@ -51,6 +52,16 @@ test('effect.js reads spec.ui once in groupGlobalsByCategory and isolates Object
   const cloned = new Effect(new CustomEffect({ name: 'SubEffect' }))
   cloned.onInit()
   assert.equal(subCalls, 1)
+
+  // Cross-realm Object.prototype hook pollution must also be ignored.
+  let foreignCalls = 0
+  const foreignConfig = vm.runInNewContext(
+    'Object.prototype.onInit = function () { bump() }; ({ name: "ForeignEffect" })',
+    { bump: () => { foreignCalls += 1 } }
+  )
+  const foreignEff = new Effect(foreignConfig)
+  foreignEff.onInit()
+  assert.equal(foreignCalls, 0)
 })
 
 test('unparser.js bounds live array loops and avoids multi-read getters in formatValue, scene keywords, and unparse', () => {
@@ -159,4 +170,73 @@ test('unparser.js bounds live array loops and avoids multi-read getters in forma
   } finally {
     delete Object.prototype['0']
   }
+
+  // 5. Builtin _read and _read3d read overrides[0] and _skip once, and array step overrides preserve _skip.
+  let overrideSlotReads = 0
+  let readSkipReads = 0
+  const readDsl = unparse(
+    { plans: [{ chain: [{ builtin: true, op: '_read', temp: 0, args: { tex: 'o0' } }] }] },
+    {
+      get 0() {
+        overrideSlotReads += 1
+        return { get _skip() { readSkipReads += 1; return true } }
+      }
+    }
+  )
+  assert.ok(readDsl.includes('_skip: true'))
+  assert.equal(overrideSlotReads, 1)
+  assert.equal(readSkipReads, 1)
+
+  let read3dSkipReads = 0
+  const read3dDsl = unparse(
+    { plans: [{ chain: [{ builtin: true, op: '_read3d', temp: 0, args: { tex3d: 'vol0', geo: 'geo0' } }] }] },
+    { 0: { get _skip() { read3dSkipReads += 1; return true } } }
+  )
+  assert.ok(read3dDsl.includes('_skip: true'))
+  assert.equal(read3dSkipReads, 1)
+
+  const arrayStepOverride = Object.assign([], { _skip: true })
+  const arrayOverrideDsl = unparse(
+    { plans: [{ chain: [{ builtin: true, op: '_read', temp: 0, args: { tex: 'o0' } }] }] },
+    { 0: arrayStepOverride }
+  )
+  assert.ok(arrayOverrideDsl.includes('_skip: true'))
+
+  // 6. Chain-only plan with throwing unused branch getter `then` does not fail.
+  const chainOnlyPlan = {
+    chain: [{ op: 'noise', args: {} }],
+    get then() {
+      throw new Error('unused branch getter must not be read on chain plan')
+    }
+  }
+  assert.ok(unparse({ plans: [chainOnlyPlan] }).includes('noise()'))
+
+  // 7. Audio _ast.type getter is read once in formatValue.
+  let audioAstTypeReads = 0
+  const audioAst = {
+    get type() {
+      audioAstTypeReads += 1
+      return 'Audio'
+    },
+    band: { type: 'Ident', name: 'low' }
+  }
+  assert.equal(formatValue({ type: 'Audio', band: 0, _ast: audioAst }), 'audio(band: low)')
+  assert.equal(audioAstTypeReads, 1)
+
+  // 8. Non-enumerable own kwargs._id is preserved in unparseCall.
+  const callKwargs = {}
+  Object.defineProperty(callKwargs, '_id', {
+    value: 'hidden_id',
+    enumerable: false,
+    configurable: true
+  })
+  const nonEnumIdDsl = unparse({
+    plans: [],
+    vars: [{
+      name: 'x',
+      planIndex: 0,
+      expr: { type: 'Call', name: 'noise', args: [], kwargs: callKwargs }
+    }]
+  })
+  assert.ok(nonEnumIdDsl.includes('_id: "hidden_id"'))
 })
