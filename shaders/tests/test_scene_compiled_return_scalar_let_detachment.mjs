@@ -1533,3 +1533,75 @@ describe('editable numeric components in inline map return ranges', () => {
         }
     })
 })
+
+describe('detached direct aliases of positional numeric and color calls', () => {
+    const program = source => {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    const defs = 'search synth\nlet v = 0.4\nlet x = 0.8\n'
+    const read = text => findReturnPlan(program(text.replace('maybe(0)', 'maybe(1)'))).value
+    const part = 'part q { if (true) { return /* keep */ a } }\nmaybe(0) { use(q, _id: "first") }'
+    for (const [call, values] of [
+        ['rgb(x, 1, v)', [0.8, 1, 0.4]],
+        ['rgba(x, 1, v, 1)', [0.8, 1, 0.4, 1]],
+        ['hsl(v, 1, x)', [0.4, 1, 0.8]],
+        ['rgb(0, 1, 0)', [0, 1, 0]],
+        ['sin(v)', [0.4]],
+        ['snoise(x, v)', [0.8, 0.4]]
+    ]) {
+        const build = body => program(defs + 'let a = ' + call + '\n' + body + '\nrender(o0)')
+        const check = (text, v) => {
+            const result = read(text)
+            assert.equal(result.type, 'Call')
+            assert.equal(result.name, call.split('(')[0])
+            assert.deepEqual(result.args.map(arg => arg.value), values.map(n => n === 0.4 ? v : n))
+        }
+        for (const body of ['return /* keep */ a', part]) {
+            it('restores ' + call + (body === part ? ' in a skipped part' : ' directly'), () => {
+                const compiled = build(body)
+                const live = unparse(compiled)
+                assert.match(live, /return a\b/)
+                check(live.replace('v = 0.4', 'v = 0.7'), 0.7)
+                const saved = unparse({ ...compiled, vars: [] })
+                check(saved, 0.4)
+                assert.equal(saved.split('/* keep */').length, 2)
+                const reopened = program(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name === 'v') })
+                check(partial.replace('v = 0.4', 'v = 0.6'), 0.6)
+                assert.equal(unparse(compiled), live)
+                if (body !== part) {
+                    const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+                    check(unparse({ ...compiled, ast: undefined, plans, vars: [] }), 0.4)
+                }
+            })
+        }
+        it('respects local shadows and shared values for ' + call, () => {
+            const save = body => unparse({ ...build(body), vars: [] })
+            check(save('if (true) { let v = 0.9\nreturn a }'), 0.4)
+            check(save(part + '\nuse(q, _id: "last")'), 0.4)
+            assert.match(save(part + '\nlet a = cos(1)\nuse(q, _id: "last")'), /return a\b/)
+        })
+    }
+    it('retains unsupported calls and incomplete numeric inputs', () => {
+        for (const expr of ['sin(cos(v))', 'rgb(sin(x), 0, 1)', 'map(x, vec2(0, 1), vec2(2, 3))', 'colorMix(#000000, #ffffff, v)']) {
+            const compiled = program(defs + 'let a = ' + expr + '\nreturn a\nrender(o0)')
+            assert.match(unparse({ ...compiled, vars: [] }), /return a\b/)
+        }
+        const sparse = program(defs + 'let a = snoise(x, v)\nreturn a\nrender(o0)')
+        delete findReturnPlan(sparse).value.args[0]
+        assert.match(unparse({ ...sparse, vars: [] }), /return a\b/)
+        for (const mutate of [
+            node => { delete node.args[0] },
+            node => { node.args[1].value = Infinity },
+            node => { node.args.push({ type: 'Number', value: 1 }) }
+        ]) {
+            const compiled = program(defs + 'let a = rgb(x, 1, v)\nreturn a\nrender(o0)')
+            mutate(findReturnPlan(compiled).value)
+            assert.match(unparse({ ...compiled, vars: [] }), /return a\b/)
+        }
+    })
+})

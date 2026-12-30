@@ -2342,11 +2342,16 @@ function resolvedReturnArray(resolved, visibleLets) {
 function resolvedReturnNumericCall(resolved, allowDirectCall = false) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
-    const args = denseArray(ownProp(resolved, 'args'))
+    const args = ownArrayEntries(ownProp(resolved, 'args'))
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
     if (!vector && !(allowDirectCall && (isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnColorCall({ name }, args.length)))) return null
     if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
     return { type: 'Call', name, args }
+}
+
+function visibleReturnCall(call, visibleLets, options) {
+    if (isReturnVectorCall(call, safeArrayLength(call.args))) return call
+    return { ...call, args: visibleReturnArguments(call, visibleLets, options) }
 }
 
 function resolvedReturnVector(resolved) {
@@ -3721,7 +3726,8 @@ function formatSourceStatement(node, options = {}, indent = '') {
             if (fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)) {
                 const fallbackType = ownProp(fallback, 'type')
                 if (fallbackType === 'Call' || fallbackType === 'Object') {
-                    const text = formatSceneAst(fallback, null, ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))
+                    const value = fallbackType === 'Call' ? visibleReturnCall(fallback, ownProp(options, 'visibleLets'), options) : fallback
+                    const text = formatSceneAst(value, null, ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))
                     return `${comments}${indent}return ${text}`
                 }
                 if (fallbackType === 'Audio') return `${comments}${indent}return ${formatAudioAst(fallback, options, true)}`
@@ -4102,10 +4108,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 return
             }
         }
-        const vector = resolvedReturnVector(resolved)
-        if (vector) {
-            const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(vector))
-            MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
+        const call = resolvedReturnNumericCall(resolved, true)
+        if (call) {
+            const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(call))
+            MAP_SET.call(editsByCall, source, { returnValue: common ? call : undefined })
             return
         }
         const literal = resolvedReturnArray(resolved) || resolvedReturnObject(resolved, null)
@@ -4704,7 +4710,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
             || (!source && isRecord(value) && typeof ownProp(value, '_varRef') === 'string' && !safeSetHas(visibleLets, ownProp(value, '_varRef')))
         )
         const ref = source ? (value?.type === 'Ident' ? value.name : null) : ownProp(resolved, '_varRef')
-        const vector = typeof ref === 'string' && !safeSetHas(visibleLets, ref) && resolvedReturnVector(resolved)
+        const call = typeof ref === 'string' && !safeSetHas(visibleLets, ref) && resolvedReturnNumericCall(resolved, true)
         if (detachedRef && (isResolvedScalar || resolvedType === 'Color')) {
             value = { type: resolvedType, value: ownProp(resolved, 'value') }
             text = `return ${formatLetBinding(value, options)}`
@@ -4716,8 +4722,8 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
             text = `return ${formatResolvedAutomation(resolved, options)}`
-        } else if (vector) {
-            text = `return ${formatSceneAst(vector, null, searchNamespaces, new Set(), new WeakMap(), visibleLets)}`
+        } else if (call) {
+            text = `return ${formatSceneAst(visibleReturnCall(call, visibleLets, options), null, searchNamespaces, new Set(), new WeakMap(), visibleLets)}`
         } else {
             if (!detachedRef && isResolvedAutomation && value) {
                 value = directAutomationReturnExpression(value, resolved, visibleLets, Boolean(source), options, undefined, true, true)

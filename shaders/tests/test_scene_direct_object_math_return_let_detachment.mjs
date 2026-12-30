@@ -167,12 +167,18 @@ render(o0)`)
         assert.match(shared('sin(0.9)'), /first: a, second: pow\(0\.2, 2\)/)
     })
 
+    it('detaches a whole math alias returned directly', () => {
+        const compiled = compile('search synth\nlet v = sin(0.4)\nreturn v\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        assert.match(unparse({ ...compiled, vars: [] }), /return sin\(0\.4\)/)
+    })
+
     it('excludes nested object literals, whole object aliases, wrong arity, keywords, arbitrary calls, and automation args', () => {
         const cases = [
             ['nested object literal math leaf', 'search synth\nlet v = sin(0.4)\nreturn {outer: {c: v}}\nrender(o0)', /c: v\b/],
             ['whole object alias with math', 'search synth\nlet obj = {c: sin(0.4)}\nreturn obj\nrender(o0)', /return obj/],
             ['nested object alias with math', 'search synth\nlet inner = {c: sin(0.4)}\nreturn {outer: inner}\nrender(o0)', /outer: inner/],
-            ['whole math alias return', 'search synth\nlet v = sin(0.4)\nreturn v\nrender(o0)', /return v\b/],
+            ['automated math alias return', 'search synth\nlet v = sin(midi(channel: 3))\nreturn v\nrender(o0)', /return v\b/],
             ['wrong unary arity', 'search synth\nlet v = sin(0.4, 0.5)\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['wrong binary arity', 'search synth\nlet v = pow(0.2)\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['keyword math call', 'search synth\nlet v = sin(x: 0.4)\nreturn {c: v}\nrender(o0)', /c: v\b/],

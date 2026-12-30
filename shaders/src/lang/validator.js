@@ -4885,12 +4885,15 @@ export function validate(ast, options = {}) {
             if (skippingMaybe && stmt.value?.type === 'Ident') {
                 const resolvedType = ownProp(node.value, 'type')
                 const name = resolvedType === 'Call' && ownProp(node.value, 'name')
+                const count = safeArrayLength(ownProp(node.value, 'args'))
+                const numericCall = resolvedType === 'Call' && (isReturnColorCall(node.value, count)
+                    || isNumericReturnSignal(node.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                 const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
                     && storedSavedArgValue(name, node.value)
                 const automation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
                 const numericArray = resolvedType === 'ArrayLiteral' && Boolean(storedSavedArgValue(null, node.value))
                 if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || resolvedType === 'Color'
-                    || vector || automation || numericArray || resolvedType === 'Object') {
+                    || vector || numericCall || automation || numericArray || resolvedType === 'Object') {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             } else if (skippingMaybe && stmt.value?.type === 'Object'

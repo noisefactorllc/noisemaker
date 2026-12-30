@@ -138,6 +138,12 @@ render(o0)`)
         assert.match(shared('rgb(0, 1, 0)'), /first: a, second: hsl\(0\.1, 0\.2, 0\.3\)/)
     })
 
+    it('detaches a whole color call alias returned directly', () => {
+        const compiled = compile('search synth\nlet v = rgb(1, 0, 0)\nreturn v\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        assert.match(unparse({ ...compiled, vars: [] }), /return rgb\(1, 0, 0\)/)
+    })
+
     it('excludes named controls, nested objects, object aliases, wrong arity, arbitrary calls, and automation', () => {
         const cases = [
             ['named hsl call', 'search synth\nlet v = hsl(h: 0.1, s: 0.2, l: 0.3)\nreturn {c: v}\nrender(o0)', /c: v\b/],
@@ -145,7 +151,7 @@ render(o0)`)
             ['nested object literal color call leaf', 'search synth\nlet v = hsl(0.1, 0.2, 0.3)\nreturn {outer: {c: v}}\nrender(o0)', /c: v\b/],
             ['whole object alias with color call', 'search synth\nlet obj = {c: rgb(1, 0, 0)}\nreturn obj\nrender(o0)', /return obj/],
             ['nested object alias with color call', 'search synth\nlet inner = {c: rgb(1, 0, 0)}\nreturn {outer: inner}\nrender(o0)', /outer: inner/],
-            ['whole color call alias return', 'search synth\nlet v = rgb(1, 0, 0)\nreturn v\nrender(o0)', /return v\b/],
+            ['automated color call alias return', 'search synth\nlet v = rgb(midi(channel: 3), 0, 0)\nreturn v\nrender(o0)', /return v\b/],
             ['wrong rgb arity', 'search synth\nlet v = rgb(1, 0)\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['wrong rgba arity', 'search synth\nlet v = rgba(1, 0, 0)\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['arbitrary call', 'search synth\nlet v = other(0.1, 0.2, 0.3)\nreturn {c: v}\nrender(o0)', /c: v\b/],
