@@ -888,3 +888,74 @@ describe('signal input aliases and inline scalar map ranges', () => {
         }
     }
 })
+
+describe('signal input aliases and named scalar map ranges', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        const statement = expr => 'return ' + (key ? '{c: ' + expr + '}' : expr)
+        for (const fn of ['sin', 'snoise']) {
+            const program = (body, from = 'v', to = 'v') => {
+                const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet w = ' + fn + '(x)\nlet a = vec2('
+                    + from + ', 1)\nlet b = vec2(2, ' + to + ')\n' + body + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                return compiled
+            }
+            const read = text => {
+                const [w, a, b] = readMapCall(text, key).args
+                for (const arg of [w, a, b]) assert.equal(arg.type, 'Call')
+                assert.deepEqual([w.name, a.name, b.name], [fn, 'vec2', 'vec2'])
+                return [w.args[0].value, ...a.args.map(x => x.value), ...b.args.map(x => x.value)]
+            }
+            for (const [from, to, a, b] of [
+                ['v', '10', 'a', 'b'], ['0', 'v', 'a', 'b'], ['v', 'v', 'a', 'b'],
+                ['v', '10', 'a', 'vec2(2, 10)'], ['0', 'v', 'vec2(0, 1)', 'b']
+            ]) {
+                const stmt = statement('map(/* input */ w, /* from */ ' + a + ', /* to */ ' + b + ')')
+                const values = (x, v) => [x, from === 'v' ? v : 0, 1, 2, to === 'v' ? v : 10]
+                it('restores ' + label + ' ' + fn + ' with ' + a + ' and ' + b + ' using ' + from + ' and ' + to, () => {
+                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                        const compiled = program(body, from, to)
+                        const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                        const edit = text => text.replace('x = 0.8', 'x = 0.6').replace('v = 0.4', 'v = 0.9')
+                        const live = unparse(compiled)
+                        assert.match(live, /\/\* input \*\/\s*w,/)
+                        assert.deepEqual(read(edit(live)), values(0.6, 0.9))
+                        const saved = save()
+                        assert.deepEqual(read(saved), values(0.8, 0.4))
+                        assert.deepEqual(read(edit(save('v', 'a'))), values(0.8, 0.9))
+                        assert.deepEqual(read(edit(save('x', 'v', 'b'))), values(0.6, 0.9))
+                        assert.deepEqual(read(edit(save('x', 'w'))), values(0.6, 0.4))
+                        for (const marker of ['/* input */', '/* from */', '/* to */']) assert.equal(saved.split(marker).length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        if (body === stmt) assert.deepEqual(read(unparse({ ...stripSources(compiled), vars: [] })), values(0.8, 0.4))
+                    }
+                })
+            }
+            const call = statement('map(w, a, b)')
+            it('keeps ' + label + ' ' + fn + ' bindings across locally shadowed and shared uses', () => {
+                const local = program('if (true) { let x = 0.2\nlet v = 0.9\n' + call + ' }')
+                const saved = unparse({ ...local, vars: local.vars.filter(item => item.name === 'x' || item.name === 'v') })
+                assert.deepEqual(read(saved), [0.8, 0.4, 1, 2, 0.4])
+                const part = 'part p { if (true) { ' + call + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = decl => unparse({ ...program(part + decl + '\nuse(p, _id: "last")'), vars: [] })
+                assert.deepEqual(read(shared('')), [0.8, 0.4, 1, 2, 0.4])
+                assert.match(shared('let w = ' + fn + '(0.7)'), /map\(w, vec2\(0\.4, 1\), vec2\(2, 0\.4\)\)/)
+                assert.match(shared('let a = vec2(0, 2)'), /, a, vec2\(2, 0\.4\)\)/)
+                assert.match(shared('let b = vec2(1, 2)'), /, vec2\(0\.4, 1\), b\)/)
+            })
+            it('preserves visible range names and rejects invalid ' + label + ' ' + fn + ' ranges', () => {
+                const compiled = program(call)
+                const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                assert.match(save('x', 'w', 'v', 'a'), /map\(w, a, vec2\(2, v\)\)/)
+                assert.match(save('x', 'v', 'b'), /, vec2\(v, 1\), b\)/)
+                const repeat = program(statement('map(w, a, a)'))
+                assert.deepEqual(read(unparse({ ...repeat, vars: [] })), [0.8, 0.4, 1, 0.4, 1])
+                for (const invalid of ['vec2(v)', 'vec2(v, 1 / 0)', 'vec2(x: v, y: 1)', 'vec3(v, 1, 2)']) {
+                    const bad = program('let a = ' + invalid + '\n' + call)
+                    assert.match(unparse({ ...bad, vars: [] }), /map\(w, a, b\)/)
+                }
+            })
+        }
+    }
+})

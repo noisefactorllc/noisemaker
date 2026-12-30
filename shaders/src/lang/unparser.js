@@ -2431,7 +2431,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         if (allowMissing && allowWholeRange && args[i] === null) continue
         if (aliasInput && allowWholeRange) {
             const range = resolvedReturnVector(args[i])
-            if (range?.name !== 'vec2' || arraySome(range.args, item => ownProp(item, '_varRef'))) return null
+            if (range?.name !== 'vec2' || (!ref && arraySome(range.args, item => ownProp(item, '_varRef')))) return null
         }
         if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
