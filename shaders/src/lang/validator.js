@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -550,10 +550,13 @@ function hasColorMixSignalReference(call) {
 
 function hasMapRangeReference(args) {
     const literalInput = Object.hasOwn(args, 0) && args[0]?.type === 'Number'
+    const mathInput = Object.hasOwn(args, 0) && args[0]?.type === 'Call'
+        && isReturnMathCall(args[0], safeArrayLength(args[0].args), MATH_ARITY)
     return someOwnArray(args, arg => arg?.type === 'Ident'
-        || (literalInput && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2
+        || ((literalInput || mathInput) && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2
             && someOwnArray(arg.args, field => field?.type === 'Ident'
-                || (field?.type === 'Call' && isNumericReturnSignal(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                || (literalInput && field?.type === 'Call'
+                    && isNumericReturnSignal(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
                     && someOwnArray(field.args, inner => inner?.type === 'Ident')))))
 }
 
@@ -4979,7 +4982,7 @@ export function validate(ast, options = {}) {
             } else if (skippingMaybe && isReturnMapInput(stmt.value, safeArrayLength(stmt.value?.args), SIGNAL_PARAMETERS.map)
                 && Object.hasOwn(stmt.value.args, 0) && (stmt.value.args[0]?.type === 'Ident'
                     || (!stmt.value.kwargs && safeArrayLength(stmt.value.args) === 3
-                        && ((stmt.value.args[0]?.type === 'Number' && hasMapRangeReference(stmt.value.args))
+                        && (hasMapRangeReference(stmt.value.args)
                             || (stmt.value.args[0]?.type === 'Call'
                                 && isNumericReturnSignal(stmt.value.args[0], safeArrayLength(stmt.value.args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
                                 && someOwnArray(stmt.value.args[0].args, inner => inner?.type === 'Ident')))))) {

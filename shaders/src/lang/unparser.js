@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2239,7 +2239,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             || ((isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
                                 || isReturnColorCall(node, nodeArgs.length))
                                 && isNestedReturnSignal(node, nodeArgs.length, arg, count, SIGNAL_PARAMETERS, MATH_ARITY)))) {
-                        const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, mixColor ? 'mixColor' : mapRange)
+                        const mapNestedRange = mapRange && ownProp(nodeArgs[0], 'type') === 'Number' && !ownProp(nodeArgs[0], '_varRef')
+                        const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, mixColor ? 'mixColor' : mapNestedRange)
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
                         if (nested !== arg) {
                             nodeArgs[j] = { ...nested, commentsBefore: commentsBefore(arg) }
@@ -2376,10 +2377,18 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
+    let mathInput = false
     if (allowInputRef && x === null) {
         args[0] = null
-    } else if (allowInputRef && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
-        && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
+    } else if ((allowInputRef || allowRangeRefs) && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
+        && (allowInputRef
+            ? isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+            : isReturnMathCall(x, safeArrayLength(ownProp(x, 'args')), MATH_ARITY))) {
+        const rawXArgs = denseArray(ownProp(x, 'args'))
+        const mathCall = isReturnMathCall(x, rawXArgs.length, MATH_ARITY)
+        mathInput = mathCall && arrayEvery(rawXArgs, item => (allowInputRef && item === null)
+            || (ownProp(item, 'type') === 'Number' && Number.isFinite(ownProp(item, 'value'))))
+        if (!allowInputRef && !mathInput) return null
         args[0] = { type: 'Call', name: x.name, args: inlineReturnArguments(x, null, false) }
     } else {
         const value = ownProp(x, 'value')
@@ -2389,7 +2398,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     const literalInput = ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
-    const inlineRanges = allowRangeRefs && (x === null || ownProp(x, 'type') === 'Number')
+    const inlineRanges = allowRangeRefs && (x === null || ownProp(x, 'type') === 'Number' || mathInput)
         && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
@@ -2472,7 +2481,8 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
             const range = mapped?.args[i]
             if (range && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && !ownProp(component, '_varRef')
                 && safeArrayLength(arg.args) === 2 && (!prior || Array.isArray(priorVal))) {
-                appendOwnArrayItem(components, numericReturnComponents(arg, component, 2, priorVal))
+                const literalInput = ownProp(args[0], 'type') === 'Number' && !ownProp(args[0], '_varRef')
+                appendOwnArrayItem(components, numericReturnComponents(arg, component, 2, priorVal, false, literalInput))
                 continue
             }
             const matches = range && typeof ref === 'string' && ownProp(component, '_varRef') === ref
@@ -4098,11 +4108,17 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             if (args.length !== prevArgs.length) {
                                 delete current.properties[key]
                             } else if (ownProp(field, 'name') === 'map') {
-                                const inlineRanges = args.length === 3 && ownProp(args[0], 'type') === 'Number'
-                                    && (ownProp(args[0], '_varRef')
-                                        ? prevArgs[0] === null || ownProp(prevArgs[0], 'type') === 'Number'
-                                        : ownProp(prevArgs[0], 'type') === 'Number' && !ownProp(prevArgs[0], '_varRef')
-                                            && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value')))
+                                const inlineRanges = args.length === 3
+                                    && ((ownProp(args[0], 'type') === 'Number'
+                                            && (ownProp(args[0], '_varRef')
+                                                ? prevArgs[0] === null || ownProp(prevArgs[0], 'type') === 'Number'
+                                                : ownProp(prevArgs[0], 'type') === 'Number' && !ownProp(prevArgs[0], '_varRef')
+                                                    && Object.is(ownProp(args[0], 'value'), ownProp(prevArgs[0], 'value'))))
+                                        || (args[0]?.type === 'Call' && !ownProp(args[0], '_varRef')
+                                            && prevArgs[0]?.type === 'Call' && !ownProp(prevArgs[0], '_varRef')
+                                            && args[0].name === prevArgs[0].name
+                                            && isReturnMathCall(args[0], safeArrayLength(args[0].args), MATH_ARITY)
+                                            && safeArrayLength(args[0].args) === safeArrayLength(prevArgs[0].args)))
                                     && args[1]?.type === 'Call' && !ownProp(args[1], '_varRef')
                                     && prevArgs[1]?.type === 'Call' && !ownProp(prevArgs[1], '_varRef')
                                     && args[2]?.type === 'Call' && !ownProp(args[2], '_varRef')
