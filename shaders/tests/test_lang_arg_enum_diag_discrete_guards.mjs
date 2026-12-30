@@ -235,6 +235,21 @@ test('enumPaths.js skips sparse args and sparse path/prefix holes under Array.pr
     })
 })
 
+test('paramAliases.js writes only to the registry entry it checked', () => {
+    const aliases = Object.create(null)
+    const other = Object.create(null)
+    let reads = 0
+    const registry = {
+        get 'synth.foo'() { return ++reads === 1 ? aliases : other },
+    }
+    withParamAliasRegistry(registry, () => {
+        registerParamAliases('synth.foo', { oldName: 'newName' })
+    })
+    assert.equal(reads, 1)
+    assert.equal(aliases.oldName, 'newName')
+    assert.equal(Object.hasOwn(other, 'oldName'), false)
+})
+
 test('paramAliases.js getParamAliases filters invalid and self-referential custom registry entries', () => {
     withParamAliasRegistry({
         'synth.foo': { badNum: 123, empty: '', same: 'same', oldName: 'newName' }

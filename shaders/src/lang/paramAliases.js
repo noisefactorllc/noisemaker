@@ -40,16 +40,16 @@ export function withParamAliasRegistry(nextRegistry, fn) {
 export function registerParamAliases(opName, aliases) {
     if (typeof opName !== 'string' || !opName) return
     if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return
-    const existing = Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+    let target = Object.hasOwn(registry, opName) ? registry[opName] : null
+    if (!target || typeof target !== 'object' || Array.isArray(target)) {
+        target = Object.create(null)
         Object.defineProperty(registry, opName, {
-            value: Object.create(null),
+            value: target,
             writable: true,
             enumerable: true,
             configurable: true,
         })
     }
-    const target = registry[opName]
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
         Object.defineProperty(target, oldName, {
