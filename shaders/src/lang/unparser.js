@@ -2590,10 +2590,18 @@ const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructu
 
 // Keep the source node as the key so an explicit edit takes precedence even
 // when a positional argument is promoted to a keyword.
-function filterArgumentFallbacks(entries, source) {
+function filterArgumentFallbacks(entries, source, options) {
     const step = entries[0].step
     if (step.builtin || step.letCall || !isRecord(step.sourceArgValues)) return
     const keys = Object.keys(step.sourceArgValues)
+    const opArgs = denseArray(ownProp(ops, step.op)?.args)
+    const getEffectDef = ownProp(options, 'getEffectDef') || null
+    let effectDef = null
+    if (getEffectDef) {
+        const namespace = step.namespace?.namespace || step.namespace?.resolved || null
+        effectDef = getEffectDef(step.op, namespace)
+    }
+    const effectGlobals = ownProp(effectDef, 'globals')
     let fallbacks
     for (let i = 0; i < keys.length; i++) {
         const key = keys[i]
@@ -2609,15 +2617,31 @@ function filterArgumentFallbacks(entries, source) {
             text = value.name
         } else {
             if (key.startsWith('_')) continue
+            let opArgSpec = null
+            for (let j = 0; j < opArgs.length; j++) {
+                if (opArgs[j]?.name === key) {
+                    opArgSpec = opArgs[j]
+                    break
+                }
+            }
+            const spec = ownProp(effectGlobals, key) ?? opArgSpec
             const scalar = ownProp(value, '_varRef') === arg.name && Number.isFinite(ownProp(value, 'value'))
-            const vector = Array.isArray(value) && value.length >= 2 && value.length <= 4 && arraySome(denseArray(ownProp(ops, step.op)?.args),
-                spec => spec?.name === key && ((spec.type === 'color' && value.length > 2) || spec.type === `vec${value.length}`))
-            if (!scalar && typeof value !== 'boolean' && !vector) continue
+            const vector = Array.isArray(value) && value.length >= 2 && value.length <= 4
+                && ((opArgSpec?.type === 'color' && value.length > 2) || opArgSpec?.type === `vec${value.length}`)
+            const isEnumSpec = Boolean(spec && (ownProp(spec, 'type') === 'member' || ownProp(spec, 'enum') || ownProp(spec, 'choices')))
+            const enumMember = isEnumSpec && (typeof value === 'number' || typeof value === 'string' || ownProp(value, 'type') === 'Member')
+            if (!scalar && typeof value !== 'boolean' && !vector && !enumMember) continue
             const original = ownProp(step.sourceArgValues, key)
             if (!arrayEvery(entries, entry => argValueKey(ownProp(entry.step.args, key)) === original)) continue
             // A vector retains the channel count and values that hex would round.
-            text = vector && value.length !== 2 ? extendedColorLiteral(ownArrayEntries(value), true) : formatValue(scalar ? value.value : value)
-            if (text === null) continue
+            if (vector && value.length !== 2) {
+                text = extendedColorLiteral(ownArrayEntries(value), true)
+            } else if (enumMember || (scalar && isEnumSpec)) {
+                text = formatValue(scalar ? value.value : value, spec, options)
+            } else {
+                text = formatValue(scalar ? value.value : value)
+            }
+            if (text === null || text === undefined) continue
         }
         fallbacks ??= new Map()
         MAP_SET.call(fallbacks, arg, text)
@@ -2764,7 +2788,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 else skipFallback = value
             }
         }
-        const argumentFallbacks = filterArgumentFallbacks(entries, sourceCall)
+        const argumentFallbacks = filterArgumentFallbacks(entries, sourceCall, options)
         const first = entries[0].step
         const filterAlias = first.letCall && first.letCall === sourceCall.name && first.from != null
             && arrayEvery(entries, e => e.step.op === first.op && e.step.letCallOp === first.op
