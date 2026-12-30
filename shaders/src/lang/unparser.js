@@ -2061,6 +2061,26 @@ function callHasLetAstExpression(call, snapped) {
     return false
 }
 
+function resolvedReturnObject(resolved, visibleLets) {
+    if (ownProp(resolved, 'type') !== 'Object') return null
+    const raw = ownProp(resolved, 'properties')
+    if (!isRecord(raw)) return null
+    const properties = Object.create(null)
+    const entries = ownEntries(raw)
+    for (let i = 0; i < entries.length; i++) {
+        const [key, node] = entries[i]
+        const type = ownProp(node, 'type')
+        const value = ownProp(node, 'value')
+        if (!(type === 'Number' && Number.isFinite(value))
+            && !(type === 'String' && typeof value === 'string')
+            && !(type === 'Boolean' && typeof value === 'boolean')) return null
+        const ref = ownProp(node, '_varRef')
+        properties[key] = typeof ref === 'string' && safeSetHas(visibleLets, ref)
+            ? { type, value, _varRef: ref } : { type, value }
+    }
+    return { type: 'Object', properties }
+}
+
 function resolvedReturnArray(resolved, visibleLets) {
     if (ownProp(resolved, 'type') !== 'ArrayLiteral') return null
     const raw = ownProp(resolved, 'elements')
@@ -3459,6 +3479,8 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         if (detachedRef && (isResolvedScalar || resolvedType === 'Color')) {
             value = { type: resolvedType, value: ownProp(resolved, 'value') }
             text = `return ${formatLetBinding(value, options)}`
+        } else if (detachedRef && resolvedType === 'Object') {
+            text = `return ${formatLetBinding(resolvedReturnObject(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && resolvedType === 'ArrayLiteral') {
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
