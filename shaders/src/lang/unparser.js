@@ -1467,6 +1467,11 @@ function builtinIdPart(step, override) {
     return typeof id === 'string' ? `_id: ${formatStringLiteral(id)}` : null
 }
 
+function isSurfaceStep(step) {
+    return step.builtin && (step.op === '_read' || step.op === '_read3d' ||
+        step.op === '_write' || step.op === '_write3d')
+}
+
 // Use the source only for comments. The editor can change the compiled
 // targets, skip state and identity independently of the original call.
 function formatSurfaceStep(step, override, read, indent) {
@@ -2111,6 +2116,8 @@ function formatSourceStatement(node, options = {}, indent = '') {
         return `${call.name}(${joinOwnStrings(parts, ', ')})`
     }
     const element = (el, lineIndent) => {
+        const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), el)
+        if (ownProp(edit, 'surfaceNode')) el = edit.surfaceNode
         if (el.type === 'Use' || el.type === 'Read' || el.type === 'Read3D') {
             const snapped = new WeakMap()
             if (hasSceneComments(el, new Set(), snapped)) {
@@ -2195,7 +2202,6 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 // A scene is written as the scene step is, one argument per
                 // line with the comments inside it.
                 if (el.name === 'scene') return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
-                const edit = safeMapGet(ownProp(options, 'sourceCallEdits'), el)
                 return wrapFrom(el, callText(edit ? { ...el, args: edit.args, kwargs: edit.kwargs } : el))
             }
         }
@@ -2290,21 +2296,47 @@ const hasStructureCalls = calls => {
 }
 const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructureCalls(ownProp(node, 'chain'))
 
+// Keep the authored surface references and their annotations. A host edit
+// changes only the requested metadata, never the original part definition.
+function editedSurfaceNode(source, override) {
+    const hasId = Object.hasOwn(override, '_id')
+    const read = source.type === 'Read' || source.type === 'Read3D'
+    const skip = read ? ownProp(override, '_skip') : undefined
+    if (!hasId && skip === undefined) return null
+    const node = { ...source, commentsAtEnd: commentsAtEnd(source) }
+    if (skip !== undefined) {
+        node.commentsAtEnd = [...commentsBefore(source._skip), ...node.commentsAtEnd]
+        if (skip === true) node._skip = true
+        else delete node._skip
+    }
+    if (hasId) {
+        const id = override._id
+        const before = commentsBefore(source._id)
+        if (typeof id === 'string') node._id = { type: 'String', value: id, commentsBefore: before }
+        else {
+            delete node._id
+            node.commentsAtEnd = [...before, ...node.commentsAtEnd]
+        }
+    }
+    return node
+}
+
 /**
  * Collect per-Call edits for steps serialized via `formatSourceStatement`
  * (structured chains with `use`/`maybe`, and single-instance `part` bodies).
  * Multi-use part bodies are never mutated from a single step's overrides.
- * Returns a Map from parser Call node to `{ args, kwargs }` without mutating
- * the parser AST.
+ * Maps parser nodes to edited call arguments or surface nodes without
+ * mutating the parser AST.
  */
 function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPlans = null, planChains = null) {
     const entriesByCall = new Map()
     const recordStep = (step, stepIndex, inStructured) => {
-        if (!step?.sourceCall) return
-        let list = MAP_GET.call(entriesByCall, step.sourceCall)
+        const source = step.sourceCall ?? (Object.hasOwn(overrides, stepIndex) && isSurfaceStep(step) ? step.source : null)
+        if (!source) return
+        let list = MAP_GET.call(entriesByCall, source)
         if (!list) {
             list = []
-            MAP_SET.call(entriesByCall, step.sourceCall, list)
+            MAP_SET.call(entriesByCall, source, list)
         }
         appendOwnArrayItem(list, { step, stepIndex, inStructured })
     }
@@ -2321,7 +2353,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
         const hasChain = planChains ? MAP_HAS.call(planChains, plan) : Array.isArray(ownProp(plan, 'chain'))
-        recordStep(step, stepIndex++, !hasChain || hasStructure(ownProp(plan, 'source')))
+        recordStep(step, stepIndex++, (!hasChain && !step.builtin) || hasStructure(ownProp(plan, 'source')))
     })
 
     const editsByCall = new Map()
@@ -2334,6 +2366,13 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const part = owningPart(compiled, sourceCall)
         if (!inStructured && !part) return
         if (part && partInstanceCount(compiled, part.name) > 1) return
+
+        if (isSurfaceStep(step)) {
+            const override = snapshotStepOverride(ownProp(overrides, idx))
+            const surfaceNode = override && editedSurfaceNode(sourceCall, override)
+            if (surfaceNode) MAP_SET.call(editsByCall, sourceCall, { surfaceNode })
+            return
+        }
 
         let effectDef = null
         if (getEffectDef) {
@@ -2905,8 +2944,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
             const curOverride = stepOverrideSnaps[stepIdx]
 
             // Reads start a chain. Writes stay inline and can pass their input on.
-            if (step.builtin && (step.op === '_read' || step.op === '_read3d' ||
-                step.op === '_write' || step.op === '_write3d')) {
+            if (isSurfaceStep(step)) {
                 const read = step.op === '_read' || step.op === '_read3d'
                 if (read && currentChain.length > 0) {
                     appendOwnArrayItem(chains, currentChain)
