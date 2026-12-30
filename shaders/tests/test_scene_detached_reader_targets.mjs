@@ -80,3 +80,43 @@ use(layer, _id: "second")`)
     const shared = readers(program(unparse(compiled)))
     assert.deepEqual([shared[0].tex.name, shared[2].tex.name], ['o1', 'o1'])
 })
+
+for (const target of ['src', 'surface: src']) {
+    test(`skipped read(${target}) retains a detached target without consuming host edits`, () => {
+        const compiled = program(`search synth
+let src = o1
+scene(mesh("box")).write(o1)
+maybe(0) { read(/* layer */ ${target} /* end */).write(o0) }
+read(o1).write(o3)
+render(o3)`)
+        const live = unparse(compiled)
+        const enabled = source => readers(program(source.replace('maybe(0)', 'maybe(1)')))[0].tex.name
+        assert.equal(enabled(live.replace('= o1', '= o4')), 'o4')
+        const detached = { ...compiled, vars: [] }
+        const saved = unparse(detached, { 2: { _id: 'following' } })
+        const reopened = program(saved)
+        assert.deepEqual(reopened.plans[1].then, [])
+        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+        assert.deepEqual(readers(reopened).map(args => args._id), ['following'])
+        assert.equal(enabled(saved), 'o1')
+        assert.equal(unparse(reopened), saved)
+        for (const mark of ['/* layer */', '/* end */']) assert.equal(saved.split(mark).length, 2)
+        assert.match(unparse(detached, {}, { visibleLets: ['src'] }), /\bsrc\b/)
+        assert.equal(unparse(compiled), live)
+    })
+}
+
+test('a shared reader retains a common target across skipped and live uses', () => {
+    const compiled = program(`search synth
+let src = o1
+scene(mesh("box")).write(o1)
+part layer { read(src).write(o0) }
+maybe(0) { use(layer, _id: "skipped") }
+use(layer, _id: "live")
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: [] })
+    assert.deepEqual(readers(program(saved)).map(args => args.tex.name), ['o1'])
+    const enabled = program(saved.replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(readers(enabled).map(args => args.tex.name), ['o1', 'o1'])
+    assert.equal(unparse(program(saved)), saved)
+})

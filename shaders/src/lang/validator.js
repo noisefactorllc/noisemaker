@@ -1277,7 +1277,7 @@ export function validate(ast, options = {}) {
     let cameraStatement = null
     let programHasScene = false
     // Untaken maybe bodies are validated but have no executable steps.
-    // Keep scene and filter bindings for saving the enclosing statement.
+    // Keep scene, filter and reader bindings for saving the enclosing statement.
     let skippingMaybe = false
     let skippedAliases
     function validateSkipped(compile) {
@@ -3252,6 +3252,7 @@ export function validate(ast, options = {}) {
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     appendOwnArrayItem(chain, withSource(step, original))
+                    if (skippingMaybe && surfaceNode._varRef) appendOwnArrayItem(skippedAliases ??= [], step)
                     current = idx
                     continue
                 }
