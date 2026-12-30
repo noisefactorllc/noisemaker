@@ -166,6 +166,30 @@ function take(from, to, length) {
   return differs
 }
 
+function bodyColor(value, nodeId, indexPath) {
+  // Validate the same RGB values that will be written into the table.
+  if (Array.isArray(value) && value.length === 3) {
+    value = [own(value, 0), own(value, 1), own(value, 2)]
+  }
+  return readFiniteVec(value, 3, DEFAULT_COLOR, 'baseColor', nodeId, indexPath)
+}
+
+function materialDefaults(material) {
+  const fields = Object.create(null)
+  function read(key) {
+    if (!Object.hasOwn(fields, key)) {
+      const value = own(material, key)
+      fields[key] = key === 'baseColor' ? bodyColor(value) : value
+    }
+    return fields[key]
+  }
+  return {
+    albedoSurface: own(material, 'albedoSurface'),
+    previousFrame: own(material, 'previousFrame'),
+    read
+  }
+}
+
 export class WorldBodies {
   constructor() {
     /** Meshes and copies of the scene that have a closed form. */
@@ -214,8 +238,9 @@ export class WorldBodies {
       for (let i = 0; i < meshCount; i++) {
         const node = own(meshNodes, i)
         if (!node || typeof node !== 'object' || Array.isArray(node)) continue
-        if (node.deform || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
-        const material = materialOf && materialOf(node)
+        if (own(node, 'deform') || !rayShapeOf(own(node, 'meshType'), own(node, 'meshParams'), this._shape)) continue
+        const source = materialOf && materialOf(node)
+        const material = source && materialDefaults(source)
         const baseSurface = material && meanSurfaceKey(material)
         const mean = baseSurface ? meanOf(baseSurface) : -1
         const matrix = node.getWorldMatrix()
@@ -226,9 +251,9 @@ export class WorldBodies {
           this._add(material, null, mean, emitters !== null && emitters.has(node))
           continue
         }
-        const nodeId = node.id
-        const lights = emitters !== null ? emitters.copies(node) : undefined
         const instanceCount = instances.length
+        const nodeId = own(node, 'id')
+        const lights = emitters !== null ? emitters.copies(node) : undefined
         for (let k = 0; k < instanceCount; k++) {
           const record = instanceRecordAt(instances, k, nodeId)
           const indexPath = own(record, 'indexPath') ?? [k]
@@ -278,13 +303,15 @@ export class WorldBodies {
     table[at + 12] = kind
     for (let k = 0; k < 3; k++) table[at + 13 + k] = measures[k]
     if (material) {
-      const color = readFiniteVec(record && own(record, 'baseColor'), 3,
-        own(material, 'baseColor') ?? DEFAULT_COLOR, 'baseColor', nodeId, indexPath)
+      const override = record && own(record, 'baseColor')
+      const color = override == null ? material.read('baseColor') : bodyColor(override, nodeId, indexPath)
       for (let k = 0; k < 3; k++) table[at + 16 + k] = color[k]
-      table[at + 19] = readBoundedScalar(record && own(record, 'metallic'),
-        own(material, 'metallic') ?? 0, 0, 1, 'metallic', nodeId, indexPath)
-      const emission = readBoundedScalar(record && own(record, 'emission'),
-        own(material, 'emission') ?? 0, 0, Infinity, 'emission', nodeId, indexPath)
+      const metallic = record && own(record, 'metallic')
+      table[at + 19] = metallic == null ? material.read('metallic') ?? 0
+        : readBoundedScalar(metallic, 0, 0, 1, 'metallic', nodeId, indexPath)
+      const glow = record && own(record, 'emission')
+      const emission = glow == null ? material.read('emission') ?? 0
+        : readBoundedScalar(glow, 0, 0, Infinity, 'emission', nodeId, indexPath)
       table[at + 20] = areaLight ? -emission : emission
       table[at + 21] = mean
     }

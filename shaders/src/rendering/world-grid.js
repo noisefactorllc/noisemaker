@@ -7,6 +7,9 @@
  * that writes to the tree, or by a motion that the looks at the loop miss. See measureLoop().
  */
 
+import { numericViewLength } from '../scene/linalg.js'
+import { MAX_WORLD_BODIES } from './world-bodies.js'
+
 /** Most probes of a grid. */
 export const MAX_PROBES = 512
 /** The side of a cell is a power of 2 to this part. */
@@ -27,10 +30,21 @@ const MOST_ASIDE = 3
  */
 const ROOM = 0.034
 
+function bodyCount(bodies) {
+  const count = Object.hasOwn(bodies, 'count') ? bodies.count : undefined
+  if (!Number.isInteger(count) || count < 0 || count > MAX_WORLD_BODIES) {
+    throw new RangeError('Invalid world grid body count')
+  }
+  return count
+}
+
 // The renderer supplies typed buffers. For ordinary arrays, read each
 // coordinate once before any repeated passes or changes to the loop.
 function gridSlots(values, length) {
-  if (!Array.isArray(values)) return values
+  if (!Array.isArray(values)) {
+    if (numericViewLength(values) < length) throw new RangeError('Missing world grid values')
+    return values
+  }
   if (values.length < length) throw new RangeError('Missing world grid values')
   const snapshot = new Float64Array(length)
   for (let i = 0; i < length; i++) {
@@ -38,6 +52,19 @@ function gridSlots(values, length) {
     snapshot[i] = values[i]
   }
   return snapshot
+}
+
+function gridInputs(bodies) {
+  const count = bodyCount(bodies)
+  const boxes = Object.hasOwn(bodies, 'boxes') ? bodies.boxes : undefined
+  const flats = Object.hasOwn(bodies, 'flats') ? bodies.flats : undefined
+  // Finish all array getters before validating views that they could detach.
+  const flatValues = Array.isArray(flats) ? gridSlots(flats, count) : null
+  return {
+    count,
+    boxes: gridSlots(boxes, count * 6),
+    flats: flatValues ?? gridSlots(flats, count)
+  }
 }
 
 /** The box of each body of a scene, over several times. */
@@ -56,9 +83,8 @@ export class LoopBoxes {
     this._widen(bodies, false)
   }
 
-  _widen({ count, boxes, flats }, replace) {
-    boxes = gridSlots(boxes, count * 6)
-    flats = gridSlots(flats, count)
+  _widen(bodies, replace) {
+    const { count, boxes, flats } = gridInputs(bodies)
     if (replace) {
       this.count = 0
       this.boxes = new Float64Array(0)
@@ -86,9 +112,10 @@ export class LoopBoxes {
   }
 
   /** Whether every body lies in its box, but for rounding. */
-  holds({ count, boxes }) {
+  holds(bodies) {
+    const count = bodyCount(bodies)
     if (count > this.count) return false
-    boxes = gridSlots(boxes, count * 6)
+    const boxes = gridSlots(Object.hasOwn(bodies, 'boxes') ? bodies.boxes : undefined, count * 6)
     for (let i = 0; i < count; i++) {
       for (let k = 0; k < 3; k++) {
         const room = (this.boxes[i * 6 + 3 + k] - this.boxes[i * 6 + k]) * ROOM
@@ -184,9 +211,8 @@ export class WorldGrid {
   }
 
   /** Take the box of the bodies, without floors that have no end. */
-  _setAside({ count, boxes, flats }) {
-    boxes = gridSlots(boxes, count * 6)
-    flats = gridSlots(flats, count)
+  _setAside(bodies) {
+    const { count, boxes, flats } = gridInputs(bodies)
     const longest = []
     for (let i = 0; i < count; i++) {
       if (!(flats[i] > 0)) continue

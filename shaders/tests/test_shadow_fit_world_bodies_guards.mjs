@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { CasterBoxes, ShadowView } from '../src/rendering/shadow-fit.js'
-import { WorldBodies } from '../src/rendering/world-bodies.js'
+import { BODY_TEXELS, WorldBodies } from '../src/rendering/world-bodies.js'
+import { LoopBoxes, WorldGrid } from '../src/rendering/world-grid.js'
 import { mat4 } from '../src/scene/linalg.js'
 
 function detachTypedArray(Ctor, values, spoofLength) {
@@ -139,4 +140,75 @@ test('shadow-fit.js reads direction/scale once, guards parent cycles, and reject
         }], [], () => ({ middle: [0, 0, 0], half: [1, 1, 1] }))
         assert.equal(b.count, 0)
     }
+})
+
+test('world grids reject invalid views and counts without replacing valid bounds', () => {
+    const good = { count: 1, boxes: [0, 0, 0, 1, 1, 1], flats: [0] }
+    const grid = new WorldGrid()
+    const loop = new LoopBoxes().copy(good)
+    grid.fit(good)
+    for (const boxes of [new DataView(new ArrayBuffer(48)), new BigInt64Array(6),
+        detachTypedArray(Float64Array, good.boxes, 6), makeShrunkRabTypedArray(Float64Array, good.boxes, 6),
+        new Float64Array(5), { ...good.boxes, length: 6 }]) {
+        const invalid = { ...good, boxes }
+        assert.throws(() => grid.fit(invalid), RangeError)
+        assert.throws(() => loop.holds(invalid), RangeError)
+        assert.throws(() => loop.copy(invalid), RangeError)
+        assert.deepEqual([...loop.boxes], good.boxes)
+        assert.equal(grid.fit(good), false)
+    }
+    for (const count of [-1, 0.5, '1', NaN]) {
+        assert.throws(() => loop.widen({ ...good, count }), RangeError)
+        assert.throws(() => grid.fit({ ...good, count }), RangeError)
+    }
+    const boxes = new Float64Array(good.boxes)
+    Object.defineProperty(boxes, 'length', { get() { throw new Error('shadow length') } })
+    assert.equal(loop.holds({ count: 1, boxes }), true)
+})
+
+test('world loop checks typed bounds after a flatness getter detaches them', () => {
+    const good = { count: 1, boxes: [0, 0, 0, 1, 1, 1], flats: [0] }
+    const loop = new LoopBoxes().copy(good)
+    const boxes = new Float64Array(good.boxes)
+    const flats = [0]
+    Object.defineProperty(flats, 0, { get() { boxes.buffer.transfer(); return 1 } })
+    assert.throws(() => loop.copy({ count: 1, boxes, flats }), RangeError)
+    assert.deepEqual([...loop.boxes], good.boxes)
+    assert.deepEqual([...loop.flats], good.flats)
+})
+
+test('world bodies pack the validated color and share material reads across copies', () => {
+    let reads = 0
+    let colors = 0
+    let metals = 0
+    let surfaces = 0
+    const color = [1, 0, 0]
+    Object.defineProperty(color, 0, { get() { return ++reads === 1 ? 0.25 : 0.75 } })
+    const node = {
+        meshType: 'box', meshParams: { size: [2, 2, 2] }, getWorldMatrix: () => mat4.create(),
+        instances: [{ baseColor: color }, {}, { metallic: 0.75 }],
+    }
+    const material = {
+        get baseColor() { colors++; return [0.5, 1, 1] },
+        get metallic() { return ++metals === 1 ? 0.5 : 0.125 },
+        get albedoSurface() { surfaces++; return 'o1' },
+    }
+    const bodies = new WorldBodies().collect([node], () => material, null, () => 2)
+    const stride = BODY_TEXELS * 4
+    assert.deepEqual([0, 1, 2].map(i => bodies.table[i * stride + 16]), [0.25, 0.5, 0.5])
+    assert.deepEqual([0, 1, 2].map(i => bodies.table[i * stride + 19]), [0.5, 0.5, 0.75])
+    assert.deepEqual([reads, colors, metals, surfaces], [1, 1, 1, 1])
+})
+
+test('world bodies ignore inherited mesh fields and bound copies before emitter lookup', () => {
+    const node = {
+        meshType: 'box', meshParams: { size: [2, 2, 2] }, getWorldMatrix: () => mat4.create(),
+        instances: [{}],
+    }
+    const fake = Object.create(node)
+    assert.equal(new WorldBodies().collect([fake]).count, 0)
+    const emitters = { copies() { node.instances.push({}); return [] } }
+    assert.equal(new WorldBodies().collect([node], null, emitters).count, 1)
+    Object.setPrototypeOf(node, { deform: true })
+    assert.equal(new WorldBodies().collect([node]).count, 2)
 })
