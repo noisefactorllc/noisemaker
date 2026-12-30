@@ -198,6 +198,20 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const ARRAY_JOIN = Array.prototype.join
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return 0
+    const length = value.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function programLists(program) {
     const list = key => {
         const value = ownProp(program, key)
@@ -209,8 +223,8 @@ function programLists(program) {
     const cameraStatements = list('cameraStatements')
     return {
         plans, vars, parts, cameraStatements,
-        planCount: plans.length, varCount: vars.length,
-        partCount: parts.length, cameraCount: cameraStatements.length,
+        planCount: safeArrayLength(plans), varCount: safeArrayLength(vars),
+        partCount: safeArrayLength(parts), cameraCount: safeArrayLength(cameraStatements),
     }
 }
 
@@ -242,15 +256,18 @@ export function migrate(source, options = {}) {
     const rawEntries = Object.hasOwn(opts, 'entries') ? (opts.entries ?? MIGRATION_ENTRIES) : MIGRATION_ENTRIES
     if (!Array.isArray(rawEntries)) throw new TypeError('migrate() options.entries must be an array')
     const entries = []
-    const entryCount = rawEntries.length
+    const entryCount = safeArrayLength(rawEntries)
     for (let i = 0; i < entryCount; i++) {
         if (!Object.hasOwn(rawEntries, i)) continue
         const entry = rawEntries[i]
-        if (isRecord(entry)) entries.push(entry)
+        if (isRecord(entry)) appendOwnArrayItem(entries, entry)
     }
     // Keep the original entries for custom rules, including their receivers.
     // Revision selection and dispatch must agree even for accessor properties.
-    const candidates = entries.map(entry => ({ entry, revision: ownProp(entry, 'revision') }))
+    const candidates = []
+    for (const entry of entries) {
+        appendOwnArrayItem(candidates, { entry, revision: ownProp(entry, 'revision') })
+    }
     const current = revisionOf(candidates)
     const header = readHeader(source)
     const from = header.migration ? header.migration.value : 0
@@ -275,10 +292,10 @@ export function migrate(source, options = {}) {
         if (!isValidMigrationRevision(revision)) continue
         const kind = ownProp(entry, 'kind')
         if (kind === 'rule' && revision > from) {
-            rules.push({ entry, revision, pragmaFirst: ownProp(entry, 'pragmaFirst') === true })
+            appendOwnArrayItem(rules, { entry, revision, pragmaFirst: ownProp(entry, 'pragmaFirst') === true })
         } else if (kind === 'renameEffect' || kind === 'renameParam') {
             // A later rule can consult a move from an earlier revision.
-            renames.push({ entry, kind, revision, fields: null })
+            appendOwnArrayItem(renames, { entry, kind, revision, fields: null })
         }
     }
     const renamesFor = (kind, revision) => {
@@ -294,7 +311,7 @@ export function migrate(source, options = {}) {
             const fields = row.fields
             if (typeof fields.from !== 'string' || typeof fields.to !== 'string') continue
             if (kind === 'renameParam' && typeof fields.op !== 'string') continue
-            matches.push(fields)
+            appendOwnArrayItem(matches, fields)
         }
         return matches
     }
@@ -318,9 +335,9 @@ export function migrate(source, options = {}) {
             throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must return an object with string source and optional array report`)
         }
         if (Array.isArray(resultReport)) {
-            const reportCount = resultReport.length
+            const reportCount = safeArrayLength(resultReport)
             for (let i = 0; i < reportCount; i++) {
-                if (Object.hasOwn(resultReport, i)) report.push(resultReport[i])
+                if (Object.hasOwn(resultReport, i)) appendOwnArrayItem(report, resultReport[i])
             }
         }
         text = resultSource
@@ -552,11 +569,11 @@ class Source {
         const items = []
         let depth = 0
         let item = null
-        for (let j = open + 1, end = toks.length; j < end; j++) {
+        for (let j = open + 1, end = safeArrayLength(toks); j < end; j++) {
             const t = toks[j]
             if (t.type === 'EOF') return null
             if (depth === 0 && (t.type === 'COMMA' || t.type === 'RPAREN')) {
-                if (item && item.first !== undefined) items.push(this._finish(item))
+                if (item && item.first !== undefined) appendOwnArrayItem(items, this._finish(item))
                 item = null
                 if (t.type === 'RPAREN') return { name: i, open, close: j, items }
                 continue
@@ -594,36 +611,45 @@ class Source {
 function rebuildArgs(src, span, { remove = new Set(), set = new Map(), add = [] }) {
     const texts = []
     let inserted = false
-    const additions = add.map(([name, value]) => `${name}: ${value}`)
-    for (const item of span.items) {
+    const appendAdditions = () => {
+        for (let i = 0, count = safeArrayLength(add); i < count; i++) {
+            if (!Object.hasOwn(add, i)) continue
+            const [name, value] = add[i]
+            appendOwnArrayItem(texts, `${name}: ${value}`)
+        }
+    }
+    const itemCount = safeArrayLength(span.items)
+    for (let i = 0; i < itemCount; i++) {
+        if (!Object.hasOwn(span.items, i)) continue
+        const item = span.items[i]
         if (item.name && remove.has(item.name)) {
-            if (!inserted) { texts.push(...additions); inserted = true }
+            if (!inserted) { appendAdditions(); inserted = true }
             continue
         }
         if (item.name && set.has(item.name)) {
-            texts.push(`${src.leadText(item)}${item.name}: ${set.get(item.name)}`)
+            appendOwnArrayItem(texts, `${src.leadText(item)}${item.name}: ${set.get(item.name)}`)
         } else {
-            texts.push(src.slice(item.lead, item.last))
+            appendOwnArrayItem(texts, src.slice(item.lead, item.last))
         }
     }
-    if (!inserted) texts.push(...additions)
+    if (!inserted) appendAdditions()
     const { text } = src
     const openEnd = src.end(span.open)
     const closeStart = src.start(span.close)
     if (texts.length === 0) return '()'
-    if (span.items.length === 0) return `(${texts.join(', ')})`
+    if (itemCount === 0) return `(${ARRAY_JOIN.call(texts, ', ')})`
     const first = span.items[0]
-    const last = span.items[span.items.length - 1]
+    const last = span.items[itemCount - 1]
     const prefix = text.slice(openEnd, src.start(first.lead))
     const suffix = text.slice(src.end(last.last), closeStart)
     let separator = ', '
-    if (span.items.length > 1) {
+    if (itemCount > 1) {
         const between = text.slice(src.end(first.last), src.start(span.items[1].lead))
         separator = between.trim() === ',' ? between : (prefix.includes('\n') ? `,\n${indentOf(prefix)}` : ', ')
     } else if (prefix.includes('\n')) {
         separator = `,\n${indentOf(prefix)}`
     }
-    return `(${prefix}${texts.join(separator)}${suffix})`
+    return `(${prefix}${ARRAY_JOIN.call(texts, separator)}${suffix})`
 }
 
 function indentOf(whitespace) {
@@ -675,9 +701,9 @@ function normalize(v) {
 
 // Rows of R = Rz·Ry·Rx, from X, then Y, then Z degrees.
 export function rotationMatrix(degrees) {
-    const length = Array.isArray(degrees) ? degrees.length : numericViewLength(degrees)
+    const length = Array.isArray(degrees) ? safeArrayLength(degrees) : numericViewLength(degrees)
     if (length !== 3) {
-        throw new TypeError(`rotationMatrix() requires a 3-element numeric vector, got ${formatDiagnosticValue(degrees)}`)
+        throw new TypeError(`rotationMatrix() requires a 3-element numeric vector, got ${Array.isArray(degrees) ? 'an invalid array' : formatDiagnosticValue(degrees)}`)
     }
     const dx = Object.hasOwn(degrees, 0) ? degrees[0] : undefined
     const dy = Object.hasOwn(degrees, 1) ? degrees[1] : undefined
@@ -733,7 +759,7 @@ const OSC_KINDS = freezeTable({
 })
 
 function oscKind(node) {
-    const name = node?.type === 'Ident' ? node.name : node?.type === 'Member' ? node.path[node.path.length - 1] : null
+    const name = enumIdentifierOf(node)
     if (typeof name === 'string' && Object.hasOwn(OSC_KINDS, name)) return OSC_KINDS[name]
     if (node?.type === 'Number') return node.value
     return 0
@@ -817,10 +843,10 @@ export function migrateCamera(text) {
     const idents = []
     const letDefs = []
     walk(ast, node => {
-        if (node.type === 'Call' && RENDERERS[node.name]) calls.push(node)
-        else if (node.type === 'Call' && node.name === 'scene') scenes.push(node)
-        else if (node.type === 'Ident') idents.push(node)
-        else if (node.type === 'VarAssign') letDefs.push(node)
+        if (node.type === 'Call' && RENDERERS[node.name]) appendOwnArrayItem(calls, node)
+        else if (node.type === 'Call' && node.name === 'scene') appendOwnArrayItem(scenes, node)
+        else if (node.type === 'Ident') appendOwnArrayItem(idents, node)
+        else if (node.type === 'VarAssign') appendOwnArrayItem(letDefs, node)
     })
     const cameraStatements = ast.cameraStatements ?? []
 
@@ -970,7 +996,7 @@ export function migrateCamera(text) {
                 const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set([bound])) : null
                 return value ? { ...base, kind: 'let', let: bound, value } : { ...base, kind: 'other' }
             }
-            const enumName = node.type === 'Ident' ? node.name : node.path[node.path.length - 1]
+            const enumName = enumIdentifierOf(node)
             return { ...base, kind: 'enum', value: enumName }
         }
         if (DESCRIPTORS.has(node.type)) {
@@ -1392,7 +1418,9 @@ function collectUseTargetNames(target, out) {
 function walkBlockWithLets(statements, visit, outerLets, onUse = null) {
     if (!Array.isArray(statements)) return
     const lets = new Set(outerLets)
-    for (const stmt of statements) {
+    for (let i = 0, count = safeArrayLength(statements); i < count; i++) {
+        if (!Object.hasOwn(statements, i)) continue
+        const stmt = statements[i]
         if (!stmt || typeof stmt !== 'object') continue
         if (stmt.type === 'VarAssign') {
             visit(stmt, lets)
@@ -1407,7 +1435,9 @@ function walkBlockWithLets(statements, visit, outerLets, onUse = null) {
 function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
     if (!node || typeof node !== 'object') return
     if (Array.isArray(node)) {
-        for (const item of node) walkWithLets(item, visit, outerLets, onUse)
+        for (let i = 0, count = safeArrayLength(node); i < count; i++) {
+            if (Object.hasOwn(node, i)) walkWithLets(node[i], visit, outerLets, onUse)
+        }
         return
     }
     if (node.type === 'Program') {
@@ -2092,7 +2122,7 @@ function removeArgumentRuns(src, span, removed, edits) {
     // Delete a run of adjacent arguments together so its separators
     // cannot overlap. Keep untouched arguments and their comments.
     const items = span.items
-    const itemCount = items.length
+    const itemCount = safeArrayLength(items)
     for (let i = 0; i < itemCount; i++) {
         const first = items[i]
         if (!removed.has(first)) continue
@@ -2716,7 +2746,7 @@ export function migrateMeshAndLitCamera(text) {
                 const value = DESCRIPTORS.has(expr?.type) ? readValue(expr, bound.exprIndex, new Set([bound])) : null
                 return value ? { ...base, kind: 'let', let: bound, value } : { ...base, kind: 'other' }
             }
-            const enumName = node.type === 'Ident' ? node.name : node.path[node.path.length - 1]
+            const enumName = enumIdentifierOf(node)
             return { ...base, kind: 'enum', value: enumName }
         }
         if (DESCRIPTORS.has(node.type)) {
@@ -3265,12 +3295,12 @@ function plainNumberValue(src, astArg, item) {
 }
 
 function enumIdentifierOf(node) {
-    if (!node) return null
-    if (node.type === 'Ident') return node.name
-    if (node.type === 'Member' && Array.isArray(node.path) && node.path.length > 0) {
-        return node.path[node.path.length - 1]
-    }
-    return null
+    const type = ownProp(node, 'type')
+    if (type === 'Ident') return ownProp(node, 'name')
+    if (type !== 'Member') return null
+    const path = ownProp(node, 'path')
+    const length = safeArrayLength(path)
+    return length && Object.hasOwn(path, length - 1) ? path[length - 1] : null
 }
 
 function programMayDraw(ast) {
@@ -5090,7 +5120,7 @@ function operandLast(src, i, partBody) {
     if (!toks[i]) return i
     if (OPENERS.has(toks[i].type)) {
         let depth = 0
-        for (let j = i, end = toks.length; j < end; j++) {
+        for (let j = i, end = safeArrayLength(toks); j < end; j++) {
             if (OPENERS.has(toks[j].type)) depth++
             else if (CLOSERS.has(toks[j].type) && --depth === 0) return j
         }
@@ -5213,7 +5243,9 @@ function sceneCamera(scenes, src, report, edits, letValue) {
 function walk(node, visit) {
     if (!node || typeof node !== 'object') return
     if (Array.isArray(node)) {
-        for (const n of node) walk(n, visit)
+        for (let i = 0, count = safeArrayLength(node); i < count; i++) {
+            if (Object.hasOwn(node, i)) walk(node[i], visit)
+        }
         return
     }
     if (typeof node.type === 'string') visit(node)

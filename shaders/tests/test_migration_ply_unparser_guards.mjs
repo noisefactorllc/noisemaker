@@ -473,3 +473,49 @@ test('unparse rejects Array compiled input and ignores Array options/overrides',
     const out = unparse({ searchNamespaces: ['synth'], plans: [] }, [], arrayOptions)
     assert.match(out, /^search synth/)
 })
+
+test('migration bounds external entries and reports before reading array slots', () => {
+    const source = 'search synth\nnoise().write(o0)\n'
+    for (const length of [Infinity, 2 ** 32, NaN, -1, 1.5]) {
+        const invalid = new Proxy([], {
+            get(target, key, receiver) {
+                return key === 'length' ? length : Reflect.get(target, key, receiver)
+            },
+            getOwnPropertyDescriptor() { assert.fail('inspected invalid array') }
+        })
+        assert.equal(migrate(source, { entries: invalid }).source, source)
+        const rule = { kind: 'rule', revision: 1, apply: text => ({ source: text, report: invalid }) }
+        assert.deepEqual(migrate(source, { entries: [rule] }).report, [])
+    }
+})
+
+test('migration entries and rule reports use own array slots', () => {
+    const source = 'search synth\nnoise().write(o0)\n'
+    const entries = [{ kind: 'rule', revision: 1, apply: text => ({ source: text, report: ['ok'], failed: true }) }]
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    let result
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') }
+        })
+        result = migrate(source, { entries })
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+    assert.deepEqual(result.report, ['ok'])
+})
+
+test('rotationMatrix diagnoses malformed lengths without stringifying invalid arrays', () => {
+    let stringified = false
+    const invalid = new Proxy([], {
+        get(target, key, receiver) {
+            if (key === 'length') return Infinity
+            if (key === 'toString') return () => { stringified = true; return 'invalid' }
+            return Reflect.get(target, key, receiver)
+        }
+    })
+    assert.throws(() => rotationMatrix(invalid), /3-element numeric vector/)
+    assert.equal(stringified, false)
+})
