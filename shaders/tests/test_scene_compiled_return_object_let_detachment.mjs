@@ -57,3 +57,46 @@ describe('detached scalar object returns in compiled control flow', () => {
         assert.match(unparse({ ...nested, vars: [] }), /return v\b/)
     })
 })
+
+describe('detached scalar properties in direct compiled object returns', () => {
+    for (const branch of [false, true]) {
+        for (const keepSource of [true, false]) {
+            it(`recovers only hidden properties in a ${branch ? 'branch' : 'top-level'} return ${keepSource ? 'with' : 'without'} source`, () => {
+                const expression = 'return /* data */ {a: /* first */ v, b: n, c: flag, d: 0 /* last */}'
+                const original = compile([
+                    'search synth', 'let v = 2', 'let n = "abc"', 'let flag = false',
+                    branch ? `if (true) { ${expression} }` : expression, 'render(o0)'
+                ].join('\n'))
+                assert.deepEqual(original.diagnostics, [])
+                const program = keepSource ? original : structuredClone(original)
+                const live = unparse(program)
+                assert.match(live, /a: v,\s*b: n,\s*c: flag/)
+                const partial = unparse({ ...program, vars: program.vars.filter(v => v.name === 'n') })
+                assert.match(partial, /a: 2,\s*b: n,\s*c: false/)
+                assert.deepEqual(returnedProperties(partial.replace('"abc"', '"edit"'))[1], ['b', 'String', 'edit'])
+                const detached = { ...program, vars: [] }
+                const saved = unparse(detached)
+                assert.deepEqual(returnedProperties(saved), [
+                    ['a', 'Number', 2], ['b', 'String', 'abc'], ['c', 'Boolean', false], ['d', 'Number', 0]
+                ])
+                if (keepSource) {
+                    for (const comment of ['/* data */', '/* first */', '/* last */']) {
+                        assert.equal(saved.split(comment).length, 2)
+                    }
+                }
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /a: v,/)
+                assert.equal(unparse(compile(saved)), saved)
+                assert.equal(unparse(program), live)
+            })
+        }
+    }
+
+    it('respects local bindings and does not guess unresolved names', () => {
+        const program = compile('search synth\nlet unused = 2\nif (true) { let x = 1\nreturn {a: x} }\nrender(o0)')
+        const saved = unparse({ ...program, vars: [] })
+        assert.match(saved, /return \{a: x\}/)
+        assert.deepEqual(returnedProperties(saved.replace('x = 1', 'x = 3')), [['a', 'Number', 3]])
+        const unknown = compile('search synth\nreturn {a: unknown}\nrender(o0)')
+        assert.match(unparse(unknown), /return \{a: unknown\}/)
+    })
+})

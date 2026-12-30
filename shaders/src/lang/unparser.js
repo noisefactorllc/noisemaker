@@ -2082,6 +2082,26 @@ function resolvedReturnObject(resolved, visibleLets) {
     return { type: 'Object', properties }
 }
 
+function returnObjectExpression(expression, resolved, visibleLets) {
+    const normalized = resolvedReturnObject(resolved, visibleLets)
+    if (!normalized) return expression
+    const properties = Object.create(null)
+    const entries = ownEntries(ownProp(expression, 'properties'))
+    let changed = false
+    for (let i = 0; i < entries.length; i++) {
+        const [key, node] = entries[i]
+        const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
+        const scalar = ownProp(normalized.properties, key)
+        if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && scalar) {
+            properties[key] = { ...scalar, commentsBefore: commentsBefore(node) }
+            changed = true
+        } else {
+            properties[key] = node
+        }
+    }
+    return changed ? { type: 'Object', properties, commentsAtEnd: commentsAtEnd(expression) } : expression
+}
+
 function resolvedReturnArray(resolved, visibleLets) {
     if (ownProp(resolved, 'type') !== 'ArrayLiteral') return null
     const raw = ownProp(resolved, 'elements')
@@ -3603,6 +3623,8 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
             text = `return ${formatLetBinding(value, options)}`
         } else if (detachedRef && resolvedType === 'Object') {
             text = `return ${formatLetBinding(resolvedReturnObject(resolved, visibleLets) ?? value, options)}`
+        } else if (resolvedType === 'Object' && value?.type === 'Object' && !ref && isNativeSet(visibleLets)) {
+            text = `return ${formatLetBinding(returnObjectExpression(value, resolved, visibleLets), options)}`
         } else if (detachedRef && resolvedType === 'ArrayLiteral') {
             text = `return ${formatLetBinding(resolvedReturnArray(resolved, visibleLets) ?? value, options)}`
         } else if (detachedRef && isResolvedAutomation) {
