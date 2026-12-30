@@ -1,5 +1,6 @@
 // shaders/src/scene/node.js
 import { composeTransform, mat4 } from './math.js'
+import { numericViewLength } from './linalg.js'
 
 export function ownOption(options, key, fallback = undefined) {
   if (!options || typeof options !== 'object' || Array.isArray(options) || !Object.hasOwn(options, key)) {
@@ -44,8 +45,8 @@ export function isVectorLike(v) {
 }
 
 export function hasOwnVec3Elements(v) {
-  if (!isVectorLike(v) || v.length < 3) return false
-  return ArrayBuffer.isView(v) || (Object.hasOwn(v, 0) && Object.hasOwn(v, 1) && Object.hasOwn(v, 2))
+  if (!Array.isArray(v)) return numericViewLength(v) >= 3
+  return v.length >= 3 && Object.hasOwn(v, 0) && Object.hasOwn(v, 1) && Object.hasOwn(v, 2)
 }
 
 export function copyOwnVec3(v) {
@@ -59,10 +60,20 @@ export function copyOwnVec3(v) {
 }
 
 function assertVec3(v, label) {
-  if (!hasOwnVec3Elements(v)) {
-    throw new TypeError(`${label} requires a 3-element vector`)
-  }
-  return [v[0], v[1], v[2]]
+  const copy = copyOwnVec3(v)
+  if (!copy) throw new TypeError(`${label} requires a 3-element vector`)
+  return copy
+}
+
+function transformComponent(vector, index, label) {
+  if (!Object.hasOwn(vector, index)) throw new TypeError(`${label} requires a 3-element vector`)
+  return vector[index]
+}
+
+function writeChild(children, index, child) {
+  Object.defineProperty(children, index, {
+    value: child, writable: true, enumerable: true, configurable: true
+  })
 }
 
 export class SceneNode {
@@ -75,9 +86,9 @@ export class SceneNode {
     this.parent = null
     this.children = []
 
-    this._position = hasOwnVec3Elements(position) ? [position[0], position[1], position[2]] : [0, 0, 0]
-    this._rotation = hasOwnVec3Elements(rotation) ? [rotation[0], rotation[1], rotation[2]] : [0, 0, 0]
-    this._scale = hasOwnVec3Elements(scale) ? [scale[0], scale[1], scale[2]] : [1, 1, 1]
+    this._position = copyOwnVec3(position) ?? [0, 0, 0]
+    this._rotation = copyOwnVec3(rotation) ?? [0, 0, 0]
+    this._scale = copyOwnVec3(scale) ?? [1, 1, 1]
 
     this._dirty = true
     this._localMatrix = mat4.create()
@@ -127,9 +138,11 @@ export class SceneNode {
 
   _markDirty() {
     this._dirty = true
-    for (let i = 0; i < this.children.length; i++) {
-      if (!Object.hasOwn(this.children, i)) continue
-      const child = this.children[i]
+    const children = this.children
+    const count = children.length
+    for (let i = 0; i < count; i++) {
+      if (!Object.hasOwn(children, i)) continue
+      const child = children[i]
       if (child instanceof SceneNode) child._markDirty()
     }
   }
@@ -146,22 +159,33 @@ export class SceneNode {
         throw new RangeError('SceneNode.addChild cannot create a parent-child cycle')
       }
     }
-    if (node.parent) {
-      node.parent.removeChild(node)
-    }
-    this.children.push(node)
+    const previous = node.parent
+    if (previous) previous.removeChild(node)
+    const children = this.children
+    writeChild(children, children.length, node)
     node.parent = this
     node._markDirty()
   }
 
   removeChild(node) {
-    const idx = this.children.indexOf(node)
-    if (idx !== -1) {
-      this.children.splice(idx, 1)
+    const children = this.children
+    const count = children.length
+    for (let i = 0; i < count; i++) {
+      if (!Object.hasOwn(children, i) || children[i] !== node) continue
+      // Array.splice would copy inherited values into sparse slots.
+      for (let j = i + 1; j < count; j++) {
+        if (Object.hasOwn(children, j)) {
+          writeChild(children, j - 1, children[j])
+        } else {
+          delete children[j - 1]
+        }
+      }
+      children.length = count - 1
       node.parent = null
       // The cached world matrix still folds in this parent's transform, so
       // the detached subtree has to recompute from its own local transform.
       node._markDirty()
+      return
     }
   }
 
@@ -189,18 +213,19 @@ export class SceneNode {
 
   lookAt(target) {
     const t = assertVec3(target, 'SceneNode.lookAt')
-    let dx = t[0] - this._position[0]
-    let dy = t[1] - this._position[1]
-    let dz = t[2] - this._position[2]
+    const origin = assertVec3(this._position, 'SceneNode.position')
+    let dx = t[0] - origin[0]
+    let dy = t[1] - origin[1]
+    let dz = t[2] - origin[2]
     if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) {
       const scale = Math.max(
         Math.abs(t[0]), Math.abs(t[1]), Math.abs(t[2]),
-        Math.abs(this._position[0]), Math.abs(this._position[1]), Math.abs(this._position[2])
+        Math.abs(origin[0]), Math.abs(origin[1]), Math.abs(origin[2])
       )
       if (scale > 0 && Number.isFinite(scale)) {
-        dx = (t[0] / scale) - (this._position[0] / scale)
-        dy = (t[1] / scale) - (this._position[1] / scale)
-        dz = (t[2] / scale) - (this._position[2] / scale)
+        dx = (t[0] / scale) - (origin[0] / scale)
+        dy = (t[1] / scale) - (origin[1] / scale)
+        dz = (t[2] / scale) - (origin[2] / scale)
       }
     }
     // Scale the pitch triangle so its horizontal length cannot overflow or lose subnormal components.
@@ -214,38 +239,37 @@ export class SceneNode {
     this._markDirty()
   }
 
-  /**
-   * Whether any transform component differs from what the cached local matrix
-   * was composed from. Nine comparisons; a NaN component reads as changed,
-   * which recomposes a matrix that was already NaN and costs nothing else.
-   */
-  _componentsChanged() {
-    const c = this._composed
-    const p = this._position
-    const r = this._rotation
-    const s = this._scale
-    return !Object.hasOwn(p, 0) || !Object.hasOwn(p, 1) || !Object.hasOwn(p, 2) ||
-           !Object.hasOwn(r, 0) || !Object.hasOwn(r, 1) || !Object.hasOwn(r, 2) ||
-           !Object.hasOwn(s, 0) || !Object.hasOwn(s, 1) || !Object.hasOwn(s, 2) ||
-           c[0] !== p[0] || c[1] !== p[1] || c[2] !== p[2] ||
-           c[3] !== r[0] || c[4] !== r[1] || c[5] !== r[2] ||
-           c[6] !== s[0] || c[7] !== s[1] || c[8] !== s[2]
-  }
-
   getWorldMatrix() {
     // The parent is resolved FIRST and unconditionally: its own value check is
     // what turns an index assignment on an ancestor into a version bump here.
     // A clean parent returns after nine comparisons, so the walk to the root
     // is cheap; skipping it is what let a stale child matrix survive.
-    const parentWorld = this.parent ? this.parent.getWorldMatrix() : null
-    const parentVersion = this.parent ? this.parent._worldVersion : 0
+    const parent = this.parent
+    const parentWorld = parent ? parent.getWorldMatrix() : null
+    const parentVersion = parent ? parent._worldVersion : 0
 
-    if (this._dirty || parentVersion !== this._parentVersion || this._componentsChanged()) {
-      this._localMatrix = composeTransform(this._position, this._rotation, this._scale)
-      const c = this._composed
-      c[0] = this._position[0]; c[1] = this._position[1]; c[2] = this._position[2]
-      c[3] = this._rotation[0]; c[4] = this._rotation[1]; c[5] = this._rotation[2]
-      c[6] = this._scale[0]; c[7] = this._scale[1]; c[8] = this._scale[2]
+    // Read each live component once and keep the clean path allocation-free.
+    const p = this._position
+    const r = this._rotation
+    const s = this._scale
+    const px = transformComponent(p, 0, 'SceneNode.position')
+    const py = transformComponent(p, 1, 'SceneNode.position')
+    const pz = transformComponent(p, 2, 'SceneNode.position')
+    const rx = transformComponent(r, 0, 'SceneNode.rotation')
+    const ry = transformComponent(r, 1, 'SceneNode.rotation')
+    const rz = transformComponent(r, 2, 'SceneNode.rotation')
+    const sx = transformComponent(s, 0, 'SceneNode.scale')
+    const sy = transformComponent(s, 1, 'SceneNode.scale')
+    const sz = transformComponent(s, 2, 'SceneNode.scale')
+    const c = this._composed
+    if (this._dirty || parentVersion !== this._parentVersion ||
+        c[0] !== px || c[1] !== py || c[2] !== pz ||
+        c[3] !== rx || c[4] !== ry || c[5] !== rz ||
+        c[6] !== sx || c[7] !== sy || c[8] !== sz) {
+      this._localMatrix = composeTransform([px, py, pz], [rx, ry, rz], [sx, sy, sz])
+      c[0] = px; c[1] = py; c[2] = pz
+      c[3] = rx; c[4] = ry; c[5] = rz
+      c[6] = sx; c[7] = sy; c[8] = sz
 
       if (parentWorld) {
         mat4.multiply(this._worldMatrix, parentWorld, this._localMatrix)

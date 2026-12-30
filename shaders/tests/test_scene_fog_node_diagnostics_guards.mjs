@@ -219,3 +219,113 @@ test('GAP-800: FogNode constructor requires own option properties', () => {
     assert.equal(ownUndef.far, 100)
     assert.equal(ownUndef.density, 0.01)
 })
+
+test('scene transforms use intrinsic view extents for constructor, setters and lookAt', () => {
+    const short = new Float32Array([8])
+    Object.defineProperty(short, 'length', { value: 3 })
+    const node = new SceneNode({ scale: short })
+    assert.deepEqual(node.scale, [1, 1, 1])
+    assert.throws(() => { node.rotation = short }, TypeError)
+    assert.throws(() => node.lookAt(short), TypeError)
+    const valid = runInNewContext('new Float32Array([1, 2, 3])')
+    Object.defineProperty(valid, 'length', { get() { throw new Error('shadow length') } })
+    node.position = valid
+    assert.deepEqual(node.position, [1, 2, 3])
+})
+
+test('scene transforms reject a component deleted by an earlier component', () => {
+    function unstable() {
+        const v = [1, 2, 3]
+        Object.setPrototypeOf(v, { 1: 99 })
+        Object.defineProperty(v, 0, { get() { delete v[1]; return 1 } })
+        return v
+    }
+    const node = new SceneNode({ position: unstable(), scale: unstable() })
+    assert.deepEqual(node.position, [0, 0, 0])
+    assert.deepEqual(node.scale, [1, 1, 1])
+    assert.throws(() => { node.position = unstable() }, TypeError)
+    assert.throws(() => node.lookAt(unstable()), TypeError)
+    assert.deepEqual(node.position, [0, 0, 0])
+})
+
+test('scene world cache records the components used to compose each matrix', () => {
+    const parent = new SceneNode()
+    const child = new SceneNode({ position: [10, 0, 0] })
+    parent.addChild(child)
+    let reads = 0
+    Object.defineProperty(parent.position, 0, { get() { return Math.min(++reads, 2) } })
+    assert.equal(child.getWorldMatrix()[12], 11)
+    assert.equal(reads, 1)
+    assert.equal(child.getWorldMatrix()[12], 12)
+    assert.equal(child.getWorldMatrix()[12], 12)
+    assert.equal(reads, 3)
+})
+
+test('scene child removal neither detaches inherited children nor copies inherited slots', () => {
+    const parent = new SceneNode()
+    const other = new SceneNode()
+    const foreign = new SceneNode()
+    const own = new SceneNode()
+    const last = new SceneNode()
+    other.addChild(foreign)
+    parent.addChild(own)
+    parent.children.length = 2
+    parent.addChild(last)
+    Object.setPrototypeOf(parent.children, Object.assign(Object.create(Array.prototype), { 1: foreign }))
+    parent.removeChild(foreign)
+    assert.equal(foreign.parent, other)
+    assert.equal(parent.children.length, 3)
+    parent.removeChild(own)
+    assert.equal(own.parent, null)
+    assert.equal(Object.hasOwn(parent.children, 0), false)
+    assert.equal(parent.children[1], last)
+    assert.equal(parent.children.length, 2)
+})
+
+test('scene dirty propagation only visits the original child range', () => {
+    const parent = new SceneNode()
+    const child = new SceneNode()
+    const appended = new SceneNode()
+    appended.getWorldMatrix()
+    Object.defineProperty(parent.children, 0, { get() { parent.children.push(appended); return child } })
+    parent.translate(1, 0, 0)
+    assert.equal(appended._dirty, false)
+})
+
+test('fog blending captures both color lengths before component getters grow either input', () => {
+    const lit = [1]
+    const fog = [3]
+    Object.defineProperty(lit, 0, { get() { lit.push(7, 8); fog.push(9, 10); return 1 } })
+    assert.deepEqual(applyFogLinear(lit, fog, 0.5), [2, 0, 0])
+    const growing = [1]
+    Object.defineProperty(growing, 0, { get() { growing.push(7, 8); return 1 } })
+    assert.deepEqual(applyFogLinear(null, growing, 1), [1, 0, 0])
+})
+
+test('scene lookAt overflow and world composition use a single origin and parent read', () => {
+    const node = new SceneNode()
+    let origins = 0
+    Object.defineProperty(node.position, 0, { get() { origins++; return -Number.MAX_VALUE } })
+    node.lookAt([Number.MAX_VALUE, 0, 0])
+    assert.equal(origins, 1)
+    assert.equal(node.rotation[1], 90)
+
+    const parent = new SceneNode({ position: [3, 0, 0] })
+    const child = new SceneNode()
+    let parents = 0
+    Object.defineProperty(child, 'parent', { get() { parents++; return parent } })
+    assert.equal(child.getWorldMatrix()[12], 3)
+    assert.equal(parents, 1)
+})
+
+test('scene children ignore shadowed array methods when attaching and detaching', () => {
+    const parent = new SceneNode()
+    const child = new SceneNode()
+    const fail = () => { throw new Error('shadowed method') }
+    Object.assign(parent.children, { push: fail, indexOf: fail, splice: fail })
+    parent.addChild(child)
+    assert.equal(parent.children[0], child)
+    parent.removeChild(child)
+    assert.equal(parent.children.length, 0)
+    assert.equal(child.parent, null)
+})

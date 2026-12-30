@@ -112,8 +112,8 @@ export class FogNode {
     }
 }
 
-function readRgbComponent(color, index, fallback) {
-    if (vectorLength(color) <= index) {
+function readRgbComponent(color, length, index, fallback) {
+    if (length <= index) {
         return fallback
     }
     if (!ArrayBuffer.isView(color) && !Object.hasOwn(color, index)) {
@@ -204,12 +204,14 @@ export function computeFogWeight(d, params = {}) {
 export function applyFogLinear(litColor, fogColor, weight) {
     const w = Number.isFinite(weight) ? Math.max(0, Math.min(1, weight)) : 0
     const inv = 1 - w
-    const lr = readRgbComponent(litColor, 0, FOG_DEFAULTS.color[0])
-    const lg = readRgbComponent(litColor, 1, FOG_DEFAULTS.color[1])
-    const lb = readRgbComponent(litColor, 2, FOG_DEFAULTS.color[2])
-    const fr = readRgbComponent(fogColor, 0, FOG_DEFAULTS.color[0])
-    const fg = readRgbComponent(fogColor, 1, FOG_DEFAULTS.color[1])
-    const fb = readRgbComponent(fogColor, 2, FOG_DEFAULTS.color[2])
+    const litLength = vectorLength(litColor)
+    const fogLength = vectorLength(fogColor)
+    const lr = readRgbComponent(litColor, litLength, 0, FOG_DEFAULTS.color[0])
+    const lg = readRgbComponent(litColor, litLength, 1, FOG_DEFAULTS.color[1])
+    const lb = readRgbComponent(litColor, litLength, 2, FOG_DEFAULTS.color[2])
+    const fr = readRgbComponent(fogColor, fogLength, 0, FOG_DEFAULTS.color[0])
+    const fg = readRgbComponent(fogColor, fogLength, 1, FOG_DEFAULTS.color[1])
+    const fb = readRgbComponent(fogColor, fogLength, 2, FOG_DEFAULTS.color[2])
     return [
         lr * inv + fr * w,
         lg * inv + fg * w,
