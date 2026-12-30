@@ -12,17 +12,21 @@ import { createPipeline, Pipeline, sceneHistoryWriters } from './pipeline.js'
 import { compileScene, compileScenes, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { includeGiLayout } from '../scene/gi.js'
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function ownRecord(obj, key) {
     const val = ownProp(obj, key)
-    return val && typeof val === 'object' && !Array.isArray(val) ? val : undefined
+    return isRecord(val) ? val : undefined
 }
 
 function normalizeOptions(options) {
-    return options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    return isRecord(options) ? options : {}
 }
 
 /**
@@ -593,11 +597,11 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
  * @returns {boolean} False when the pipeline could not take the graph
  */
 export function swapGraph(pipeline, newGraph) {
-    if (!pipeline || typeof pipeline !== 'object' || Array.isArray(pipeline)) {
+    if (!isRecord(pipeline)) {
         return false
     }
     pipeline.swapRefusal = null
-    if (!newGraph || typeof newGraph !== 'object' || Array.isArray(newGraph)) {
+    if (!isRecord(newGraph)) {
         return false
     }
     try {
@@ -621,8 +625,9 @@ export function swapGraph(pipeline, newGraph) {
     // Snapshot what the current graph owns before anything is rebuilt. After
     // the swap succeeds, resources inside this set that the new graph does not
     // also own are destroyed; a refused swap gives them back untouched.
-    const previousTextureIds = typeof pipeline.collectGraphTextureIds === 'function'
-        ? pipeline.collectGraphTextureIds()
+    const collectIds = pipeline.collectGraphTextureIds
+    const previousTextureIds = typeof collectIds === 'function'
+        ? Reflect.apply(collectIds, pipeline, [])
         : null
     const previousGraph = pipeline.graph
     const previousStepStateKeys = pipeline.previousStepStateKeys
@@ -803,7 +808,7 @@ export function swapGraph(pipeline, newGraph) {
         // later refusal of a value already refused under the old program.
         // The replaced graph's per-step state stays readable for one compile:
         // an element that gains an `_id:` takes its state from there.
-        pipeline.previousStepStateKeys = pipeline.graph?.stepStateKeys ?? null
+        pipeline.previousStepStateKeys = previousGraph?.stepStateKeys ?? null
         pipeline.graph = newGraph
         pipeline.resetSceneVolumeAtlasWarnings?.()
 

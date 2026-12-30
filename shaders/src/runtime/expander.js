@@ -431,15 +431,12 @@ export const ELEMENT_IDENTITY = "[A-Za-z][A-Za-z0-9_]*'*(?:/[A-Za-z][A-Za-z0-9_]
  * @returns {string}
  */
 export function elementIdentity(step) {
-    const stepObj = step && typeof step === 'object' && !Array.isArray(step) ? step : null
-    const argsObj = stepObj && Object.hasOwn(stepObj, 'args') && stepObj.args && typeof stepObj.args === 'object' && !Array.isArray(stepObj.args)
-        ? stepObj.args
-        : null
-    const id = argsObj && Object.hasOwn(argsObj, '_id') ? argsObj._id : undefined
+    const args = !Array.isArray(step) && !ArrayBuffer.isView(step) ? ownProp(step, 'args') : undefined
+    const id = !Array.isArray(args) && !ArrayBuffer.isView(args) ? ownProp(args, '_id') : undefined
     if (typeof id !== 'string') {
         throw new TypeError('elementIdentity requires a step object with a string args._id')
     }
-    const idScope = Object.hasOwn(stepObj, 'idScope') ? stepObj.idScope : undefined
+    const idScope = ownProp(step, 'idScope')
     return typeof idScope === 'string' && idScope ? `${idScope}/${id}` : id
 }
 
@@ -489,7 +486,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         lastWrittenSurface = surface
     }
 
-    if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult)) {
+    if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult) || ArrayBuffer.isView(compilationResult)) {
         errors.push({ message: 'Invalid compilation result: expected an object' })
         return {
             passes,

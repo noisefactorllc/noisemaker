@@ -183,6 +183,25 @@ test('a read is skipped only by its own explicit flag', () => {
     assert.equal(read({ tex, _skip: true }).passes.length, 0)
 })
 
+test('expander snapshots the scoped identity from a single args read', () => {
+    let reads = 0
+    const step = {
+        idScope: 'scene',
+        get args() { return { _id: 'mesh' + ++reads } },
+    }
+    assert.equal(elementIdentity(step), 'scene/mesh1')
+    assert.equal(reads, 1)
+})
+
+test('expander rejects buffer views as steps, arguments and compilation results', () => {
+    for (const view of [new Uint8Array(1), new DataView(new ArrayBuffer(1))]) {
+        Object.assign(view, { args: { _id: 'box' }, _id: 'box', plans: [] })
+        assert.throws(() => elementIdentity(view), TypeError)
+        assert.throws(() => elementIdentity({ args: view }), TypeError)
+        assert.match(expand(view).errors[0].message, /Invalid compilation result/)
+    }
+})
+
 test('expander elementIdentity and expand reject Array/inherited inputs and skip sparse plans under Array.prototype pollution', () => {
     assert.throws(
         () => elementIdentity(Object.assign([], { args: { _id: 'e1' } })),

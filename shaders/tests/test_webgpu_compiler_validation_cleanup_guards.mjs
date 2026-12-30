@@ -198,6 +198,51 @@ test('compiler.js compileGraphFor ignores array graph options and array pipeline
     assert.equal(compiledFromArrayPipe._isScene, true)
 })
 
+test('compiler.js ignores buffer views as scene graph records and pipeline handles', () => {
+    const source = 'search synth\nscene(mesh("box")).write(o0)\nrender(o0)'
+    for (const view of [new Uint8Array(1), new DataView(new ArrayBuffer(1))]) {
+        Object.defineProperties(view, {
+            graph: { get() { throw new Error('read graph') } },
+            width: { get() { throw new Error('read width') } },
+        })
+        assert.equal(compileGraphFor(null, source, { graph: view })._isScene, true)
+        assert.equal(compileGraphFor(view, source, view)._isScene, true)
+        assert.equal(swapGraph(view, {}), false)
+        assert.equal(Object.hasOwn(view, 'swapRefusal'), false)
+        let initialized = false
+        assert.equal(swapGraph({ runPendingLifecycleInits() { initialized = true } }, view), false)
+        assert.equal(initialized, false)
+    }
+})
+
+test('compiler.js snapshots the accepted graph and texture collector once per swap', () => {
+    const accepted = { stepStateKeys: {} }
+    const ids = new Set(['color'])
+    let graphReads = 0
+    let collectorReads = 0
+    let installed, pruned
+    const pipeline = {
+        get graph() { return ++graphReads === 1 ? accepted : {} },
+        set graph(value) { installed = value },
+        get collectGraphTextureIds() {
+            collectorReads++
+            return function () { assert.equal(this, pipeline); return ids }
+        },
+        createSurfaces() {},
+        collectDefaultUniforms() { return {} },
+        recreateTextures() {},
+        initAsyncEffects() {},
+        pruneReplacedResources(value) { pruned = value },
+    }
+    const next = {}
+    assert.equal(swapGraph(pipeline, next), true)
+    assert.equal(installed, next)
+    assert.equal(pipeline.previousStepStateKeys, accepted.stepStateKeys)
+    assert.equal(pruned, ids)
+    assert.equal(graphReads, 1)
+    assert.equal(collectorReads, 1)
+})
+
 test('compiler.js a failed swap preserves the refusal and cleanup despite unreadable diagnostics', t => {
     const messages = []
     t.mock.method(console, 'error', (_, message) => messages.push(message))
