@@ -203,7 +203,8 @@ function insert(source, anchor, replacement) {
 // are uniforms or texture inputs and only separate draws, not programs.
 export function deformProgram(base, deform) {
   if (!deform) return base
-  return `${base}_deform_${deform.mode}${deform.mode === 'noise' ? '_' + deform.seed : ''}`
+  const mode = deform.mode
+  return `${base}_deform_${mode}${mode === 'noise' ? '_' + deform.seed : ''}`
 }
 
 export function deformVertexStage(lang, deform, instanced, shadows = false, topDown = false) {

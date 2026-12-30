@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildDeformVertexShader, deformVertex } from '../src/rendering/deform-shaders.js'
+import { buildDeformVertexShader, deformProgram, deformVertex } from '../src/rendering/deform-shaders.js'
 import { latticeOffset, snoise } from '../src/scene/signal-noise.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 
@@ -16,6 +16,21 @@ function near(actual, expected, epsilon = 2e-6) {
   actual.forEach((v, i) => assert.ok(Math.abs(v - expected[i]) < epsilon, actual + ' vs ' + expected))
 }
 const unit = v => v.map(c => c / Math.hypot(...v))
+
+test('deformation program names use one mode read to select the noise seed', () => {
+  for (const seed of [7, 8]) {
+    let reads = 0
+    const deform = {
+      get mode() { return ++reads === 1 ? 'noise' : 'wave' },
+      seed,
+    }
+    assert.equal(deformProgram('mesh', deform), 'mesh_deform_noise_' + seed)
+    assert.equal(reads, 1)
+  }
+  const wave = { mode: 'wave', get seed() { return assert.fail('wave has no seed') } }
+  assert.equal(deformProgram('mesh', wave), 'mesh_deform_wave')
+  assert.equal(deformProgram('mesh', null), 'mesh')
+})
 
 for (const mode of modes) {
   test(mode + ' at zero strength is identity without field reads', () => {
