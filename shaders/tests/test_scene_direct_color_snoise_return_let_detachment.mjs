@@ -318,7 +318,7 @@ describe('detached numeric inputs to snoise inside direct and inline positional 
             ['deeper snoise in math in rgb', 'let v = 0.4\nreturn rgb(sin(snoise(v)), 0, 1)', /sin\(snoise\(v\)\)/],
             ['nested object rgb snoise', 'let v = 0.4\nreturn { outer: { c: rgb(snoise(v), 0, 1) } }', /snoise\(v\)/],
             ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { c: hsl(snoise(v), 0.5, 0.5) } } }', /snoise\(v\)/],
-            ['snoise inside colorMix', 'let v = 0.4\nreturn colorMix(#ff0000, #0000ff, snoise(v))', /snoise\(v\)/],
+            ['snoise inside named colorMix amount', 'let v = 0.4\nreturn colorMix(#ff0000, #0000ff, amount: snoise(v))', /snoise\(v\)/],
             ['automation inside snoise', 'let m = midi(channel: 3)\nreturn rgb(snoise(m), 0, 1)', /snoise\(m\)/],
             ['let-bound snoise alias direct', 'let v = 0.4\nlet s = snoise(v)\nreturn rgb(s, 0, 1)', /rgb\(s,/],
             ['let-bound snoise alias inline', 'let v = 0.4\nlet s = snoise(v)\nreturn { c: hsl(s, 0.5, 0.5) }', /hsl\(s,/],

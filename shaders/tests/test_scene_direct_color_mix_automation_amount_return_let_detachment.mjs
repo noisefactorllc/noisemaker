@@ -322,3 +322,82 @@ describe('detached numeric math arguments in positional colorMix amounts', () =>
         })
     }
 })
+
+for (const inline of [false, true]) {
+    const wrap = expr => inline ? '{ /* prop */ c: ' + expr + ' }' : expr
+    const read = text => {
+        const reopened = compile(text.replace('maybe(0)', 'maybe(1)'))
+        assert.deepEqual(reopened.diagnostics, [])
+        const value = findReturnPlan(reopened).value
+        return inline ? value.properties.c : value
+    }
+    const program = src => {
+        const compiled = compile('search synth\nlet v = 0.4\nlet u = 2\n' + src + '\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+
+    describe('detached snoise inputs in ' + (inline ? 'inline' : 'direct') + ' colorMix amounts', () => {
+        for (const [name, body] of [
+            ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('restores both arguments in ' + name + ' returns', () => {
+                const statement = 'return /* root */ ' + wrap('colorMix(#000000, #ffffff, /* call */ snoise(/* base */ v, u))')
+                const compiled = program(body.replace('RETURN', statement))
+                const values = text => read(text).args[2].args.map(arg => arg.value)
+                const live = unparse(compiled)
+                assert.deepEqual(values(live.replace('v = 0.4', 'v = 0.7')), [0.7, 2])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                assert.deepEqual(values(partial.replace('u = 2', 'u = 3')), [0.4, 3])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(values(saved), [0.4, 2])
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+
+        it('preserves colorMix agreement rules across skipped and active uses', () => {
+            const save = value => {
+                const compiled = program('part p { if (true) { return ' + wrap('colorMix(#000000, #ffffff, snoise(v, u, 1))') + ' } }\n' +
+                    'maybe(0) { use(p, _id: "first") }\nlet u = ' + value + '\nuse(p, _id: "last")')
+                return unparse({ ...compiled, vars: [] })
+            }
+            assert.match(save(2), /snoise\(0\.4, 2, 1\)\)/)
+            assert.match(save(3), inline ? /snoise\(v, u, 1\)\)/ : /snoise\(0\.4, u, 1\)\)/)
+        })
+
+        it('retains inputs in source-free plans and respects visible bindings', () => {
+            const compiled = program('return ' + wrap('colorMix(#000000, #ffffff, snoise(v))'))
+            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+            const saved = unparse({ ...compiled, plans, vars: [], ast: undefined })
+            assert.equal(read(saved).args[2].args[0].value, 0.4)
+            assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(v\)/)
+        })
+
+        it('detaches finite inputs only and retains the original name of a reference', () => {
+            const compiled = program('let bad = 1 / 0\nreturn ' + wrap('colorMix(#000000, #ffffff, snoise(v, u, bad, v))'))
+            assert.match(unparse({ ...compiled, vars: [] }), /snoise\(0\.4, 2, bad, 0\.4\)\)/)
+            const aliased = program('let s = snoise(v)\nreturn ' + wrap('colorMix(#000000, #ffffff, s)'))
+            assert.match(unparse({ ...aliased, vars: [] }), /colorMix\(.*?, s\)/)
+        })
+
+        it('preserves local bindings, unsupported math and deeper expressions', () => {
+            for (const body of [
+                'if (true) { let v = 0.7\nreturn ' + wrap('colorMix(#000000, #ffffff, snoise(v))') + ' }',
+                'return ' + wrap('colorMix(#000000, #ffffff, sin(snoise(v)))'),
+                'return ' + wrap('colorMix(#000000, #ffffff, snoise(x: v))'),
+                'return ' + wrap('colorMix(#000000, #ffffff, snoise(v), 1)'),
+                'return ' + wrap('colorMix(#000000, #ffffff, snoise(v, 2, 3, 4, 5))'),
+                'return ' + wrap('colorMix(a: #000000, b: #ffffff, amount: snoise(v))')
+            ]) {
+                assert.match(unparse({ ...program(body), vars: [] }), /snoise\((?:x: )?v\b/)
+            }
+        })
+    })
+}

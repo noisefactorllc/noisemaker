@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2229,7 +2229,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
                         && arg.name === entry.name && count === safeArrayLength(entry.args)
                         && ((ownProp(node, 'name') === 'colorMix' && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
-                                && isReturnMathCall(arg, count, MATH_ARITY))
+                                && isNumericReturnSignal(arg, count, SIGNAL_PARAMETERS, MATH_ARITY))
                             || (ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
                             || (ownProp(node, 'name') === 'map' && j === 0 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
                                 && isNumericReturnSignal(arg, count, SIGNAL_PARAMETERS, MATH_ARITY))
@@ -2336,9 +2336,9 @@ function resolvedReturnColorMix(resolved, inline = false) {
     const ref = ownProp(args[2], '_varRef')
     if (!inline && ref) return null
     const amount = ownProp(args[2], 'value')
-    const math = inline && !ref && ownProp(args[2], 'type') === 'Call'
-        && isReturnMathCall(args[2], safeArrayLength(ownProp(args[2], 'args')), MATH_ARITY)
-    if (!math && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
+    const signal = inline && !ref && ownProp(args[2], 'type') === 'Call'
+        && isNumericReturnSignal(args[2], safeArrayLength(ownProp(args[2], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+    if (!signal && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
     for (let i = 0; i < 2; i++) {
         const colorRef = ownProp(args[i], '_varRef')
         if (colorRef && (!inline || ref || typeof colorRef !== 'string')) return null
@@ -2346,7 +2346,7 @@ function resolvedReturnColorMix(resolved, inline = false) {
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = colorRef ? { type: 'Color', value, _varRef: colorRef } : { type: 'Color', value }
     }
-    if (math) {
+    if (signal) {
         args[2] = { type: 'Call', name: args[2].name, args: inlineReturnArguments(args[2], null, false) }
     } else {
         args[2] = inline && typeof ref === 'string'
@@ -2519,7 +2519,7 @@ function colorMixReturnOperands(call, resolved, prior) {
         const previous = prior && ownArrayItem(prior.positional, 2)
         if (count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
             && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')
-            && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY) && (!prior || Array.isArray(previous))) {
+            && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY) && (!prior || Array.isArray(previous))) {
             appendOwnArrayItem(positional, numericReturnComponents(arg, component, safeArrayLength(arg.args), previous, false, false))
         } else if (amount !== undefined && (!prior || (previous?.type === 'Number' && Object.is(previous.value, amount)))) {
             appendOwnArrayItem(positional, { type: 'Number', value: amount })

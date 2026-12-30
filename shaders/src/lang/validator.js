@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall, MATH_ARITY, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnMathCall, isReturnVectorCall } from './argValues.js'
+import { argValueKey, isInlineAutomationMath, isInlineReturnPropertyCall, isMixedReturnHslCall, isNestedReturnSignal, isNumericReturnSignal, isReturnAutomationMath, isReturnColorCall, isReturnMapInput, isReturnVectorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -534,10 +534,10 @@ function someOwnArray(array, test) {
     return false
 }
 
-function hasColorMixMathReference(call) {
+function hasColorMixSignalReference(call) {
     if (call.name !== 'colorMix' || call.kwargs || safeArrayLength(call.args) !== 3) return false
     const amount = Object.hasOwn(call.args, 2) && call.args[2]
-    return amount?.type === 'Call' && isReturnMathCall(amount, safeArrayLength(amount.args), MATH_ARITY)
+    return amount?.type === 'Call' && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
         && someOwnArray(amount.args, arg => arg?.type === 'Ident')
 }
 
@@ -4897,7 +4897,7 @@ export function validate(ast, options = {}) {
                                 || (allowInlineMath && arg?.type === 'Call'
                                     && isNestedReturnSignal(field, fieldCount, arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                                     && someOwnArray(arg.args, inner => inner?.type === 'Ident'))))
-                            || hasColorMixMathReference(field)
+                            || hasColorMixSignalReference(field)
                             || (!field.kwargs && fieldCount === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
                                 && (hasMapRangeReference(field.args)
@@ -4963,7 +4963,7 @@ export function validate(ast, options = {}) {
                         || (Object.hasOwn(stmt.value.args, 1) && stmt.value.args[1]?.type === 'Ident')
                         || (Object.hasOwn(stmt.value.args, 2) && stmt.value.args[2]?.type === 'Ident'
                             && safeArrayLength(stmt.value.args) <= 4)))
-                    || hasColorMixMathReference(stmt.value)
+                    || hasColorMixSignalReference(stmt.value)
                     || ownProp(stmt.value.kwargs, 'a')?.type === 'Ident'
                     || ownProp(stmt.value.kwargs, 'b')?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
