@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { stepAt, bindingOf, compiledRecompileKey, unpinParameter, owningPart, partInstanceCount } from '../src/lang/seeding.js'
+import { stepAt, bindingOf, compiledRecompileKey, unpinParameter, pinParameter, owningPart, partInstanceCount } from '../src/lang/seeding.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 
 const program = step => ({ plans: [{ chain: [step] }] })
@@ -121,4 +121,55 @@ test('compile decisions keep a non-callable toJSON value from the first read', (
     const item = { get toJSON() { return ++reads } }
     const key = JSON.parse(compiledRecompileKey({ compileDecisions: [item] }))
     assert.deepEqual(key.decisions, [{ toJSON: 1 }])
+})
+
+test('a keep iterable supplies its receiver-bound iterator only once', () => {
+    const keep = {}
+    Object.defineProperty(keep, Symbol.iterator, { get: once(function* () {
+        assert.equal(this, keep)
+        yield [0, 'x']
+    }) })
+    const source = { type: 'Random', kwargs: { seed: 1 } }
+    assert.equal(unpinParameter(program({ randomSources: { x: source } }), 0, 'x', keep), false)
+})
+
+test('unpinning reuses argument reads and keeps other enumerable properties', () => {
+    const marker = Symbol()
+    const kwargs = { [marker]: true }
+    Object.defineProperty(kwargs, 'seed', { enumerable: true, get: once(5) })
+    Object.defineProperty(kwargs, 'limit', { enumerable: true, get: once(3) })
+    const source = { type: 'Random', kwargs }
+    assert.equal(unpinParameter(program({ randomSources: { x: source } }), 0, 'x'), true)
+    assert.deepEqual(source.kwargs, { limit: 3, [marker]: true })
+})
+
+test('the shared part check reuses the random source of an argument', () => {
+    const source = { type: 'Random', kwargs: { seed: 3 } }
+    const randomSources = {}
+    Object.defineProperty(randomSources, 'x', { enumerable: true, get: once(source) })
+    const compiled = program({ randomSources, args: { x: 5 } })
+    compiled.parts = [{ name: 'p', body: source }]
+    assert.equal(pinParameter(compiled, 0, 'x'), true)
+})
+
+test('shared part checks ignore inherited names', () => {
+    const sourceCall = {}
+    const compiled = program({ sourceCall, inheritedSeeds: { x: true }, args: { x: 3 } })
+    const part = Object.create({ get name() { throw new Error('inherited name') } })
+    part.body = sourceCall
+    compiled.parts = [part]
+    assert.equal(pinParameter(compiled, 0, 'x'), true)
+})
+
+test('the random origin is read once even when enumerable', () => {
+    const source = { type: 'Random', kwargs: { seed: 3 } }
+    Object.defineProperty(source, '_origin', { enumerable: true, get: once(source) })
+    assert.equal(unpinParameter(program({ randomSources: { x: source } }), 0, 'x'), true)
+})
+
+test('a target other than an identifier does not need a hidden name', () => {
+    const target = { type: 'Group', value: { type: 'Ident', name: 'p' } }
+    Object.defineProperty(target, 'name', { get() { throw new Error('unused name') } })
+    const source = { type: 'Use', target }
+    assert.equal(partInstanceCount({ parts: [{ name: 'p' }], plans: [{ source }] }, 'p'), 1)
 })
