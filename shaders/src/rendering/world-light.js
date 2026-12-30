@@ -67,6 +67,26 @@ const NO_VIEW = Object.freeze([0, 0, 0, 0])
 /** For a scene without a body. */
 const EMPTY_TABLE = new Float32Array(BODIES_PER_ROW * BODY_TEXELS * 4)
 const EMPTY_TREE = new Float32Array(NODES_PER_ROW * 2 * 4)
+const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
+const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
+
+function readNumericTypedArrayLength(value) {
+  if (!ArrayBuffer.isView(value)) return -1
+  let tag
+  try {
+    tag = typedArrayTag.call(value)
+  } catch {
+    return -1
+  }
+  if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return -1
+  try {
+    const length = typedArrayLength.call(value)
+    return length >= 0 ? length : -1
+  } catch {
+    return -1
+  }
+}
 
 /**
  * What the bodies of a scene fill during its loop. The grid of the probes stands still in that.
@@ -222,7 +242,32 @@ export class WorldLight {
     emitters.relativeTo(first, this._emitters)
     this._emitterCount = emitters.count
     // A shadow of something that is not in the table can move without a sign here.
-    const unseen = shadowed && (volumeNodes.length > 0 || meshNodes.some(node => !hasRayShape(node?.meshType)))
+    let unseen = false
+    if (shadowed) {
+      if (Array.isArray(volumeNodes)) {
+        const volumeCount = volumeNodes.length
+        for (let i = 0; i < volumeCount; i++) {
+          if (Object.hasOwn(volumeNodes, i)) {
+            unseen = true
+            break
+          }
+        }
+      }
+      if (!unseen && Array.isArray(meshNodes)) {
+        const meshCount = meshNodes.length
+        for (let i = 0; i < meshCount; i++) {
+          if (!Object.hasOwn(meshNodes, i)) continue
+          const node = meshNodes[i]
+          const meshType = node !== null && typeof node === 'object' && Object.hasOwn(node, 'meshType')
+            ? node.meshType
+            : undefined
+          if (!hasRayShape(meshType)) {
+            unseen = true
+            break
+          }
+        }
+      }
+    }
     this._alive = environment || unseen || this._surfaces.length > 0 || emitters.textureCount > 0
     const reach = Math.max(0, Math.min(Number.isFinite(radius) ? radius : GI_DEFAULTS.radius, grid.step))
     this._read[2] = (reach / grid.step) ** 2
@@ -373,25 +418,49 @@ export class WorldLight {
   keeps(lighting) {
     let at = 0
     let same = true
+    const seen = new WeakSet()
+    const noteNumber = value => {
+      if (at === this._kept.length) {
+        const longer = new Float64Array(at * 2)
+        longer.set(this._kept)
+        this._kept = longer
+      }
+      if (!Object.is(this._kept[at], value)) {
+        this._kept[at] = value
+        same = false
+      }
+      at++
+    }
     const note = value => {
       if (typeof value === 'number') {
-        if (at === this._kept.length) {
-          const longer = new Float64Array(at * 2)
-          longer.set(this._kept)
-          this._kept = longer
+        noteNumber(value)
+      } else if (Array.isArray(value)) {
+        if (seen.has(value)) return
+        seen.add(value)
+        const length = value.length
+        for (let i = 0; i < length; i++) {
+          if (Object.hasOwn(value, i)) note(value[i])
         }
-        if (!Object.is(this._kept[at], value)) {
-          this._kept[at] = value
-          same = false
+        seen.delete(value)
+      } else if (ArrayBuffer.isView(value)) {
+        const length = readNumericTypedArrayLength(value)
+        for (let i = 0; i < length; i++) {
+          const item = value[i]
+          if (typeof item === 'number') noteNumber(item)
         }
-        at++
-      } else if (value) {
-        for (let i = 0; i < value.length; i++) note(value[i])
       }
     }
-    note(Number(this._shadowed))
-    for (const { uniforms } of [this.tracePass, lighting]) {
-      for (const name in uniforms) if (Object.hasOwn(uniforms, name)) note(uniforms[name])
+    noteNumber(Number(this._shadowed))
+    for (const pass of [this.tracePass, lighting]) {
+      const uniforms = pass !== null && typeof pass === 'object' && Object.hasOwn(pass, 'uniforms')
+        ? pass.uniforms
+        : null
+      if (uniforms === null || typeof uniforms !== 'object' || Array.isArray(uniforms)) continue
+      const names = Object.keys(uniforms)
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i]
+        if (Object.prototype.propertyIsEnumerable.call(uniforms, name)) note(uniforms[name])
+      }
     }
     note(this._emitters)
     if (at !== this._length) same = false
@@ -415,7 +484,9 @@ export class WorldLight {
   /** Send out the rays. The lighting of what they met follows. The mean of a texture that cannot have changed stays. */
   trace(frameState) {
     this._joined = false
-    for (let i = 0; i < this._surfaces.length; i++) {
+    const surfaceCount = this._surfaces.length
+    for (let i = 0; i < surfaceCount; i++) {
+      const surface = this._surfaces[i]
       const pass = this._meanPasses[i] ??= {
         id: `scene_world_mean_pass_${i}`,
         program: null,
@@ -427,9 +498,9 @@ export class WorldLight {
         uniforms: { u_uvScale: UV_ONE, u_uvOffset: UV_ZERO }
       }
       pass.program = this._meanProgram
-      if (pass.surface !== this._surfaces[i]) {
-        pass.surface = this._surfaces[i]
-        pass.inputs.u_albedoTexture = `global_${pass.surface}`
+      if (pass.surface !== surface) {
+        pass.surface = surface
+        pass.inputs.u_albedoTexture = `global_${surface}`
       }
       if (this._means.due(i, pass.surface, UV_ONE, UV_ZERO, frameState)) this.backend.executePass(pass, frameState)
     }
@@ -457,8 +528,9 @@ export class WorldLight {
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
-    for (const id of this._textures.keys()) this.backend.destroyTexture(id)
+    const textureIds = [...this._textures.keys()]
     this._textures.clear()
+    for (const id of textureIds) this.backend.destroyTexture(id)
     this._lighting.release(releaseProgram)
     this._programs.release(releaseProgram)
     this.bodies.clear()

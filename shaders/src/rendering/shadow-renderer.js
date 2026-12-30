@@ -43,10 +43,70 @@ const SLOTS = Object.freeze(Array.from({ length: MAX_SHADOWED_LIGHTS }, (_, slot
 })))
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'length').get
+const typedArrayTag = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag).get
+
+function readObjectProperty(target, key) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return undefined
+  }
+  let current = target
+  while (current !== null && current !== Object.prototype) {
+    if (Object.hasOwn(current, key)) return target[key]
+    current = Object.getPrototypeOf(current)
+  }
+  return undefined
+}
+
+function readProgramTable(backend) {
+  const programs = readObjectProperty(backend, 'programs')
+  const get = readObjectProperty(programs, 'get')
+  return typeof get === 'function' ? { programs, get } : null
+}
+
+function readDirection3(value) {
+  if (Array.isArray(value)) {
+    if (value.length < 3 || !Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) || !Object.hasOwn(value, 2)) {
+      return null
+    }
+    const x = value[0]
+    const y = value[1]
+    const z = value[2]
+    return typeof x === 'number' && typeof y === 'number' && typeof z === 'number' &&
+      Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+      ? [x, y, z]
+      : null
+  }
+  if (!ArrayBuffer.isView(value)) return null
+  let tag
+  try {
+    tag = typedArrayTag.call(value)
+  } catch {
+    return null
+  }
+  if (tag === undefined || tag === 'BigInt64Array' || tag === 'BigUint64Array') return null
+  let length
+  try {
+    length = typedArrayLength.call(value)
+  } catch {
+    return null
+  }
+  if (length < 3) return null
+  const x = value[0]
+  const y = value[1]
+  const z = value[2]
+  return typeof x === 'number' && typeof y === 'number' && typeof z === 'number' &&
+    Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+    ? [x, y, z]
+    : null
+}
 
 /** Whether a light asks for shadows. */
 export function castsShadow(light) {
-  return Boolean(light) && light.shadow === true && light.lightType === 'directional'
+  if (light === null || typeof light !== 'object' || Array.isArray(light)) return false
+  return Object.hasOwn(light, 'shadow') && light.shadow === true &&
+    Object.hasOwn(light, 'lightType') && light.lightType === 'directional'
 }
 
 /** A camera that looks through the square of a map. */
@@ -133,22 +193,27 @@ export class ShadowRenderer {
   _hasLightingProgram(count) {
     const entry = this._lightingPrograms.get(count)
     if (!entry) return false
-    const programs = this.backend?.programs
-    return typeof programs?.get !== 'function' ||
-      (entry.program !== undefined && entry.program === programs.get(entry.id))
+    const table = readProgramTable(this.backend)
+    return !table ||
+      (entry.program !== undefined && entry.program === Reflect.apply(table.get, table.programs, [entry.id]))
   }
 
   _releaseLightingProgram(entry) {
-    const programs = this.backend?.programs
-    if (!programs) return
-    if (typeof programs.get === 'function') {
-      const program = programs.get(entry.id)
+    const backend = this.backend
+    const programs = readObjectProperty(backend, 'programs')
+    if (programs === null || (typeof programs !== 'object' && typeof programs !== 'function')) return
+    const getProgram = readObjectProperty(programs, 'get')
+    if (typeof getProgram === 'function') {
+      const program = Reflect.apply(getProgram, programs, [entry.id])
       if (!program) return
       if (entry.program !== undefined && program !== entry.program) return
-      programs.delete?.(entry.id)
-      this.backend.releaseProgram?.(program)
-    } else if (typeof programs.delete === 'function') {
-      programs.delete(entry.id)
+      const deleteProgram = readObjectProperty(programs, 'delete')
+      if (typeof deleteProgram === 'function') Reflect.apply(deleteProgram, programs, [entry.id])
+      const releaseProgram = readObjectProperty(backend, 'releaseProgram')
+      if (typeof releaseProgram === 'function') Reflect.apply(releaseProgram, backend, [program])
+    } else {
+      const deleteProgram = readObjectProperty(programs, 'delete')
+      if (typeof deleteProgram === 'function') Reflect.apply(deleteProgram, programs, [entry.id])
     }
   }
 
@@ -160,9 +225,14 @@ export class ShadowRenderer {
         try { this._releaseLightingProgram(prev) } catch { /* best-effort cleanup */ }
       }
     }
-    this._lightingPrograms.set(count, { id, program: this.backend?.programs?.get?.(id) })
+    const table = readProgramTable(this.backend)
+    this._lightingPrograms.set(count, {
+      id,
+      program: table ? Reflect.apply(table.get, table.programs, [id]) : undefined
+    })
     this.lightingProgram = id
-    while (this._lightingPrograms.size > MAX_SHADOW_LIGHTING_PROGRAMS) {
+    const evictLimit = Math.max(0, this._lightingPrograms.size - MAX_SHADOW_LIGHTING_PROGRAMS)
+    for (let i = 0; i < evictLimit && this._lightingPrograms.size > MAX_SHADOW_LIGHTING_PROGRAMS; i++) {
       const oldestCount = this._lightingPrograms.keys().next().value
       const oldest = this._lightingPrograms.get(oldestCount)
       this._lightingPrograms.delete(oldestCount)
@@ -214,19 +284,25 @@ export class ShadowRenderer {
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
     }
-    for (const node of nodes) {
-      if (!node?.deform) continue
-      const copies = Boolean(node.instances?.length)
+    const nodeCount = Array.isArray(nodes) ? nodes.length : 0
+    for (let i = 0; i < nodeCount; i++) {
+      if (!Object.hasOwn(nodes, i)) continue
+      const node = nodes[i]
+      if (node === null || typeof node !== 'object') continue
+      const deform = Object.hasOwn(node, 'deform') ? node.deform : undefined
+      if (!deform) continue
+      const instances = Object.hasOwn(node, 'instances') ? node.instances : undefined
+      const copies = Array.isArray(instances) && instances.length > 0
       const receiver = this.receiverFor(copies ? INSTANCED_MESH_PROGRAM : MESH_PROGRAM)
       for (const base of [copies ? casters.copies : casters.mesh, receiver]) {
-        const id = deformProgram(base, node.deform)
+        const id = deformProgram(base, deform)
         if (this._programs.has(id) || batch.specs.has(id)) continue
         const read = base === receiver
         const fragment = read
           ? (copies ? config.getInstancedMeshFragmentShader(lang, true) : config.getMeshFragmentShader(lang, true))
           : shadowDepthShader(lang)
         this._programs.plan(batch, id, {
-          ...deformVertexStage(lang, node.deform, copies, read),
+          ...deformVertexStage(lang, deform, copies, read),
           fragment,
           ...(wgsl && (read ? { targets: geometryTargets(true) } : map('none')))
         })
@@ -283,8 +359,12 @@ export class ShadowRenderer {
       const light = lights[i]
       if (!castsShadow(light)) continue
       asked++
-      if (!(light.intensity > 0)) continue
-      const direction = light.worldDirection ?? light.direction
+      const intensity = Object.hasOwn(light, 'intensity') ? light.intensity : undefined
+      if (!(typeof intensity === 'number' && intensity > 0)) continue
+      const worldDir = readObjectProperty(light, 'worldDirection')
+      const rawDir = worldDir ?? (Object.hasOwn(light, 'direction') ? light.direction : undefined)
+      const direction = readDirection3(rawDir)
+      if (!direction) continue
       const length = Math.hypot(direction[0], direction[1], direction[2])
       if (!(length > 0) || !Number.isFinite(length)) continue
       if (!collected) {
@@ -420,20 +500,24 @@ export class ShadowRenderer {
     const attempt = fn => {
       try { fn() } catch (error) { failure ??= { error } }
     }
-    const release = id => attempt(() => releaseProgram(id))
+    const hasRelease = typeof releaseProgram === 'function'
+    const release = hasRelease ? id => attempt(() => releaseProgram(id)) : null
     this.count = 0
     for (const map of this._maps) {
       if (!map.created) continue
       map.created = false
       attempt(() => this.backend.destroyTexture(map.slot.texture))
     }
-    const programs = this.backend?.programs
-    for (const entry of this._lightingPrograms.values()) {
-      if (typeof programs?.get === 'function' && entry.program !== undefined && programs.get(entry.id) !== entry.program) continue
-      release(entry.id)
-    }
+    const entries = [...this._lightingPrograms.values()]
     this._lightingPrograms.clear()
     this.lightingProgram = null
+    if (release && entries.length > 0) {
+      const table = readProgramTable(this.backend)
+      for (const entry of entries) {
+        if (table && entry.program !== undefined && Reflect.apply(table.get, table.programs, [entry.id]) !== entry.program) continue
+        release(entry.id)
+      }
+    }
     this._programs.release(release)
     if (failure) throw failure.error
   }
