@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { Effect } from '../../js/noisemaker/composer.js'
-import { DistanceMetric, ValueMask } from '../../js/noisemaker/constants.js'
+import { Effect } from '../js/noisemaker/composer.js'
+import { DistanceMetric, ValueMask } from '../js/noisemaker/constants.js'
 import {
   blendLayers,
   centerMask,
   glyphMap,
   rotate,
-} from '../../js/noisemaker/effects.js'
-import { EFFECTS, EFFECT_METADATA } from '../../js/noisemaker/effectsRegistry.js'
-import { random, setSeed } from '../../js/noisemaker/util.js'
-import { Tensor } from '../../js/noisemaker/tensor.js'
+} from '../js/noisemaker/effects.js'
+import { EFFECTS, EFFECT_METADATA } from '../js/noisemaker/effectsRegistry.js'
+import { random, setSeed } from '../js/noisemaker/util.js'
+import { Tensor } from '../js/noisemaker/tensor.js'
 
 async function readValues(tensorOrPromise) {
   const tensor = await tensorOrPromise
