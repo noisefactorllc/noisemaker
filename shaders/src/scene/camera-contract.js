@@ -9,6 +9,7 @@ const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 
 function appendOwnArrayItem(array, value) {
     Object.defineProperty(array, array.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -18,6 +19,7 @@ function appendOwnArrayItem(array, value) {
 
 function defineOwnIndex(array, index, value) {
     Object.defineProperty(array, index, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -518,7 +520,7 @@ export function validateProgramCamera(camera) {
 export class ProgramCamera {
     constructor(fields) {
         this._state = defaultProgramCamera()
-        Object.defineProperty(this, '_written', { value: new Set(), enumerable: false })
+        Object.defineProperty(this, '_written', { __proto__: null, value: new Set(), enumerable: false })
         // Sealed, so that a write to a field the camera does not have fails
         // instead of adding a property nothing reads.
         Object.seal(this)
@@ -621,7 +623,10 @@ function readCameraField(camera, state, name) {
 }
 
 function isNumericMatrix16(value) {
-    if (Array.isArray(value)) return value.length >= 16
+    if (Array.isArray(value)) {
+        const len = value.length
+        return Number.isSafeInteger(len) && len >= 16 && len <= 0xffffffff
+    }
     return liveNumericTypedArrayLength(value) >= 16
 }
 
@@ -672,6 +677,7 @@ for (let i = 0; i < CAMERA_FIELD_NAMES.length; i++) {
     const name = CAMERA_FIELD_NAMES[i]
     const spec = CAMERA_FIELDS[name]
     Object.defineProperty(ProgramCamera.prototype, name, {
+        __proto__: null,
         get() {
             const value = this._state[name]
             return spec.type === 'vec3' ? Object.freeze([value[0], value[1], value[2]]) : value

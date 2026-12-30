@@ -6,6 +6,8 @@ let nextView = 0
 
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
+const MAP_CLEAR = Map.prototype.clear
+const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
@@ -25,6 +27,7 @@ function safeArrayLength(arr) {
 
 function appendOwnArrayItem(target, value) {
     Object.defineProperty(target, target.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -113,7 +116,7 @@ function planTargets(frame, resource, step, width, height, owner) {
     const records = []
     const names = new Map()
     function allocate(id, category, name) {
-        const spec = graph.textures.get(id)
+        const spec = MAP_GET.call(graph.textures, id)
         const sized = {
             ...spec,
             width: category === 'order' ? resource.width : frame.resolveDimension(spec.width, width),
@@ -141,6 +144,7 @@ function planTargets(frame, resource, step, width, height, owner) {
             const key = keys[i]
             const id = slots[key]
             Object.defineProperty(remapped, key, {
+                __proto__: null,
                 value: MAP_GET.call(names, id) ?? id,
                 writable: true,
                 enumerable: true,
@@ -235,13 +239,13 @@ export function createPointView(pipeline, resource, options = {}) {
         frame.externalState = pipeline.externalState
         frame.viewContext.camera.set(camera)
         frame.updateGlobalUniforms(frame.lastTime, 0, false)
-        frame.surfaces.clear()
-        pipeline.surfaces.forEach((binding, name) => frame.surfaces.set(name, binding))
-        frame.surfaces.set(targets.trail, surface)
-        frame.frameReadTextures.clear()
-        frame.frameWriteTextures.clear()
-        frame.frameReadTextures.set(targets.trail, surface.read)
-        frame.frameWriteTextures.set(targets.trail, surface.write)
+        MAP_CLEAR.call(frame.surfaces)
+        MAP_FOR_EACH.call(pipeline.surfaces, (binding, name) => MAP_SET.call(frame.surfaces, name, binding))
+        MAP_SET.call(frame.surfaces, targets.trail, surface)
+        MAP_CLEAR.call(frame.frameReadTextures)
+        MAP_CLEAR.call(frame.frameWriteTextures)
+        MAP_SET.call(frame.frameReadTextures, targets.trail, surface.read)
+        MAP_SET.call(frame.frameWriteTextures, targets.trail, surface.write)
         backend.clearTexture(surface.read)
         backend.clearTexture(surface.write)
         backend.beginFrame(frame.getFrameState())

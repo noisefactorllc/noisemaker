@@ -71,6 +71,8 @@ const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbo
 const typedArrayBuffer = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'buffer').get
 const typedArrayByteOffset = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteOffset').get
 const typedArrayByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteLength').get
+const typedArraySlice = typedArrayPrototype.slice
+const typedArraySet = typedArrayPrototype.set
 const dataViewBuffer = Object.getOwnPropertyDescriptor(DataView.prototype, 'buffer').get
 const dataViewByteOffset = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteOffset').get
 const dataViewByteLength = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get
@@ -127,6 +129,7 @@ function safeArrayLength(arr) {
 
 function appendOwnArrayItem(arr, value) {
   Object.defineProperty(arr, arr.length, {
+    __proto__: null,
     value,
     writable: true,
     enumerable: true,
@@ -232,7 +235,7 @@ export function parseGLB(data) {
       jsonChunk = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(jsonBytes))
     } else if (chunkType === 0x004E4942) {
       if (binChunk !== null) throw new Error('GLB duplicate BIN chunk')
-      binChunk = new Uint8Array(buffer, byteOffset + chunkDataOffset, chunkLength).slice()
+      binChunk = typedArraySlice.call(new Uint8Array(buffer, byteOffset + chunkDataOffset, chunkLength))
     }
 
     offset = chunkDataOffset + chunkLength
@@ -410,7 +413,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         return new TypedArrayCtor(binChunk.buffer, absOffset, length)
       }
       const byteLen = length * TypedArrayCtor.BYTES_PER_ELEMENT
-      return new TypedArrayCtor(new Uint8Array(binChunk.buffer, absOffset, byteLen).slice().buffer)
+      return new TypedArrayCtor(typedArraySlice.call(new Uint8Array(binChunk.buffer, absOffset, byteLen)).buffer)
     }
 
     if (isStrided) {
@@ -419,7 +422,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
       for (let i = 0; i < accessorCount; i++) {
         const srcOffset = baseByteOffset + i * byteStride
         const src = readSlice(srcOffset, numComponents)
-        result.set(src, i * numComponents)
+        typedArraySet.call(result, src, i * numComponents)
       }
       return decoded(result)
     }

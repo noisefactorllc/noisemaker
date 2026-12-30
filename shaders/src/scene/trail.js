@@ -137,7 +137,8 @@ export function stepTrail(store, id, position, options = {}) {
     // own arc-length checks reject overflow or lost spans before committing.
     const bound = maxSpan * size
     if (!Number.isFinite(Math.fround(bound)) || distance <= bound * Number.EPSILON) {
-      const path = Array.from({ length: size }, (_, i) => sampleAt(drop + i).position)
+      const path = []
+      for (let i = 0; i < size; i++) defineOwnProperty(path, i, sampleAt(drop + i).position)
       defineOwnProperty(path, path.length, point)
       buildPathFrames(path)
     }
@@ -165,8 +166,8 @@ export function resetTrail(store, id) {
   store.delete(id)
 }
 
-function blend([start, end], t) {
-  return Math.fround((1 - t) * start + t * end)
+function blend(range, t) {
+  return Math.fround((1 - t) * range[0] + t * range[1])
 }
 
 /** Read oldest first. Age zero uses the start of each style range. */
@@ -194,16 +195,24 @@ export function readTrailPoints(store, id) {
 export function readTrailStroke(store, id) {
   const points = readTrailPoints(store, id)
   if (!points.length) return points
-  const path = buildPathFrames(points.map(p => p.position))
+  const positions = []
+  for (let i = 0; i < points.length; i++) defineOwnProperty(positions, i, points[i].position)
+  const path = buildPathFrames(positions)
   let index = 0
-  return Object.freeze(points.map(point => {
-    if (point.position.some((v, k) => v !== path.knots[index].position[k])) index++
+  const result = []
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]
+    const knotPos = path.knots[index].position
+    if (point.position[0] !== knotPos[0] || point.position[1] !== knotPos[1] || point.position[2] !== knotPos[2]) {
+      index++
+    }
     const frame = samplePathKnot(path, index)
-    return Object.freeze({
+    defineOwnProperty(result, i, Object.freeze({
       ...point, arcLength: frame.arcLength, u: frame.u,
       tangent: Object.freeze([frame.tangent[0], frame.tangent[1], frame.tangent[2]]),
       normal: Object.freeze([frame.normal[0], frame.normal[1], frame.normal[2]]),
       binormal: Object.freeze([frame.binormal[0], frame.binormal[1], frame.binormal[2]])
-    })
-  }))
+    }))
+  }
+  return Object.freeze(result)
 }
