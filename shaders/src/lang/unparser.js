@@ -2693,10 +2693,10 @@ function isLiteralAutomationNode(node, expectedType) {
     return true
 }
 
-function isInlineMinAutomationAlias(ownerType, control, node) {
-    if (control !== 'min') return false
+function isInlineAutomationAlias(ownerType, control, node) {
+    if (control !== 'min' && control !== 'max') return false
     if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
-    return (ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')
+    return control === 'min' && (ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')
 }
 
 function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true) {
@@ -2722,7 +2722,7 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
         } else if (isAutomationNodeType(resFieldType) && (allowNested
-            || (detached && isInlineMinAutomationAlias(resolvedType, field, resField)))) {
+            || (detached && isInlineAutomationAlias(resolvedType, field, resField)))) {
             if (detached) {
                 if (sceneFormat) {
                     const stripped = { ...resField, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
@@ -3892,9 +3892,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 const control = fields[j]
                                 const fVal = ownProp(field, control)
                                 const pVal = ownProp(previous, control)
-                                if (isInlineMinAutomationAlias(fieldType, control, fVal)
+                                if (isInlineAutomationAlias(fieldType, control, fVal)
                                     && ownProp(pVal, 'type') === ownProp(fVal, 'type')
-                                    && isInlineMinAutomationAlias(fieldType, control, pVal)) {
+                                    && isInlineAutomationAlias(fieldType, control, pVal)) {
                                     const aliasType = ownProp(fVal, 'type')
                                     if (automationReturnKey(fVal, aliasType) !== automationReturnKey(pVal, aliasType)
                                         || ownProp(fVal, '_varRef') !== ownProp(pVal, '_varRef')) {

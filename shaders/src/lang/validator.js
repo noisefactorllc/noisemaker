@@ -4904,6 +4904,12 @@ export function validate(ast, options = {}) {
                                 && ownProp(resControl, 'type') === 'Number'
                                 && Number.isFinite(ownProp(resControl, 'value'))
                         })) return true
+                        if (field.type === 'Oscillator' || field.type === 'Audio') {
+                            const maxSrc = ownProp(field, 'max')
+                            const maxRes = ownProp(resField, 'max')
+                            if (maxSrc?.type === 'Ident' && ownProp(maxRes, '_varRef') === maxSrc.name
+                                && ownProp(maxRes, 'type') === 'Midi') return true
+                        }
                         const minSrc = ownProp(field, 'min')
                         const minRes = ownProp(resField, 'min')
                         const minType = ownProp(minRes, 'type')
