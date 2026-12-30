@@ -2495,13 +2495,13 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                     appendOwnArrayItem(wholeArgs, keepChildRef(componentRef) ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
                 } else if ((!componentRef || typeof componentRef === 'string') && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-                    && hasNumericMapArguments(component, false, !componentRef)) {
+                    && hasNumericMapArguments(component, false, true)) {
                     const rawCompArgs = denseArray(ownProp(component, 'args'))
                     const compArgs = []
                     for (let k = 0; k < rawCompArgs.length; k++) {
                         const argItem = rawCompArgs[k]
                         const argRef = ownProp(argItem, '_varRef')
-                        const argAlias = !componentRef && resolvedSignalAlias(argItem, visibleLets, localLets)
+                        const argAlias = resolvedSignalAlias(argItem, visibleLets, localLets)
                         if (argAlias) {
                             appendOwnArrayItem(compArgs, keepChildRef(argRef) ? argAlias : { ...argAlias, _varRef: undefined })
                         } else {

@@ -313,3 +313,83 @@ describe('detached signal aliases inside positional signals of whole vec2 map ra
         }
     })
 })
+
+describe('whole map ranges with dependent signal aliases', () => {
+    for (const inline of [false, true]) {
+        const label = inline ? 'inline' : 'direct'
+        const wrap = expr => 'return ' + (inline ? '{c: ' + expr + '}' : expr)
+        const stmt = wrap('map(x, /* from */ a, /* to */ b)')
+        const ranges = 'let a = vec2(u, 1)\nlet b = vec2(0, u)\n'
+        for (const [name, signal] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            const program = (body, value = 'cos(w)') => {
+                const source = 'search synth\nlet v = 0.4\nlet x = 0.8\nlet w = ' + signal + '\nlet u = ' + value + '\n'
+                const compiled = compile(source + ranges + body + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                return compiled
+            }
+            const check = (text, value = 0.4) => {
+                const args = readMapCall(text, inline).args
+                for (const [index, slot] of [[1, 0], [2, 1]]) {
+                    const range = args[index]
+                    assert.equal(range.type, 'Call')
+                    assert.equal(range.name, 'vec2')
+                    assert.equal(range.args[1 - slot].value, 1 - slot)
+                    const outer = range.args[slot]
+                    assert.equal(outer.name, 'cos')
+                    assert.equal(outer.args[0].name, name)
+                    assert.equal(outer.args[0].args.at(-1).value, value)
+                }
+            }
+            it('restores ' + label + ' ranges depending on ' + signal, () => {
+                for (const body of [stmt, 'if (true) { ' + stmt + ' }', 'maybe(0) { ' + stmt + ' }',
+                    'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                    const compiled = program(body)
+                    const save = (...keep) => unparse({ ...compiled, vars: compiled.vars.filter(item => keep.includes(item.name)) })
+                    const saved = save()
+                    check(saved)
+                    assert.match(saved, /map\(\s*0\.8,\s*\/\* from \*\/\s*vec2\(.*\),\s*\/\* to \*\/\s*vec2\(/)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    check(unparse(compiled).replace('v = 0.4', 'v = 0.6'), 0.6)
+                    check(save('v').replace('v = 0.4', 'v = 0.7'), 0.7)
+                    assert.match(save('v', 'w'), /vec2\(cos\(w\), 1\)[\s\S]*vec2\(0, cos\(w\)\)/)
+                    assert.match(save('v', 'w', 'u'), /vec2\(u, 1\)[\s\S]*vec2\(0, u\)/)
+                    assert.match(save('v', 'w', 'u', 'a'), /\/\* from \*\/\s*a,\s*\/\* to \*\/\s*vec2\(0, u\)/)
+                }
+            })
+            it('keeps ' + label + ' local shadows and source-free visibility for ' + signal, () => {
+                for (const shadow of ['let v = 0.9', 'let w = cos(0.9)', 'let u = sin(0.9)']) {
+                    const compiled = program('if (true) { ' + shadow + '\n' + stmt + ' }')
+                    for (const keep of [[], ['v'], ['v', 'w'], ['v', 'w', 'u']]) {
+                        check(unparse({ ...compiled, vars: compiled.vars.filter(item => keep.includes(item.name)) }))
+                    }
+                }
+                const stripped = { ...stripSources(program(stmt)), vars: [] }
+                check(unparse(stripped))
+                const visible = value => unparse(stripped, {}, { visibleLets: [value] })
+                assert.match(visible('w'), /vec2\(cos\(w\), 1\)[\s\S]*vec2\(0, cos\(w\)\)/)
+                assert.match(visible('u'), /vec2\(u, 1\)[\s\S]*vec2\(0, u\)/)
+                assert.match(visible('a'), /map\(0\.8, a, vec2\(/)
+            })
+            it('keeps only conflicting ' + label + ' shared names for ' + signal, () => {
+                const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = defs => unparse({ ...program(part + defs + '\nuse(p, _id: "last")'), vars: [] })
+                check(shared(ranges))
+                const changedInput = shared('let x = 0.9')
+                check(changedInput)
+                assert.match(changedInput, /map\(\s*x,/)
+                const changedRange = shared('let w = sin(0.9)\nlet u = cos(w)\nlet a = vec2(u, 1)')
+                assert.match(changedRange, /map\(\s*0\.8,\s*\/\* from \*\/\s*a,\s*\/\* to \*\/\s*vec2\(0, cos\(/)
+            })
+            it('excludes ' + label + ' deeper, named and invalid calls with ' + signal, () => {
+                const deeper = program('let t = abs(u)\nlet a = vec2(t, 1)\n' + stmt)
+                assert.match(unparse({ ...deeper, vars: [] }), /\/\* from \*\/\s*a,/)
+                for (const input of ['cos(sin(w))', 'cos(x: w)', 'cos(w, 0)', 'max(w, 1 / 0)']) {
+                    const saved = unparse({ ...program(stmt, input), vars: [] })
+                    assert.match(saved, /\/\* from \*\/\s*a,\s*\/\* to \*\/\s*b/)
+                }
+            })
+        }
+    }
+})
