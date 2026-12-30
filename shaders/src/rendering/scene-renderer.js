@@ -321,9 +321,6 @@ function safeLightDirection(dir) {
   }
   let x, y, z
   try {
-    if (typeof dir[0] === 'symbol' || typeof dir[1] === 'symbol' || typeof dir[2] === 'symbol') {
-      return DEFAULT_LIGHT_DIRECTION
-    }
     x = Number(dir[0])
     y = Number(dir[1])
     z = Number(dir[2])
@@ -342,7 +339,7 @@ function safeLightDirection(dir) {
     const len = Math.hypot(x, y, z)
     return len > 0 && Number.isFinite(len) ? [x / len, y / len, z / len] : DEFAULT_LIGHT_DIRECTION
   }
-  return dir
+  return view ? dir : [x, y, z]
 }
 
 /** The main G-buffer's targets, for the nothing-drew clear. */
@@ -1947,11 +1944,12 @@ export class SceneRenderer {
    * @param {boolean} [cube=false]
    */
   async prepareSequence(entries, extended, cube = false) {
-    if (!Array.isArray(entries) || entries.length === 0) {
+    const count = Array.isArray(entries) ? entries.length : 0
+    if (!Number.isSafeInteger(count) || count < 1) {
       throw new TypeError('SceneRenderer.prepareSequence requires a non-empty array of prepared scenes')
     }
     const validated = []
-    for (let i = 0; i < entries.length; i++) {
+    for (let i = 0; i < count; i++) {
       if (!Object.hasOwn(entries, i)) {
         throw new TypeError('SceneRenderer.prepareSequence does not allow sparse entries')
       }
@@ -2847,7 +2845,8 @@ export class SceneRenderer {
     // directional light so WebGL2 overwrites any previous light's uniforms
     // and WebGPU never evaluates a zeroed point-light slot at the origin.
     const lightList = Array.isArray(lights) ? lights : []
-    if (lightList.length === 0) {
+    const lightCount = lightList.length
+    if (lightCount === 0) {
       const keys = lightUniformKeys(0)
       uniforms[keys.position] = DEFAULT_LIGHT_POSITION
       uniforms[keys.color] = ZERO_LIGHT_COLOR
@@ -2858,7 +2857,7 @@ export class SceneRenderer {
       uniforms[keys.cosOuter] = 1
       uniforms[keys.falloff] = 0
     } else {
-      for (let i = 0; i < lightList.length; i++) {
+      for (let i = 0; i < lightCount; i++) {
         const light = Object.hasOwn(lightList, i) ? lightList[i] : undefined
         const keys = lightUniformKeys(i)
         if (!light || typeof light !== 'object' || Array.isArray(light)) {
@@ -2874,21 +2873,23 @@ export class SceneRenderer {
         }
         uniforms[keys.position] = light.worldPosition ?? light.position ?? DEFAULT_LIGHT_POSITION
         uniforms[keys.color] = light.color || DEFAULT_LIGHT_COLOR
-        uniforms[keys.intensity] = Number.isFinite(light.intensity) ? light.intensity : 1
-        uniforms[keys.lightType] = typeof light.lightType === 'string' && Object.hasOwn(LIGHT_TYPE_CODE, light.lightType)
-          ? LIGHT_TYPE_CODE[light.lightType]
+        const { intensity, lightType } = light
+        uniforms[keys.intensity] = Number.isFinite(intensity) ? intensity : 1
+        uniforms[keys.lightType] = typeof lightType === 'string' && Object.hasOwn(LIGHT_TYPE_CODE, lightType)
+          ? LIGHT_TYPE_CODE[lightType]
           : 0
         uniforms[keys.direction] = safeLightDirection(light.worldDirection ?? light.direction)
-        const rawAngle = Number.isFinite(light.angle) ? light.angle : 45
-        const rawPenumbra = Number.isFinite(light.penumbra) ? light.penumbra : 0.1
+        const { angle, penumbra, falloff } = light
+        const rawAngle = Number.isFinite(angle) ? angle : 45
+        const rawPenumbra = Number.isFinite(penumbra) ? penumbra : 0.1
         const angleRad = Math.min(Math.max(rawAngle, 0), 180) * Math.PI / 180
         const outerRad = Math.min(angleRad * (1 + Math.max(rawPenumbra, 0)), Math.PI)
         uniforms[keys.cosInner] = Math.cos(angleRad)
         uniforms[keys.cosOuter] = Math.cos(outerRad)
-        uniforms[keys.falloff] = Number.isFinite(light.falloff) ? light.falloff : 0
+        uniforms[keys.falloff] = Number.isFinite(falloff) ? falloff : 0
       }
     }
-    const slotCount = Math.max(lightList.length, 1)
+    const slotCount = Math.max(lightCount, 1)
     for (let i = slotCount; i < state.lightCount; i++) {
       const keys = lightUniformKeys(i)
       delete uniforms[keys.position]
