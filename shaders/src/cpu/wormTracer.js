@@ -280,6 +280,7 @@ export async function traceWorms(ctx, opts) {
             a: Number.isFinite(rawA) ? rawA : 1
         }
         Object.defineProperty(worms, i, {
+            __proto__: null,
             value: { x, y, stride: Number.isFinite(rawStride) ? rawStride : 0, rot, color },
             enumerable: true,
             writable: true,

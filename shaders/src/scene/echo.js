@@ -89,7 +89,7 @@ function stableRecord(record, cache, vectorTarget = false) {
     changed = true
     fields[key].get = function () {
       const value = getter.call(record)
-      Object.defineProperty(this, key, { value })
+      Object.defineProperty(this, key, { __proto__: null, value })
       return value
     }
     fields[key].configurable = true
@@ -100,6 +100,9 @@ function stableRecord(record, cache, vectorTarget = false) {
       const mark = record._markDirty
       if (typeof mark === 'function') mark.call(record)
     } }
+  }
+  if (changed) {
+    for (const key of Reflect.ownKeys(fields)) fields[key] = { __proto__: null, ...fields[key] }
   }
   const result = changed ? Object.create(Object.getPrototypeOf(record), fields) : record
   cache.set(record, result)
@@ -132,7 +135,7 @@ export function expandEcho(options = {}, capture) {
     defineOwnProperty(snappedBindings, snappedBindings.length, saved)
   }
   for (const key of ['signalClock', 'sampleSignals']) {
-    Object.defineProperty(snappedBindings, key, { value: Object.hasOwn(bindings, key) ? bindings[key] : undefined })
+    Object.defineProperty(snappedBindings, key, { __proto__: null, value: Object.hasOwn(bindings, key) ? bindings[key] : undefined })
   }
   if ((snappedBindings.length || capture !== undefined) && typeof capture !== 'function') {
     throw new TypeError('Expected a numeric echo capture function')

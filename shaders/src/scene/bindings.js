@@ -486,8 +486,9 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
     const nodes = statefulNodes(descriptors)
     if (nodes.length) {
         const clock = new SceneSignalClock(loopDuration, { resetOnJump: true })
-        Object.defineProperty(bindings, 'signalClock', { value: clock })
+        Object.defineProperty(bindings, 'signalClock', { __proto__: null, value: clock })
         Object.defineProperty(bindings, 'sampleSignals', {
+            __proto__: null,
             value: (phase, cache) => sampleStateful(nodes, clock, phase, cache)
         })
     }
