@@ -57,6 +57,7 @@ export class RandomCallError extends Error {
 const MAX_ARRAY_LENGTH = 0xffffffff
 const SET_HAS = Set.prototype.has
 const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
 
 function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -213,7 +214,7 @@ export function containsRandom(node, active = new Set()) {
                 return false
         }
     } finally {
-        active.delete(node)
+        SET_DELETE.call(active, node)
     }
 }
 
@@ -403,10 +404,10 @@ const UNREAD = Symbol('unread')
 
 function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, knownFn = UNREAD) {
     if (!isPlainRecord(node)) return node
-    if (active.has(node)) {
+    if (SET_HAS.call(active, node)) {
         throw new RandomCallError(node, 'cyclic expression cannot be resolved')
     }
-    active.add(node)
+    SET_ADD.call(active, node)
     try {
         const nodeType = knownType !== UNREAD ? knownType : ownProp(node, 'type')
         switch (nodeType) {
@@ -532,7 +533,7 @@ function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, 
             }
         }
     } finally {
-        active.delete(node)
+        SET_DELETE.call(active, node)
     }
 }
 

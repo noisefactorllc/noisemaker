@@ -15,6 +15,10 @@ const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 const DATAVIEW_BUFFER = Object.getOwnPropertyDescriptor(DataView.prototype, 'buffer')?.get
 const DATAVIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
 const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const MAP_DELETE = Map.prototype.delete
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
 const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size')?.get
 
@@ -108,8 +112,8 @@ function snapshotCollection(collection) {
 function serializeArgValue(raw, key, active, toJsonDepth = 0) {
     if (raw === null) return 'null'
     if (raw && typeof raw === 'object') {
-        if (active.has(raw)) return JSON.stringify(`\u0000circular:${active.get(raw)}`)
-        active.set(raw, active.size)
+        if (MAP_HAS.call(active, raw)) return JSON.stringify(`\u0000circular:${MAP_GET.call(active, raw)}`)
+        MAP_SET.call(active, raw, MAP_SIZE.call(active))
         try {
             let v = raw
             let toJsonFn
@@ -281,7 +285,7 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
             }
             return `{${joinEncoded(parts)}}`
         } finally {
-            active.delete(raw)
+            MAP_DELETE.call(active, raw)
         }
     }
     switch (typeof raw) {
