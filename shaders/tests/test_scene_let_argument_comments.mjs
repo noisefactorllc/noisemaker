@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { compile } from '../src/lang/index.js'
+import { unparse } from '../src/lang/unparser.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+
+function validated(source) {
+    const program = compile(source)
+    assert.deepEqual(program.diagnostics, [])
+    return program
+}
+
+function roundTrip(source) {
+    const original = validated(source)
+    const text = unparse(original)
+    const reopened = validated(text)
+    assert.equal(unparse(reopened), text)
+    const scene = compileScene(reopened)
+    assert.deepEqual(scene, compileScene(original))
+    return { original, reopened, scene, text }
+}
+
+test('scene let call preserves argument comment, reference layout, and compiled scene across saves', () => {
+    const { text } = roundTrip(`search synth
+let amount = sin(
+  // kept
+  time
+)
+scene(mesh("box", pos: [amount, 0, 0])).write(o0)
+render(o0)`)
+
+    assert.equal(text.split('// kept').length, 2)
+    assert.match(text, /let amount = sin\(\n  \/\/ kept\n  time\n\)/)
+    assert.ok(text.includes('mesh("box", pos: [amount, 0, 0])'), `expected exact scene reference layout, got:\n${text}`)
+})
+
+test('scene let binding without comments keeps normal single-line text', () => {
+    const { text } = roundTrip(`search synth
+let amount = sin(time)
+scene(mesh("box", pos: [amount, 0, 0])).write(o0)
+render(o0)`)
+
+    assert.ok(text.includes('let amount = sin(time)'), `expected single-line let binding, got:\n${text}`)
+    assert.ok(text.includes('mesh("box", pos: [amount, 0, 0])'), `expected single-line mesh reference, got:\n${text}`)
+})
+
+test('scene let preserves positional, keyword, trailing, and nested comments once across bound calls and arrays', () => {
+    const stateful = roundTrip(`search synth
+let amount = smooth(
+  // track time
+  time,
+  // settle
+  tau: 0.1,
+  _id: "slide"
+  // end smooth
+)
+scene(mesh("box", pos: [amount, 0, 0])).write(o0)
+render(o0)`)
+
+    for (const comment of ['// track time', '// settle', '// end smooth']) {
+        assert.equal(stateful.text.split(comment).length, 2, comment)
+    }
+    assert.ok(stateful.text.includes('mesh("box", pos: [amount, 0, 0])'), stateful.text)
+
+    const arrayLet = roundTrip(`search synth
+let offset = [
+  // x axis
+  sin(/* phase */ time),
+  0,
+  0
+]
+scene(mesh("box", pos: offset)).write(o0)
+render(o0)`)
+
+    for (const comment of ['// x axis', '/* phase */']) {
+        assert.equal(arrayLet.text.split(comment).length, 2, comment)
+    }
+    assert.ok(arrayLet.text.includes('mesh("box", pos: offset)'), arrayLet.text)
+
+    const chained = roundTrip(`search synth
+let amount = sin(
+  // kept
+  time
+)
+let pos = [amount, 0, 0]
+scene(mesh("box", pos: pos)).write(o0)
+render(o0)`)
+
+    assert.equal(chained.text.split('// kept').length, 2)
+    assert.ok(chained.text.includes('let pos = [amount, 0, 0]'), chained.text)
+    assert.ok(chained.text.includes('mesh("box", pos: pos)'), chained.text)
+})

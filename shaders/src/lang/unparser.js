@@ -346,7 +346,7 @@ function getSnappedRecord(node, key, snapped) {
                 record[pair[0]] = pair[1]
             }
         }
-        entry[key] = { entries, record }
+        entry[key] = { raw, entries, record }
     }
     return entry[key]
 }
@@ -478,7 +478,7 @@ function sceneChildren(node, snapped = new WeakMap()) {
  * entries, after its last entry, or before a link of a chain within it.
  */
 function hasSceneComments(node, seen = new Set(), snapped = new WeakMap()) {
-    if (!isRecord(node) || SET_HAS.call(seen, node)) return false
+    if (!isRecord(node) || typeof ownProp(node, '_varRef') === 'string' || SET_HAS.call(seen, node)) return false
     SET_ADD.call(seen, node)
     if (commentsAtEnd(node, snapped).length) return true
     const nodeType = ownProp(node, 'type')
@@ -1571,13 +1571,15 @@ function formatSpecFor(specs, schemaSpecs, key, rawKwarg) {
 function unparseCall(call, options = {}) {
     const name = ownProp(call, 'name')
     const callLeadingArgs = ownProp(call, 'leadingArgs')
-    const callKwargs = ownProp(call, 'kwargs')
-    const callArgs = ownProp(call, 'args')
-    const snappedArgs = Array.isArray(callArgs) ? denseArray(callArgs) : []
-    const callKwargsRecord = ownRecord(callKwargs)
-    const kwargEntries = ownEntries(callKwargsRecord)
-    const kwargSnapRecord = callKwargsRecord ? Object.create(null) : null
-    if (kwargSnapRecord) {
+    const snapped = ownProp(options, 'snapped')
+    const callKwargs = snapped ? null : ownProp(call, 'kwargs')
+    const callArgs = snapped ? null : ownProp(call, 'args')
+    const snappedArgs = snapped ? getSnappedArray(call, 'args', snapped) : (Array.isArray(callArgs) ? denseArray(callArgs) : [])
+    const kwargSnap = snapped ? getSnappedRecord(call, 'kwargs', snapped) : null
+    const callKwargsRecord = snapped ? kwargSnap.raw : ownRecord(callKwargs)
+    const kwargEntries = snapped ? kwargSnap.entries : ownEntries(callKwargsRecord)
+    const kwargSnapRecord = snapped ? kwargSnap.record : (callKwargsRecord ? Object.create(null) : null)
+    if (!snapped && kwargSnapRecord) {
         for (let i = 0; i < kwargEntries.length; i++) kwargSnapRecord[kwargEntries[i][0]] = kwargEntries[i][1]
     }
     const parts = []
@@ -1742,11 +1744,11 @@ function isLetAstExpression(arg) {
         type === 'ArrayLiteral' || type === 'Func'
 }
 
-function callHasLetAstExpression(call) {
+function callHasLetAstExpression(call, snapped) {
     if (ownProp(call, 'type') !== 'Call') return false
-    const args = denseArray(ownProp(call, 'args'))
+    const args = getSnappedArray(call, 'args', snapped)
     if (arraySome(args, isLetAstExpression)) return true
-    const kw = ownRecord(ownProp(call, 'kwargs'))
+    const kw = snapped ? getSnappedRecord(call, 'kwargs', snapped).record : ownRecord(ownProp(call, 'kwargs'))
     if (kw) {
         const keys = Object.keys(kw)
         for (let i = 0; i < keys.length; i++) {
@@ -1757,10 +1759,15 @@ function callHasLetAstExpression(call) {
 }
 
 function formatLetBinding(expr, options) {
+    const snapped = new WeakMap()
+    if (hasSceneComments(expr, new Set(), snapped)) {
+        return formatSceneAst(expr, '', ownProp(options, 'searchNamespaces'), new Set(), snapped)
+    }
     const exprType = ownProp(expr, 'type')
-    const calls = exprType === 'Chain' ? denseArray(ownProp(expr, 'chain')) : [expr]
-    const hasExpression = arraySome(calls, callHasLetAstExpression)
-    return formatLetExpr(expr, hasExpression ? { ...options, letArguments: true } : options)
+    const calls = exprType === 'Chain' ? getSnappedArray(expr, 'chain', snapped) : [expr]
+    const hasExpression = arraySome(calls, call => callHasLetAstExpression(call, snapped))
+    const letOptions = { ...options, snapped }
+    return formatLetExpr(expr, hasExpression ? { ...letOptions, letArguments: true } : letOptions)
 }
 
 // Whether a compiled program draws: the validator saw a random call, a maybe
@@ -1797,12 +1804,13 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
     // Helper: extract numeric value from an AST Number node
     const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
     const exprType = preReadType === UNREAD ? ownProp(expr, 'type') : preReadType
+    const snapped = ownProp(options, 'snapped')
 
     switch (exprType) {
         case 'Random': {
             const fn = ownProp(expr, 'fn')
-            const args = denseArray(ownProp(expr, 'args'))
-            const kwEntries = ownEntries(ownRecord(ownProp(expr, 'kwargs')))
+            const args = getSnappedArray(expr, 'args', snapped)
+            const kwEntries = snapped ? getSnappedRecord(expr, 'kwargs', snapped).entries : ownEntries(ownRecord(ownProp(expr, 'kwargs')))
             const entries = []
             for (let i = 0; i < args.length; i++) {
                 const node = args[i]
@@ -1887,7 +1895,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // stringified as `let p = [object Object]`. Format each element
             // with formatLetExpr so Random, Binary, Unary, and nested values
             // round-trip without failing in the scene-only AST emitter.
-            const elements = denseArray(ownProp(expr, 'elements'))
+            const elements = getSnappedArray(expr, 'elements', snapped)
             const texts = []
             for (let i = 0; i < elements.length; i++) appendOwnArrayItem(texts, formatLetExpr(elements[i], options))
             return `[${joinOwnStrings(texts, ', ')}]`
@@ -1898,7 +1906,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // property values may be deferred or general DSL expressions
             // (Random, Binary, Unary, Func, Read, Read3D, etc.) that the
             // scene-only AST emitter does not handle.
-            const propEntries = ownEntries(ownRecord(ownProp(expr, 'properties')))
+            const propEntries = snapped ? getSnappedRecord(expr, 'properties', snapped).entries : ownEntries(ownRecord(ownProp(expr, 'properties')))
             const entries = []
             for (let i = 0; i < propEntries.length; i++) {
                 appendOwnArrayItem(entries, `${propEntries[i][0]}: ${formatLetExpr(propEntries[i][1], options)}`)
@@ -1984,8 +1992,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
         }
         case 'Call': {
             const name = ownProp(expr, 'name')
-            const args = ownProp(expr, 'args')
-            const kwargs = ownProp(expr, 'kwargs')
+            const kwargs = snapped ? getSnappedRecord(expr, 'kwargs', snapped).record : ownProp(expr, 'kwargs')
             if (name === 'scene') {
                 return formatSceneAst(expr, null, ownProp(options, 'searchNamespaces'))
             }
@@ -1994,7 +2001,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // nodes, which unparseCall would format as compiled values
             // (`min: [object Object]`). Numeric constructors keep the path
             // they had.
-            const denseArgs = denseArray(args)
+            const denseArgs = getSnappedArray(expr, 'args', snapped)
             if ((name === 'vec2' || name === 'vec3' || name === 'vec4') && !kwargs &&
                 arraySome(denseArgs, arg => {
                     const argType = ownProp(arg, 'type')
@@ -2004,13 +2011,13 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 for (let i = 0; i < denseArgs.length; i++) appendOwnArrayItem(formattedArgs, formatLetExpr(denseArgs[i], options))
                 return `${name}(${joinOwnStrings(formattedArgs, ', ')})`
             }
-            const rendered = unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
+            const rendered = unparseCall(expr, callHasLetAstExpression(expr, snapped) ? { ...options, letArguments: true } : options)
             const nsObj = ownProp(expr, 'namespace')
             const ns = ownProp(nsObj, 'fromOverride') ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name')) : null
             return ns ? `from(${ns}, ${rendered})` : rendered
         }
         case 'Chain':
-            return unparseChain(ownProp(expr, 'chain'), options)
+            return unparseChain(getSnappedArray(expr, 'chain', snapped), options)
         case 'Func':
             // The parser keeps the arrow-function body as source text.
             return `() => ${ownProp(expr, 'src')}`
