@@ -2162,10 +2162,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
-            const vectorOrColor = isReturnVectorCall(node, count) || isReturnColorCall(node, count)
-            const args = inlineReturnArguments(node, visibleLets,
-                vectorOrColor ? 'component' : isNumericReturnSignal(node, count, SIGNAL_PARAMETERS, MATH_ARITY),
-                vectorOrColor ? localLets : null)
+            const args = inlineReturnArguments(node, visibleLets, 'component', localLets)
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2259,7 +2256,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const mix = ownProp(node, 'name') === 'colorMix'
                     const range = ownProp(node, 'name') === 'map' && (j > 0 || ownProp(entry, 'type') === 'Call')
                     const componentAlias = !mix && !range && !ownProp(node, 'kwargs')
-                        && (isReturnVectorCall(node, nodeArgs.length) || isReturnColorCall(node, nodeArgs.length))
+                        && (isReturnVectorCall(node, nodeArgs.length) || isReturnColorCall(node, nodeArgs.length)
+                            || isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY))
                         && ownProp(entry, 'type') === 'Call'
                     if ((mix || range || componentAlias) && ownProp(entry, '_varRef') !== argRef) continue
                     const amount = mix && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs') && ownProp(entry, 'type') === 'Call'
@@ -2576,8 +2574,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 continue
             }
         }
-        const allowSignalAlias = sameCall && (allowNestedMath === 'mapRange'
-            || (allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))))
+        const allowSignalAlias = (sameCall && allowNestedMath === 'mapRange') || (allowNestedMath === true && nestedMath)
         const signalAlias = allowSignalAlias && resolvedSignalAlias(component, null, null)
         if (signalAlias) {
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
@@ -2817,7 +2814,8 @@ function applyReturnComponents(result, components, visible, options) {
                     }
                     continue
                 }
-                const range = (result.name === 'map' || isReturnVectorCall(result, args.length) || isReturnColorCall(result, args.length)) && entry?.type === 'Call'
+                const range = entry?.type === 'Call' && (result.name === 'map' || isReturnVectorCall(result, args.length)
+                    || isReturnColorCall(result, args.length) || isNumericReturnSignal(result, args.length, SIGNAL_PARAMETERS, MATH_ARITY))
                 const ref = range && arg.type === 'Call' ? ownProp(arg, '_varRef') : arg.name ?? ownProp(arg, '_varRef')
                 if (safeSetHas(visible, ref)) continue
                 if (typeof entry === 'number') {

@@ -156,7 +156,7 @@ render(o0)`)
         assert.match(shared(2, 7), /pow\(pow\(0\.4, 2\), exp\)/)
     })
 
-    it('restores direct vector arguments and excludes deeper nesting, nested objects, automation, named controls, let-bound inner calls, non-finite numbers, and arbitrary calls', () => {
+    it('restores direct vector arguments and signal aliases and excludes deeper nesting, nested objects, automation, named controls, non-finite numbers, and arbitrary calls', () => {
         const cases = [
             ['deeper nesting abs(sin(cos(v)))', 'search synth\nlet v = 0.4\nreturn abs(sin(cos(v)))\nrender(o0)', /cos\(v\)/],
             ['nested object property math', 'search synth\nlet v = 0.4\nreturn {outer: {c: abs(sin(v))}}\nrender(o0)', /abs\(sin\(v\)\)/],
@@ -169,7 +169,8 @@ render(o0)`)
             ['named control in inner math', 'search synth\nlet v = 0.4\nreturn abs(sin(x: v))\nrender(o0)', /x: v/],
             ['wrong inner math arity', 'search synth\nlet v = 0.4\nreturn abs(sin(v, 1))\nrender(o0)', /sin\(v, 1\)/],
             ['wrong outer math arity', 'search synth\nlet v = 0.4\nreturn pow(sin(v))\nrender(o0)', /sin\(v\)/],
-            ['let-bound inner math call', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn abs(s)\nrender(o0)', /abs\(s\)/],
+            ['let-bound inner math call', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn abs(s)\nrender(o0)', /abs\(sin\(0\.4\)\)/],
+            ['nested let-bound inner math call', 'search synth\nlet v = 0.4\nlet s = sin(cos(v))\nreturn abs(s)\nrender(o0)', /abs\(s\)/],
             ['non-finite numeric argument', 'search synth\nlet v = 1 / 0\nreturn abs(sin(v))\nrender(o0)', /sin\(v\)/],
             ['arbitrary inner call', 'search synth\nlet v = 0.4\nreturn abs(unknownFn(v))\nrender(o0)', /unknownFn\(v\)/]
         ]
@@ -282,6 +283,92 @@ for (const inline of [false, true]) {
         return compiled
     }
 
+    describe('positional signal aliases in ' + (inline ? 'inline' : 'direct') + ' numeric returns', () => {
+        for (const [fn, signal] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            const build = body => program('let w = ' + signal + '\n' + body)
+            for (const [expr, slot] of [
+                ['sin(w)', 0], ['pow(w, u)', 0], ['max(u, w)', 1],
+                ['snoise(w)', 0], ['snoise(w, u)', 0], ['snoise(u, w)', 1],
+                ['snoise(u, v, w)', 2], ['snoise(u, v, 1, w)', 3]
+            ]) {
+                it('restores ' + signal + ' in ' + expr, () => {
+                    const statement = 'return ' + wrap(expr.replace(/\bw\b/, '/* signal */ w'))
+                    const input = text => {
+                        const outer = read(text)
+                        assert.equal(outer.name, expr.split('(')[0])
+                        const call = outer.args[slot]
+                        assert.equal(call.type, 'Call')
+                        assert.equal(call.name, fn)
+                        if (fn === 'snoise') assert.equal(call.args[0].value, 1)
+                        return call.args.at(-1).value
+                    }
+                    for (const body of [statement, 'if (true) { ' + statement + ' }', 'maybe(0) { ' + statement + ' }',
+                        'part p { if (true) { ' + statement + ' } }\nmaybe(0) { use(p) }']) {
+                        const compiled = build(body)
+                        const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                        assert.equal(input(unparse(compiled).replace('v = 0.4', 'v = 0.7')), 0.7)
+                        const saved = save()
+                        assert.equal(input(saved), 0.4)
+                        assert.equal(saved.split('/* signal */').length, 2)
+                        assert.equal(input(save('v').replace('v = 0.4', 'v = 0.8')), 0.8)
+                        assert.match(save('v', 'w'), /\/\* signal \*\/\s*w\b/)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        if (body === statement) {
+                            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+                            const plan = { ...compiled, plans, vars: [], ast: undefined }
+                            assert.equal(input(unparse(plan)), 0.4)
+                            assert.match(unparse(plan, {}, { visibleLets: ['w'] }), /\bw\b/)
+                        }
+                    }
+                })
+            }
+            it('keeps local and conflicting aliases in ' + signal, () => {
+                const stmt = 'return ' + wrap('max(w, u)')
+                const local = build('if (true) { let v = 0.9\n' + stmt + ' }')
+                const partial = unparse({ ...local, vars: local.vars.filter(item => item.name === 'v') })
+                const call = read(partial).args[0]
+                assert.equal(call.type, 'Call')
+                assert.equal(call.args.at(-1).value, 0.4)
+                const shadow = build('if (true) { let w = cos(0.8)\n' + stmt + ' }')
+                assert.match(unparse({ ...shadow, vars: [] }), /max\(w, 2\)/)
+                const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = decl => unparse({ ...build(part + decl + '\nuse(p, _id: "last")'), vars: [] })
+                assert.equal(read(shared('let w = ' + signal)).args[0].args.at(-1).value, 0.4)
+                assert.match(shared('let w = cos(v)'), /max\(w, 2\)/)
+                assert.match(shared('let w = ' + signal.replace('v', '0.7')), /max\(w, 2\)/)
+                assert.match(shared('let u = 5'), /max\((sin|snoise)\(.*\), u\)/)
+            })
+        }
+        it('retains repeated signal aliases with signed zero in every input', () => {
+            const compiled = program('let w = pow(-0, u)\nreturn ' + wrap('snoise(w, w, w, w)'))
+            const saved = unparse({ ...compiled, vars: [] })
+            const args = read(saved).args
+            assert.equal(args.length, 4)
+            for (const call of args) {
+                assert.equal(call.name, 'pow')
+                assert.deepEqual(call.args.map(arg => arg.value), [-0, 2])
+            }
+            assert.equal(unparse(compile(saved)), saved)
+        })
+
+        it('retains excluded and mismatched aliases', () => {
+            const save = (signal, call) => unparse({ ...program('let w = ' + signal + '\nreturn ' + wrap(call)), vars: [] })
+            for (const signal of ['sin(x: v)', 'sin(v, u)', 'sin(cos(v))', 'snoise(x: v)', 'sin(1 / 0)']) {
+                assert.match(save(signal, 'abs(w)'), /abs\(w\)/)
+            }
+            for (const call of ['sin(x: w)', 'abs(sin(w))', 'sin(w, u)', 'snoise(w, 1, 2, 3, 4)', 'unknown(w)']) {
+                assert.match(save('sin(v)', call), /\bw\b/)
+            }
+            const compiled = program('let w = sin(v)\nreturn ' + wrap('abs(w)'))
+            const val = findReturnPlan(compiled).value
+            const call = inline ? val.properties.c : val
+            call.args[0]._varRef = 'other'
+            assert.match(unparse({ ...compiled, vars: [] }), /abs\(w\)/)
+        })
+    })
+
     describe('detached snoise inputs in ' + (inline ? 'inline' : 'direct') + ' math returns', () => {
         for (const [name, body] of [
             ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
@@ -325,11 +412,12 @@ for (const inline of [false, true]) {
             assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(v\)/)
         })
 
-        it('detaches finite inputs only and retains the original name of a reference', () => {
+        it('detaches finite inputs only and preserves visible references', () => {
             const compiled = program('let bad = 1 / 0\nreturn ' + wrap('sin(snoise(v, u, bad, v))'))
             assert.match(unparse({ ...compiled, vars: [] }), /sin\(snoise\(0\.4, 2, bad, 0\.4\)\)/)
             const aliased = program('let s = snoise(v)\nreturn ' + wrap('abs(s)'))
-            assert.match(unparse({ ...aliased, vars: [] }), /abs\(s\)/)
+            assert.match(unparse(aliased), /abs\(s\)/)
+            assert.match(unparse({ ...aliased, vars: [] }), /abs\(snoise\(0\.4\)\)/)
         })
 
         it('preserves local bindings, unsupported math and deeper expressions', () => {

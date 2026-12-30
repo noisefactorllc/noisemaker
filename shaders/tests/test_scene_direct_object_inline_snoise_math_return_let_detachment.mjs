@@ -171,7 +171,7 @@ render(o0)`)
         assert.match(shared(2, 0.9), /snoise\(pow\(0\.4, 2\), z\)/)
     })
 
-    it('excludes nested objects, deeper nesting, nested snoise, named/mixed args, automation, let-bound math, non-finite, and arbitrary calls', () => {
+    it('restores signal aliases and excludes nested objects, deeper nesting, nested snoise, named/mixed args, automation, non-finite, and arbitrary calls', () => {
         const cases = [
             ['nested object inline snoise math', 'search synth\nlet v = 0.4\nreturn {outer: {c: snoise(sin(v))}}\nrender(o0)', /snoise\(sin\(v\)\)/],
             ['deeper nested math inside inline snoise', 'search synth\nlet v = 0.4\nreturn {c: snoise(abs(sin(v)))}\nrender(o0)', /sin\(v\)/],
@@ -186,7 +186,8 @@ render(o0)`)
             ['too many snoise args in inline snoise', 'search synth\nlet v = 0.4\nreturn {c: snoise(sin(v), 1, 2, 3, 4)}\nrender(o0)', /sin\(v\)/],
             ['automation inside math in inline snoise', 'search synth\nlet m = midi(channel: 3)\nreturn {c: snoise(sin(m))}\nrender(o0)', /snoise\(sin\(m\)\)/],
             ['automation sibling in inline snoise', 'search synth\nlet m = midi(channel: 3)\nreturn {c: snoise(m, 0.5)}\nrender(o0)', /snoise\(m, 0\.5\)/],
-            ['let-bound math alias in inline snoise', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn {c: snoise(s)}\nrender(o0)', /snoise\(s\)/],
+            ['let-bound math alias in inline snoise', 'search synth\nlet v = 0.4\nlet s = sin(v)\nreturn {c: snoise(s)}\nrender(o0)', /snoise\(sin\(0\.4\)\)/],
+            ['nested let-bound math alias in inline snoise', 'search synth\nlet v = 0.4\nlet s = sin(cos(v))\nreturn {c: snoise(s)}\nrender(o0)', /snoise\(s\)/],
             ['non-finite numeric arg in inline snoise math', 'search synth\nlet v = 1 / 0\nreturn {c: snoise(sin(v))}\nrender(o0)', /sin\(v\)/],
             ['arbitrary inner call in inline snoise', 'search synth\nlet v = 0.4\nreturn {c: snoise(unknownFn(v))}\nrender(o0)', /unknownFn\(v\)/]
         ]
