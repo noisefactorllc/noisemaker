@@ -29,7 +29,7 @@ import {
     COOPERATING_GROUP_KEYS, COOPERATING_GROUP_ROLES, COOPERATING_RESOURCE_ROLES,
     PIPELINE_INPUTS, PIPELINE_OUTPUTS, FEEDBACK_PREFIX, LOOP_LEVELS, DEFAULT_LOOP_LEVEL,
 } from './grammar.js'
-import { validateDeclaredIncludes } from './includes.js'
+import { arrayIncludes, joinOwnStrings, ownArrayItems, validateDeclaredIncludes } from './includes.js'
 import { normalizePointAttributeLayout } from './point-attribute-layout.js'
 import { validateEffectDefinition } from '../runtime/effect-validator.js'
 import { validateTilingDeclaration } from './tiling-spec.js'
@@ -38,7 +38,7 @@ const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
 
 /** The top-level fields of a version 2 package, in the order the schema lists them. */
-export const PACKAGE_KEYS = Object.freeze([...MARKER_KEYS, ...DECLARATIVE_TOP_LEVEL_KEYS, 'starter'])
+export const PACKAGE_KEYS = Object.freeze([...ownArrayItems(MARKER_KEYS), ...ownArrayItems(DECLARATIVE_TOP_LEVEL_KEYS), 'starter'])
 
 // Source text of a function, which a declarative package must not carry.
 const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>|^\s*(async\s+)?[A-Za-z_$][\w$]*\s*=>/
@@ -69,10 +69,10 @@ function ownProp(obj, key) {
 // A copy of a record without the given keys, in the record's key order.
 function omit(record, keys) {
     const entries = []
-    for (const key of Object.keys(record)) {
-        if (!keys.includes(key) && Object.hasOwn(record, key)) appendOwnArrayItem(entries, [key, record[key]])
+    for (const key of ownArrayItems(Object.keys(record))) {
+        if (!arrayIncludes(keys, key) && Object.hasOwn(record, key)) appendOwnArrayItem(entries, [key, record[key]])
     }
-    return Object.fromEntries(entries)
+    return Object.fromEntries(ownArrayItems(entries))
 }
 
 function diagnostic(code, path, message) {
@@ -191,10 +191,10 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
             return copy
         }
         const copy = {}
-        for (const key of Object.keys(value)) {
+        for (const key of ownArrayItems(Object.keys(value))) {
             if (depth === 0 && skipTopLevelKeys && skipTopLevelKeys.has(key)) continue
             const childPath = join(path, key)
-            if (RESERVED_KEYS.includes(key)) {
+            if (arrayIncludes(RESERVED_KEYS, key)) {
                 appendOwnArrayItem(diagnostics, diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
                 continue
             }
@@ -203,7 +203,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
                 appendOwnArrayItem(diagnostics, diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
                 continue
             }
-            if (depth === 0 && LIFECYCLE_KEYS.includes(key)) {
+            if (depth === 0 && arrayIncludes(LIFECYCLE_KEYS, key)) {
                 copy[key] = undefined
                 continue
             }
@@ -251,8 +251,8 @@ function unknownFieldMessage(path, key, known, of = 'a version 2 package') {
 }
 
 function unknownFields(value, known, path, diagnostics, of) {
-    for (const key of Object.keys(value)) {
-        if (!known.includes(key) && !RESERVED_KEYS.includes(key)) {
+    for (const key of ownArrayItems(Object.keys(value))) {
+        if (!arrayIncludes(known, key) && !arrayIncludes(RESERVED_KEYS, key)) {
             appendOwnArrayItem(diagnostics, diagnostic('unknown-field', join(path, key), unknownFieldMessage(join(path, key), key, known, of)))
         }
     }
@@ -261,8 +261,8 @@ function unknownFields(value, known, path, diagnostics, of) {
 const IDENTIFIER_RULE = 'letters, digits and underscores, not starting with a digit'
 
 function checkEnum(value, allowed, path, diagnostics) {
-    if (value !== undefined && !allowed.includes(value)) {
-        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be one of ${allowed.join(', ')}`))
+    if (value !== undefined && !arrayIncludes(allowed, value)) {
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be one of ${joinOwnStrings(allowed, ', ')}`))
     }
 }
 
@@ -272,7 +272,7 @@ function checkGlobals(globals, diagnostics) {
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'globals', 'globals must be an object of parameters'))
         return
     }
-    for (const [name, spec] of Object.entries(globals)) {
+    for (const { 0: name, 1: spec } of ownArrayItems(Object.entries(globals))) {
         const path = `globals.${name}`
         if (!IDENTIFIER.test(name)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', path, `${path}: a parameter name is a DSL identifier (${IDENTIFIER_RULE})`))
         if (!isRecord(spec)) {
@@ -286,7 +286,7 @@ function checkGlobals(globals, diagnostics) {
         if (type === undefined) appendOwnArrayItem(diagnostics, diagnostic('missing-field', `${path}.type`, `${path}.type is required`))
         checkEnum(type, GLOBAL_TYPES, `${path}.type`, diagnostics)
         if (unset !== undefined) {
-            if (type !== undefined && GLOBAL_TYPES.includes(type) && !INPUT_TEXTURE_TYPES.includes(type)) {
+            if (type !== undefined && arrayIncludes(GLOBAL_TYPES, type) && !arrayIncludes(INPUT_TEXTURE_TYPES, type)) {
                 appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.unset`, `${path}.unset is only valid for surface, volume, or geometry parameters`))
             } else {
                 checkEnum(unset, UNSET_BEHAVIORS, `${path}.unset`, diagnostics)
@@ -306,10 +306,10 @@ function checkGlobals(globals, diagnostics) {
 }
 
 function checkSizeFields(spec, dimensions, path, diagnostics) {
-    for (const dimension of dimensions) {
+    for (const dimension of ownArrayItems(dimensions)) {
         const size = ownProp(spec, dimension)
         if (!isRecord(size)) continue
-        for (const key of INERT_DIM_SPEC_KEYS) {
+        for (const key of ownArrayItems(INERT_DIM_SPEC_KEYS)) {
             if (!Object.hasOwn(size, key)) continue
             const field = `${path}.${dimension}.${key}`
             appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', field, `${field} has no effect on the resolved size. Remove this field.`))
@@ -323,7 +323,7 @@ function checkTextures(textures, field, diagnostics) {
         appendOwnArrayItem(diagnostics, diagnostic('invalid-value', field, `${field} must be an object of texture descriptors`))
         return
     }
-    for (const [name, spec] of Object.entries(textures)) {
+    for (const { 0: name, 1: spec } of ownArrayItems(Object.entries(textures))) {
         const path = `${field}.${name}`
         if (!isRecord(spec)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be a texture descriptor`))
@@ -365,19 +365,19 @@ function checkCooperatingGroups(groups, diagnostics) {
         } else {
             seenGroups.add(group)
         }
-        if (!COOPERATING_GROUP_ROLES.includes(role)) {
-            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`))
+        if (!arrayIncludes(COOPERATING_GROUP_ROLES, role)) {
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${joinOwnStrings(COOPERATING_GROUP_ROLES, ', ')}`))
         }
         if (!isRecord(resources) || Object.keys(resources).length === 0) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.resources`, `${path}.resources must be a non-empty object mapping global_* texture names to roles`))
             continue
         }
-        for (const [texName, access] of Object.entries(resources)) {
+        for (const { 0: texName, 1: access } of ownArrayItems(Object.entries(resources))) {
             if (!texName.startsWith('global_') || texName.length <= 'global_'.length) {
                 appendOwnArrayItem(diagnostics, diagnostic('invalid-name', `${path}.resources.${texName}`, `${path}.resources.${texName} must be a global_* texture name`))
             }
-            if (!COOPERATING_RESOURCE_ROLES.includes(access)) {
-                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.resources.${texName}`, `${path}.resources.${texName} must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`))
+            if (!arrayIncludes(COOPERATING_RESOURCE_ROLES, access)) {
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.resources.${texName}`, `${path}.resources.${texName} must be one of ${joinOwnStrings(COOPERATING_RESOURCE_ROLES, ', ')}`))
             }
         }
     }
@@ -395,11 +395,14 @@ function checkCapabilities(capabilities, declared, diagnostics) {
     const declaredTextures = ownProp(declared, 'textures')
     const declaredTextures3d = ownProp(declared, 'textures3d')
     const declaredGlobals = ownProp(declared, 'globals')
-    const textureNames = new Set([
-        ...(isRecord(declaredTextures) ? Object.keys(declaredTextures) : []),
-        ...(isRecord(declaredTextures3d) ? Object.keys(declaredTextures3d) : []),
-    ])
-    const globalNames = new Set(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : [])
+    const textureNames = new Set()
+    if (isRecord(declaredTextures)) {
+        for (const key of ownArrayItems(Object.keys(declaredTextures))) textureNames.add(key)
+    }
+    if (isRecord(declaredTextures3d)) {
+        for (const key of ownArrayItems(Object.keys(declaredTextures3d))) textureNames.add(key)
+    }
+    const globalNames = new Set(ownArrayItems(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : []))
     for (let index = 0; index < count; index++) {
         const entry = Object.hasOwn(capabilities, index) ? capabilities[index] : undefined
         const path = `capabilities.${index}`
@@ -436,7 +439,7 @@ function checkCapabilities(capabilities, declared, diagnostics) {
             continue
         }
         unknownFields(bindings, BINDING_KINDS, `${path}.bindings`, diagnostics, 'capability bindings')
-        for (const kind of BINDING_KINDS) {
+        for (const kind of ownArrayItems(BINDING_KINDS)) {
             const roles = ownProp(bindings, kind)
             if (roles === undefined) continue
             const kindPath = `${path}.bindings.${kind}`
@@ -445,7 +448,7 @@ function checkCapabilities(capabilities, declared, diagnostics) {
                 continue
             }
             const names = kind === 'parameters' ? globalNames : textureNames
-            for (const [role, name] of Object.entries(roles)) {
+            for (const { 0: role, 1: name } of ownArrayItems(Object.entries(roles))) {
                 const rolePath = `${kindPath}.${role}`
                 if (!IDENTIFIER.test(role)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', rolePath, `${rolePath}: a role name is an identifier (${IDENTIFIER_RULE})`))
                 if (typeof name !== 'string' || name.length === 0) {
@@ -485,15 +488,22 @@ function checkHandedOn(declared, passes, diagnostics) {
         const value = ownProp(declared, table)
         return isRecord(value) ? Object.keys(value) : []
     }
-    const textures3d = new Set(names('textures3d'))
-    const pipeline = new Set([...PIPELINE_INPUTS, ...PIPELINE_OUTPUTS])
-    const declared2d = new Set(names('textures').filter(name =>
-        !textures3d.has(name) && !pipeline.has(name) && !name.startsWith(FEEDBACK_PREFIX)))
-    const writesOut3d = passes.some(pass => {
+    const textures3d = new Set(ownArrayItems(names('textures3d')))
+    const pipeline = new Set(ownArrayItems(PIPELINE_INPUTS))
+    for (const name of ownArrayItems(PIPELINE_OUTPUTS)) pipeline.add(name)
+    const declared2d = new Set()
+    for (const name of ownArrayItems(names('textures'))) {
+        if (!textures3d.has(name) && !pipeline.has(name) && !name.startsWith(FEEDBACK_PREFIX)) declared2d.add(name)
+    }
+    let writesOut3d = false
+    for (const pass of ownArrayItems(passes)) {
         const outputs = ownProp(pass, 'outputs')
-        return isRecord(outputs) && Object.values(outputs).includes('outputTex3d')
-    })
-    for (const [field, passthrough] of Object.entries(PASSTHROUGH)) {
+        if (isRecord(outputs) && arrayIncludes(Object.values(outputs), 'outputTex3d')) {
+            writesOut3d = true
+            break
+        }
+    }
+    for (const { 0: field, 1: passthrough } of ownArrayItems(Object.entries(PASSTHROUGH))) {
         const value = ownProp(declared, field)
         if (typeof value !== 'string' || value.trim() === '') continue
         // The expander ignores outputTex3d, passthrough or not, when a pass writes outputTex3d.
@@ -529,7 +539,7 @@ function normalizePasses(passes, diagnostics) {
         return []
     }
     const list = []
-    for (const [name, pass] of Object.entries(passes)) {
+    for (const { 0: name, 1: pass } of ownArrayItems(Object.entries(passes))) {
         const path = `passes.${name}`
         if (!IDENTIFIER.test(name)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', path, `${path}: a pass name is a DSL identifier (${IDENTIFIER_RULE})`))
         if (!isRecord(pass)) {
@@ -539,7 +549,7 @@ function normalizePasses(passes, diagnostics) {
         unknownFields(pass, PASS_KEYS, path, diagnostics)
         const viewport = ownProp(pass, 'viewport')
         if (isRecord(viewport)) checkSizeFields(viewport, ['width', 'height'], `${path}.viewport`, diagnostics)
-        for (const key of INERT_PASS_KEYS) {
+        for (const key of ownArrayItems(INERT_PASS_KEYS)) {
             if (ownProp(pass, key) !== undefined) {
                 appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', `${path}.${key}`,
                     `${path}.${key} has no effect: the backends allocate storage buffers from the shader bindings; remove it`))
@@ -547,8 +557,8 @@ function normalizePasses(passes, diagnostics) {
         }
         const inputs = ownProp(pass, 'inputs')
         if (isRecord(inputs)) {
-            for (const [binding, texture] of Object.entries(inputs)) {
-                if (INERT_PIPELINE_INPUTS.includes(texture)) {
+            for (const { 0: binding, 1: texture } of ownArrayItems(Object.entries(inputs))) {
+                if (arrayIncludes(INERT_PIPELINE_INPUTS, texture)) {
                     appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', `${path}.inputs.${binding}`,
                         `${path}.inputs.${binding}: the ${texture} input has no effect, because nothing writes it and it always reads blank`))
                 }
@@ -692,13 +702,13 @@ export function normalizePortableDefinition(pkg, options = {}) {
     }
 
     const declared = readPackageValue(pkg, '', diagnostics, { open: new Set() }, 0, {
-        skipTopLevelKeys: new Set(['shaders']),
+        skipTopLevelKeys: new Set().add('shaders'),
     }) || {}
-    for (const key of Object.keys(declared)) {
-        if (PACKAGE_KEYS.includes(key) || RESERVED_KEYS.includes(key)) continue
+    for (const key of ownArrayItems(Object.keys(declared))) {
+        if (arrayIncludes(PACKAGE_KEYS, key) || arrayIncludes(RESERVED_KEYS, key)) continue
         if (key === 'paramAliases') {
             appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', 'paramAliases', 'paramAliases is not supported in a Portable package; rename the parameter instead'))
-        } else if (LIFECYCLE_KEYS.includes(key) || RUNTIME_STATE_KEYS.includes(key)) {
+        } else if (arrayIncludes(LIFECYCLE_KEYS, key) || arrayIncludes(RUNTIME_STATE_KEYS, key)) {
             appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', key, `${key} belongs to JS definitions; a package holds data only`))
         } else {
             appendOwnArrayItem(diagnostics, diagnostic('unknown-field', key, unknownFieldMessage(key, key, PACKAGE_KEYS)))
@@ -734,7 +744,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
     }
     const passes = normalizePasses(ownProp(declared, 'passes'), diagnostics)
     checkHandedOn(declared, passes, diagnostics)
-    for (const d of validateTilingDeclaration({ ...declared, passes })) {
+    for (const d of ownArrayItems(validateTilingDeclaration({ ...declared, passes }))) {
         appendOwnArrayItem(diagnostics, diagnostic(d.code, d.path, d.message))
     }
     if (diagnostics.length > 0) return { profile: 'v2', definition: null, diagnostics }
@@ -743,9 +753,10 @@ export function normalizePortableDefinition(pkg, options = {}) {
     // starter and capabilities are package fields that registration reads; an
     // effect definition has neither.
     const declaredTextures3d = ownProp(declared, 'textures3d')
-    for (const message of validateEffectDefinition(omit(definition, ['starter', ...PACKAGE_ONLY_KEYS]))) {
+    for (const message of ownArrayItems(validateEffectDefinition(omit(definition, ['starter', ...ownArrayItems(PACKAGE_ONLY_KEYS)])))) {
         const pass = /^Pass (\d+)((?:\.[A-Za-z]+)*)(?:: | )(.*)$/s.exec(message)
-        const name = pass ? passes[Number(pass[1])]?.name : undefined
+        const passIndex = pass ? Number(pass[1]) : -1
+        const name = passIndex >= 0 && Object.hasOwn(passes, passIndex) ? passes[passIndex]?.name : undefined
         const global = /^Global '([^']+)': (.*)$/s.exec(message)
         const texture = /^Texture '([^']+)'((?:\.[A-Za-z]+)*): (.*)$/s.exec(message)
         const field = /^"([A-Za-z0-9_]+)" (.*)$/s.exec(message)
@@ -756,7 +767,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
             const table = isRecord(declaredTextures3d) && Object.hasOwn(declaredTextures3d, texture[1]) ? 'textures3d' : 'textures'
             const path = `${table}.${texture[1]}${texture[2]}`
             appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', path, `${path}: ${texture[3]}`))
-        } else if (field && DECLARATIVE_TOP_LEVEL_KEYS.includes(field[1])) {
+        } else if (field && arrayIncludes(DECLARATIVE_TOP_LEVEL_KEYS, field[1])) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', field[1], `${field[1]} ${field[2]}`))
         } else if (global) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', `globals.${global[1]}`, `globals.${global[1]}: ${global[2]}`))
@@ -783,8 +794,8 @@ export function toPortablePackage(declaration) {
         throw new TypeError('toPortablePackage requires a declaration object')
     }
     const pkg = { format: PORTABLE_FORMAT, version: PORTABLE_VERSION }
-    for (const key of Object.keys(declaration)) {
-        if (!PACKAGE_KEYS.includes(key) || MARKER_KEYS.includes(key)) continue
+    for (const key of ownArrayItems(Object.keys(declaration))) {
+        if (!arrayIncludes(PACKAGE_KEYS, key) || arrayIncludes(MARKER_KEYS, key)) continue
         if (key === 'passes') {
             const passes = ownProp(declaration, 'passes')
             const count = safeArrayLength(passes)
@@ -802,7 +813,7 @@ export function toPortablePackage(declaration) {
                 if (typeof name !== 'string' || !IDENTIFIER.test(name)) {
                     throw new RangeError(`toPortablePackage pass at index ${index} must have a DSL identifier name, got ${formatDiagnosticJsonValue(name)}`)
                 }
-                if (RESERVED_KEYS.includes(name)) {
+                if (arrayIncludes(RESERVED_KEYS, name)) {
                     throw new RangeError(`toPortablePackage pass at index ${index} uses reserved pass name ${JSON.stringify(name)}`)
                 }
                 if (Object.hasOwn(pkg.passes, name)) {
@@ -830,5 +841,5 @@ export function toPortablePackage(declaration) {
  */
 export function effectiveLoopLevel(definition) {
     const level = isRecord(definition) && Object.hasOwn(definition, 'loopLevel') ? definition.loopLevel : undefined
-    return LOOP_LEVELS.includes(level) ? level : DEFAULT_LOOP_LEVEL
+    return arrayIncludes(LOOP_LEVELS, level) ? level : DEFAULT_LOOP_LEVEL
 }

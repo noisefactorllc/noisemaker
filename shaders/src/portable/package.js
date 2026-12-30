@@ -30,7 +30,10 @@
 import { normalizePortableDefinition } from './definition.js'
 import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from './descriptor.js'
 import { RESERVED_KEYS } from './grammar.js'
-import { SHARED_DIRECTORY, computeStageIncludeDigest, resolvePackageIncludes } from './includes.js'
+import {
+    SHARED_DIRECTORY, arrayIncludes, computeStageIncludeDigest, joinOwnStrings,
+    ownArrayItems, resolvePackageIncludes, sortOwnArray
+} from './includes.js'
 import {
     checkPointAttributeLayoutCompatibility,
     normalizePointAttributeLayout,
@@ -100,13 +103,13 @@ export function normalizePackagePath(path) {
     const unified = path.normalize('NFC').replace(/\\/g, '/')
     if (unified.startsWith('/') || /^[A-Za-z]:/.test(unified)) return null
     const segments = []
-    for (const segment of unified.split('/')) {
+    for (const segment of ownArrayItems(unified.split('/'))) {
         if (segment === '.') continue
         if (segment === '' || segment === '..') return null
         if (/[. ]$/.test(segment) || /[<>:"|?*]/.test(segment) || DEVICE_NAME.test(segment)) return null
         appendOwnArrayItem(segments, segment)
     }
-    return segments.length > 0 ? segments.join('/') : null
+    return segments.length > 0 ? joinOwnStrings(segments, '/') : null
 }
 
 // The form two names share when a case-insensitive disk holds them as one
@@ -255,7 +258,7 @@ export function readFileMap(files, options = {}) {
     const diagnostics = []
     const normal = new Map()
     const folded = new Map()
-    for (const [path, content] of entries) {
+    for (const { 0: path, 1: content } of ownArrayItems(entries)) {
         const name = normalizePackagePath(path)
         if (name === null) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-path', safeString(path), `${formatPath(path)} is not a relative path inside the package`))
@@ -284,7 +287,7 @@ function stageOf(path) {
     if (slash < 0 || path.indexOf('/', slash + 1) >= 0) return null
     const directory = path.slice(0, slash)
     const file = path.slice(slash + 1)
-    for (const [language, { directory: expected, extensions }] of Object.entries(STAGE_FILES)) {
+    for (const { 0: language, 1: { directory: expected, extensions } } of ownArrayItems(Object.entries(STAGE_FILES))) {
         if (directory !== expected) continue
         const dot = file.lastIndexOf('.')
         const ext = dot > 0 ? file.slice(dot) : ''
@@ -335,7 +338,7 @@ export function loadPortablePackage(files, options = {}) {
         capabilities: null, capabilityDescriptors: null, pointAttributeLayout: null, includeDigests: null, diagnostics,
     })
     if (backend !== undefined && (typeof backend !== 'string' || !Object.hasOwn(BACKEND_LANGUAGE, backend))) {
-        return failed([diagnostic('unsupported-backend', '', `backend must be ${Object.keys(BACKEND_LANGUAGE).join(' or ')}`)])
+        return failed([diagnostic('unsupported-backend', '', `backend must be ${joinOwnStrings(Object.keys(BACKEND_LANGUAGE), ' or ')}`)])
     }
     const given = capabilityDescriptors ?? []
     const givenLength = safeArrayLength(given)
@@ -374,7 +377,7 @@ export function loadPortablePackage(files, options = {}) {
     const assets = new Map()
     const carried = []
     const descriptorDiagnostics = []
-    for (const [path, bytes] of read.files) {
+    for (const { 0: path, 1: bytes } of read.files) {
         if (path === DEFINITION || path === HELP) continue
         if (versioned && path.startsWith(DESCRIPTOR_DIRECTORY)) {
             const descriptor = readDescriptorFile(path, bytes, descriptorDiagnostics)
@@ -391,10 +394,10 @@ export function loadPortablePackage(files, options = {}) {
             assets.set(path, bytes)
             continue
         }
-        const [language, program, key] = stage
+        const { 0: language, 1: program, 2: key } = stage
         // A program name is a key of the shader map: one that reaches an
         // object prototype could write a stage into every object of the realm.
-        if (RESERVED_KEYS.includes(program)) {
+        if (arrayIncludes(RESERVED_KEYS, program)) {
             appendOwnArrayItem(diagnostics, diagnostic('reserved-name', path, `${path}: ${program} is a reserved name and cannot name a program`))
             continue
         }
@@ -414,7 +417,9 @@ export function loadPortablePackage(files, options = {}) {
     if (diagnostics.length > 0) return failed(diagnostics)
 
     const normalized = normalizePortableDefinition(declared)
-    if (normalized.diagnostics.length > 0) return failed([...normalized.diagnostics, ...descriptorDiagnostics], normalized.profile)
+    if (normalized.diagnostics.length > 0) {
+        return failed([...ownArrayItems(normalized.diagnostics), ...ownArrayItems(descriptorDiagnostics)], normalized.profile)
+    }
     if (descriptorDiagnostics.length > 0) return failed(descriptorDiagnostics, normalized.profile)
     const rawPasses = ownProp(normalized.definition, 'passes')
     const passes = Array.isArray(rawPasses) ? rawPasses : null
@@ -432,7 +437,7 @@ export function loadPortablePackage(files, options = {}) {
     for (let i = 0; i < givenLength; i++) {
         appendOwnArrayItem(descriptorList, Object.hasOwn(given, i) ? given[i] : undefined)
     }
-    for (const entry of carried) appendOwnArrayItem(descriptorList, entry.descriptor)
+    for (const entry of ownArrayItems(carried)) appendOwnArrayItem(descriptorList, entry.descriptor)
     const pathOf = index => (index < givenLength ? `capabilityDescriptors.${index}` : carried[index - givenLength].path)
     const checked = checkCapabilityDeclarations(normalized.profile === 'v2' ? normalized.definition : null, descriptorList, pathOf)
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
@@ -474,7 +479,7 @@ export function loadPortablePackage(files, options = {}) {
             fileMap: read.files,
         })
         if (resolved.diagnostics.length > 0) return failed(resolved.diagnostics, normalized.profile)
-        for (const entry of stageEntries) {
+        for (const entry of ownArrayItems(stageEntries)) {
             const expanded = resolved.expandedByStagePath.get(entry.stagePath)
             if (expanded.trim().length === 0) {
                 appendOwnArrayItem(diagnostics, emptyStage(entry.stagePath))
@@ -491,7 +496,7 @@ export function loadPortablePackage(files, options = {}) {
         if (diagnostics.length > 0) return failed(diagnostics, normalized.profile)
     }
 
-    for (const [program, stages] of Object.entries(shaders)) {
+    for (const { 0: program, 1: stages } of ownArrayItems(Object.entries(shaders))) {
         const hasGlsl = Boolean(ownProp(stages, 'glsl'))
         const hasVertex = Boolean(ownProp(stages, 'vertex'))
         const hasFragment = Boolean(ownProp(stages, 'fragment'))
@@ -518,7 +523,7 @@ export function loadPortablePackage(files, options = {}) {
         programSet.add(passProgram)
     }
     const programs = [...programSet]
-    for (const program of programs) {
+    for (const program of ownArrayItems(programs)) {
         if (!stagesOf(shaders, program)) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-shader', `shaders/${program}`,
                 `no shader file for program ${program}: add glsl/${program}.glsl (or .vert and .frag) or wgsl/${program}.wgsl`))
@@ -527,10 +532,21 @@ export function loadPortablePackage(files, options = {}) {
     if (diagnostics.length > 0) return failed(diagnostics, normalized.profile)
 
     const languages = backend ? [BACKEND_LANGUAGE[backend]] : Object.keys(STAGE_FILES)
-    const covering = languages.filter(language => programs.every(program => complete(language, stagesOf(shaders, program))))
+    const covering = []
+    for (const language of ownArrayItems(languages)) {
+        let covered = true
+        for (const program of ownArrayItems(programs)) {
+            if (!complete(language, stagesOf(shaders, program))) {
+                covered = false
+                break
+            }
+        }
+        if (covered) appendOwnArrayItem(covering, language)
+    }
     if (covering.length === 0) {
-        for (const language of languages) {
-            for (const program of programs.filter(name => !complete(language, stagesOf(shaders, name)))) {
+        for (const language of ownArrayItems(languages)) {
+            for (const program of ownArrayItems(programs)) {
+                if (complete(language, stagesOf(shaders, program))) continue
                 appendOwnArrayItem(diagnostics, backend
                     ? diagnostic('missing-backend', `shaders/${program}`, `${backend} runs ${language}, and program ${program} has no complete ${language} source`)
                     : diagnostic('incomplete-language', `shaders/${program}`, `program ${program} has no complete ${language} source, so ${language} does not cover every program`))
@@ -540,15 +556,19 @@ export function loadPortablePackage(files, options = {}) {
     }
     // A language that covers only some programs runs nowhere: name each gap,
     // as registerPortableEffect refuses such a package.
-    for (const language of Object.keys(STAGE_FILES).filter(name => !covering.includes(name))) {
-        const present = programs.filter(program => {
+    for (const language of ownArrayItems(Object.keys(STAGE_FILES))) {
+        if (arrayIncludes(covering, language)) continue
+        let present = false
+        for (const program of ownArrayItems(programs)) {
             const stages = stagesOf(shaders, program)
-            return language === 'glsl'
+            present = language === 'glsl'
                 ? Boolean(ownProp(stages, 'glsl') || ownProp(stages, 'vertex') || ownProp(stages, 'fragment'))
                 : Boolean(ownProp(stages, 'wgsl'))
-        })
-        if (present.length === 0) continue
-        for (const program of programs.filter(name => !complete(language, stagesOf(shaders, name)))) {
+            if (present) break
+        }
+        if (!present) continue
+        for (const program of ownArrayItems(programs)) {
+            if (complete(language, stagesOf(shaders, program))) continue
             appendOwnArrayItem(diagnostics, diagnostic('incomplete-language', `shaders/${program}`,
                 `the package gives ${language} for some programs but not for ${program}; give it for every program or for none`))
         }
@@ -585,9 +605,9 @@ function readDescriptorFile(path, bytes, diagnostics) {
         return null
     }
     const result = normalizeCapabilityDescriptor(raw)
-    for (const entry of result.diagnostics) appendOwnArrayItem(diagnostics, { ...entry, path: entry.path ? `${path}#${entry.path}` : path })
+    for (const entry of ownArrayItems(result.diagnostics)) appendOwnArrayItem(diagnostics, { ...entry, path: entry.path ? `${path}#${entry.path}` : path })
     if (!result.descriptor) return null
-    const [, owner, name, version] = named
+    const { 1: owner, 2: name, 3: version } = named
     if (result.descriptor.id !== `${owner}/${name}` || result.descriptor.version !== Number(version)) {
         appendOwnArrayItem(diagnostics, diagnostic('invalid-descriptor', path,
             `${path} describes ${result.descriptor.id} version ${result.descriptor.version}; its file is capabilities/${result.descriptor.id}/v${result.descriptor.version}.json`))
@@ -607,7 +627,7 @@ export function packageFiles(loaded) {
     const entries = readMapEntries(files)
     if (!entries) throw new TypeError('packageFiles takes a loaded package')
     const out = new Map()
-    for (const [path, bytes] of entries) {
+    for (const { 0: path, 1: bytes } of ownArrayItems(entries)) {
         const slice = readUint8ArraySlice(bytes)
         if (typeof path !== 'string' || !slice) {
             throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
@@ -636,7 +656,7 @@ export function overlappingZipEntry(records) {
     // No two entries share bytes: shared data would let a small archive give
     // many large files. Sorted by offset, each entry must end before the next begins.
     const entries = Array.isArray(records) ? records : [...records]
-    const byOffset = []
+    const offsets = []
     const count = safeArrayLength(entries)
     if (count < 0) throw new TypeError('Expected an array of archive entries')
     for (let i = 0; i < count; i++) {
@@ -647,9 +667,9 @@ export function overlappingZipEntry(records) {
         if (localOffset === undefined || start === undefined || compressedSize === undefined) {
             throw new TypeError('Archive entries require their own offsets and compressed size')
         }
-        appendOwnArrayItem(byOffset, { entry, localOffset, end: start + compressedSize })
+        appendOwnArrayItem(offsets, { entry, localOffset, end: start + compressedSize })
     }
-    byOffset.sort((a, b) => a.localOffset - b.localOffset)
+    const byOffset = sortOwnArray(offsets, (a, b) => a.localOffset - b.localOffset)
     for (let index = 1; index < byOffset.length; index++) {
         const previous = byOffset[index - 1]
         if (byOffset[index].localOffset < previous.end) {
@@ -721,7 +741,7 @@ async function inflate(data, size) {
     if (length !== size) return null
     const out = new Uint8Array(size)
     let at = 0
-    for (const chunk of chunks) {
+    for (const chunk of ownArrayItems(chunks)) {
         out.set(chunk, at)
         at += chunk.length
     }
@@ -852,7 +872,7 @@ export async function fileMapFromZip(bytes, options = {}) {
 
     const files = new Map()
     let extractedBytes = 0
-    for (const { name, method, crc, compressedSize, size, start } of records) {
+    for (const { name, method, crc, compressedSize, size, start } of ownArrayItems(records)) {
         const raw = data.subarray(start, start + compressedSize)
         const content = method === STORED ? (compressedSize === size ? new Uint8Array(raw) : null) : await inflate(raw, size)
         if (!content || crc32(content) !== crc) return refuse('damaged-archive', name, `${name} does not match its recorded size and CRC-32`)

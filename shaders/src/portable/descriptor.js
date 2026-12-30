@@ -46,16 +46,20 @@ import {
     BINDING_SLOT_KEYS, DEPENDENCY_KINDS, UPLOAD_ORIENTATIONS, GLOBAL_TYPES, IDENTIFIER_PATTERN,
     LIFECYCLE_KEYS, TOP_LEVEL_KEYS, PACKAGE_ONLY_KEYS, RESERVED_KEYS,
 } from './grammar.js'
+import { arrayIncludes, joinOwnStrings, ownArrayItems, sortOwnArray } from './includes.js'
 
 const CAPABILITY_ID = new RegExp(CAPABILITY_ID_PATTERN)
 const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 // A method a capability adds must not stand in for a lifecycle hook or for a
 // field of the effect.
 // starter is a field registration sets on the effect.
-const RESERVED_METHODS = new Set([...LIFECYCLE_KEYS, ...TOP_LEVEL_KEYS, ...PACKAGE_ONLY_KEYS, ...RESERVED_KEYS, 'starter'])
+const RESERVED_METHODS = new Set().add('starter')
+for (const keys of ownArrayItems([LIFECYCLE_KEYS, TOP_LEVEL_KEYS, PACKAGE_ONLY_KEYS, RESERVED_KEYS])) {
+    for (const key of ownArrayItems(keys)) RESERVED_METHODS.add(key)
+}
 // Source text of a function, which data must not carry.
 const FUNCTION_SOURCE = /^\s*(async\s+)?function\b|^\s*(async\s*)?\([^)]*\)\s*=>|^\s*(async\s+)?[A-Za-z_$][\w$]*\s*=>/
-const NUMERIC = new Set(['number', 'integer'])
+const NUMERIC = new Set().add('number').add('integer')
 
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -208,21 +212,29 @@ function readObject(value, path, diagnostics, state, depth) {
     const keys = Reflect.ownKeys(value)
     if (array) {
         const count = safeArrayLength(value)
-        const indices = keys.filter(key => key !== 'length')
-        if (indices.length !== count || indices.some((key, index) => key !== String(index))) {
+        let index = 0
+        for (const key of ownArrayItems(keys)) {
+            if (key === 'length') continue
+            if (key !== String(index)) {
+                index = -1
+                break
+            }
+            index++
+        }
+        if (count < 0 || index !== count) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the descriptor'} is an array with a hole or a key that is not an index`))
             state.open.delete(value)
             return undefined
         }
     }
-    for (const key of keys) {
+    for (const key of ownArrayItems(keys)) {
         if (typeof key === 'symbol') {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the descriptor'} has a symbol key, which is not JSON data`))
             continue
         }
         if (array && key === 'length') continue
         const childPath = join(path, key)
-        if (RESERVED_KEYS.includes(key)) {
+        if (arrayIncludes(RESERVED_KEYS, key)) {
             appendOwnArrayItem(diagnostics, diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
             continue
         }
@@ -238,7 +250,7 @@ function readObject(value, path, diagnostics, state, depth) {
     }
     state.open.delete(value)
     let below = 0
-    for (const child of Object.values(copy)) {
+    for (const child of ownArrayItems(Object.values(copy))) {
         if (child !== null && typeof child === 'object') below = Math.max(below, 1 + heightOf(child, state))
     }
     state.copies.set(value, copy)
@@ -260,7 +272,7 @@ function canonical(value, active = new Map(), identities = new Map()) {
             for (let i = 0; i < count; i++) {
                 appendOwnArrayItem(parts, Object.hasOwn(value, i) ? canonical(value[i], active, identities) : '<hole>')
             }
-            return `[${parts.join(',')}]`
+            return `[${joinOwnStrings(parts, ',')}]`
         } finally {
             active.delete(value)
         }
@@ -269,10 +281,11 @@ function canonical(value, active = new Map(), identities = new Map()) {
         active.set(value, active.size)
         try {
             const parts = []
-            for (const key of Object.keys(value).sort()) {
+            const keys = sortOwnArray(Object.keys(value), (a, b) => a < b ? -1 : a > b ? 1 : 0)
+            for (const key of ownArrayItems(keys)) {
                 if (Object.hasOwn(value, key)) appendOwnArrayItem(parts, `${JSON.stringify(key)}:${canonical(value[key], active, identities)}`)
             }
-            return `{${parts.join(',')}}`
+            return `{${joinOwnStrings(parts, ',')}}`
         } finally {
             active.delete(value)
         }
@@ -293,8 +306,8 @@ function canonical(value, active = new Map(), identities = new Map()) {
 }
 
 function unknownFields(value, known, path, diagnostics, of) {
-    for (const key of Object.keys(value)) {
-        if (!known.includes(key)) {
+    for (const key of ownArrayItems(Object.keys(value))) {
+        if (!arrayIncludes(known, key)) {
             appendOwnArrayItem(diagnostics, diagnostic('unknown-field', join(path, key), `${join(path, key)} is not a field of ${of}`))
         }
     }
@@ -319,13 +332,13 @@ function checkOptionSchema(schema, path, diagnostics) {
     }
     unknownFields(schema, OPTION_SCHEMA_KEYS, path, diagnostics, 'an option schema')
     const type = ownProp(schema, 'type')
-    const typed = OPTION_TYPES.includes(type)
+    const typed = arrayIncludes(OPTION_TYPES, type)
     if (!typed) {
-        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.type`, `${path}.type must be one of ${OPTION_TYPES.join(', ')}`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.type`, `${path}.type must be one of ${joinOwnStrings(OPTION_TYPES, ', ')}`))
     }
     const minimum = ownProp(schema, 'minimum')
     const maximum = ownProp(schema, 'maximum')
-    for (const [key, bound] of [['minimum', minimum], ['maximum', maximum]]) {
+    for (const { 0: key, 1: bound } of ownArrayItems([['minimum', minimum], ['maximum', maximum]])) {
         if (bound === undefined) continue
         if (!NUMERIC.has(type)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.${key}`, `${path}.${key} belongs to a number or integer option`))
@@ -363,7 +376,7 @@ function checkOptionSchema(schema, path, diagnostics) {
         if (type !== 'object' || !isRecord(properties)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.properties`, `${path}.properties belongs to an object option, as an object of option schemas`))
         } else {
-            for (const [name, child] of Object.entries(properties)) {
+            for (const { 0: name, 1: child } of ownArrayItems(Object.entries(properties))) {
                 if (!IDENTIFIER.test(name)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', `${path}.properties.${name}`, `${path}.properties.${name}: an option name is an identifier`))
                 checkOptionSchema(child, `${path}.properties.${name}`, diagnostics)
             }
@@ -397,14 +410,14 @@ function checkBindingSlots(bindings, diagnostics) {
         return
     }
     unknownFields(bindings, BINDING_KINDS, 'bindings', diagnostics, 'descriptor bindings')
-    for (const kind of BINDING_KINDS) {
+    for (const kind of ownArrayItems(BINDING_KINDS)) {
         const slots = ownProp(bindings, kind)
         if (slots === undefined) continue
         if (!isRecord(slots)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `bindings.${kind}`, `bindings.${kind} must map role names to slots`))
             continue
         }
-        for (const [role, slot] of Object.entries(slots)) {
+        for (const { 0: role, 1: slot } of ownArrayItems(Object.entries(slots))) {
             const path = `bindings.${kind}.${role}`
             if (!IDENTIFIER.test(role)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', path, `${path}: a role name is an identifier`))
             if (!isRecord(slot)) {
@@ -417,11 +430,11 @@ function checkBindingSlots(bindings, diagnostics) {
                 const count = safeArrayLength(types)
                 let valid = kind === 'parameters' && count > 0
                 for (let i = 0; valid && i < count; i++) {
-                    valid = Object.hasOwn(types, i) && GLOBAL_TYPES.includes(types[i])
+                    valid = Object.hasOwn(types, i) && arrayIncludes(GLOBAL_TYPES, types[i])
                 }
                 if (!valid) {
                     appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.types`,
-                        `${path}.types is a non-empty list of global types (${GLOBAL_TYPES.join(', ')}), for a parameter role`))
+                        `${path}.types is a non-empty list of global types (${joinOwnStrings(GLOBAL_TYPES, ', ')}), for a parameter role`))
                 }
             }
             const required = ownProp(slot, 'required')
@@ -469,11 +482,11 @@ function checkDependencies(raw, diagnostics) {
         parameters: isRecord(rawParams) ? Object.keys(rawParams) : [],
         resources: isRecord(rawTextures) ? Object.keys(rawTextures) : [],
     }
-    for (const kind of DEPENDENCY_KINDS) {
+    for (const kind of ownArrayItems(DEPENDENCY_KINDS)) {
         const depKind = ownProp(dependencies, kind)
         if (depKind === undefined) continue
         checkNameList(depKind, `dependencies.${kind}`, diagnostics, (role, path) => {
-            if (!roles[kind].includes(role)) {
+            if (!arrayIncludes(roles[kind], role)) {
                 appendOwnArrayItem(diagnostics, diagnostic('unknown-binding', path,
                     `${path}: ${JSON.stringify(role)} is not a ${kind === 'parameters' ? 'parameter' : 'texture'} role of bindings`))
             }
@@ -509,7 +522,7 @@ export function normalizeCapabilityDescriptor(raw) {
         if (!isRecord(options)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'options', 'options must be an object of option schemas'))
         } else {
-            for (const [name, schema] of Object.entries(options)) {
+            for (const { 0: name, 1: schema } of ownArrayItems(Object.entries(options))) {
                 if (!IDENTIFIER.test(name)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', `options.${name}`, `options.${name}: an option name is an identifier`))
                 checkOptionSchema(schema, `options.${name}`, diagnostics)
             }
@@ -522,9 +535,9 @@ export function normalizeCapabilityDescriptor(raw) {
     const bindsTextures = isRecord(bindingTextures) && Object.keys(bindingTextures).length > 0
     const uploadOrientation = ownProp(data, 'uploadOrientation')
     if (uploadOrientation !== undefined || bindsTextures) {
-        if (!UPLOAD_ORIENTATIONS.includes(uploadOrientation)) {
+        if (!arrayIncludes(UPLOAD_ORIENTATIONS, uploadOrientation)) {
             appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'uploadOrientation',
-                `uploadOrientation must be ${UPLOAD_ORIENTATIONS.join(' or ')}; a descriptor that binds a texture states it`))
+                `uploadOrientation must be ${joinOwnStrings(UPLOAD_ORIENTATIONS, ' or ')}; a descriptor that binds a texture states it`))
         }
     }
     const methods = ownProp(data, 'methods')
@@ -619,8 +632,17 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
         return
     }
     const enumValues = ownProp(schema, 'enum')
-    if (Array.isArray(enumValues) && !enumValues.some(option => sameDescriptor(option, value))) {
-        appendOwnArrayItem(diagnostics, diagnostic('invalid-option', path, `${path} must be one of ${enumValues.map(option => JSON.stringify(option)).join(', ')}`))
+    if (Array.isArray(enumValues)) {
+        let matched = false
+        for (const option of ownArrayItems(enumValues)) {
+            if (sameDescriptor(option, value)) {
+                matched = true
+                break
+            }
+        }
+        if (!matched) {
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-option', path, `${path} must be one of ${joinOwnStrings(enumValues, ', ', JSON.stringify)}`))
+        }
     }
     const minimum = ownProp(schema, 'minimum')
     if (minimum !== undefined && value < minimum) {
@@ -662,12 +684,12 @@ function checkOptionObject(value, properties, path, diagnostics, active = new Se
     }
     active.add(value)
     try {
-        for (const key of Object.keys(value)) {
+        for (const key of ownArrayItems(Object.keys(value))) {
             if (!Object.hasOwn(properties, key)) {
                 appendOwnArrayItem(diagnostics, diagnostic('unknown-option', `${path}.${key}`, `${path}.${key} is not an option of this capability`))
             }
         }
-        for (const [key, schema] of Object.entries(properties)) {
+        for (const { 0: key, 1: schema } of ownArrayItems(Object.entries(properties))) {
             if (Object.hasOwn(value, key)) {
                 checkOptionValue(value[key], schema, `${path}.${key}`, diagnostics, active)
             } else if (ownProp(schema, 'required')) {
@@ -688,11 +710,11 @@ function declarationRecord(value, path, diagnostics) {
 function checkBindings(declaration, descriptor, globals, path, diagnostics) {
     const declBindings = declarationRecord(ownProp(declaration, 'bindings'), `${path}.bindings`, diagnostics)
     const descBindings = ownProp(descriptor, 'bindings')
-    for (const kind of BINDING_KINDS) {
+    for (const kind of ownArrayItems(BINDING_KINDS)) {
         const rawSlots = ownProp(descBindings, kind)
         const slots = isRecord(rawSlots) ? rawSlots : {}
         const bound = declarationRecord(ownProp(declBindings, kind), `${path}.bindings.${kind}`, diagnostics)
-        for (const [role, name] of Object.entries(bound)) {
+        for (const { 0: role, 1: name } of ownArrayItems(Object.entries(bound))) {
             const rolePath = `${path}.bindings.${kind}.${role}`
             if (!Object.hasOwn(slots, role)) {
                 appendOwnArrayItem(diagnostics, diagnostic('unknown-binding', rolePath, `${rolePath}: ${descriptor.id} version ${descriptor.version} has no ${kind} role ${role}`))
@@ -701,11 +723,11 @@ function checkBindings(declaration, descriptor, globals, path, diagnostics) {
             const types = ownProp(slots[role], 'types')
             const globalEntry = isRecord(globals) && typeof name === 'string' && Object.hasOwn(globals, name) ? globals[name] : undefined
             const type = isRecord(globalEntry) && Object.hasOwn(globalEntry, 'type') ? globalEntry.type : undefined
-            if (kind === 'parameters' && Array.isArray(types) && !types.includes(type)) {
-                appendOwnArrayItem(diagnostics, diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${types.join(' or ')} global, and ${formatValue(name)} is ${formatValue(type)}`))
+            if (kind === 'parameters' && Array.isArray(types) && !arrayIncludes(types, type)) {
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${joinOwnStrings(types, ' or ')} global, and ${formatValue(name)} is ${formatValue(type)}`))
             }
         }
-        for (const [role, slot] of Object.entries(slots)) {
+        for (const { 0: role, 1: slot } of ownArrayItems(Object.entries(slots))) {
             if (ownProp(slot, 'required') && !Object.hasOwn(bound, role)) {
                 appendOwnArrayItem(diagnostics, diagnostic('missing-binding', `${path}.bindings.${kind}.${role}`,
                     `${path}.bindings.${kind}.${role}: ${descriptor.id} version ${descriptor.version} needs this role bound`))
@@ -753,12 +775,20 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
         }
         const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
         const declVersion = Object.hasOwn(declaration, 'version') ? declaration.version : undefined
-        const sameId = read.descriptors.filter(entry => entry.id === declId)
-        const match = sameId.find(entry => entry.version === declVersion)
+        const versions = []
+        let match
+        for (const entry of ownArrayItems(read.descriptors)) {
+            if (entry.id !== declId) continue
+            if (entry.version === declVersion) {
+                match = entry
+                break
+            }
+            appendOwnArrayItem(versions, entry.version)
+        }
         if (!match) {
-            if (sameId.length > 0) {
+            if (versions.length > 0) {
                 appendOwnArrayItem(diagnostics, diagnostic('unsupported-capability-version', `${path}.version`,
-                    `${path}.version: ${formatValue(declId)} is described for version ${sameId.map(entry => entry.version).join(', ')}, not ${formatValue(declVersion)}`))
+                    `${path}.version: ${formatValue(declId)} is described for version ${joinOwnStrings(versions, ', ')}, not ${formatValue(declVersion)}`))
             } else {
                 appendOwnArrayItem(unresolved, { id: declId, version: declVersion })
             }

@@ -36,8 +36,44 @@ function appendOwnArrayItem(target, value) {
     })
 }
 
+export function* ownArrayItems(values) {
+    const count = safeArrayLength(values)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(values, i)) yield values[i]
+    }
+}
+
+export function arrayIncludes(values, target) {
+    for (const value of ownArrayItems(values)) {
+        if (value === target) return true
+    }
+    return false
+}
+
+export function joinOwnStrings(values, separator, format = String) {
+    let text = ''
+    const count = safeArrayLength(values)
+    for (let i = 0; i < count; i++) {
+        if (i > 0) text += separator
+        if (Object.hasOwn(values, i)) text += format(values[i])
+    }
+    return text
+}
+
+// Keep a stable ordering without calling array methods on the input.
+export function sortOwnArray(values, compare) {
+    const items = []
+    for (const value of ownArrayItems(values)) appendOwnArrayItem(items, value)
+    const order = new Uint32Array(items.length)
+    for (let i = 0; i < order.length; i++) order[i] = i
+    order.sort((a, b) => compare(items[a], items[b]))
+    const result = []
+    for (let i = 0; i < order.length; i++) appendOwnArrayItem(result, items[order[i]])
+    return result
+}
+
 function appendOwnArrayItems(target, items) {
-    for (let i = 0; i < items.length; i++) appendOwnArrayItem(target, items[i])
+    for (const item of ownArrayItems(items)) appendOwnArrayItem(target, item)
 }
 
 function diagnostic(code, path, message) {
@@ -59,13 +95,13 @@ function normalizePath(value) {
     const unified = value.normalize('NFC').replace(/\\/g, '/')
     if (unified.startsWith('/') || /^[A-Za-z]:/.test(unified)) return null
     const segments = []
-    for (const segment of unified.split('/')) {
+    for (const segment of ownArrayItems(unified.split('/'))) {
         if (segment === '.') continue
         if (segment === '' || segment === '..') return null
         if (/[. ]$/.test(segment) || /[<>:"|?*]/.test(segment) || DEVICE_NAME.test(segment)) return null
         appendOwnArrayItem(segments, segment)
     }
-    return segments.length > 0 ? segments.join('/') : null
+    return segments.length > 0 ? joinOwnStrings(segments, '/') : null
 }
 
 function foldCase(name) {
@@ -295,7 +331,7 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
     const directives = []
     const diagnostics = []
 
-    for (const line of lines) {
+    for (const line of ownArrayItems(lines)) {
         const trimmedActive = line.active.trim()
         if (trimmedActive.length === 0) continue
 
@@ -398,10 +434,11 @@ export function resolveStageIncludes(options = {}) {
     const expand = (currentPath, currentSource, stack, isIncluded) => {
         const scanned = scanIncludeDirectives(currentSource, language, currentPath, { isIncluded })
         appendOwnArrayItems(diagnostics, scanned.diagnostics)
-        const byLine = new Map(scanned.directives.map((d) => [d.lineNumber, d]))
+        const byLine = new Map()
+        for (const directive of ownArrayItems(scanned.directives)) byLine.set(directive.lineNumber, directive)
         let output = ''
 
-        for (const line of scanned.lines) {
+        for (const line of ownArrayItems(scanned.lines)) {
             const directive = byLine.get(line.lineNumber)
             if (!directive) {
                 output += line.body + line.eol
@@ -416,11 +453,11 @@ export function resolveStageIncludes(options = {}) {
                 ))
                 continue
             }
-            if (stack.includes(target)) {
+            if (arrayIncludes(stack, target)) {
                 appendOwnArrayItem(diagnostics, diagnostic(
                     'include-cycle',
                     currentPath,
-                    `${currentPath}:${line.lineNumber}: include cycle detected (${[...stack, target].join(' -> ')})`,
+                    `${currentPath}:${line.lineNumber}: include cycle detected (${joinOwnStrings([...ownArrayItems(stack), target], ' -> ')})`,
                 ))
                 continue
             }
@@ -460,7 +497,7 @@ export function resolveStageIncludes(options = {}) {
                 continue
             }
             includedInStage.add(target)
-            const expandedDep = expand(target, depText, [...stack, target], true)
+            const expandedDep = expand(target, depText, [...ownArrayItems(stack), target], true)
             output += expandedDep
             if (expandedDep.endsWith('\r')) {
                 // Complete the CRLF here so a following blank line keeps its LF.
@@ -473,7 +510,7 @@ export function resolveStageIncludes(options = {}) {
     }
 
     const expanded = expand(stagePath, source, [stagePath], false)
-    const reachable = [...includedInStage].sort(compareUtf8Bytes)
+    const reachable = sortOwnArray([...includedInStage], compareUtf8Bytes)
     return { expanded, reachable, diagnostics }
 }
 
@@ -492,13 +529,13 @@ export function resolvePackageIncludes(options = {}) {
     const diagnostics = []
     const declaredList = validateDeclaredIncludes(declaredIncludes, diagnostics)
     const files = includeFiles(options)
-    const declaredSet = new Set(declaredList)
+    const declaredSet = new Set(ownArrayItems(declaredList))
     const reachedAny = new Set()
     const expandedByStagePath = new Map()
     const reachableByStagePath = new Map()
 
     // 1. Validate every declared include exists and is valid UTF-8.
-    for (const dep of declaredList) {
+    for (const dep of ownArrayItems(declaredList)) {
         if (!Map.prototype.has.call(files, dep)) {
             appendOwnArrayItem(diagnostics, diagnostic('missing-include', dep, `declared include ${dep} is missing from the package`))
             continue
@@ -543,11 +580,11 @@ export function resolvePackageIncludes(options = {}) {
             expandedByStagePath.set(stagePath, res.expanded)
             reachableByStagePath.set(stagePath, res.reachable)
         }
-        for (const dep of res.reachable) reachedAny.add(dep)
+        for (const dep of ownArrayItems(res.reachable)) reachedAny.add(dep)
     }
 
     // 4. Every declared include must be reachable from at least one authored stage.
-    for (const dep of declaredList) {
+    for (const dep of ownArrayItems(declaredList)) {
         if (!reachedAny.has(dep) && Map.prototype.has.call(files, dep)) {
             appendOwnArrayItem(diagnostics, diagnostic(
                 'unused-include',
@@ -654,9 +691,7 @@ export function sha256Hex(chunks) {
         h6 = (h6 + g) >>> 0
         h7 = (h7 + h) >>> 0
     }
-    return [h0, h1, h2, h3, h4, h5, h6, h7]
-        .map((v) => v.toString(16).padStart(8, '0'))
-        .join('')
+    return joinOwnStrings([h0, h1, h2, h3, h4, h5, h6, h7], '', v => v.toString(16).padStart(8, '0'))
 }
 
 function u64be(length) {
@@ -693,8 +728,8 @@ export function computeStageIncludeDigest(options = {}) {
     for (let i = 0; i < depCount; i++) {
         if (Object.hasOwn(deps, i)) uniqueDeps.add(deps[i])
     }
-    const sortedDeps = [...uniqueDeps].sort(compareUtf8Bytes)
-    for (const depPath of sortedDeps) {
+    const sortedDeps = sortOwnArray([...uniqueDeps], compareUtf8Bytes)
+    for (const depPath of ownArrayItems(sortedDeps)) {
         const depPathBytes = encodeUtf8(depPath)
         const depRaw = encodeUtf8(Map.prototype.get.call(files, depPath) ?? new Uint8Array(0))
         appendOwnArrayItems(chunks, [u64be(depPathBytes.byteLength), depPathBytes])
