@@ -367,6 +367,7 @@ test('ToggleSwitch detaches and deduplicates track listeners, coerces hasAttribu
 
         // Track click/keydown listeners must not duplicate across reconnects and must detach on disconnect
         const listeners = { click: [], keydown: [] }
+        const trackAttrs = new Map()
         const track = {
             addEventListener(type, fn) {
                 listeners[type].push(fn)
@@ -376,7 +377,9 @@ test('ToggleSwitch detaches and deduplicates track listeners, coerces hasAttribu
                 if (idx >= 0) listeners[type].splice(idx, 1)
             },
             classList: { toggle() {} },
-            setAttribute() {},
+            setAttribute(name, value) {
+                trackAttrs.set(name, value)
+            },
         }
         sw.hasAttribute = () => false
         sw.querySelector = () => track
@@ -384,6 +387,22 @@ test('ToggleSwitch detaches and deduplicates track listeners, coerces hasAttribu
         sw.connectedCallback()
         assert.equal(listeners.click.length, 1)
         assert.equal(listeners.keydown.length, 1)
+        assert.equal(trackAttrs.get('aria-disabled'), 'false')
+        assert.equal(trackAttrs.get('tabindex'), '0')
+
+        // disabled property and attributeChangedCallback keep aria-disabled and tabindex synchronized
+        sw.disabled = true
+        assert.equal(trackAttrs.get('aria-disabled'), 'true')
+        assert.equal(trackAttrs.get('tabindex'), '-1')
+        sw.attributeChangedCallback('disabled', '', null)
+        assert.equal(trackAttrs.get('aria-disabled'), 'false')
+        assert.equal(trackAttrs.get('tabindex'), '0')
+        sw.attributeChangedCallback('disabled', null, '')
+        assert.equal(trackAttrs.get('aria-disabled'), 'true')
+        assert.equal(trackAttrs.get('tabindex'), '-1')
+        sw.disabled = false
+        assert.equal(trackAttrs.get('aria-disabled'), 'false')
+        assert.equal(trackAttrs.get('tabindex'), '0')
 
         // One click toggles once (false -> true), not twice
         for (const fn of [...listeners.click]) fn({ preventDefault() {}, stopPropagation() {} })

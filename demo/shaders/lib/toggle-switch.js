@@ -294,6 +294,8 @@ class ToggleSwitch extends BaseElement {
         }
         if (typeof this._track.setAttribute === 'function') {
             this._track.setAttribute('aria-checked', String(this._checked))
+            this._track.setAttribute('aria-disabled', String(this._disabled))
+            this._track.setAttribute('tabindex', this._disabled ? '-1' : '0')
         }
     }
 }

@@ -449,3 +449,109 @@ test('GAP-645: demo/shaders/index.html guards null canvas resize, non-string esc
   assert.equal((html.match(/Array\.isArray\(effectsInDsl\)/g) || []).length, 2)
   assert.match(html, /if \(loadingEl\)/)
 })
+
+test('demo/js/index.html safely formats cyclic presets, BigInt/Symbol/null errors, progress, and own presetSource', () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'demo/js/index.html'), 'utf8')
+
+  const safeMatch = html.match(/function safeFormatValue\(value\) \{[\s\S]*?\n {4}\}/)
+  const errDetailMatch = html.match(/function formatErrorDetail\(err\) \{[\s\S]*?\n {4}\}/)
+  const toSnakeMatch = html.match(/function toSnake\(str\) \{[\s\S]*?\n {4}\}/)
+  const isPlainMatch = html.match(/function isPlainObject\(value\) \{[\s\S]*?\n {4}\}/)
+  const toSnakeKeysMatch = html.match(/function toSnakeKeys\(value[\s\S]*?\n {4}\}/)
+  const formatMatch = html.match(/function formatPreset\(obj[\s\S]*?\n {4}\}/)
+  const serializeMatch = html.match(/function serializePreset\(preset, seed\) \{[\s\S]*?\n {4}\}/)
+  const progressMatch = html.match(/function updateRenderProgress\(percent\) \{[\s\S]*?\n {4}\}/)
+  const errorHookStart = html.indexOf('function showError(')
+  const errorHookEnd = html.indexOf('let canvas = document.getElementById')
+  assert.ok(safeMatch && errDetailMatch, 'expected safeFormatValue and formatErrorDetail helpers')
+  assert.ok(toSnakeMatch && isPlainMatch && toSnakeKeysMatch && formatMatch && serializeMatch && progressMatch)
+  assert.ok(errorHookStart > 0 && errorHookEnd > errorHookStart)
+
+  const banner = { style: { display: 'none' }, textContent: '' }
+  const loadingText = { textContent: '' }
+  const statusEl = { innerHTML: '' }
+  const listeners = new Map()
+  const logged = []
+  const ctx = {
+    ColorSpace: { hsv: 11 },
+    errorBannerEl: banner,
+    loadingText,
+    statusEl,
+    renderProgress: 0,
+    console: {
+      error(...args) { logged.push(['error', ...args]) },
+      warn(...args) { logged.push(['warn', ...args]) },
+    },
+    window: {
+      addEventListener(type, fn) { listeners.set(type, fn) },
+    },
+  }
+  vm.runInNewContext(
+    `${safeMatch[0]}\n${errDetailMatch[0]}\n${html.slice(errorHookStart, errorHookEnd)}\n${toSnakeMatch[0]}\n${isPlainMatch[0]}\n${toSnakeKeysMatch[0]}\n${formatMatch[0]}\n${serializeMatch[0]}\n${progressMatch[0]}`,
+    ctx,
+  )
+
+  // console.error / console.warn / error / unhandledrejection survive Symbol, null-proto, null
+  assert.doesNotThrow(() => ctx.console.error(Symbol('err'), Object.create(null), 12n))
+  assert.doesNotThrow(() => ctx.console.warn(Symbol('warn'), Object.create(null)))
+  assert.doesNotThrow(() => listeners.get('error')(null))
+  assert.doesNotThrow(() => listeners.get('error')({ message: Symbol('m'), error: Object.create(null) }))
+  assert.doesNotThrow(() => listeners.get('unhandledrejection')({ reason: Symbol('rej') }))
+  assert.doesNotThrow(() => listeners.get('unhandledrejection')({ reason: Object.create(null) }))
+  assert.doesNotThrow(() => listeners.get('unhandledrejection')(null))
+  assert.equal(ctx.formatErrorDetail(null), 'null')
+  assert.equal(ctx.formatErrorDetail(Symbol('boom')), 'Symbol(boom)')
+  assert.equal(ctx.formatErrorDetail(Object.create(null)), '[object Object]')
+
+  // formatPreset handles cyclic objects, cyclic arrays, cyclic functions, BigInt, Symbol
+  const cyclicObj = { a: 1 }
+  cyclicObj.self = cyclicObj
+  const cyclicObjText = ctx.formatPreset(cyclicObj)
+  assert.match(cyclicObjText, /\[Circular\]/)
+
+  const cyclicArr = [1]
+  cyclicArr.push(cyclicArr)
+  const cyclicArrText = ctx.formatPreset(cyclicArr)
+  assert.match(cyclicArrText, /\[Circular\]/)
+
+  const cyclicFn = () => cyclicFn
+  assert.doesNotThrow(() => ctx.formatPreset(cyclicFn))
+  assert.equal(ctx.formatPreset(42n), '42n')
+  assert.match(ctx.formatPreset(Symbol('tag')), /Symbol\(tag\)/)
+
+  // serializePreset handles null preset, missing arrays, and null/primitive effect entries
+  const nullSerialized = ctx.serializePreset(null, 7)
+  assert.equal(nullSerialized.settings.seed, 7)
+  assert.deepEqual(Array.from(nullSerialized.octaves), [])
+  assert.deepEqual(Array.from(nullSerialized.post), [])
+  assert.deepEqual(Array.from(nullSerialized.final), [])
+
+  const cyclicParam = { x: 1 }
+  cyclicParam.loop = cyclicParam
+  const fnWithParams = Object.assign(() => {}, { __effectName: 'glow', __params: cyclicParam })
+  const sparseSerialized = ctx.serializePreset({
+    settings: null,
+    generator: null,
+    octave_effects: [null, undefined, 42, fnWithParams],
+    post_effects: 'not-an-array',
+    final_effects: [null],
+  }, 3)
+  assert.equal(sparseSerialized.octaves.length, 1)
+  assert.equal(sparseSerialized.octaves[0].effect, 'glow')
+  assert.equal(sparseSerialized.octaves[0].loop, '[Circular]')
+  assert.equal(sparseSerialized.post.length, 0)
+  assert.equal(sparseSerialized.final.length, 0)
+
+  // updateRenderProgress clamps non-finite values without emitting NaN%
+  ctx.updateRenderProgress(Number.NaN)
+  assert.equal(loadingText.textContent, 'Rendering (0%)')
+  assert.doesNotMatch(statusEl.innerHTML, /NaN/)
+  ctx.updateRenderProgress(Number.POSITIVE_INFINITY)
+  assert.equal(loadingText.textContent, 'Rendering (0%)')
+  ctx.updateRenderProgress(150)
+  assert.equal(loadingText.textContent, 'Rendering (100%)')
+
+  // draw catch block uses formatErrorDetail and presetSource uses own-property lookup
+  assert.match(html, /formatErrorDetail\(e\)/)
+  assert.match(html, /Object\.hasOwn\(presetSource,\s*presetName\)/)
+})

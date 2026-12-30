@@ -106,29 +106,102 @@
   const loadingOverlay = document.getElementById('loadingOverlay');
   const loadingText = document.getElementById('loadingText');
 
+    function safeFormatValue(value) {
+      if (typeof value === 'string') return value;
+      if (typeof value === 'symbol') return value.toString();
+      if (typeof value === 'bigint') return `${value}n`;
+      try {
+        return String(value);
+      } catch {
+        try {
+          return Object.prototype.toString.call(value);
+        } catch {
+          return '[unformattable value]';
+        }
+      }
+    }
+
+    function formatErrorDetail(err) {
+      if (err && typeof err === 'object') {
+        let message = '';
+        let stack = '';
+        try {
+          if (err.message !== undefined && err.message !== null) {
+            message = safeFormatValue(err.message);
+          }
+        } catch {
+          message = '';
+        }
+        try {
+          if (err.stack !== undefined && err.stack !== null) {
+            stack = safeFormatValue(err.stack);
+          }
+        } catch {
+          stack = '';
+        }
+        const header = message || safeFormatValue(err);
+        return stack ? `${header}\n${stack}` : header;
+      }
+      return safeFormatValue(err);
+    }
+
     function showError(message) {
+      if (!errorBannerEl) return;
+      const text = safeFormatValue(message);
       errorBannerEl.style.display = 'block';
-      errorBannerEl.textContent += (errorBannerEl.textContent ? '\n' : '') + message;
+      errorBannerEl.textContent += (errorBannerEl.textContent ? '\n' : '') + text;
     }
 
     const origConsoleError = console.error.bind(console);
     console.error = (...args) => {
       origConsoleError(...args);
-      showError(args.map(String).join(' '));
+      showError(args.map(safeFormatValue).join(' '));
     };
 
+    const origConsoleWarn = typeof console.warn === 'function'
+      ? console.warn.bind(console)
+      : origConsoleError;
     console.warn = (...args) => {
-      origConsoleError(...args);
-      showError(args.map(String).join(' '));
+      origConsoleWarn(...args);
+      showError(args.map(safeFormatValue).join(' '));
     };
 
     window.addEventListener('error', (e) => {
-      showError(`${e.message}\n${e.error?.stack || ''}`);
+      if (!e || typeof e !== 'object') {
+        showError(safeFormatValue(e));
+        return;
+      }
+      let message = '';
+      try {
+        if (e.message !== undefined && e.message !== null) {
+          message = safeFormatValue(e.message);
+        }
+      } catch {
+        message = '';
+      }
+      let errObj;
+      let stack = '';
+      try {
+        errObj = e.error;
+        if (errObj && typeof errObj === 'object' && errObj.stack !== undefined && errObj.stack !== null) {
+          stack = safeFormatValue(errObj.stack);
+        }
+      } catch {
+        stack = '';
+      }
+      showError(stack ? `${message}\n${stack}` : (message || formatErrorDetail(errObj)));
     });
 
     window.addEventListener('unhandledrejection', (e) => {
-      const reason = e.reason;
-      showError(reason && reason.stack ? `${reason.message}\n${reason.stack}` : String(reason));
+      let reason = e;
+      if (e && typeof e === 'object') {
+        try {
+          reason = e.reason;
+        } catch {
+          reason = '[unformattable value]';
+        }
+      }
+      showError(formatErrorDetail(reason));
     });
 
   let canvas = document.getElementById('noise');
@@ -347,7 +420,7 @@
       return '';
     }
 
-    const presetSource = {};
+    const presetSource = Object.create(null);
     for (const name of presetNames) {
       presetSource[name] = extractPresetSource(dslSource, name);
     }
@@ -355,7 +428,8 @@
     presetSelect.setOptions(presetNames.sort().map((name) => ({ value: name, text: name })));
 
     function toSnake(str) {
-      return str
+      const text = typeof str === 'string' ? str : safeFormatValue(str);
+      return text
         .replace(/([A-Z])/g, '_$1')
         .replace(/-/g, '_')
         .toLowerCase();
@@ -364,83 +438,146 @@
     function isPlainObject(value) {
       if (!value || typeof value !== 'object') return false;
       const proto = Object.getPrototypeOf(value);
-      return proto === Object.prototype || proto === null;
+      return proto === null || Object.getPrototypeOf(proto) === null;
     }
 
-    function toSnakeKeys(value) {
+    function toSnakeKeys(value, seen = new Set()) {
       if (Array.isArray(value)) {
-        return value.map((item) => toSnakeKeys(item));
+        if (seen.has(value)) return '[Circular]';
+        seen.add(value);
+        try {
+          const out = [];
+          for (let i = 0; i < value.length; i++) {
+            out.push(Object.hasOwn(value, i) ? toSnakeKeys(value[i], seen) : undefined);
+          }
+          return out;
+        } finally {
+          seen.delete(value);
+        }
       }
       if (isPlainObject(value)) {
-        const out = {};
-        for (const [k, v] of Object.entries(value)) {
-          out[toSnake(k)] = toSnakeKeys(v);
+        if (seen.has(value)) return '[Circular]';
+        seen.add(value);
+        try {
+          const out = {};
+          for (const [k, v] of Object.entries(value)) {
+            Object.defineProperty(out, toSnake(k), {
+              value: toSnakeKeys(v, seen),
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            });
+          }
+          return out;
+        } finally {
+          seen.delete(value);
         }
-        return out;
       }
       return value;
     }
 
-    function formatPreset(obj, indent = 0) {
+    function formatPreset(obj, indent = 0, seen = new Set()) {
       const pad = '  '.repeat(indent);
       if (typeof obj === 'function') {
+        if (seen.has(obj)) return '"[Circular]"';
         if (obj.length === 0) {
+          seen.add(obj);
           try {
             const result = obj();
-            if (result && typeof result === 'object') {
-              return formatPreset(result, indent);
+            if (result && (typeof result === 'object' || typeof result === 'function')) {
+              return formatPreset(result, indent, seen);
             }
-          } catch (e) {
+          } catch {
             // ignore invocation failures
+          } finally {
+            seen.delete(obj);
           }
         }
-        return obj.toString();
+        try {
+          return Function.prototype.toString.call(obj);
+        } catch {
+          return safeFormatValue(obj);
+        }
       }
       if (obj && typeof obj === 'object') {
-        if (Array.isArray(obj)) {
+        if (seen.has(obj)) return '"[Circular]"';
+        seen.add(obj);
+        try {
+          if (Array.isArray(obj)) {
+            const items = [];
+            for (let i = 0; i < obj.length; i++) {
+              const formatted = Object.hasOwn(obj, i)
+                ? formatPreset(obj[i], indent + 1, seen)
+                : 'undefined';
+              items.push(pad + '  ' + formatted);
+            }
+            return '[\n' + items.join(',\n') + '\n' + pad + ']';
+          }
           return (
-            '[\n' +
-            obj
-              .map((v) => pad + '  ' + formatPreset(v, indent + 1))
+            '{\n' +
+            Object.entries(obj)
+              .map(
+                ([k, v]) => pad + '  ' + JSON.stringify(k) + ': ' + formatPreset(v, indent + 1, seen)
+              )
               .join(',\n') +
             '\n' +
             pad +
-            ']'
+            '}'
           );
+        } finally {
+          seen.delete(obj);
         }
-        return (
-          '{\n' +
-          Object.entries(obj)
-            .map(
-              ([k, v]) => pad + '  ' + JSON.stringify(k) + ': ' + formatPreset(v, indent + 1)
-            )
-            .join(',\n') +
-          '\n' +
-          pad +
-          '}'
-        );
       }
+      if (typeof obj === 'bigint') return `${obj}n`;
+      if (typeof obj === 'symbol') return JSON.stringify(obj.toString());
+      if (obj === undefined) return 'undefined';
       return JSON.stringify(obj);
     }
 
     function serializePreset(preset, seed) {
-      const toPlainObject = (obj) =>
-        Object.fromEntries(Object.entries(obj || {}));
-      const toPlain = (effects) =>
-        effects.map((fn) => ({
-          effect: toSnake(fn.__effectName || fn.name || 'fn'),
-          ...toSnakeKeys(fn.__params || {}),
-        }));
-      const rawSettings = toPlainObject(preset.settings);
-      const rawGenerator = toPlainObject(preset.generator);
+      const safePreset = preset && typeof preset === 'object' ? preset : {};
+      const toPlainObject = (obj) => {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+        const out = {};
+        for (const [k, v] of Object.entries(obj)) {
+          Object.defineProperty(out, k, {
+            value: v,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+        return out;
+      };
+      const toPlain = (effects) => {
+        if (!Array.isArray(effects)) return [];
+        const list = [];
+        for (let i = 0; i < effects.length; i++) {
+          if (!Object.hasOwn(effects, i)) continue;
+          const fn = effects[i];
+          if (!fn || (typeof fn !== 'function' && typeof fn !== 'object')) continue;
+          const rawName = fn.__effectName || fn.name || 'fn';
+          const rawParams = fn.__params && typeof fn.__params === 'object' && !Array.isArray(fn.__params)
+            ? fn.__params
+            : {};
+          list.push({
+            effect: toSnake(typeof rawName === 'string' ? rawName : safeFormatValue(rawName)),
+            ...toSnakeKeys(rawParams),
+          });
+        }
+        return list;
+      };
+      const rawSettings = toPlainObject(safePreset.settings);
+      const rawGenerator = toPlainObject(safePreset.generator);
       const settings = toSnakeKeys(rawSettings);
       const generator = toSnakeKeys(rawGenerator);
       const merged = { ...settings, ...generator };
+      const ownOrUndefined = (obj, key) => (Object.hasOwn(obj, key) ? obj[key] : undefined);
       const colorSpace =
-        rawGenerator.color_space ??
-        rawGenerator.colorSpace ??
-        rawSettings.color_space ??
-        rawSettings.colorSpace ??
+        ownOrUndefined(rawGenerator, 'color_space') ??
+        ownOrUndefined(rawGenerator, 'colorSpace') ??
+        ownOrUndefined(rawSettings, 'color_space') ??
+        ownOrUndefined(rawSettings, 'colorSpace') ??
         ColorSpace.hsv;
       merged.color_space = colorSpace;
       if (seed !== undefined) {
@@ -449,9 +586,9 @@
       return {
         settings: merged,
         generator,
-        octaves: toPlain(preset.octave_effects),
-        post: toPlain(preset.post_effects),
-        final: toPlain(preset.final_effects),
+        octaves: toPlain(safePreset.octave_effects),
+        post: toPlain(safePreset.post_effects),
+        final: toPlain(safePreset.final_effects),
       };
     }
 
@@ -513,12 +650,24 @@
     }
 
     function updateRenderProgress(percent) {
-      renderProgress = Math.min(100, Math.max(0, percent));
+      let numeric = Number.NaN;
+      if (typeof percent === 'number') {
+        numeric = percent;
+      } else if (typeof percent !== 'symbol') {
+        try {
+          numeric = Number(percent);
+        } catch {
+          numeric = Number.NaN;
+        }
+      }
+      renderProgress = Number.isFinite(numeric) ? Math.min(100, Math.max(0, numeric)) : 0;
       const percentInt = Math.floor(renderProgress);
       if (loadingText) {
         loadingText.textContent = `Rendering (${percentInt}%)`;
       }
-      statusEl.innerHTML = `<span style="color: #a5b8ff; font-weight: 600;">Rendering (${percentInt}%)</span>`;
+      if (statusEl) {
+        statusEl.innerHTML = `<span style="color: #a5b8ff; font-weight: 600;">Rendering (${percentInt}%)</span>`;
+      }
     }
 
     async function draw(seed, presetName, timeSeconds = null) {
@@ -592,7 +741,7 @@
         }
         updateRenderProgress(100);
       } catch (e) {
-        const errorText = `${e.message || e}\n${e.stack || ''}`;
+        const errorText = formatErrorDetail(e);
         showError(errorText);
         // Clear rendering state on error
         setRenderingState(false);
@@ -613,7 +762,7 @@
       ].join('<br>');
       statusEl.style.opacity = '1';
       
-      presetFormulaEl.textContent = presetSource[presetName] || '';
+      presetFormulaEl.textContent = Object.hasOwn(presetSource, presetName) ? presetSource[presetName] : '';
       const evaluatedPreset = serializePreset(renderPresetObj, seed);
       const { settings: _settings, ...evaluatedWithoutSettings } = evaluatedPreset;
       presetEvalEl.textContent = formatPreset(evaluatedWithoutSettings);
