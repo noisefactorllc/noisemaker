@@ -3050,6 +3050,22 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
             return
         }
+        if (type === 'ArrayLiteral') {
+            const rawElements = ownProp(resolved, 'elements')
+            if (Array.isArray(rawElements)) {
+                const entries = ownArrayEntries(rawElements)
+                if (arrayEvery(entries, el => ownProp(el, 'type') === 'Number' && Number.isFinite(ownProp(el, 'value')))) {
+                    const elements = []
+                    for (let i = 0; i < entries.length; i++) {
+                        appendOwnArrayItem(elements, { type: 'Number', value: ownProp(entries[i], 'value') })
+                    }
+                    const arrayValue = { type: 'ArrayLiteral', elements }
+                    const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(arrayValue))
+                    MAP_SET.call(editsByCall, source, { returnValue: common ? arrayValue : undefined })
+                    return
+                }
+            }
+        }
         if (scalar) {
             const value = ownProp(resolved, 'value')
             const common = !prior || (prior.returnValue && prior.returnValue.type === type && Object.is(prior.returnValue.value, value))
