@@ -427,7 +427,7 @@ test('winding target collection keeps the requested modes without array filterin
     renderer._applyWinding(batch, new Set(['back']), new Set(), null)
     renderer._applyWinding(batch, new Set(['front']), new Set(), null)
   })
-  assert.deepEqual(spec.targets?.map(target => target.cullMode).sort(), ['back', 'front'])
+  assert.deepEqual(spec.targets.map(target => target.cullMode).sort(), ['back', 'front'])
 })
 
 test('scene disposal releases forward and deform variants without array iteration', () => {
@@ -570,7 +570,7 @@ test('scene-renderer: winding targets survive a zero Set size on new and existin
     }
   }
   apply(first, ['front', 'back'])
-  assert.deepEqual(spec.targets.map(target => target.cullMode), ['back', 'front'])
+  assert.deepEqual(spec.targets?.map(target => target.cullMode), ['back', 'front'])
   assert.equal(first.accept.length, 1)
   first.accept[0]()
   apply(extension, ['back', 'none'])
