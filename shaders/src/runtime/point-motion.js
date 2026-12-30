@@ -113,7 +113,7 @@ void main() {
     } else {
         vec3 consumed = alreadyAdvanced != 0 ? vel.xyz : vec3(0.0);
         float stride = densityStep != 0 && wa > 0.0 && wb > 0.0 ? total / sqrt(wa * wa + wb * wb) : 1.0;
-        vec3 next = xyz.xyz + (v - consumed) * stride / ${STEPS_PER_SECOND}.0;
+        vec3 next = xyz.xyz + (v * stride - consumed) / ${STEPS_PER_SECOND}.0;
         if (wa > 0.0 && wb == 0.0) next = pa.xyz;
         if (wb > 0.0 && wa == 0.0) next = texelFetch(positionB, at, 0).xyz;
         float depth = particleDepth;
@@ -187,7 +187,7 @@ fn main(@builtin(position) pixel: vec4f) -> Outputs {
     let consumed = select(vec3f(0.0), vel.xyz, u.alreadyAdvanced != 0);
     var stride = 1.0;
     if (u.densityStep != 0 && wa > 0.0 && wb > 0.0) { stride = total / sqrt(wa * wa + wb * wb); }
-    var next = xyz.xyz + (v - consumed) * stride / ${STEPS_PER_SECOND}.0;
+    var next = xyz.xyz + (v * stride - consumed) / ${STEPS_PER_SECOND}.0;
     if (wa > 0.0 && wb == 0.0) { next = pa.xyz; }
     if (wb > 0.0 && wa == 0.0) { next = textureLoad(positionB, at, 0).xyz; }
     let depth = u.particleDepth;

@@ -687,18 +687,19 @@ render(o0)`)
             const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
             const r = window.renderer
             const results = []
-            for (const [a, b, depth] of [
+            for (const [a, b, depth, prior = ''] of [
                 ['flow()', 'hydraulic()', 0],
                 ['flock()', 'life(matrixSeed: 42)', 0.8],
                 ['physarum()', 'lenia()', 0.8],
                 ['life(matrixSeed: 42)', 'lenia()', 0],
                 ['life(matrixSeed: 42)', 'lenia()', 0.8],
+                ['life(matrixSeed: 42)', 'lenia()', 0, 'flow(stride: 5).pointsRender().'],
                 ['flow()', 'physarum()', 0],
             ]) {
                 const chains = [a, b, a + '.' + b, b + '.' + a]
                 await r.compile([
                     'search synth, render, points',
-                    ...chains.map((ops, i) => `noise(seed: 2).pointsEmit(stateSize: x64, seed: 19, depth: ${depth}).${ops}.pointsRender().write(o${i})`),
+                    ...chains.map((ops, i) => `noise(seed: 2).pointsEmit(stateSize: x64, seed: 19, depth: ${depth}).${prior}${ops}.pointsRender().write(o${i})`),
                     'render(o0)'
                 ].join('\n'))
                 r.stop()
@@ -725,13 +726,21 @@ render(o0)`)
                     // Density adds travel without amplifying carried momentum.
                     let travel = 0
                     let momentum = 0
+                    let drift = 0
+                    let dx
                     for (let j = 0; j < mixed.length; j++) {
                         if (j % 4 === 3 || (j % 4 === 2 && !depth)) continue
                         const period = j % 4 === 2 ? depth : 1
                         const d = combined[j] - origin[j] + life[j] / 60
-                        travel += ((d - Math.round(d / period) * period) * 60) ** 2
+                        const step = (d - Math.round(d / period) * period) * 60
+                        if (j % 4 === 0) dx = step
+                        if (j % 4 === 1) drift = Math.max(drift, Math.abs(dx * mixed[j] - step * mixed[j - 1]))
+                        travel += step ** 2
                         momentum += mixed[j] ** 2
                     }
+                    // A previous writer's displacement must cancel before the
+                    // combined velocity sets the direction of travel.
+                    if (!(drift < 1e-4)) results.push([prior, a, b, 'lateral drift', drift])
                     const ratio = Math.sqrt(travel / momentum)
                     if (!(ratio > 1.1 && ratio <= Math.SQRT2 + 0.001)) results.push([a, b, 'density travel', ratio])
                 }
