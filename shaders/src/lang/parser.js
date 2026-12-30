@@ -353,6 +353,7 @@ export function parse(tokens, options = {}) {
     const RANDOM_FUNCTIONS = nameSet(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
     let sceneExprDepth = 0
     let iterateExprDepth = 0
+    let conditionExprDepth = 0
     const isDeferred = (node) => node && (node.type === 'Random' || node.type === 'Binary' || node.type === 'Unary' ||
         (sceneExprDepth > 0 && (node.type === 'Call' || node.type === 'Ident' || node.type === 'Member' ||
             (node.type === 'Number' && !Number.isFinite(node.value)))))
@@ -1248,7 +1249,13 @@ export function parse(tokens, options = {}) {
                     collectComments(comments)
                     expect('LPAREN', "Expect '('")
                     collectComments(comments)
-                    const condition = parseAdditive(comments)
+                    conditionExprDepth++
+                    let condition
+                    try {
+                        condition = parseAdditive(comments)
+                    } finally {
+                        conditionExprDepth--
+                    }
                     collectComments(comments)
                     expect('RPAREN', "Expect ')'")
                     return {condition, then: parseBlock(comments)}
@@ -2038,8 +2045,8 @@ export function parse(tokens, options = {}) {
     }
 
     function parseArg(comments) {
-        // Let arguments retain annotations without enabling scene-only signal arithmetic.
-        const expr = parseAdditive(sceneExprDepth > 0 || letContext ? comments : undefined)
+        // Let and condition arguments retain annotations without enabling scene-only signal arithmetic.
+        const expr = parseAdditive(sceneExprDepth > 0 || letContext || conditionExprDepth > 0 ? comments : undefined)
         const nextTok = sceneExprDepth > 0 ? afterComments(current) : null
         if (nextTok?.type === 'EQUAL') {
             const target = expr?.type === 'Member'
