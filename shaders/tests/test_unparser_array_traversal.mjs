@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { formatValue, unparse, unparseCall } from '../src/lang/unparser.js'
+
+function withoutSlot(key, run) {
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, key)
+    try {
+        Object.defineProperty(Array.prototype, key, {
+            configurable: true,
+            get() { throw new Error('unexpected inherited read') },
+            set() { throw new Error('unexpected inherited write') }
+        })
+        return run()
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, key, previous)
+        else delete Array.prototype[key]
+    }
+}
+
+for (const method of ['map', 'iterator']) {
+    test('scene keyword ranks load without array ' + method, () => {
+        // Isolate the loader from the test runner while the prototype is changed.
+        const source = `
+            import '../src/lang/unparser.js'
+            const key = ${method === 'iterator' ? 'Symbol.iterator' : "'map'"}
+            const original = Array.prototype[key]
+            let api
+            try {
+                Array.prototype[key] = () => { throw new Error('unexpected array method') }
+                api = await import('../src/lang/unparser.js?fresh')
+            } finally {
+                Array.prototype[key] = original
+            }
+            const num = value => ({ type: 'Number', value })
+            const kwargs = { radius: num(3), intensity: num(2), mode: num(1) }
+            const gi = { type: 'Call', name: 'gi', args: [], kwargs }
+            const _ast = { type: 'Call', name: 'scene', args: [gi] }
+            const step = { scene: true, op: '_scene.scene', args: { _ast } }
+            console.log(api.unparse({ plans: [{ chain: [step] }] }))
+        `
+        const result = spawnSync(process.execPath, ['--input-type=module', '--eval', source], {
+            cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8'
+        })
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(result.stdout, /gi\(mode: 1, intensity: 2, radius: 3\)/)
+    })
+}
+
+test('integer mantissas never use a prototype fraction', () => {
+    assert.equal(withoutSlot('1', () => formatValue(1e-7)), '0.0000001')
+})
+
+test('short colors fill missing channels with zero', () => {
+    const call = { name: 'shade', args: [{ type: 'Color', value: [0.5] }] }
+    assert.equal(withoutSlot('2', () => unparseCall(call)), 'shade(#800000)')
+})
+
+test('an absent elif source uses the compiled condition', () => {
+    const source = { condition: { type: 'Number', value: 1 }, elif: [] }
+    const plans = [{ type: 'Branch', source, elif: [{ cond: 2 }] }]
+    assert.equal(withoutSlot('0', () => unparse({ plans })), 'if (1) {\n} elif (2) {\n}')
+})

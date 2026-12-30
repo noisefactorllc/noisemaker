@@ -123,8 +123,13 @@ function ownEntries(record) {
     return out
 }
 
+function ownArrayItem(array, index) {
+    return Number.isInteger(index) && index >= 0 && index < safeArrayLength(array) && Object.hasOwn(array, index)
+        ? array[index] : undefined
+}
+
 function indexedName(names, index, fallback) {
-    return Number.isInteger(index) && index >= 0 && index < names.length ? names[index] : fallback
+    return ownArrayItem(names, index) ?? fallback
 }
 
 function ownProp(obj, key) {
@@ -214,16 +219,33 @@ function formatOscillator(osc, preReadAst = UNREAD, preReadAstType = UNREAD) {
  * effect. A scene is routinely thirty lines of nodes; joined with ', ' it came
  * back from the demo's parameter round-trip as a single unreadable line.
  */
-const SCENE_BLOCK_CALLS = new Set(['scene', 'group', 'replicate', 'iterate', 'scatter', 'echo'])
-const REPLICATE_KEY_RANK = new Map(['copies', 'origin', 'translation', 'rotation', 'orientation', 'scale', 'curve', 'mode', 'id'].map((key, i) => [key, i]))
+const SCENE_BLOCK_CALLS = new Set()
+const blockCalls = ['scene', 'group', 'replicate', 'iterate', 'scatter', 'echo']
+for (let i = 0; i < blockCalls.length; i++) SET_ADD.call(SCENE_BLOCK_CALLS, blockCalls[i])
+
+function keyRanks(keys) {
+    const ranks = new Map()
+    const count = safeArrayLength(keys)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(keys, i)) ranks.set(keys[i], i)
+    }
+    return ranks
+}
+
+const REPLICATE_KEY_RANK = keyRanks(['copies', 'origin', 'translation', 'rotation', 'orientation', 'scale', 'curve', 'mode', 'id'])
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
-const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
-const GI_KEY_RANK = new Map(['mode', 'intensity', 'radius'].map((k, i) => [k, i]))
-const ECHO_KEY_RANK = new Map(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'].map((k, i) => [k, i]))
-const DEFORM_KEY_RANK = new Map(['mode', 'strength', 'frequency', 'phase', 'seed', 'heightMap'].map((k, i) => [k, i]))
-const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
-const SIGNAL_KEY_RANK = new Map(Object.entries({ ...SIGNAL_PARAMETERS, ...STATEFUL_PARAMETERS })
-    .map(([name, keys]) => [name, new Map(keys.map((key, i) => [key, i]))]))
+const FOG_KEY_RANK = keyRanks(FOG_CANONICAL_KEYS)
+const GI_KEY_RANK = keyRanks(['mode', 'intensity', 'radius'])
+const ECHO_KEY_RANK = keyRanks(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'])
+const DEFORM_KEY_RANK = keyRanks(['mode', 'strength', 'frequency', 'phase', 'seed', 'heightMap'])
+const CAMERA_KEY_RANK = keyRanks(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'])
+const SIGNAL_KEY_RANK = new Map()
+const signalParameters = { ...SIGNAL_PARAMETERS, ...STATEFUL_PARAMETERS }
+const signalNames = Object.keys(signalParameters)
+for (let i = 0; i < signalNames.length; i++) {
+    const name = signalNames[i]
+    SIGNAL_KEY_RANK.set(name, keyRanks(signalParameters[name]))
+}
 function denseArray(value) {
     const count = safeArrayLength(value)
     const out = []
@@ -849,9 +871,9 @@ function formatColorLiteral(components) {
         : numericViewEntries(components, [])
     const extended = extendedColorLiteral(arr)
     if (extended) return extended
-    const r = arr[0] ?? 0
-    const g = arr[1] ?? 0
-    const b = arr[2] ?? 0
+    const r = arr.length > 0 ? arr[0] : 0
+    const g = arr.length > 1 ? arr[1] : 0
+    const b = arr.length > 2 ? arr[2] : 0
     const a = arr.length >= 4 && typeof arr[3] === 'number' && Number.isFinite(arr[3]) ? arr[3] : 1
     const base = `#${hex(r)}${hex(g)}${hex(b)}`
     return a >= 1 ? base : `${base}${hex(a)}`
@@ -967,7 +989,7 @@ function formatLosslessNumber(value) {
     const unsigned = negative ? coefficient.slice(1) : coefficient
     const dotParts = unsigned.split('.')
     const integerPart = dotParts[0]
-    const fractionPart = dotParts[1] ?? ''
+    const fractionPart = dotParts.length > 1 ? dotParts[1] : ''
     const digits = integerPart + fractionPart
     const decimalIndex = integerPart.length + exponent
     const sign = negative ? '-' : ''
@@ -1457,7 +1479,7 @@ function authoredColorVector(step, key, value, binding) {
     if (!source && step?.sourcePositionalParams) {
         MAP_FOR_EACH.call(step.sourcePositionalParams, (names, index) => {
             if (!source && arrayIncludes(names, key)) {
-                source = step.sourceCall?.args?.[index]
+                source = ownArrayItem(step.sourceCall?.args, index)
             }
         })
     }
@@ -1479,8 +1501,8 @@ function authoredColorVector(step, key, value, binding) {
                 break
             }
             const index = position - (current.parent?.arity ?? 0)
-            if (index >= 0 && index < current.expr.args.length) {
-                const argument = current.expr.args[index]
+            const argument = ownArrayItem(current.expr.args, index)
+            if (argument !== undefined) {
                 source = current.vectors?.get(argument) ?? argument
             }
         }
@@ -2323,7 +2345,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             }
             if (collidesPositional) {
                 for (let i = 0; i < nextArgs.length; i++) {
-                    const names = denseArray(positionalMap?.get(i) || (opSpec?.args?.[i]?.name ? [opSpec.args[i].name] : []))
+                    const bound = positionalMap?.get(i)
+                    const name = bound ? null : ownArrayItem(opSpec?.args, i)?.name
+                    const names = denseArray(bound || (name ? [name] : []))
                     if (names.length === 1) {
                         const paramName = names[0]
                         if (paramName && !Object.hasOwn(nextKwargs, paramName)) {
@@ -2411,7 +2435,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) 
         text = `if (${condition(source?.condition)}) {\n${block(plan.then || [], source?.then)}}`
         const elif = denseArray(ownProp(plan, 'elif'))
         for (let index = 0; index < elif.length; index++) {
-            const elifSource = source?.elif?.[index]
+            const elifSource = ownArrayItem(source?.elif, index)
             const elifCondition = elifSource ? formatLetExpr(elifSource.condition, options) : formatValue(elif[index].cond, null, options)
             text += ` elif (${elifCondition}) {\n${block(elif[index].then || [], elifSource?.then)}}`
         }
@@ -3089,7 +3113,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 for (let p = 0; p < positionals.length; p++) {
                     const index = positionals[p][0]
                     const names = denseArray(positionals[p][1])
-                    const source = step.sourceCall.args[index]
+                    const source = ownArrayItem(step.sourceCall.args, index)
                     const leadingArgs = call.leadingArgs || []
                     if (index !== leadingArgs.length || source?.type !== 'Color') continue
                     const unchanged = arrayEvery(names, key =>
