@@ -1,0 +1,179 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import {
+    Pipeline,
+    assertCubemapSupported,
+    sceneHistoryWriters,
+} from '../src/runtime/pipeline.js'
+
+function withPrototypePollutionSync(proto, descriptors, fn) {
+    const keys = Reflect.ownKeys(descriptors)
+    const saved = []
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        saved[i] = [key, Object.getOwnPropertyDescriptor(proto, key)]
+    }
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        const desc = descriptors[key]
+        const isPropDesc = desc && typeof desc === 'object' && !ArrayBuffer.isView(desc) &&
+            (Object.hasOwn(desc, 'get') || Object.hasOwn(desc, 'set') || Object.hasOwn(desc, 'value'))
+        Object.defineProperty(proto, key, isPropDesc
+            ? { configurable: true, ...desc }
+            : { value: desc, writable: true, enumerable: false, configurable: true })
+    }
+    try {
+        return fn()
+    } finally {
+        for (let i = saved.length - 1; i >= 0; i--) {
+            const entry = saved[i]
+            const key = entry[0]
+            const prev = entry[1]
+            if (prev === undefined) {
+                delete proto[key]
+            } else {
+                Object.defineProperty(proto, key, prev)
+            }
+        }
+    }
+}
+
+function makeHostileArray(lengthValue) {
+    return new Proxy([], {
+        get(target, prop, receiver) {
+            if (prop === 'length') return lengthValue
+            if (prop === '0') throw new Error(`unbounded loop accessed index 0 on length=${String(lengthValue)}`)
+            return Reflect.get(target, prop, receiver)
+        },
+        getOwnPropertyDescriptor(target, prop) {
+            if (prop === '0') throw new Error(`unbounded loop probed index 0 on length=${String(lengthValue)}`)
+            return Reflect.getOwnPropertyDescriptor(target, prop)
+        },
+        has(target, prop) {
+            if (prop === '0') throw new Error(`unbounded loop checked index 0 on length=${String(lengthValue)}`)
+            return Reflect.has(target, prop)
+        },
+    })
+}
+
+test('pipeline.js: rejects cross-realm ArrayBuffer views in plain-record, constructor options, and resolveDimension options', () => {
+    const foreignOpts = vm.runInNewContext(`
+        const v = new Float32Array(2);
+        v.texturePooling = true;
+        v.min = 32;
+        v;
+    `)
+    const p = new Pipeline({ passes: [], textures: new Map() }, null, foreignOpts)
+    assert.equal(p.texturePooling, false)
+    assert.equal(p.resolveDimension(8, 256, {}, foreignOpts), 8)
+
+    const foreignDraw = vm.runInNewContext(`
+        const v = new Float32Array(2);
+        v.ir = { environment: { previousFrame: true, surface: 'o0' } };
+        v;
+    `)
+    assert.equal(sceneHistoryWriters([foreignDraw], []), null)
+    assert.doesNotThrow(() => assertCubemapSupported({ sceneDraws: [foreignDraw, foreignDraw] }))
+})
+
+test('pipeline.js: bounds external array lengths in sceneHistoryWriters, assertCubemapSupported, isAutomationConfig, _withRotationRadians, collectDefaultUniforms, getAudioInputRequirements, and textureUsageCovers', () => {
+    const p = new Pipeline({ passes: [], textures: new Map() }, { resolveUsage: () => 1 }, {})
+    for (const badLen of [Infinity, 0x100000000, Number.NaN, -1]) {
+        const hostile = makeHostileArray(badLen)
+        assert.equal(sceneHistoryWriters(hostile, []), null)
+        assert.doesNotThrow(() => assertCubemapSupported({ sceneDraws: hostile }))
+        assert.equal(p.isAutomationConfig(hostile), false)
+        const pass = { uniforms: { rotation: hostile } }
+        assert.equal(p._withRotationRadians(pass), pass)
+        p.graph = { passes: hostile, textures: new Map() }
+        assert.deepEqual(Object.keys(p.collectDefaultUniforms()), [])
+        assert.deepEqual(p.getAudioInputRequirements(), { needsLegacy: false, needsLegacyRaw: false, selected: [] })
+        assert.equal(p.textureUsageCovers({ usage: 1 }, hostile), true)
+    }
+})
+
+test('pipeline.js: survives Array.prototype pollution across sceneHistoryWriters, getAudioInputRequirements, refreshMipTargets, analyzeSimulation, buildTexturePoolingPlan, releaseRegroupedTextures, and getResourcePlan', () => {
+    const draws = [{ ir: { environment: { previousFrame: true, surface: 'o0' } } }]
+    const passes = [
+        { id: 'p0', inputs: {}, outputs: { color: 'global_o0' }, uniforms: { amp: { type: 'Audio', band: 1, id: 'mic1', name: 'Mic', channel: 1 } } },
+        { id: 'p1', inputs: { src: 't0' }, outputs: { color: 't1' } },
+        { id: 'p2', inputs: { src: 't1' }, outputs: { color: 't0' } },
+    ]
+    const textures = new Map([
+        ['global_o0', { width: 16, height: 16, format: 'rgba8unorm', mipmaps: true }],
+        ['t0', { width: 16, height: 16, format: 'rgba8unorm', mipmaps: true }],
+        ['t1', { width: 16, height: 16, format: 'rgba8unorm' }],
+        ['pA', { width: 16, height: 16, format: 'rgba8unorm' }],
+        ['pB', { width: 16, height: 16, format: 'rgba8unorm' }],
+    ])
+    const allocations = new Map([['pA', 'phys_0'], ['pB', 'phys_0']])
+    const backendRec = { width: 16, height: 16, format: 'rgba8unorm' }
+    const destroyed = []
+    const backend = {
+        textures: new Map([
+            ['pA', backendRec],
+            ['pB', backendRec],
+            ['t0', { width: 16, height: 16, format: 'rgba8unorm' }],
+        ]),
+        destroyTexture(id) {
+            Object.defineProperty(destroyed, destroyed.length, {
+                value: id,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
+            this.textures.delete(id)
+        },
+    }
+    const graph = {
+        passes: [
+            { id: 'a', inputs: {}, outputs: { color: 'pA' } },
+            { id: 'b', inputs: { src: 'pA' }, outputs: { color: 'pB' } },
+        ],
+        textures,
+        allocations,
+    }
+    const p = new Pipeline(graph, backend, { texturePooling: true })
+    p.surfaces = new Map([['o0', { read: 'o0_r', write: 'o0_w' }]])
+    p._mipTargets = []
+    const prevAliases = new Map([['pA', 'pA'], ['pB', 'pA']])
+    const nextAliases = new Map([['pA', 'pA']])
+    const emptyTextures = new Map()
+
+    let history
+    let audioReqs
+    let aliases
+    let plan
+    let sim
+    withPrototypePollutionSync(Array.prototype, {
+        push() { throw new Error('push poisoned') },
+        map() { throw new Error('map poisoned') },
+        filter() { throw new Error('filter poisoned') },
+        some() { throw new Error('some poisoned') },
+        every() { throw new Error('every poisoned') },
+        includes() { throw new Error('includes poisoned') },
+        find() { throw new Error('find poisoned') },
+        findIndex() { throw new Error('findIndex poisoned') },
+        sort() { throw new Error('sort poisoned') },
+        join() { throw new Error('join poisoned') },
+        [Symbol.iterator]() { throw new Error('Symbol.iterator poisoned') },
+        0: { set() { throw new Error('0 setter poisoned') }, get() { return 999 } },
+    }, () => {
+        history = sceneHistoryWriters(draws, passes)
+        p.refreshMipTargets()
+        aliases = p.buildTexturePoolingPlan()
+        plan = p.getResourcePlan()
+        p.releaseRegroupedTextures(prevAliases, nextAliases)
+        p.graph = { passes, textures: emptyTextures }
+        audioReqs = p.getAudioInputRequirements()
+        sim = p.analyzeSimulation()
+    })
+    assert.equal(history.get('o0').remaining, 1)
+    assert.deepEqual(p._mipTargets, ['o0_r', 'o0_w', 't0'])
+    assert.equal(aliases.get('pA'), 'pA')
+    assert.equal(aliases.get('pB'), 'pA')
+    assert.equal(plan.sharedTextures.length, 1)
+    assert.equal(audioReqs.selected.length, 1)
+    assert.equal(sim.stepPasses.size, 2)
+})

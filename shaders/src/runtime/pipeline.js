@@ -98,8 +98,84 @@ function computeParamDimension(value, multiplier, exponent) {
     return Math.pow(numeric * multiplier, exponent)
 }
 
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_FOR_EACH = Map.prototype.forEach
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
+
 function isPlainRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function defineOwnIndex(array, index, value) {
+    Object.defineProperty(array, index, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function arrayIncludes(array, target) {
+    const len = safeArrayLength(array)
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(array, i) && array[i] === target) return true
+    }
+    return false
+}
+
+function joinOwnStrings(items, sep) {
+    let out = ''
+    for (let i = 0; i < items.length; i++) {
+        if (i > 0) out += sep
+        out += items[i]
+    }
+    return out
+}
+
+function sortStrings(items) {
+    const out = []
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+        let pos = out.length
+        appendOwnArrayItem(out, item)
+        while (pos > 0 && out[pos - 1] > item) {
+            defineOwnIndex(out, pos, out[pos - 1])
+            pos -= 1
+        }
+        defineOwnIndex(out, pos, item)
+    }
+    return out
+}
+
+function ownRecordStringValues(record) {
+    const out = []
+    if (!isPlainRecord(record)) return out
+    const keys = Object.keys(record)
+    for (let i = 0; i < keys.length; i++) {
+        const value = record[keys[i]]
+        if (typeof value === 'string') appendOwnArrayItem(out, value)
+    }
+    return out
 }
 
 function ownProp(obj, key) {
@@ -154,19 +230,26 @@ function passOutputIds(pass, storageIds = null) {
     const ids = []
     const outputs = ownProp(pass, 'outputs')
     if (isPlainRecord(outputs)) {
-        for (const value of Object.values(outputs)) {
-            if (typeof value === 'string') ids.push(value)
+        const keys = Object.keys(outputs)
+        for (let i = 0; i < keys.length; i++) {
+            const value = outputs[keys[i]]
+            if (typeof value === 'string') appendOwnArrayItem(ids, value)
         }
     }
     if (storageIds !== null) {
-        for (const value of storageIds) {
-            if (typeof value === 'string') ids.push(value)
+        const len = safeArrayLength(storageIds)
+        for (let i = 0; i < len; i++) {
+            if (!Object.hasOwn(storageIds, i)) continue
+            const value = storageIds[i]
+            if (typeof value === 'string') appendOwnArrayItem(ids, value)
         }
     } else {
         const storageTextures = ownProp(pass, 'storageTextures')
         if (isPlainRecord(storageTextures)) {
-            for (const value of Object.values(storageTextures)) {
-                if (typeof value === 'string') ids.push(value)
+            const keys = Object.keys(storageTextures)
+            for (let i = 0; i < keys.length; i++) {
+                const value = storageTextures[keys[i]]
+                if (typeof value === 'string') appendOwnArrayItem(ids, value)
             }
         }
     }
@@ -183,16 +266,18 @@ export function sceneHistoryWriters(draws, passes) {
     const history = new Map()
     const mark = name => {
         if (typeof name !== 'string' || !/^o[0-7]$/.test(name)) throw new RangeError('Invalid previous scene output')
-        history.set(name, { remaining: 0 })
+        MAP_SET.call(history, name, { remaining: 0 })
     }
-    if (Array.isArray(draws)) {
-        const drawCount = draws.length
+    const drawCount = safeArrayLength(draws)
+    if (drawCount > 0) {
         for (let i = 0; i < drawCount; i++) {
             if (!Object.hasOwn(draws, i)) continue
             const ir = ownProp(draws[i], 'ir')
             const materials = ownProp(ir, 'materials')
             if (isPlainRecord(materials)) {
-                for (const material of Object.values(materials)) {
+                const keys = Object.keys(materials)
+                for (let k = 0; k < keys.length; k++) {
+                    const material = materials[keys[k]]
                     if (ownProp(material, 'previousFrame') === true) mark(ownProp(material, 'albedoSurface'))
                 }
             }
@@ -201,21 +286,23 @@ export function sceneHistoryWriters(draws, passes) {
         }
     }
     if (!history.size) return null
-    if (Array.isArray(passes)) {
-        const passCount = passes.length
+    const passCount = safeArrayLength(passes)
+    if (passCount > 0) {
         for (let i = 0; i < passCount; i++) {
             if (!Object.hasOwn(passes, i)) continue
             const pass = passes[i]
             const seen = new Set()
             const storageTextures = ownProp(pass, 'storageTextures')
-            const storageIds = isPlainRecord(storageTextures) ? Object.values(storageTextures) : []
+            const storageIds = ownRecordStringValues(storageTextures)
             let conditionsChecked = false
             let hasConditions = false
             let repeatRead = false
             let repeat = null
-            for (const id of passOutputIds(pass, storageIds)) {
+            const outputIds = passOutputIds(pass, storageIds)
+            for (let j = 0; j < outputIds.length; j++) {
+                const id = outputIds[j]
                 const name = parseGlobalName(id)
-                const entry = history.get(name)
+                const entry = MAP_GET.call(history, name)
                 if (!entry) continue
                 if (!conditionsChecked) {
                     conditionsChecked = true
@@ -225,28 +312,28 @@ export function sceneHistoryWriters(draws, passes) {
                     repeatRead = true
                     repeat = ownProp(pass, 'repeat')
                 }
-                if (seen.has(name) || hasConditions || storageIds.includes(id) ||
+                if (SET_HAS.call(seen, name) || hasConditions || arrayIncludes(storageIds, id) ||
                     (repeat != null && (!Number.isSafeInteger(repeat) || repeat < 1))) {
                     throw new RangeError(`Unresolved write to previous(${name})`)
                 }
-                seen.add(name)
+                SET_ADD.call(seen, name)
                 entry.remaining += repeat ?? 1
                 if (!Number.isSafeInteger(entry.remaining)) throw new RangeError(`Too many writes to previous(${name})`)
             }
         }
     }
-    for (const [name, entry] of history) {
+    MAP_FOR_EACH.call(history, (entry, name) => {
         if (!entry.remaining) throw new RangeError(`Missing writer for previous(${name})`)
-    }
+    })
     return history
 }
 
 // Whole-frame passes cannot supply the scene images between ordered draws.
 function requiresSceneSequence(graph) {
     const draws = ownProp(graph, 'sceneDraws')
-    if (!Array.isArray(draws)) return false
+    const drawCount = safeArrayLength(draws)
+    if (drawCount <= 1) return false
     let ownCount = 0
-    const drawCount = draws.length
     for (let i = 0; i < drawCount; i++) {
         if (!Object.hasOwn(draws, i)) continue
         if (isPlainRecord(draws[i])) {
@@ -462,7 +549,12 @@ export function isRuntimeIntegerFunction(value, spec, graph) {
 
 // A vector whose components include a binding, such as vec3(0, osc(), 0).
 function isBoundVector(value) {
-    return Array.isArray(value) && value.some(isAutomationValue)
+    const len = safeArrayLength(value)
+    if (len <= 0) return false
+    for (let i = 0; i < len; i++) {
+        if (Object.hasOwn(value, i) && isAutomationValue(value[i])) return true
+    }
+    return false
 }
 
 // A value that a binding drives: a bound scalar or a bound vector.
@@ -491,16 +583,17 @@ function dependencyValueKey(value, active = new Map()) {
         return Number.isFinite(value) ? `n:${value}` : `n:${value > 0 ? 'Infinity' : '-Infinity'}`
     }
     if (Array.isArray(value)) {
+        const len = safeArrayLength(value)
+        if (len < 0) return '[]'
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            const len = value.length
-            const parts = new Array(len)
+            const parts = []
             for (let i = 0; i < len; i++) {
                 const item = Object.hasOwn(value, i) ? value[i] : undefined
-                parts[i] = dependencyValueKey(item, active)
+                appendOwnArrayItem(parts, dependencyValueKey(item, active))
             }
-            return `[${parts.join(',')}]`
+            return `[${joinOwnStrings(parts, ',')}]`
         } finally {
             active.delete(value)
         }
@@ -510,11 +603,13 @@ function dependencyValueKey(value, active = new Map()) {
         active.set(value, active.size)
         try {
             const parts = []
-            for (const key of Object.keys(value).sort()) {
+            const keys = sortStrings(Object.keys(value))
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i]
                 if (!Object.prototype.propertyIsEnumerable.call(value, key)) continue
-                parts.push(`${JSON.stringify(key)}:${dependencyValueKey(value[key], active)}`)
+                appendOwnArrayItem(parts, `${JSON.stringify(key)}:${dependencyValueKey(value[key], active)}`)
             }
-            return `{${parts.join(',')}}`
+            return `{${joinOwnStrings(parts, ',')}}`
         } finally {
             active.delete(value)
         }
@@ -963,7 +1058,7 @@ export function graphPrograms(programs) {
 
 export class Pipeline {
     constructor(graph, backend, options = {}) {
-        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+        const opts = isPlainRecord(options) ? options : {}
         this.graph = graph
         // The per-step state of the graph that this one replaced (swapGraph()),
         // for a move from a position key (isRenameOf()). A new pipeline has none.
@@ -1254,7 +1349,11 @@ export class Pipeline {
         const backend = this.backend
         this.applyMrtFormatBudget(graph)
         const specs = new Map()
-        for (const pass of graph.passes) {
+        const passList = graph.passes
+        const passCount = safeArrayLength(passList)
+        for (let p = 0; p < passCount; p++) {
+            if (!Object.hasOwn(passList, p)) continue
+            const pass = passList[p]
             let spec = specs.get(pass.program)
             if (!spec) {
                 const source = this.resolveProgramSpec(pass, graph)
@@ -1264,9 +1363,15 @@ export class Pipeline {
                 spec = { ...source, targets: [] }
                 specs.set(pass.program, spec)
             }
-            const formats = Object.values(pass.outputs || {}).map(id =>
-                graph.textures?.get?.(id)?.format || (id === 'screen' ? backend.canvasFormat : null) || 'rgba16f')
-            spec.targets.push({
+            const formats = []
+            if (isPlainRecord(pass.outputs)) {
+                const outKeys = Object.keys(pass.outputs)
+                for (let k = 0; k < outKeys.length; k++) {
+                    const id = pass.outputs[outKeys[k]]
+                    appendOwnArrayItem(formats, graph.textures?.get?.(id)?.format || (id === 'screen' ? backend.canvasFormat : null) || 'rgba16f')
+                }
+            }
+            appendOwnArrayItem(spec.targets, {
                 formats: formats.length ? formats : ['rgba16f'],
                 entryPoint: pass.entryPoint,
                 topology: pass.drawMode === 'points' ? 'point-list' : 'triangle-list',
@@ -1715,18 +1820,19 @@ export class Pipeline {
         let rotation
         if (typeof degrees === 'number') rotation = degrees * Math.PI / 180
         else if (Array.isArray(degrees)) {
-            const len = degrees.length
-            rotation = new Array(len)
+            const len = safeArrayLength(degrees)
+            if (len < 0) return pass
+            rotation = []
             for (let i = 0; i < len; i++) {
                 const d = Object.hasOwn(degrees, i) ? degrees[i] : undefined
-                rotation[i] = d * Math.PI / 180
+                appendOwnArrayItem(rotation, d * Math.PI / 180)
             }
         } else {
             const len = numericTypedArrayLength(degrees)
             if (len < 0) return pass
-            rotation = new Array(len)
+            rotation = []
             for (let i = 0; i < len; i++) {
-                rotation[i] = TYPED_ARRAY_AT.call(degrees, i) * Math.PI / 180
+                appendOwnArrayItem(rotation, TYPED_ARRAY_AT.call(degrees, i) * Math.PI / 180)
             }
         }
         return Object.assign({}, pass, { uniforms: Object.assign(Object.create(null), uniforms, { rotation }) })
@@ -2061,11 +2167,13 @@ export class Pipeline {
     collectDefaultUniforms() {
         const uniforms = Object.create(null)
         const passes = ownProp(this.graph, 'passes')
-        const count = Array.isArray(passes) ? passes.length : 0
-        for (let i = 0; i < count; i++) {
-            if (!Object.hasOwn(passes, i)) continue
-            const values = ownProp(passes[i], 'uniforms')
-            if (isPlainRecord(values) && !ArrayBuffer.isView(values)) Object.assign(uniforms, values)
+        const count = safeArrayLength(passes)
+        if (count > 0) {
+            for (let i = 0; i < count; i++) {
+                if (!Object.hasOwn(passes, i)) continue
+                const values = ownProp(passes[i], 'uniforms')
+                if (isPlainRecord(values)) Object.assign(uniforms, values)
+            }
         }
         return uniforms
     }
@@ -2110,16 +2218,19 @@ export class Pipeline {
                         needsRaw: value.band === 4
                     }
                     const key = JSON.stringify([requirement.id, requirement.name, requirement.channel])
-                    if (selectedKeys.has(key)) {
-                        const existing = selected.find(candidate => (
-                            candidate.id === requirement.id &&
-                            candidate.name === requirement.name &&
-                            candidate.channel === requirement.channel
-                        ))
-                        if (existing && requirement.needsRaw) existing.needsRaw = true
+                    if (SET_HAS.call(selectedKeys, key)) {
+                        for (let s = 0; s < selected.length; s++) {
+                            const candidate = selected[s]
+                            if (candidate.id === requirement.id &&
+                                candidate.name === requirement.name &&
+                                candidate.channel === requirement.channel) {
+                                if (requirement.needsRaw) candidate.needsRaw = true
+                                break
+                            }
+                        }
                     } else {
-                        selectedKeys.add(key)
-                        selected.push(requirement)
+                        SET_ADD.call(selectedKeys, key)
+                        appendOwnArrayItem(selected, requirement)
                     }
                 } else if (!hasSelectorIntent) {
                     needsLegacy = true
@@ -2129,16 +2240,25 @@ export class Pipeline {
             }
 
             if (Array.isArray(value)) {
-                for (const item of value) visit(item)
+                const len = safeArrayLength(value)
+                for (let i = 0; i < len; i++) {
+                    if (Object.hasOwn(value, i)) visit(value[i])
+                }
                 return
             }
             if (ArrayBuffer.isView(value)) return
-            for (const item of Object.values(value)) visit(item)
+            const keys = Object.keys(value)
+            for (let i = 0; i < keys.length; i++) visit(value[keys[i]])
         }
 
-        for (const pass of this.graph?.passes || []) {
+        const passes = this.graph?.passes
+        const passCount = safeArrayLength(passes)
+        for (let i = 0; i < passCount; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const pass = passes[i]
+            if (!pass || typeof pass !== 'object') continue
             const effectDef = pass.effectKey ? this._getEffect(pass.effectKey) : null
-            if (effectDef?.tags?.includes('audio')) needsLegacy = true
+            if (arrayIncludes(effectDef?.tags, 'audio')) needsLegacy = true
             visit(pass.uniforms)
         }
         visit(this.graph?.camera)
@@ -2438,18 +2558,19 @@ export class Pipeline {
     refreshMipTargets() {
         this._mipTargets.length = 0
         if (!this.graph || !this.graph.textures) return
-        for (const [texId, spec] of this.graph.textures) {
-            if (!spec.mipmaps) continue
-            if (texId.startsWith('global_')) {
+        MAP_FOR_EACH.call(this.graph.textures, (spec, texId) => {
+            if (!spec?.mipmaps) return
+            if (typeof texId === 'string' && texId.startsWith('global_')) {
                 const surfaceName = this.parseGlobalName(texId)
-                if (surfaceName && this.surfaces.has(surfaceName)) {
-                    const surface = this.surfaces.get(surfaceName)
-                    this._mipTargets.push(surface.read, surface.write)
+                if (surfaceName && MAP_HAS.call(this.surfaces, surfaceName)) {
+                    const surface = MAP_GET.call(this.surfaces, surfaceName)
+                    appendOwnArrayItem(this._mipTargets, surface.read)
+                    appendOwnArrayItem(this._mipTargets, surface.write)
                 }
             } else {
-                this._mipTargets.push(texId)
+                appendOwnArrayItem(this._mipTargets, texId)
             }
-        }
+        })
     }
 
     /**
@@ -2764,44 +2885,86 @@ export class Pipeline {
      * @returns {{graph: object, stepPasses: Set<number>, stateKeys: Set<string>, heldTextures: Set<string>, clearKeys: Set<string>, sceneDrawPasses: Set<number>, stepSurfaces: Set<string>, drawSurfaces: Set<string>}}
      */
     analyzeSimulation() {
-        const passes = this.graph?.passes || []
+        const rawPasses = this.graph?.passes
+        const passCount = safeArrayLength(rawPasses)
+        const passes = []
+        for (let i = 0; i < passCount; i++) {
+            if (Object.hasOwn(rawPasses, i)) appendOwnArrayItem(passes, rawPasses[i])
+        }
         const reads = []
         const writes = []
         const definite = []
         const uniforms = this.collectDefaultUniforms()
-        for (const pass of passes) {
-            const outputs = [...new Set(passOutputIds(pass)
-                .map(id => this.simulationTextureKey(id)).filter(Boolean))]
-            const inputs = new Set(Object.values(pass.inputs || {}).map(id => this.simulationTextureKey(id)).filter(Boolean))
+        for (let i = 0; i < passes.length; i++) {
+            const pass = passes[i]
+            const outputIds = passOutputIds(pass)
+            const outSet = new Set()
+            const outputs = []
+            for (let j = 0; j < outputIds.length; j++) {
+                const key = this.simulationTextureKey(outputIds[j])
+                if (key && !SET_HAS.call(outSet, key)) {
+                    SET_ADD.call(outSet, key)
+                    appendOwnArrayItem(outputs, key)
+                }
+            }
+            const inputs = new Set()
+            if (isPlainRecord(pass?.inputs)) {
+                const inKeys = Object.keys(pass.inputs)
+                for (let j = 0; j < inKeys.length; j++) {
+                    const key = this.simulationTextureKey(pass.inputs[inKeys[j]])
+                    if (key) SET_ADD.call(inputs, key)
+                }
+            }
             const partialViewport = pass.viewport && !pass.clear && !this.viewportCoversOutputs(pass, uniforms)
             const partial = Boolean(pass.drawMode || pass.blend || partialViewport)
-            if (partial) for (const key of outputs) inputs.add(key)
-            reads.push(inputs)
-            writes.push(outputs)
-            definite.push(!pass.conditions && !partial)
+            if (partial) {
+                for (let j = 0; j < outputs.length; j++) SET_ADD.call(inputs, outputs[j])
+            }
+            appendOwnArrayItem(reads, inputs)
+            appendOwnArrayItem(writes, outputs)
+            appendOwnArrayItem(definite, !pass.conditions && !partial)
         }
 
         const definitelyWritten = new Set()
         const written = new Set()
         const readBeforeWrite = new Map() // key -> readers before a definite write
         for (let i = 0; i < passes.length; i++) {
-            for (const key of reads[i]) {
-                if (definitelyWritten.has(key)) continue
-                if (!readBeforeWrite.has(key)) readBeforeWrite.set(key, [])
-                readBeforeWrite.get(key).push(i)
-            }
-            for (const key of writes[i]) {
-                written.add(key)
-                if (definite[i]) definitelyWritten.add(key)
+            SET_FOR_EACH.call(reads[i], (key) => {
+                if (SET_HAS.call(definitelyWritten, key)) return
+                let list = MAP_GET.call(readBeforeWrite, key)
+                if (!list) {
+                    list = []
+                    MAP_SET.call(readBeforeWrite, key, list)
+                }
+                appendOwnArrayItem(list, i)
+            })
+            const passWrites = writes[i]
+            for (let j = 0; j < passWrites.length; j++) {
+                const key = passWrites[j]
+                SET_ADD.call(written, key)
+                if (definite[i]) SET_ADD.call(definitelyWritten, key)
             }
         }
-        const stateKeys = new Set([...readBeforeWrite.keys()].filter(key => written.has(key)))
+        const stateKeys = new Set()
+        MAP_FOR_EACH.call(readBeforeWrite, (_readers, key) => {
+            if (SET_HAS.call(written, key)) SET_ADD.call(stateKeys, key)
+        })
 
         const stepPasses = new Set()
         for (let i = 0; i < passes.length; i++) {
-            if (writes[i].some(key => stateKeys.has(key))) stepPasses.add(i)
+            const passWrites = writes[i]
+            for (let j = 0; j < passWrites.length; j++) {
+                if (SET_HAS.call(stateKeys, passWrites[j])) {
+                    SET_ADD.call(stepPasses, i)
+                    break
+                }
+            }
         }
-        for (const key of stateKeys) for (const reader of readBeforeWrite.get(key)) stepPasses.add(reader)
+        SET_FOR_EACH.call(stateKeys, (key) => {
+            const readers = MAP_GET.call(readBeforeWrite, key)
+            if (!readers) return
+            for (let r = 0; r < readers.length; r++) SET_ADD.call(stepPasses, readers[r])
+        })
 
         // Close the set under in-frame producers, under earlier writers of a
         // texture a member writes, and under earlier readers of a texture a
@@ -2810,14 +2973,31 @@ export class Pipeline {
         let changed = stepPasses.size > 0
         while (changed) {
             changed = false
-            for (const member of [...stepPasses]) {
+            const members = []
+            SET_FOR_EACH.call(stepPasses, (member) => appendOwnArrayItem(members, member))
+            for (let m = 0; m < members.length; m++) {
+                const member = members[m]
                 for (let j = 0; j < member; j++) {
-                    if (stepPasses.has(j)) continue
-                    const produces = writes[j].some(key => reads[member].has(key))
-                    const writesSame = writes[j].some(key => writes[member].includes(key))
-                    const readsLaterWrite = writes[member].some(key => reads[j].has(key))
-                    if (produces || writesSame || readsLaterWrite) {
-                        stepPasses.add(j)
+                    if (SET_HAS.call(stepPasses, j)) continue
+                    let match = false
+                    const jWrites = writes[j]
+                    const mWrites = writes[member]
+                    for (let k = 0; k < jWrites.length; k++) {
+                        if (SET_HAS.call(reads[member], jWrites[k]) || arrayIncludes(mWrites, jWrites[k])) {
+                            match = true
+                            break
+                        }
+                    }
+                    if (!match) {
+                        for (let k = 0; k < mWrites.length; k++) {
+                            if (SET_HAS.call(reads[j], mWrites[k])) {
+                                match = true
+                                break
+                            }
+                        }
+                    }
+                    if (match) {
+                        SET_ADD.call(stepPasses, j)
                         changed = true
                     }
                 }
@@ -2826,26 +3006,32 @@ export class Pipeline {
 
         // A step pass that samples a mipmapped texture would need its mips per
         // step; they regenerate once a render. No shipped effect does this.
-        for (const i of stepPasses) {
-            for (const id of Object.values(passes[i].inputs || {})) {
+        SET_FOR_EACH.call(stepPasses, (i) => {
+            const passInputs = passes[i]?.inputs
+            if (!isPlainRecord(passInputs)) return
+            const inKeys = Object.keys(passInputs)
+            for (let k = 0; k < inKeys.length; k++) {
+                const id = passInputs[inKeys[k]]
                 if (this.graph?.textures?.get?.(id)?.mipmaps === true) {
                     throw new Error(`Pass ${passes[i].id} is a simulation step that samples the mipmapped texture ${id}; its mips regenerate once a render, not once a step`)
                 }
             }
-        }
+        })
 
         // The textures step passes write stay as the last step left them,
         // so they are never pooled; resetSimulation() clears them.
         const heldTextures = new Set()
-        const clearKeys = new Set(stateKeys)
-        for (const i of stepPasses) {
-            for (const id of passOutputIds(passes[i])) {
-                const key = this.simulationTextureKey(id)
+        const clearKeys = new Set()
+        SET_FOR_EACH.call(stateKeys, (key) => SET_ADD.call(clearKeys, key))
+        SET_FOR_EACH.call(stepPasses, (i) => {
+            const outIds = passOutputIds(passes[i])
+            for (let j = 0; j < outIds.length; j++) {
+                const key = this.simulationTextureKey(outIds[j])
                 if (!key) continue
-                clearKeys.add(key)
-                if (!key.startsWith('global:')) heldTextures.add(key)
+                SET_ADD.call(clearKeys, key)
+                if (!key.startsWith('global:')) SET_ADD.call(heldTextures, key)
             }
-        }
+        })
 
         // For a scene program, the draw passes from the scene's chain on run
         // after the scene render, in program order, as any chain's passes run
@@ -2853,10 +3039,22 @@ export class Pipeline {
         // of what an earlier chain wrote, and the previous render's of what
         // only its own chain or a later one writes. Step passes all run first.
         const sceneDrawPasses = new Set()
-        const firstScenePass = passes.findIndex(pass => Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
+        let firstScenePass = -1
+        for (let i = 0; i < passes.length; i++) {
+            const passInputs = passes[i]?.inputs
+            if (!isPlainRecord(passInputs)) continue
+            const inKeys = Object.keys(passInputs)
+            for (let k = 0; k < inKeys.length; k++) {
+                if (passInputs[inKeys[k]] === SCENE_COLOR_TEXTURE) {
+                    firstScenePass = i
+                    break
+                }
+            }
+            if (firstScenePass >= 0) break
+        }
         if (firstScenePass >= 0) {
             for (let i = firstScenePass; i < passes.length; i++) {
-                if (!stepPasses.has(i)) sceneDrawPasses.add(i)
+                if (!SET_HAS.call(stepPasses, i)) SET_ADD.call(sceneDrawPasses, i)
             }
         }
 
@@ -2868,12 +3066,16 @@ export class Pipeline {
         const stepSurfaces = new Set()
         const drawSurfaces = new Set()
         for (let i = 0; i < passes.length; i++) {
-            for (const id of passOutputIds(passes[i])) {
+            const outIds = passOutputIds(passes[i])
+            for (let j = 0; j < outIds.length; j++) {
+                const id = outIds[j]
                 const name = typeof id === 'string' ? this.parseGlobalName(id) : null
-                if (name && !stateKeys.has(`global:${name}`)) (stepPasses.has(i) ? stepSurfaces : drawSurfaces).add(name)
+                if (name && !SET_HAS.call(stateKeys, `global:${name}`)) {
+                    SET_ADD.call(SET_HAS.call(stepPasses, i) ? stepSurfaces : drawSurfaces, name)
+                }
             }
         }
-        for (const name of stepSurfaces) drawSurfaces.delete(name)
+        SET_FOR_EACH.call(stepSurfaces, (name) => drawSurfaces.delete(name))
 
         const particleDraw = this.particleCatchUp(passes, stepPasses, stateKeys, reads, writes, definite)
         return { graph: this.graph, stepPasses, stateKeys, heldTextures, clearKeys, sceneDrawPasses, stepSurfaces, drawSurfaces, particleDraw }
@@ -2887,7 +3089,7 @@ export class Pipeline {
      */
     particleCatchUp(passes, stepPasses, stateKeys, reads, writes, definite) {
         let end = passes.length - 1
-        while (end >= 0 && !stepPasses.has(end)) end--
+        while (end >= 0 && !SET_HAS.call(stepPasses, end)) end--
         const tail = passes[end]
         if (tail?.effectKey !== 'render.pointsRender' && tail?.effectKey !== 'render.pointsBillboardRender') return null
         let first = end
@@ -2897,21 +3099,33 @@ export class Pipeline {
         for (let i = first; i <= end; i++) {
             const pass = passes[i]
             if (pass.inputs?.trailTex && pass.outputs?.fragColor === pass.inputs.trailTex) decay = pass
-            for (const key of writes[i]) privateOutputs.add(key)
+            const passWrites = writes[i]
+            for (let j = 0; j < passWrites.length; j++) SET_ADD.call(privateOutputs, passWrites[j])
         }
         if (!decay) return null
 
         const stateWriters = []
         let pureSources = true
         for (let i = 0; i < first; i++) {
-            if (!stepPasses.has(i)) continue
-            for (const key of reads[i]) if (privateOutputs.has(key)) return null
-            for (const key of writes[i]) if (privateOutputs.has(key)) return null
-            if (writes[i].some(key => stateKeys.has(key))) stateWriters.push(passes[i])
+            if (!SET_HAS.call(stepPasses, i)) continue
+            let touchesPrivate = false
+            SET_FOR_EACH.call(reads[i], (key) => {
+                if (SET_HAS.call(privateOutputs, key)) touchesPrivate = true
+            })
+            if (touchesPrivate) return null
+            const passWrites = writes[i]
+            let writesState = false
+            for (let j = 0; j < passWrites.length; j++) {
+                const key = passWrites[j]
+                if (SET_HAS.call(privateOutputs, key)) return null
+                if (SET_HAS.call(stateKeys, key)) writesState = true
+            }
+            if (writesState) appendOwnArrayItem(stateWriters, passes[i])
             else if (!definite[i] || (passes[i].effectNamespace !== 'synth' &&
                 passes[i].effectKey !== 'render.pointsEmit' && passes[i].program !== 'blit')) pureSources = false
         }
-        const [emit, grid] = stateWriters
+        const emit = stateWriters[0]
+        const grid = stateWriters[1]
         const replacesState = pureSources && stateWriters.length === 2 &&
             emit.effectKey === 'render.pointsEmit' && grid.effectKey === 'points.heightGrid' &&
             emit.outputs.outXYZ === grid.outputs.outXYZ && emit.outputs.outVel === grid.outputs.outVel
@@ -2975,23 +3189,36 @@ export class Pipeline {
     _asyncResourceRecords() {
         const records = []
         const seen = new Set()
-        for (const pass of this.graph?.passes ?? []) {
-            if (!pass.nodeId || !pass.effectKey || seen.has(pass.nodeId)) continue
-            seen.add(pass.nodeId)
+        const passes = this.graph?.passes
+        const passCount = safeArrayLength(passes)
+        for (let i = 0; i < passCount; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const pass = passes[i]
+            if (!pass?.nodeId || !pass.effectKey || SET_HAS.call(seen, pass.nodeId)) continue
+            SET_ADD.call(seen, pass.nodeId)
             const effectDef = this._getEffect(pass.effectKey)
             const resources = capabilityUseOf(effectDef)?.resources
-            if (!resources?.length) continue
+            const resLen = safeArrayLength(resources)
+            if (resLen <= 0) continue
             const params = Object.create(null)
-            for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
-                const uniform = spec.uniform || paramName
-                const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
-                const globalVal = this.globalUniforms && Object.hasOwn(this.globalUniforms, uniform) ? this.globalUniforms[uniform] : undefined
-                const value = passVal ?? globalVal
-                if (value !== undefined) params[paramName] = value
+            const globals = effectDef?.globals
+            if (isPlainRecord(globals)) {
+                const paramNames = Object.keys(globals)
+                for (let k = 0; k < paramNames.length; k++) {
+                    const paramName = paramNames[k]
+                    const spec = globals[paramName]
+                    const uniform = spec?.uniform || paramName
+                    const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
+                    const globalVal = this.globalUniforms && Object.hasOwn(this.globalUniforms, uniform) ? this.globalUniforms[uniform] : undefined
+                    const value = passVal ?? globalVal
+                    if (value !== undefined) params[paramName] = value
+                }
             }
-            for (const name of resources) {
+            for (let r = 0; r < resLen; r++) {
+                if (!Object.hasOwn(resources, r)) continue
+                const name = resources[r]
                 const texId = `${this.stateIdOf(pass.nodeId)}_${name}`
-                records.push({ nodeId: pass.nodeId, effectDef, texId, record: this.backend?.textures?.get?.(texId), params })
+                appendOwnArrayItem(records, { nodeId: pass.nodeId, effectDef, texId, record: this.backend?.textures?.get?.(texId), params })
             }
         }
         return records
@@ -3170,7 +3397,7 @@ export class Pipeline {
      * @returns {boolean}
      */
     textureUsageCovers(texture, usage) {
-        if (!Array.isArray(usage) || typeof texture.usage !== 'number' ||
+        if (safeArrayLength(usage) < 0 || typeof texture.usage !== 'number' ||
             typeof this.backend.resolveUsage !== 'function') return true
         const needed = this.backend.resolveUsage(usage)
         return (texture.usage & needed) === needed
@@ -3215,18 +3442,29 @@ export class Pipeline {
         const selfSampled = new Set()
         const partiallyWritten = new Set()
         const storageTargets = new Set()
-        for (const pass of this.graph.passes || []) {
-            const inputs = new Set(Object.values(pass.inputs || {}).filter(v => typeof v === 'string'))
-            const renderOutputs = Object.values(pass.outputs || {}).filter(v => typeof v === 'string')
-            const storageOutputs = Object.values(pass.storageTextures || {}).filter(v => typeof v === 'string')
-            for (const texId of storageOutputs) storageTargets.add(texId)
-            const outputs = [...renderOutputs, ...storageOutputs]
+        const rawPasses = this.graph.passes
+        const passCount = safeArrayLength(rawPasses)
+        for (let i = 0; i < passCount; i++) {
+            if (!Object.hasOwn(rawPasses, i)) continue
+            const pass = rawPasses[i]
+            if (!pass || typeof pass !== 'object') continue
+            const inputIds = ownRecordStringValues(pass.inputs)
+            const inputs = new Set()
+            for (let j = 0; j < inputIds.length; j++) SET_ADD.call(inputs, inputIds[j])
+            const renderOutputs = ownRecordStringValues(pass.outputs)
+            const storageOutputs = ownRecordStringValues(pass.storageTextures)
+            const outputs = []
+            for (let j = 0; j < renderOutputs.length; j++) appendOwnArrayItem(outputs, renderOutputs[j])
+            for (let j = 0; j < storageOutputs.length; j++) {
+                SET_ADD.call(storageTargets, storageOutputs[j])
+                appendOwnArrayItem(outputs, storageOutputs[j])
+            }
             // A pass that may skip or does not fully overwrite its target
             // (conditional passes, scatter draw modes, blending against the
             // destination) leaves the texture's previous contents observable,
             // so pooled storage is unsafe.
             if (pass.drawMode || pass.blend || pass.conditions) {
-                for (const texId of outputs) partiallyWritten.add(texId)
+                for (let j = 0; j < outputs.length; j++) SET_ADD.call(partiallyWritten, outputs[j])
             }
             // A `viewport` pass that does not declare `clear: true` renders
             // into a sub-region: WebGPU uses loadOp 'load' by default and
@@ -3235,58 +3473,83 @@ export class Pipeline {
             // content under pooled storage). Full clears (`clear: true`,
             // no viewport) overwrite the whole texture and stay poolable.
             else if (pass.viewport && !pass.clear) {
-                for (const texId of outputs) partiallyWritten.add(texId)
+                for (let j = 0; j < outputs.length; j++) SET_ADD.call(partiallyWritten, outputs[j])
             }
-            for (const texId of outputs) {
-                if (!firstTouchIsWrite.has(texId)) firstTouchIsWrite.set(texId, true)
-                if (inputs.has(texId)) selfSampled.add(texId)
+            for (let j = 0; j < outputs.length; j++) {
+                const texId = outputs[j]
+                if (!MAP_HAS.call(firstTouchIsWrite, texId)) MAP_SET.call(firstTouchIsWrite, texId, true)
+                if (SET_HAS.call(inputs, texId)) SET_ADD.call(selfSampled, texId)
             }
-            for (const texId of inputs) {
-                if (!firstTouchIsWrite.has(texId)) firstTouchIsWrite.set(texId, false)
+            for (let j = 0; j < inputIds.length; j++) {
+                const texId = inputIds[j]
+                if (!MAP_HAS.call(firstTouchIsWrite, texId)) MAP_SET.call(firstTouchIsWrite, texId, false)
             }
         }
 
         const groups = new Map() // physicalId -> [virtualIds]
-        for (const [texId, physicalId] of allocations) {
-            if (!physicalId || !textures.has(texId)) continue
+        MAP_FOR_EACH.call(allocations, (physicalId, texId) => {
+            if (!physicalId || !textures.has(texId)) return
             // Global surfaces are double-buffered and never pooled
-            if (texId.startsWith('global_')) continue
+            if (typeof texId === 'string' && texId.startsWith('global_')) return
             // A texture a simulation step writes holds its value between steps.
-            if (this._simulation?.heldTextures.has(texId)) continue
-            if (firstTouchIsWrite.get(texId) === false) continue
-            if (selfSampled.has(texId)) continue
-            if (partiallyWritten.has(texId)) continue
-            if (!groups.has(physicalId)) groups.set(physicalId, [])
-            groups.get(physicalId).push(texId)
-        }
+            if (this._simulation?.heldTextures.has(texId)) return
+            if (MAP_GET.call(firstTouchIsWrite, texId) === false) return
+            if (SET_HAS.call(selfSampled, texId)) return
+            if (SET_HAS.call(partiallyWritten, texId)) return
+            let group = MAP_GET.call(groups, physicalId)
+            if (!group) {
+                group = []
+                MAP_SET.call(groups, physicalId, group)
+            }
+            appendOwnArrayItem(group, texId)
+        })
 
         const defaultUsage = ['render', 'sample', 'copySrc', 'copyDst']
-        const normalizeUsage = spec => [...new Set(
-            Array.isArray(spec.usage) ? spec.usage : defaultUsage
-        )].sort()
+        const normalizeUsage = spec => {
+            const specUsageLen = safeArrayLength(spec.usage)
+            const rawUsage = specUsageLen >= 0 ? spec.usage : defaultUsage
+            const len = specUsageLen >= 0 ? specUsageLen : defaultUsage.length
+            const seen = new Set()
+            const unique = []
+            for (let i = 0; i < len; i++) {
+                if (!Object.hasOwn(rawUsage, i)) continue
+                const item = rawUsage[i]
+                if (!SET_HAS.call(seen, item)) {
+                    SET_ADD.call(seen, item)
+                    appendOwnArrayItem(unique, item)
+                }
+            }
+            return sortStrings(unique)
+        }
 
-        for (const members of groups.values()) {
-            if (members.length < 2) continue
-            const specs = members.map(id => textures.get(id))
-            if (specs.some(spec => !spec ||
-                spec.persistent === true ||
-                spec.mipmaps === true ||
-                spec.is3D === true)) {
-                continue
+        const signature = (spec, usage) => JSON.stringify([
+            spec.width, spec.height, spec.format, usage
+        ])
+        MAP_FOR_EACH.call(groups, (members) => {
+            if (members.length < 2) return
+            const specs = []
+            const usages = []
+            for (let i = 0; i < members.length; i++) {
+                const id = members[i]
+                const spec = textures.get(id)
+                if (!spec || spec.persistent === true || spec.mipmaps === true || spec.is3D === true) {
+                    return
+                }
+                const usage = normalizeUsage(spec)
+                if (SET_HAS.call(storageTargets, id) && !arrayIncludes(usage, 'storage')) {
+                    return
+                }
+                appendOwnArrayItem(specs, spec)
+                appendOwnArrayItem(usages, usage)
             }
-            const usages = specs.map(normalizeUsage)
-            if (members.some((id, i) => storageTargets.has(id) && !usages[i].includes('storage'))) {
-                continue
-            }
-            const signature = (spec, usage) => JSON.stringify([
-                spec.width, spec.height, spec.format, usage
-            ])
             const first = signature(specs[0], usages[0])
-            if (!specs.every((spec, i) => signature(spec, usages[i]) === first)) continue
+            for (let i = 1; i < specs.length; i++) {
+                if (signature(specs[i], usages[i]) !== first) return
+            }
 
             const storageId = members[0]
-            for (const member of members) aliases.set(member, storageId)
-        }
+            for (let i = 0; i < members.length; i++) MAP_SET.call(aliases, members[i], storageId)
+        })
         return aliases
     }
 
@@ -3332,19 +3595,30 @@ export class Pipeline {
     releaseRegroupedTextures(previousAliases, nextAliases, destroyedRecords = new Set()) {
         if (!(previousAliases instanceof Map) || previousAliases.size === 0) return
         const groups = new Map()
-        for (const [member, storage] of previousAliases) {
-            if (!groups.has(storage)) groups.set(storage, [])
-            groups.get(storage).push(member)
-        }
-        for (const [storage, members] of groups) {
-            const unchanged = members.every(m => nextAliases.get(m) === storage)
-            if (unchanged) continue
-            for (const member of members) {
+        MAP_FOR_EACH.call(previousAliases, (storage, member) => {
+            let list = MAP_GET.call(groups, storage)
+            if (!list) {
+                list = []
+                MAP_SET.call(groups, storage, list)
+            }
+            appendOwnArrayItem(list, member)
+        })
+        MAP_FOR_EACH.call(groups, (members, storage) => {
+            let unchanged = true
+            for (let i = 0; i < members.length; i++) {
+                if (nextAliases.get(members[i]) !== storage) {
+                    unchanged = false
+                    break
+                }
+            }
+            if (unchanged) return
+            for (let i = 0; i < members.length; i++) {
+                const member = members[i]
                 if (this.backend.textures?.has?.(member)) {
                     this._releaseTextureOrAlias(member, destroyedRecords)
                 }
             }
-        }
+        })
     }
 
     /**
@@ -3400,27 +3674,31 @@ export class Pipeline {
             : new Map()
 
         const records = new Map() // backend record object -> { id, members }
-        for (const [texId] of textures) {
-            if (texId.startsWith('global_')) continue
+        MAP_FOR_EACH.call(textures, (_spec, texId) => {
+            if (typeof texId === 'string' && texId.startsWith('global_')) return
             const record = this.backend?.textures?.get?.(texId)
-            if (!record) continue
-            if (!records.has(record)) records.set(record, { id: texId, members: [] })
-            records.get(record).members.push(texId)
-        }
+            if (!record) return
+            let entry = MAP_GET.call(records, record)
+            if (!entry) {
+                entry = { id: texId, members: [] }
+                MAP_SET.call(records, record, entry)
+            }
+            appendOwnArrayItem(entry.members, texId)
+        })
 
         const textureRecords = []
         const sharedTextures = []
-        for (const { id, members } of records.values()) {
+        MAP_FOR_EACH.call(records, ({ id, members }) => {
             const record = this.backend.textures.get(id)
-            textureRecords.push({
+            appendOwnArrayItem(textureRecords, {
                 id,
                 width: record?.width,
                 height: record?.height,
                 format: record?.format,
                 virtualTextures: members
             })
-            if (members.length > 1) sharedTextures.push(members)
-        }
+            if (members.length > 1) appendOwnArrayItem(sharedTextures, members)
+        })
 
         return {
             pooling: this.texturePooling === true,
@@ -3972,8 +4250,8 @@ export class Pipeline {
      * @param {object} [uniforms] - Current uniform values for param references
      */
     resolveDimension(spec, screenSize, uniforms = {}, options = {}) {
-        const uniformMap = uniforms && typeof uniforms === 'object' ? uniforms : {}
-        const rawMin = options && typeof options === 'object' && !Array.isArray(options) && Object.hasOwn(options, 'min') && options.min !== undefined ? options.min : 1
+        const uniformMap = isPlainRecord(uniforms) ? uniforms : {}
+        const rawMin = isPlainRecord(options) && Object.hasOwn(options, 'min') && options.min !== undefined ? options.min : 1
         const min = Number.isFinite(rawMin) ? rawMin : 1
         const fallback = Number.isFinite(screenSize) ? Math.max(min, Math.floor(screenSize)) : min
 
@@ -4225,42 +4503,48 @@ export class Pipeline {
             return false
         }
 
-        const passes = this.graph?.passes || []
+        const passes = this.graph?.passes
+        const totalPasses = safeArrayLength(passes)
         const selectedPasses = []
         const trailsToPreserve = new Set()
 
-        for (let i = 0; i < passes.length; i++) {
+        for (let i = 0; i < totalPasses; i++) {
+            if (!Object.hasOwn(passes, i)) continue
             const pass = passes[i]
-            const outputIds = [
-                ...Object.values(pass.outputs || {}),
-                ...Object.values(pass.storageTextures || {}),
-            ].filter(id => typeof id === 'string')
-
-            const persistentOutputs = outputIds.filter(isPersistentOutput)
+            if (!pass || typeof pass !== 'object') continue
+            const outputIds = passOutputIds(pass)
+            const persistentOutputs = []
+            for (let j = 0; j < outputIds.length; j++) {
+                if (isPersistentOutput(outputIds[j])) appendOwnArrayItem(persistentOutputs, outputIds[j])
+            }
             if (persistentOutputs.length === 0) {
-                selectedPasses.push(pass)
+                appendOwnArrayItem(selectedPasses, pass)
                 continue
             }
 
             // Only read-only particle consumer steps may execute passes that write
             // their own local trail buffer, and that trail buffer is backed up and
             // restored verbatim so no persistent state advances.
-            if (!readOnlyConsumerSteps.has(pass.stepIndex)) {
+            if (!SET_HAS.call(readOnlyConsumerSteps, pass.stepIndex)) {
                 continue
             }
-            const allowedTrails = consumerTrailSurfacesByStep.get(pass.stepIndex)
-            const onlyOwnTrails = persistentOutputs.every((outId) => {
-                const globalName = this.parseGlobalName(outId)
-                return Boolean(globalName && allowedTrails?.has(globalName))
-            })
+            const allowedTrails = MAP_GET.call(consumerTrailSurfacesByStep, pass.stepIndex)
+            let onlyOwnTrails = true
+            for (let j = 0; j < persistentOutputs.length; j++) {
+                const globalName = this.parseGlobalName(persistentOutputs[j])
+                if (!globalName || !allowedTrails?.has(globalName)) {
+                    onlyOwnTrails = false
+                    break
+                }
+            }
             if (!onlyOwnTrails) {
                 continue
             }
-            for (const outId of persistentOutputs) {
-                const globalName = this.parseGlobalName(outId)
-                if (globalName) trailsToPreserve.add(globalName)
+            for (let j = 0; j < persistentOutputs.length; j++) {
+                const globalName = this.parseGlobalName(persistentOutputs[j])
+                if (globalName) SET_ADD.call(trailsToPreserve, globalName)
             }
-            selectedPasses.push(pass)
+            appendOwnArrayItem(selectedPasses, pass)
         }
 
         // Preflight and back up consumer trail read textures so persistent trail
