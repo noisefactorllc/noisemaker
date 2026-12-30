@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2185,12 +2185,12 @@ function resolvedReturnArray(resolved, visibleLets) {
     return { type: 'ArrayLiteral', elements }
 }
 
-function resolvedReturnNumericCall(resolved, allowMath = false) {
+function resolvedReturnNumericCall(resolved, allowSignal = false) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
     const args = denseArray(ownProp(resolved, 'args'))
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
-    if (!vector && !(allowMath && isReturnMathCall({ name }, args.length, MATH_ARITY))) return null
+    if (!vector && !(allowSignal && isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY))) return null
     if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
     return { type: 'Call', name, args }
 }

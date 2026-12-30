@@ -34,6 +34,9 @@ function readObjectMath(text, key = 'c') {
 
 describe('detached math call properties in direct object returns', () => {
     for (const [label, decl, editedDecl, expectedOrig, expectedEdited] of [
+        ['snoise input', 'let v = snoise(0.4)', 'let v = snoise(0)', { name: 'snoise', values: [0.4] }, { name: 'snoise', values: [0] }],
+        ['snoise coordinates', 'let v = snoise(0.4, 0.5, 0.6)', 'let v = snoise(1, 2, 3, 7)',
+            { name: 'snoise', values: [0.4, 0.5, 0.6] }, { name: 'snoise', values: [1, 2, 3, 7] }],
         ['unary sin(0.4)', 'let v = sin(0.4)', 'let v = sin(0.9)', { name: 'sin', values: [0.4] }, { name: 'sin', values: [0.9] }],
         ['binary pow(0.2, 2)', 'let v = pow(0.2, 2)', 'let v = pow(0.5, 3)', { name: 'pow', values: [0.2, 2] }, { name: 'pow', values: [0.5, 3] }],
         ['unary fract(1.25)', 'let v = fract(1.25)', 'let v = fract(2.75)', { name: 'fract', values: [1.25] }, { name: 'fract', values: [2.75] }],
@@ -77,6 +80,31 @@ describe('detached math call properties in direct object returns', () => {
             })
         }
     }
+
+    it('keeps child references and local snoise properties editable', () => {
+        const original = compile('search synth\nlet x = 0.25\nlet v = snoise(x, -1)\nreturn {c: v}\nrender(o0)')
+        assert.deepEqual(original.diagnostics, [])
+        const partial = unparse({ ...original, vars: original.vars.filter(variable => variable.name === 'x') })
+        assert.deepEqual(readObjectMath(partial.replace('x = 0.25', 'x = 0.75')).values, [0.75, -1])
+        assert.deepEqual(readObjectMath(unparse({ ...original, vars: [] })).values, [0.25, -1])
+        const local = compile('search synth\nlet v = snoise(0)\nif (true) { let v = snoise(1)\nreturn {c: v} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /c: v\b/)
+        assert.deepEqual(readObjectMath(saved.replace('snoise(1)', 'snoise(2)')).values, [2])
+    })
+
+    it('requires agreement on shared snoise arguments independently of sibling fields', () => {
+        const save = x => {
+            const result = compile('search synth\nlet v = snoise(1)\nlet n = 3\n' +
+                'part p { if (true) { return {c: v, n: n} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = snoise(' + x + ')\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return unparse({ ...result, vars: [] })
+        }
+        assert.match(save(1), /c: snoise\(1\), n: 3/)
+        assert.match(save(2), /c: v, n: 3/)
+    })
 
     it('preserves numeric child refs, partial visibility, and no-source plans', () => {
         for (const [scope, body] of [
@@ -149,7 +177,12 @@ render(o0)`)
             ['wrong binary arity', 'search synth\nlet v = pow(0.2)\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['keyword math call', 'search synth\nlet v = sin(x: 0.4)\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['arbitrary call', 'search synth\nlet v = other(0.4)\nreturn {c: v}\nrender(o0)', /c: v\b/],
-            ['snoise call', 'search synth\nlet v = snoise(0.4)\nreturn {c: v}\nrender(o0)', /c: v\b/],
+            ['nested snoise', 'search synth\nlet v = snoise(0.4)\nreturn {outer: {c: v}}\nrender(o0)', /c: v\b/],
+            ['empty snoise', 'search synth\nlet v = snoise()\nreturn {c: v}\nrender(o0)', /c: v\b/],
+            ['excess snoise arguments', 'search synth\nlet v = snoise(1, 2, 3, 4, 5)\nreturn {c: v}\nrender(o0)', /c: v\b/],
+            ['named snoise', 'search synth\nlet v = snoise(x: 1)\nreturn {c: v}\nrender(o0)', /c: v\b/],
+            ['nonfinite snoise', 'search synth\nlet v = snoise(1 / 0)\nreturn {c: v}\nrender(o0)', /c: v\b/],
+            ['automated snoise', 'search synth\nlet v = snoise(midi(channel: 3))\nreturn {c: v}\nrender(o0)', /c: v\b/],
             ['automation argument inside math call', 'search synth\nlet m = midi(channel: 3)\nlet v = sin(m)\nreturn {c: v}\nrender(o0)', /c: v\b/]
         ]
         for (const [label, src, pattern] of cases) {
