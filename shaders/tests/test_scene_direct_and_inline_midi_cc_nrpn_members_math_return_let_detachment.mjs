@@ -323,7 +323,7 @@ describe('detached math arguments in direct and inline MIDI cc, nrpn and members
             ['deeper math inline', 'let v = 4\nreturn { c: midi(zone: lower, members: floor(ceil(v))) }', /members: floor\(ceil\(v\)\)/],
             ['wrong arity direct', 'let v = 7\nreturn midi(channel: 2, cc: floor(v, 1))', /cc: floor\(v, 1\)/],
             ['wrong arity inline', 'let v = 7\nreturn { c: midi(channel: 2, nrpn: pow(v)) }', /nrpn: pow\(v\)/],
-            ['non-math snoise', 'let v = 7\nreturn midi(channel: 2, cc: snoise(v))', /cc: snoise\(v\)/],
+            ['non-math atan2', 'let v = 7\nreturn midi(channel: 2, cc: atan2(v, 1))', /cc: atan2\(v, 1\)/],
             ['nested midi in osc', 'let v = 7\nreturn osc(min: midi(channel: 2, cc: floor(v)))', /cc: floor\(v\)/],
             ['nested midi in audio prop', 'let v = 7\nreturn { c: audio(band: mid, min: midi(channel: 2, nrpn: floor(v))) }', /nrpn: floor\(v\)/],
             ['non-finite Infinity', 'let v = 1 / 0\nreturn midi(channel: 2, cc: floor(v))', /cc: floor\(v\)/],
