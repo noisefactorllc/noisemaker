@@ -166,14 +166,14 @@ function readSurfaceProperty(surface, prop) {
     : val
 }
 
-function evalNode(node, ctx, depth = 0) {
+function evalNode(node, ctx, depth = 0, knownType) {
   if (depth > MAX_EVAL_DEPTH) {
     throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
   }
   if (!node || typeof node !== 'object' || Array.isArray(node)) {
     throw new TypeError('AST node must be an object')
   }
-  const nodeType = Object.hasOwn(node, 'type') ? node.type : undefined
+  const nodeType = knownType ?? (Object.hasOwn(node, 'type') ? node.type : undefined)
   switch (nodeType) {
     case 'NumberLiteral':
       return node.value
@@ -315,7 +315,7 @@ function evalNode(node, ctx, depth = 0) {
     case 'CallExpr':
       return evalCall(node, ctx, depth + 1)
     default:
-      throw new Error(`Unsupported node type: ${formatEvalArg(node.type)}`)
+      throw new Error(`Unsupported node type: ${formatEvalArg(nodeType)}`)
   }
 }
 
@@ -420,8 +420,11 @@ function evalCall(node, ctx, depth = 0) {
   }
   const inputNode = hasOwn(node, 'input') ? node.input : undefined
   const input = inputNode ? evalNode(inputNode, ctx, depth + 1) : undefined
-  const { args, params, paramNames } = evalArgs(node.args, ctx, depth + 1)
-  if (hasOwn(callee, 'type') && callee.type === 'Identifier') {
+  const arglist = hasOwn(node, 'args') ? node.args : undefined
+  const { args, params, paramNames } = evalArgs(arglist, ctx, depth + 1)
+  const calleeType = hasOwn(callee, 'type') ? callee.type : undefined
+  if (typeof calleeType !== 'string') throw new TypeError('Invalid CallExpr callee')
+  if (calleeType === 'Identifier') {
     const name = callee.name
     const operations = ctx.operations
     const fn = hasOwn(operations, name) ? operations[name] : undefined
@@ -439,7 +442,7 @@ function evalCall(node, ctx, depth = 0) {
     }
     return out
   }
-  const fn = evalNode(callee, ctx, depth + 1)
+  const fn = evalNode(callee, ctx, depth + 1, calleeType)
   if (typeof fn === 'function') {
     if (fn.__thunk || hasFunction(args) || hasFunction(input)) {
       return (settings) => fn(...resolveValue(args, settings))

@@ -74,6 +74,29 @@ test('DSL parser reads each token once and accepts only own payloads', () => {
   assert.throws(() => parse([{ type: 'identifier', value: 4, line: 3, column: 2 }]), /line 3, column 2/)
 })
 
+test('DSL invalid lookahead stays invalid when a getter changes', () => {
+  let types = 0, slots = 0
+  const token = { get type() { return ++types === 1 ? 123 : 'number' }, value: 7 }
+  assert.throws(() => parse([token], false), /Unexpected token/)
+  const tokens = []
+  Object.defineProperty(tokens, 0, { get() { return ++slots === 1 ? null : { type: 'number', value: 9 } } })
+  assert.throws(() => parse(tokens, false), /Unexpected token/)
+  assert.deepEqual([types, slots], [1, 1])
+})
+
+test('DSL calls require own arguments and dispatch on the first callee type', () => {
+  const args = { positional: [{ type: 'NumberLiteral', value: 8 }] }
+  const ctx = { operations: { fn: x => x } }
+  const inherited = Object.assign(Object.create({ args }), {
+    type: 'CallExpr', callee: { type: 'Identifier', name: 'fn' },
+  })
+  assert.throws(() => evaluate({ body: inherited }, ctx), /Invalid CallExpr args/)
+  let reads = 0
+  const callee = { get type() { return ++reads === 1 ? 'MemberExpr' : 'Identifier' }, name: 'fn' }
+  assert.throws(() => evaluate({ body: { type: 'CallExpr', callee, args } }, ctx), /Invalid MemberExpr/)
+  assert.equal(reads, 1)
+})
+
 test('DSL literal tokens require their own typed values', () => {
   for (const [type, value] of [['number', 4], ['string', 's'], ['color', '#abc'], ['boolean', true]]) {
     const token = Object.assign(Object.create({ value }), { type, line: 2, column: 5 })

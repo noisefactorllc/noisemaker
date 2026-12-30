@@ -72,9 +72,10 @@ export function parse(tokens, enforcePresetKeys = true) {
   function peek(offset = 0) {
     const idx = i + offset
     if (lookahead.has(idx)) return lookahead.get(idx)
-    if (idx < 0 || idx >= length || !Object.hasOwn(tokens, idx)) {
-      return undefined
-    }
+    if (idx < 0 || idx >= length) return undefined
+    // Missing or invalid slots must stay invalid on subsequent peeks.
+    lookahead.set(idx, undefined)
+    if (!Object.hasOwn(tokens, idx)) return undefined
     const tok = tokens[idx]
     if (!tok || typeof tok !== 'object' || Array.isArray(tok) || !Object.hasOwn(tok, 'type')) {
       return undefined
