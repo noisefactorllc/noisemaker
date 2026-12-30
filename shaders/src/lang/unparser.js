@@ -2357,11 +2357,18 @@ function resolvedMixColorCall(node) {
     const raw = ownProp(node, 'args')
     if (ownProp(node, 'type') !== 'Call' || !isReturnColorCall(node, safeArrayLength(raw))) return null
     const ref = ownProp(node, '_varRef')
-    const args = inlineReturnArguments(node, null, 'component', null, ref ? 'alias' : 'component')
+    const args = inlineReturnArguments(node, null, 'component', null, 'component')
     const call = { type: 'Call', name: node.name, args }
     if (!ref) return call
-    const hasAlias = arraySome(args, arg => arg?.type === 'Call' && ownProp(arg, '_varRef'))
-    return typeof ref === 'string' && hasAlias && arrayEvery(args, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false, Boolean(ownProp(arg, '_varRef')))))
+    const isDependentSignal = item => item?.type === 'Call' && ownProp(item, '_varRef')
+        && arraySome(item.args, child => child?.type === 'Call' && ownProp(child, '_varRef'))
+    const hasAlias = arraySome(args, arg => arg?.type === 'Call'
+        && (ownProp(arg, '_varRef') || arraySome(arg.args, isDependentSignal)))
+    const validArg = arg => arg && (arg.type === 'Number'
+        || (ownProp(arg, '_varRef') ? hasNumericMapArguments(arg, false, true)
+            : hasNumericMapArguments(arg, false, 'positional')
+                && arrayEvery(arg.args, item => item?.type === 'Number' || isDependentSignal(item))))
+    return typeof ref === 'string' && hasAlias && arrayEvery(args, validArg)
         ? { ...call, _varRef: ref } : null
 }
 
@@ -2827,7 +2834,7 @@ function returnExpression(source, options, resolved) {
 function visibleReturnArguments(entry, visible, options) {
     const localLets = ownProp(options, 'localLets')
     const keepChildRef = refName => typeof refName === 'string' && safeSetHas(visible, refName) && !safeSetHas(localLets, refName)
-    const depthLimit = ownProp(entry, 'name') === 'vec2' ? 3 : 2
+    const depthLimit = ownProp(entry, 'name') === 'vec2' || isReturnColorCall(entry, safeArrayLength(ownProp(entry, 'args'))) ? 3 : 2
     const stripNode = (item, depth = 0) => {
         const itemRef = ownProp(item, '_varRef')
         if (depth < depthLimit && item?.type === 'Call' && !keepChildRef(itemRef)) {
