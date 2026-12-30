@@ -16,8 +16,7 @@ function isUnsafeKey(key) {
  * Creates new objects as needed to avoid mutating frozen objects
  */
 function deepMerge(target, source, seen = new WeakSet()) {
-  if (!target || typeof target !== 'object') return target
-  if (!source || typeof source !== 'object') return target
+  if (!isPlainRecord(target) || !isPlainRecord(source)) return target
   if (seen.has(source)) return target
   seen.add(source)
 
@@ -55,6 +54,7 @@ function deepMerge(target, source, seen = new WeakSet()) {
  */
 function deepClone(obj, seen = new WeakMap()) {
   if (!obj || typeof obj !== 'object') return obj
+  if (ArrayBuffer.isView(obj)) return undefined
   if (seen.has(obj)) return seen.get(obj)
   if (Array.isArray(obj)) {
     const arr = []
@@ -62,7 +62,10 @@ function deepClone(obj, seen = new WeakMap()) {
     const length = obj.length
     if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) return arr
     for (let i = 0; i < length; i++) {
-      arr.push(Object.hasOwn(obj, i) ? deepClone(obj[i], seen) : undefined)
+      Object.defineProperty(arr, i, {
+        value: Object.hasOwn(obj, i) ? deepClone(obj[i], seen) : undefined,
+        writable: true, enumerable: true, configurable: true
+      })
     }
     return arr
   }
@@ -85,7 +88,7 @@ function cloneEnumTree(source, mergeEnumsFn) {
 }
 
 function deepFreezeEnumTree(node) {
-  if (!node || typeof node !== 'object' || Object.isFrozen(node)) { return node }
+  if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || Object.isFrozen(node)) { return node }
   Object.freeze(node)
   for (const key of Object.keys(node)) {
     const desc = Object.getOwnPropertyDescriptor(node, key)

@@ -16,6 +16,7 @@ import {
     normalizeMemberPath,
     parameterChoices,
     pathStartsWith,
+    stripEnumPrefix,
 } from '../src/lang/enumPaths.js'
 import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
@@ -114,7 +115,7 @@ test('enum member and prefix copying use the original path length once', () => {
 })
 
 test('impossible descriptor enum path lengths never reach the resolver', () => {
-    for (const length of [-1, 1.5, 2 ** 32]) {
+    for (const length of [-1, 1.5, 2 ** 32, Infinity, NaN]) {
         const path = new Proxy(['oscKind', 'sine'], {
             get(target, key, receiver) {
                 return key === 'length' ? length : Reflect.get(target, key, receiver)
@@ -523,4 +524,65 @@ test('argValues.js handles Map iterators that yield non-pair entries without thr
     const badMap = new Map()
     badMap[Symbol.iterator] = function* () { yield null }
     assert.equal(argValueKey(badMap), JSON.stringify('\u0000error:iterator'))
+})
+
+function withInheritedSetter(fn) {
+    const previous = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') }
+        })
+        return fn()
+    } finally {
+        if (previous) Object.defineProperty(Array.prototype, '0', previous)
+        else delete Array.prototype[0]
+    }
+}
+
+test('enum paths and prefixes preserve owned segments with inherited setters', () => {
+    assert.deepEqual(withInheritedSetter(() => normalizeMemberPath([' a ', , 'b'])), ['a', 'b'])
+    assert.deepEqual(withInheritedSetter(() => applyEnumPrefix(['b', 'c'], ['a', 'b'])), ['a', 'b', 'c'])
+})
+
+test('enum prefixes retain overlapping paths with a replaced slice method', () => {
+    const original = Array.prototype.slice
+    let applied, stripped
+    try {
+        Array.prototype.slice = () => { throw new Error('shadowed slice') }
+        applied = applyEnumPrefix(['b', 'c'], ['a', 'b'])
+        stripped = stripEnumPrefix(applied, ['a', 'b'])
+    } finally {
+        Array.prototype.slice = original
+    }
+    assert.deepEqual(applied, ['a', 'b', 'c'])
+    assert.deepEqual(stripped, ['c'])
+})
+
+test('enum stores copy arrays into own slots without expanding buffer views', () => {
+    const view = new Uint8Array([9])
+    const store = createIsolatedEnumStore({ values: [view, 7] })
+    assert.deepEqual(store.frozen.values, [undefined, 7])
+    const merged = withInheritedSetter(() => mergeIntoIsolatedEnumStore(store, { other: [1, 2] }))
+    assert.deepEqual(merged.other, [1, 2])
+    assert.ok(Object.isFrozen(merged.other))
+})
+
+test('descriptor enum paths preserve owned segments with inherited setters', () => {
+    const node = { type: 'Member', path: ['oscKind', 'saw'] }
+    let seen
+    const result = withInheritedSetter(() => resolveDescriptorEnum(node, 'oscKind', path => {
+        seen = path
+        return { type: 'Number', value: 2 }
+    }))
+    assert.equal(result, 2)
+    assert.deepEqual(seen, node.path)
+})
+
+test('parameter alias warnings use own slots and keep the new argument', () => {
+    const args = { old: 2, current: 7 }
+    const warnings = withParamAliasRegistry({ test: { old: 'current' } }, () =>
+        withInheritedSetter(() => resolveParamAliases('test', args)))
+    assert.deepEqual(args, { current: 7 })
+    assert.match(warnings[0], /'old' is deprecated, use 'current'/)
 })

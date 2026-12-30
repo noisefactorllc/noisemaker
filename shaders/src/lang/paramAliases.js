@@ -126,9 +126,12 @@ export function resolveParamAliases(opName, kwargs) {
         delete kwargs[oldName]
 
         // Always produce a warning.
-        warnings.push(
-            `param '${oldName}' is deprecated, use '${newName}' instead. Aliases will be removed on ${ALIAS_EOL_DATE}.`
-        )
+        Object.defineProperty(warnings, warnings.length, {
+            value: `param '${oldName}' is deprecated, use '${newName}' instead. Aliases will be removed on ${ALIAS_EOL_DATE}.`,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        })
     }
 
     return warnings

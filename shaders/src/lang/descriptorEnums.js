@@ -107,7 +107,9 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
             if (!Object.hasOwn(path, i)) return undefined
             const seg = path[i]
             if (typeof seg !== 'string' || !seg) return undefined
-            densePath[i] = seg
+            Object.defineProperty(densePath, i, {
+                value: seg, writable: true, enumerable: true, configurable: true
+            })
         }
         return asEnumNumber(resolve(densePath))
     }

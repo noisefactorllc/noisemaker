@@ -4,6 +4,14 @@ import { descriptorEnumFields, isBareName } from './descriptorEnums.js'
 import { ops } from './ops.js'
 import { getParamAliases } from './paramAliases.js'
 
+const ARRAY_SLICE = Array.prototype.slice
+
+function appendOwnArrayItem(list, item) {
+    Object.defineProperty(list, list.length, {
+        value: item, writable: true, enumerable: true, configurable: true
+    })
+}
+
 function arrayLength(items) {
     const length = items.length
     return Number.isInteger(length) && length >= 0 && length <= 0xFFFFFFFF ? length : -1
@@ -22,7 +30,7 @@ export function normalizeMemberPath(value) {
             const seg = value[i]
             if (typeof seg !== 'string') continue
             const trimmed = seg.trim()
-            if (trimmed) parts.push(trimmed)
+            if (trimmed) appendOwnArrayItem(parts, trimmed)
         }
         return parts.length ? parts : null
     }
@@ -54,7 +62,7 @@ export function pathStartsWith(path, prefix) {
 function ownElements(arr, length) {
     const out = []
     for (let i = 0; i < length; i++) {
-        if (Object.hasOwn(arr, i)) out.push(arr[i])
+        if (Object.hasOwn(arr, i)) appendOwnArrayItem(out, arr[i])
     }
     return out
 }
@@ -69,9 +77,9 @@ export function applyEnumPrefix(path, prefix) {
     if (!densePrefix.length) { return densePath }
     if (pathStartsWith(densePath, densePrefix)) { return densePath }
     for (let i = 1; i < densePrefix.length; i++) {
-        const suffix = densePrefix.slice(i)
+        const suffix = ARRAY_SLICE.call(densePrefix, i)
         if (pathStartsWith(densePath, suffix)) {
-            return densePrefix.slice(0, i).concat(densePath)
+            return ARRAY_SLICE.call(densePrefix, 0, i).concat(densePath)
         }
     }
     return densePrefix.concat(densePath)
@@ -83,12 +91,12 @@ export function stripEnumPrefix(path, prefix) {
     if (!normalizedPath || !normalizedPath.length) { return normalizedPath }
     if (!normalizedPrefix || !normalizedPrefix.length) { return normalizedPath }
     if (pathStartsWith(normalizedPath, normalizedPrefix)) {
-        return normalizedPath.slice(normalizedPrefix.length)
+        return ARRAY_SLICE.call(normalizedPath, normalizedPrefix.length)
     }
     for (let i = 1; i < normalizedPrefix.length; i++) {
-        const suffix = normalizedPrefix.slice(i)
+        const suffix = ARRAY_SLICE.call(normalizedPrefix, i)
         if (pathStartsWith(normalizedPath, suffix)) {
-            return normalizedPath.slice(suffix.length)
+            return ARRAY_SLICE.call(normalizedPath, suffix.length)
         }
     }
     return normalizedPath
