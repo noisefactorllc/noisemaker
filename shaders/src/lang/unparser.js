@@ -2087,7 +2087,15 @@ function formatSourceStatement(node, options = {}, indent = '') {
             }
             case 'Write': {
                 const id = idPart(el)
-                return `write(${el.surface?.name ?? el.surface}${id ? `, ${id}` : ''})`
+                const surface = el.surface?.name ?? el.surface
+                const snapped = new WeakMap()
+                if (commentsBefore(el.surface, snapped).length || commentsBefore(el._id, snapped).length ||
+                    commentsAtEnd(el, snapped).length) {
+                    const entries = [{ node: el.surface, text: surface }]
+                    if (id) appendOwnArrayItem(entries, { node: el._id, text: id })
+                    return `write(\n${blockLines(entries, el, lineIndent + '  ', snapped)}\n${lineIndent})`
+                }
+                return `write(${surface}${id ? `, ${id}` : ''})`
             }
             case 'Write3D': {
                 const id = idPart(el)

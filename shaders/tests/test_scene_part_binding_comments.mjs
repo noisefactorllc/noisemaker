@@ -28,6 +28,35 @@ render(o0)`)
     })
 }
 
+for (const write of [
+    'write(o0, _id: "main")',
+    `write(
+        // output
+        o0
+        // end
+      )`,
+    `write(
+        o0,
+        // identity
+        _id: "main"
+        // end
+      )`
+]) {
+    test(`a scene part keeps its output declaration ${write}`, () => {
+        const program = compile(`search synth
+part layer { scene(mesh("box")).${write} }
+use(layer)
+render(o0)`)
+        assert.deepEqual(program.diagnostics, [])
+        const saved = unparse(program)
+        assert.ok(saved.includes(write), saved)
+        const reopened = compile(saved)
+        assert.deepEqual(reopened.diagnostics, [])
+        assert.deepEqual(compileScene(reopened), compileScene(program))
+        assert.equal(unparse(reopened), saved)
+    })
+}
+
 for (const comment of ['/* kept */', '// kept', '']) {
     test(`a local scene binding in a part round-trips with ${comment || 'no comment'}`, () => {
         const value = comment ? `sin(${comment}\ntime)` : 'sin(time)'

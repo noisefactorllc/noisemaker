@@ -1520,7 +1520,7 @@ export function parse(tokens, options = {}) {
             advance() // consume 'write'
             collectComments()
             expect('LPAREN', "Expect '('")
-            collectComments()
+            const before = collectComments()
             let surface = null
             if (peek().type === 'OUTPUT_REF') {
                 surface = { type: 'OutputRef', name: advance().lexeme }
@@ -1538,15 +1538,17 @@ export function parse(tokens, options = {}) {
             } else {
                 throw parserError('P005', `write() requires an explicit surface reference (e.g., o0, o1, xyz0, vel0, rgba0, mesh0, none) at line ${peek().line} col ${peek().col}`, peek())
             }
-            collectComments()
-            const id = parseWriteId()
-            collectComments()
+            keepComments(surface, 'commentsBefore', before)
+            const pending = collectComments()
+            const id = parseWriteId(pending)
+            const trailing = id === undefined ? pending : collectComments()
             expect('RPAREN', "Expect ')'")
             const node = {
                 type: 'Write',
                 surface: surface,
                 loc: locOf(token)
             }
+            keepComments(node, 'commentsAtEnd', trailing)
             if (id !== undefined) node._id = id
             return node
         } else if (tokenType === 'WRITE3D') {
@@ -1602,7 +1604,7 @@ export function parse(tokens, options = {}) {
      * or `write3d(vol0, geo0, _id: "out")`. Returns its value node, which the
      * validator checks, or undefined when the call has none.
      */
-    function parseWriteId() {
+    function parseWriteId(before = []) {
         // Anything else after the targets is left for the closing paren's
         // error, as before element ids.
         if (peek().type !== 'COMMA') return undefined
@@ -1612,9 +1614,8 @@ export function parse(tokens, options = {}) {
             return undefined
         }
         advance() // consume ','
-        collectComments()
         const kwargs = {}
-        parseKwarg(kwargs)
+        parseKwarg(kwargs, collectComments(before))
         return kwargs._id
     }
 
