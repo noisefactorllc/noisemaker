@@ -136,13 +136,19 @@ export function isBareName(name) {
     } catch {
         return false
     }
-    const [token] = tokens
+    const token = Object.hasOwn(tokens, 0) ? tokens[0] : undefined
     return Boolean(token && token.type === 'IDENT' && token.lexeme === name)
 }
 
 export function enumAlternatives(table) {
     if (!table || typeof table !== 'object' || Array.isArray(table) || ArrayBuffer.isView(table)) return ''
-    return Object.keys(table).filter(name =>
-        isBareName(name) && Object.prototype.propertyIsEnumerable.call(table, name) && table[name] != null
-    ).join(', ')
+    const names = Object.keys(table)
+    let result = ''
+    for (let i = 0; i < names.length; i++) {
+        const name = names[i]
+        if (!isBareName(name) || !Object.prototype.propertyIsEnumerable.call(table, name) || table[name] == null) continue
+        if (result) result += ', '
+        result += name
+    }
+    return result
 }

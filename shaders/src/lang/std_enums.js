@@ -2,9 +2,13 @@ import palettes from '../palettes.js'
 
 // Generate palette enum from palettes.js definitions
 const paletteEnum = {}
-Object.keys(palettes).forEach((name, index) => {
-    paletteEnum[name] = { type: 'Number', value: index }
-})
+const paletteNames = Object.keys(palettes)
+for (let index = 0; index < paletteNames.length; index++) {
+    Object.defineProperty(paletteEnum, paletteNames[index], {
+        value: { type: 'Number', value: index },
+        enumerable: true, configurable: true, writable: true
+    })
+}
 
 // Oscillator kind enum for osc() function
 const oscKindEnum = {
@@ -45,7 +49,9 @@ const audioBandEnum = {
 function deepFreeze(node) {
     if (!node || typeof node !== 'object' || Object.isFrozen(node)) return node
     Object.freeze(node)
-    for (const child of Object.values(node)) {
+    const children = Object.values(node)
+    for (let i = 0; i < children.length; i++) {
+        const child = children[i]
         if (child && typeof child === 'object') {
             deepFreeze(child)
         }

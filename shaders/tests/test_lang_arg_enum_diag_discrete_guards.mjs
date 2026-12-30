@@ -615,3 +615,60 @@ test('op maps and specifications reject cross-realm views just like arrays', () 
         assert.equal(ops['synth.invalid'], undefined)
     })
 })
+
+test('enum alternatives retain valid members in order without inherited array operations', () => {
+    const { filter, join, [Symbol.iterator]: iterator } = Array.prototype
+    let result
+    try {
+        Array.prototype.filter = Array.prototype.join = Array.prototype[Symbol.iterator] = () => {
+            throw new Error('inherited enum array operation')
+        }
+        result = enumAlternatives({ alpha: 1, 'not-a-key': 1, none: null, beta: 0 })
+    } finally {
+        Object.assign(Array.prototype, { filter, join, [Symbol.iterator]: iterator })
+    }
+    assert.equal(result, 'alpha, beta')
+})
+
+test('alias registration, snapshots and migration do not use inherited array iteration', () => {
+    const args = { before: 1, old: 2, current: 3 }
+    let warnings, aliases
+    withParamAliasRegistry(Object.create(null), () => {
+        const iterator = Array.prototype[Symbol.iterator]
+        try {
+            Array.prototype[Symbol.iterator] = () => { throw new Error('inherited alias iterator') }
+            registerParamAliases('synth.test', { before: 'after', old: 'current' })
+            aliases = getParamAliases('synth.test')
+            warnings = resolveParamAliases('synth.test', args)
+        } finally {
+            Array.prototype[Symbol.iterator] = iterator
+        }
+    })
+    assert.deepEqual(aliases, { before: 'after', old: 'current' })
+    assert.deepEqual(args, { after: 1, current: 3 })
+    assert.equal(warnings.length, 2)
+    assert.match(warnings[0], /'before'/)
+    assert.match(warnings[1], /'old'/)
+})
+
+test('palette enum initialization preserves order and frozen members without inherited iteration', async () => {
+    const { default: palettes } = await import('../src/palettes.js')
+    const keys = Object.keys(palettes)
+    const { forEach, [Symbol.iterator]: iterator } = Array.prototype
+    let loaded
+    try {
+        Array.prototype.forEach = function (...args) {
+            if (this.length === keys.length && this[0] === keys[0]) throw new Error('inherited palette forEach')
+            return Reflect.apply(forEach, this, args)
+        }
+        Array.prototype[Symbol.iterator] = function () {
+            if (this.length === keys.length && this[0]?.type === 'Number') throw new Error('inherited enum iterator')
+            return Reflect.apply(iterator, this, [])
+        }
+        loaded = await import('../src/lang/std_enums.js?guarded-order')
+    } finally {
+        Object.assign(Array.prototype, { forEach, [Symbol.iterator]: iterator })
+    }
+    assert.deepEqual(loaded.stdEnums.palette, stdEnums.palette)
+    assert.ok(Object.isFrozen(loaded.stdEnums.palette[keys[0]]))
+})

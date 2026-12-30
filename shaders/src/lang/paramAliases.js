@@ -54,7 +54,9 @@ export function registerParamAliases(opName, aliases) {
             configurable: true,
         })
     }
-    for (const [oldName, newName] of Object.entries(aliases)) {
+    const entries = Object.entries(aliases)
+    for (let i = 0; i < entries.length; i++) {
+        const { 0: oldName, 1: newName } = entries[i]
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
         Object.defineProperty(target, oldName, {
             value: newName,
@@ -76,7 +78,9 @@ export function getParamAliases(opName) {
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (!isRecord(aliases)) return {}
     const out = {}
-    for (const [oldName, newName] of Object.entries(aliases)) {
+    const entries = Object.entries(aliases)
+    for (let i = 0; i < entries.length; i++) {
+        const { 0: oldName, 1: newName } = entries[i]
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
         Object.defineProperty(out, oldName, {
             value: newName,
@@ -108,7 +112,9 @@ export function resolveParamAliases(opName, kwargs) {
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (!isRecord(aliases)) return warnings
 
-    for (const [oldName, newName] of Object.entries(aliases)) {
+    const entries = Object.entries(aliases)
+    for (let i = 0; i < entries.length; i++) {
+        const { 0: oldName, 1: newName } = entries[i]
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
         if (!Object.hasOwn(kwargs, oldName)) continue
 
