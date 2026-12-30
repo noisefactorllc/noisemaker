@@ -13,6 +13,10 @@
 import { Geometry } from '../geometry/geometry.js'
 
 const OBJ_FLOAT_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_FOR_EACH = Map.prototype.forEach
 
 function ownToken(tokens, index) {
     return Object.hasOwn(tokens, index) ? tokens[index] : undefined
@@ -303,10 +307,10 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
         const fny = faceNormals[triIdx * 3 + 1]
         const fnz = faceNormals[triIdx * 3 + 2]
 
-        if (!posToNormal.has(key)) {
-            posToNormal.set(key, { nx: 0, ny: 0, nz: 0, count: 0 })
+        if (!MAP_HAS.call(posToNormal, key)) {
+            MAP_SET.call(posToNormal, key, { nx: 0, ny: 0, nz: 0, count: 0 })
         }
-        const acc = posToNormal.get(key)
+        const acc = MAP_GET.call(posToNormal, key)
         acc.nx += fnx
         acc.ny += fny
         acc.nz += fnz
@@ -314,7 +318,7 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
     }
 
     // Step 3: Normalize accumulated normals
-    for (const acc of posToNormal.values()) {
+    MAP_FOR_EACH.call(posToNormal, (acc) => {
         const len = Math.hypot(acc.nx, acc.ny, acc.nz)
         if (Number.isFinite(len) && len > NORMAL_EPSILON) {
             acc.nx /= len
@@ -325,7 +329,7 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
             acc.ny = 0
             acc.nz = 1
         }
-    }
+    })
 
     // Step 4: Assign averaged normals to each vertex lacking a valid explicit normal
     for (let v = 0; v < vertexCount; v++) {
@@ -335,7 +339,7 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
         const pz = positions[v * 3 + 2]
         const key = `${round(px)},${round(py)},${round(pz)}`
 
-        const acc = posToNormal.get(key)
+        const acc = MAP_GET.call(posToNormal, key)
         normals[v * 3] = acc.nx
         normals[v * 3 + 1] = acc.ny
         normals[v * 3 + 2] = acc.nz
