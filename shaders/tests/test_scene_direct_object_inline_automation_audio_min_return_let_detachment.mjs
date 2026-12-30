@@ -162,11 +162,11 @@ render(o0)`)
         assert.match(disagreed, /other: 0\.5/)
     })
 
-    it('excludes audio owner, max, unrelated controls, deeper automation, non-literal audio aliases, and nested objects', () => {
+    it('restores cross-type maxima and preserves unsupported audio aliases', () => {
         const cases = [
             ['audio min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: audio(band: low, min: v)}\nrender(o0)', /min: v\b/],
-            ['osc max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(max: v)}\nrender(o0)', /max: v\b/],
-            ['midi max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: v\b/],
+            ['osc max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(max: v)}\nrender(o0)', /max: audio\(band: mid\)/],
+            ['midi max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: audio\(band: mid\)/],
             ['osc speed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['midi sensitivity audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: v\b/],
             ['deeper nested automation inside audio alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = audio(band: mid, min: inner)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
@@ -181,6 +181,83 @@ render(o0)`)
             assert.deepEqual(compiled.diagnostics, [], label)
             const saved = unparse({ ...compiled, vars: [] })
             assert.match(saved, pattern, label)
+        }
+    })
+})
+
+describe('literal audio max aliases in inline automation return properties', () => {
+    const read = text => {
+        const program = compile(text.replace('maybe(0)', 'maybe(1)'))
+        assert.deepEqual(program.diagnostics, [])
+        const { c } = findReturnPlan(program).value.properties
+        assert.equal(c.max.type, 'Audio')
+        return [c.type, c.max.band.name, c.max.min.value, c.max.max.value]
+    }
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(0) { RETURN }', 'maybe(1) { RETURN }',
+        'part p { if (true) { RETURN } }\nuse(p)', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']) {
+        it('restores the detached maximum in ' + body, () => {
+            for (const [expr, type] of [['osc(max: v)', 'Oscillator'], ['midi(channel: 1, max: v)', 'Midi'],
+                ['osc(speed: 2, /* limit */ max: v)', 'Oscillator'], ['midi(channel: 3, /* limit */ max: v)', 'Midi']]) {
+                const notes = expr.includes('/* limit */')
+                const statement = notes ? 'return {/* prop */ c: ' + expr + ' /* end */}' : 'return {c: ' + expr + '}'
+                const decl = notes ? 'audio(band: mid, min: 0.25, max: 0.75)' : 'audio(band: mid)'
+                const source = 'search synth\nlet v = ' + decl + '\n' + body.replace('RETURN', statement) + '\nrender(o0)'
+                const original = compile(source)
+                assert.deepEqual(original.diagnostics, [])
+                const bounds = notes ? [0.25, 0.75] : [0, 1]
+                for (const compiled of /part|maybe/.test(body) ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('band: mid', 'band: high')), [type, 'high', ...bounds])
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), [type, 'mid', ...bounds])
+                    if (notes && compiled === original) {
+                        for (const marker of ['/* prop */', '/* limit */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('preserves independently editable controls and local audio bindings', () => {
+        const local = compile('search synth\nlet v = audio(band: mid)\nif (true) { let v = audio(band: low)\nreturn {c: osc(max: v)} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /max: v\b/)
+        assert.deepEqual(read(saved.replace('band: low', 'band: high')), ['Oscillator', 'high', 0, 1])
+        const program = compile('search synth\nlet v = audio(band: mid)\nlet n = 2\nreturn {c: midi(channel: n, max: v)}\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        const partial = unparse({ ...program, vars: program.vars.filter(item => item.name === 'n') })
+        assert.deepEqual(read(partial), ['Midi', 'mid', 0, 1])
+        assert.equal(findReturnPlan(compile(partial.replace('n = 2', 'n = 3'))).value.properties.c.channel.value, 3)
+    })
+
+    it('requires shared audio maxima to agree while preserving other controls', () => {
+        const save = band => {
+            const program = compile('search synth\nlet v = audio(band: mid)\nlet n = 2\n' +
+                'part p { if (true) { return {c: midi(channel: n, max: v)} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = audio(band: ' + band + ')\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save('mid'), /channel: 2, max: audio\(band: mid\)/)
+        assert.match(save('high'), /channel: 2, max: v\b/)
+    })
+
+    it('leaves nonliteral and deeper references untouched', () => {
+        for (const body of [
+            'let n = 0.25\nlet v = audio(band: mid, max: n)\nreturn {c: osc(max: v)}',
+            'let v = audio(band: mid, min: midi(channel: 3))\nreturn {c: midi(channel: 1, max: v)}',
+            'let v = audio(band: mid)\nreturn {nested: {c: osc(max: v)}}'
+        ]) {
+            const program = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            assert.match(unparse({ ...program, vars: [] }), /max: v\b/)
         }
     })
 })

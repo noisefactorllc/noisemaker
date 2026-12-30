@@ -2694,14 +2694,10 @@ function isLiteralAutomationNode(node, expectedType) {
 }
 
 function isInlineAutomationAlias(ownerType, control, node) {
-    if (control === 'min') {
+    if (control === 'min' || control === 'max') {
         if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
         if ((ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')) return true
         return (ownerType === 'Oscillator' || ownerType === 'Midi') && isLiteralAutomationNode(node, 'Audio')
-    }
-    if (control === 'max') {
-        if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
-        return (ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')
     }
     return false
 }
