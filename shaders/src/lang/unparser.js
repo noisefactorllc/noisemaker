@@ -2158,22 +2158,26 @@ const AUTOMATION_ENUM_CONTROL_FIELDS = Object.freeze({
     Midi: Object.freeze({ mode: midiModeNames, zone: ['lower', 'upper'] })
 })
 
-function resolvedAutomationEnumNode(resField, names, srcField) {
+function resolvedAutomationEnumValue(resField, names) {
     const resType = ownProp(resField, 'type')
     if (resType === 'Number') {
         const name = indexedName(names, ownProp(resField, 'value'), null)
-        return typeof name === 'string' ? { type: 'Ident', name, commentsBefore: commentsBefore(srcField) } : null
+        return typeof name === 'string' ? { type: 'Ident', name } : null
     }
     if (resType === 'Member') {
         const path = denseArray(ownProp(resField, 'path'))
-        return path.length > 0 ? { type: 'Member', path, commentsBefore: commentsBefore(srcField) } : null
+        return path.length > 0 ? { type: 'Member', path } : null
     }
     if (resType === 'Ident') {
         const name = ownProp(resField, 'name')
-        return typeof name === 'string' && name.length > 0
-            ? { type: 'Ident', name, commentsBefore: commentsBefore(srcField) } : null
+        return typeof name === 'string' && name.length > 0 ? { type: 'Ident', name } : null
     }
     return null
+}
+
+function resolvedAutomationEnumNode(resField, names, srcField) {
+    const base = resolvedAutomationEnumValue(resField, names)
+    return base ? { ...base, commentsBefore: commentsBefore(srcField) } : null
 }
 
 function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource) {
@@ -2236,6 +2240,16 @@ function structuredAutomationReturnExpression(source, options) {
         if (num === undefined || ownProp(srcField, 'type') !== 'Ident' || safeSetHas(visible, ownProp(srcField, 'name'))) continue
         if (next === expression) next = { ...expression }
         next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+    }
+    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[exprType]
+    const enumFields = Object.keys(enumSpecs)
+    for (let i = 0; i < enumFields.length; i++) {
+        const field = enumFields[i]
+        const enumVal = ownProp(controls, field)
+        const srcField = ownProp(expression, field)
+        if (!enumVal || ownProp(srcField, 'type') !== 'Ident' || safeSetHas(visible, ownProp(srcField, 'name'))) continue
+        if (next === expression) next = { ...expression }
+        next[field] = { ...enumVal, commentsBefore: commentsBefore(srcField) }
     }
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
 }
@@ -3247,6 +3261,19 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 && ownProp(resField, 'type') === 'Number' && Number.isFinite(num)
                 && (!prior || Object.is(ownProp(prior, field), num))
             controls[field] = matches ? num : undefined
+        }
+        const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[exprType]
+        const enumFields = Object.keys(enumSpecs)
+        for (let i = 0; i < enumFields.length; i++) {
+            const field = enumFields[i]
+            const srcField = ownProp(expr, field)
+            const resField = ownProp(resolved, field)
+            const candidate = sameNode && ownProp(srcField, 'type') === 'Ident'
+                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
+                ? resolvedAutomationEnumValue(resField, enumSpecs[field]) : null
+            const priorVal = prior ? ownProp(prior, field) : undefined
+            const matches = candidate !== null && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(candidate)))
+            controls[field] = matches ? candidate : undefined
         }
         MAP_SET.call(editsByCall, source, { returnControls: controls })
         return true

@@ -167,7 +167,7 @@ describe('detached enum controls in direct automation returns in compiled scene 
         })
     }
 
-    it('preserves default visible enum lets, mixed numeric/enum detachment, inner comments, scope, and excludes structured bodies', () => {
+    it('preserves default visible enum lets, mixed numeric/enum detachment, inner comments, and scope', () => {
         // Default midiMode.velocity omits on detachment but stays visible/editable when kept
         const vel = program([
             'search synth',
@@ -220,14 +220,5 @@ describe('detached enum controls in direct automation returns in compiled scene 
         assert.equal(scopedReopened.plans[0].else[0].value.oscType.name, 'tri')
         assert.match(scopedSaved, /let k = oscKind\.saw[\s\S]*return osc\(type: k, speed: 2\)[\s\S]*else \{[\s\S]*return osc\(type: tri, speed: 2\)/)
         assert.equal(unparse(scopedReopened), scopedSaved)
-
-        // Structured bodies remain excluded from this compiled-only change
-        const structured = program([
-            'search synth',
-            'let b = audioBand.mid',
-            'maybe(1) { return audio(band: b, channel: 2) }',
-            'render(o0)'
-        ].join('\n'))
-        assert.match(unparse({ ...structured, vars: [] }), /return audio\(band: b, channel: 2\)/)
     })
 })

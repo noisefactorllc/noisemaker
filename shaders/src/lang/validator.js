@@ -4884,6 +4884,7 @@ export function validate(ast, options = {}) {
                         : resolvedType === 'Oscillator'
                             ? ['min', 'max', 'speed', 'offset', 'seed']
                             : ['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members']
+                    let recorded = false
                     for (let fi = 0; fi < fields.length; fi++) {
                         const field = fields[fi]
                         const srcField = ownProp(stmt.value, field)
@@ -4891,7 +4892,27 @@ export function validate(ast, options = {}) {
                         if (srcField?.type === 'Ident' && ownProp(resField, 'type') === 'Number'
                             && ownProp(resField, '_varRef') === srcField.name && Number.isFinite(ownProp(resField, 'value'))) {
                             appendOwnArrayItem(skippedAliases ??= [], compiled)
+                            recorded = true
                             break
+                        }
+                    }
+                    if (!recorded) {
+                        const enumFields = resolvedType === 'Audio'
+                            ? ['band']
+                            : resolvedType === 'Oscillator'
+                                ? ['oscType']
+                                : ['mode', 'zone']
+                        for (let fi = 0; fi < enumFields.length; fi++) {
+                            const field = enumFields[fi]
+                            const srcField = ownProp(stmt.value, field)
+                            const resField = ownProp(node.value, field)
+                            const resType = ownProp(resField, 'type')
+                            if (srcField?.type === 'Ident' && ownProp(resField, '_varRef') === srcField.name
+                                && ((resType === 'Number' && Number.isFinite(ownProp(resField, 'value')))
+                                    || resType === 'Member' || resType === 'Ident')) {
+                                appendOwnArrayItem(skippedAliases ??= [], compiled)
+                                break
+                            }
                         }
                     }
                 }
