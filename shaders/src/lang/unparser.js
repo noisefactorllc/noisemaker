@@ -2201,11 +2201,11 @@ function formatSourceStatement(node, options = {}, indent = '') {
         case 'MaybeStmt':
             return `${comments}${indent}maybe(${expr(node.probability)}) {\n${block(node.body)}\n${indent}}`
         case 'IfStmt': {
-            let text = `${comments}${indent}if (${expr(node.condition)}) {\n${block(node.then)}\n${indent}}`
+            let text = `${comments}${indent}if (${formatLetBinding(node.condition, options, indent, expr)}) {\n${block(node.then)}\n${indent}}`
             const elifs = denseArray(node.elif)
             for (let i = 0; i < elifs.length; i++) {
                 const e = elifs[i]
-                text += ` elif (${expr(e.condition)}) {\n${block(e.then)}\n${indent}}`
+                text += ` elif (${formatLetBinding(e.condition, options, indent, expr)}) {\n${block(e.then)}\n${indent}}`
             }
             if (node.else) text += ` else {\n${block(node.else)}\n${indent}}`
             return text
