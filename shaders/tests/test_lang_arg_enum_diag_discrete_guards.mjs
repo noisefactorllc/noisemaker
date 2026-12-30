@@ -17,9 +17,52 @@ import {
     parameterChoices,
     pathStartsWith,
 } from '../src/lang/enumPaths.js'
+import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 import { getParamAliases, registerParamAliases, resolveParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
 import { stdEnums } from '../src/lang/std_enums.js'
+
+test('formatting skips views used for options or diagnostic locations', () => {
+    const view = runInNewContext('new Uint8Array(1)')
+    let reads = 0
+    Object.defineProperty(view, 'contextLines', { get() { reads++; return 0 } })
+    const error = new SyntaxError('unexpected token at line 2 col 1')
+    const source = 'a\nb\nc'
+    const expected = formatDslError(source, error)
+    assert.equal(formatDslError(source, error, view), expected)
+    assert.equal(reads, 0)
+    Object.assign(view, { line: 1, column: 1 })
+    error.diagnostic = { location: view }
+    assert.equal(formatDslError(source, error), expected)
+    const unlocated = new SyntaxError('unexpected token')
+    unlocated.diagnostic = Object.assign(new DataView(new ArrayBuffer(2)), { location: { line: 1, column: 1 } })
+    assert.equal(isDslSyntaxError(unlocated), false)
+})
+
+test('descriptor enums ignore views as nodes, resolver results and tables', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(1))')
+    Object.defineProperty(view, 'type', { get() { assert.fail('read view type') } })
+    assert.equal(resolveDescriptorEnum(view, 'oscKind'), undefined)
+    assert.equal(resolveDescriptorEnum({ type: 'Ident', name: 'sine' }, 'oscKind', () => view), undefined)
+    Object.defineProperty(view, 'sine', { enumerable: true, get() { assert.fail('read view member') } })
+    assert.equal(enumAlternatives(view), '')
+})
+
+test('parameter alias registries and maps exclude buffer views', () => {
+    const view = runInNewContext('new Uint8Array(1)')
+    assert.throws(() => withParamAliasRegistry(view, () => {}), TypeError)
+    Object.defineProperty(view, 'oldName', { enumerable: true, get() { assert.fail('read view alias') } })
+    withParamAliasRegistry({ foo: view }, () => {
+        assert.deepEqual(getParamAliases('foo'), {})
+        assert.deepEqual(resolveParamAliases('foo', { oldName: 1 }), [])
+        registerParamAliases('bar', view)
+        assert.deepEqual(getParamAliases('bar'), {})
+        registerParamAliases('foo', { oldName: 'newName' })
+        assert.deepEqual(getParamAliases('foo'), { oldName: 'newName' })
+        assert.deepEqual(resolveParamAliases('foo', view), [])
+        assert.equal(Object.hasOwn(view, 'newName'), false)
+    })
+})
 
 test('argument keys distinguish foreign collections and detached buffers from empty records', () => {
     const [map, set, buffer] = runInNewContext("[new Map([['x', 3]]), new Set([1]), new ArrayBuffer(1)]")

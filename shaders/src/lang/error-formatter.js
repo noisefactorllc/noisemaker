@@ -39,7 +39,7 @@ function readErrorMessage(error) {
 
 function readContextLines(options) {
     try {
-        if (!options || typeof options !== 'object' || Array.isArray(options)) return undefined
+        if (!options || typeof options !== 'object' || Array.isArray(options) || ArrayBuffer.isView(options)) return undefined
         return Object.hasOwn(options, 'contextLines') ? options.contextLines : undefined
     } catch {
         return undefined
@@ -52,10 +52,10 @@ function errorLocation(error, source, message, parseMessage = parseLocation) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
         const diag = Object.hasOwn(error, 'diagnostic') ? error.diagnostic : undefined
-        const loc = diag && typeof diag === 'object' && !Array.isArray(diag) && Object.hasOwn(diag, 'location')
+        const loc = diag && typeof diag === 'object' && !Array.isArray(diag) && !ArrayBuffer.isView(diag) && Object.hasOwn(diag, 'location')
             ? diag.location
             : undefined
-        if (loc && typeof loc === 'object' && !Array.isArray(loc)) {
+        if (loc && typeof loc === 'object' && !Array.isArray(loc) && !ArrayBuffer.isView(loc)) {
             const line = Object.hasOwn(loc, 'line') ? loc.line : undefined
             if (Number.isSafeInteger(line) && line > 0) {
                 const ownColumn = Object.hasOwn(loc, 'column') ? loc.column : undefined

@@ -28,7 +28,7 @@ import { stdEnums } from './std_enums.js'
  */
 function asEnumNumber(resolved) {
     if (typeof resolved === 'number') return Number.isFinite(resolved) ? resolved : undefined
-    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return undefined
+    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved) || ArrayBuffer.isView(resolved)) return undefined
     const type = Object.hasOwn(resolved, 'type') ? resolved.type : undefined
     if (type !== 'Number' && type !== 'Boolean') return undefined
     const value = Object.hasOwn(resolved, 'value') ? resolved.value : undefined
@@ -60,7 +60,7 @@ export function resolveStdEnumPath(path) {
         if (!Object.hasOwn(path, i)) return undefined
         const part = path[i]
         if (typeof part !== 'string') return undefined
-        if (!cur || typeof cur !== 'object' || Array.isArray(cur)) return undefined
+        if (!cur || typeof cur !== 'object' || Array.isArray(cur) || ArrayBuffer.isView(cur)) return undefined
         if (Object.hasOwn(cur, 'type') && typeof cur.type === 'string') return undefined
         if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined
         cur = cur[part]
@@ -91,7 +91,7 @@ export function resolveStdEnumPath(path) {
  * @returns {number|undefined} The enum's numeric value, or undefined
  */
 export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEnumPath) {
-    if (!node || typeof node !== 'object' || Array.isArray(node)) return undefined
+    if (!node || typeof node !== 'object' || Array.isArray(node) || ArrayBuffer.isView(node)) return undefined
     const resolve = typeof resolvePath === 'function' ? resolvePath : resolveStdEnumPath
     const type = Object.hasOwn(node, 'type') ? node.type : undefined
     if (type === 'Number') {
@@ -139,7 +139,7 @@ export function isBareName(name) {
 }
 
 export function enumAlternatives(table) {
-    if (!table || typeof table !== 'object' || Array.isArray(table)) return ''
+    if (!table || typeof table !== 'object' || Array.isArray(table) || ArrayBuffer.isView(table)) return ''
     return Object.keys(table).filter(name =>
         isBareName(name) && Object.prototype.propertyIsEnumerable.call(table, name) && table[name] != null
     ).join(', ')

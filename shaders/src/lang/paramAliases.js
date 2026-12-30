@@ -15,8 +15,12 @@ export const ALIAS_EOL_DATE = '2028-06-01'
 const defaultRegistry = Object.create(null)
 let registry = defaultRegistry
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
 export function withParamAliasRegistry(nextRegistry, fn) {
-    if (!nextRegistry || typeof nextRegistry !== 'object' || Array.isArray(nextRegistry)) {
+    if (!isRecord(nextRegistry)) {
         throw new TypeError('withParamAliasRegistry: nextRegistry must be a non-null object')
     }
     if (typeof fn !== 'function') {
@@ -39,9 +43,9 @@ export function withParamAliasRegistry(nextRegistry, fn) {
  */
 export function registerParamAliases(opName, aliases) {
     if (typeof opName !== 'string' || !opName) return
-    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return
+    if (!isRecord(aliases)) return
     let target = Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!target || typeof target !== 'object' || Array.isArray(target)) {
+    if (!isRecord(target)) {
         target = Object.create(null)
         Object.defineProperty(registry, opName, {
             value: target,
@@ -70,7 +74,7 @@ export function registerParamAliases(opName, aliases) {
 export function getParamAliases(opName) {
     if (typeof opName !== 'string' || !opName) return {}
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return {}
+    if (!isRecord(aliases)) return {}
     const out = {}
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
@@ -100,9 +104,9 @@ export function getParamAliases(opName) {
 export function resolveParamAliases(opName, kwargs) {
     const warnings = []
     if (typeof opName !== 'string' || !opName) return warnings
-    if (!kwargs || typeof kwargs !== 'object' || Array.isArray(kwargs)) return warnings
+    if (!isRecord(kwargs)) return warnings
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return warnings
+    if (!isRecord(aliases)) return warnings
 
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (!oldName || typeof newName !== 'string' || !newName || oldName === newName) continue
