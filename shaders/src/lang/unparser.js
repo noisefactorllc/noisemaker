@@ -2405,23 +2405,23 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     const literalInput = ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
     const ref1 = ownProp(args[1], '_varRef')
     const ref2 = ownProp(args[2], '_varRef')
+    const allowMissing = allowInputRef && visibleLets !== null
     const singleWholeRange = Boolean(ref1) !== Boolean(ref2)
-        || (allowInputRef && visibleLets !== null
-            && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
-    const pairedRanges = (typeof ref1 === 'string' && typeof ref2 === 'string')
-        || (allowInputRef && visibleLets !== null && args[1] === null && args[2] === null)
+        || (allowMissing && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
+    const pairedRanges = (typeof ref1 === 'string' || (allowMissing && args[1] === null))
+        && (typeof ref2 === 'string' || (allowMissing && args[2] === null))
     const allowWholeRange = allowRangeRefs && (literalInput || ((scalarInput || signalInput) && (singleWholeRange || pairedRanges)))
     const opposite = allowWholeRange && singleWholeRange
         ? resolvedReturnVector(ref1 ? args[2] : args[1]) : null
     const oppositeLiteral = opposite?.name === 'vec2' && arrayEvery(opposite.args, arg => !ownProp(arg, '_varRef'))
-    const allowRangeComponents = allowWholeRange && (literalInput
-        || (singleWholeRange && hasNumericMapArguments(ref1 ? args[2] : args[1], allowInputRef && visibleLets !== null)))
+    const allowRangeComponents = allowWholeRange && (literalInput || pairedRanges
+        || (singleWholeRange && hasNumericMapArguments(ref1 ? args[2] : args[1], allowMissing)))
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
         && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
         if (ref && !allowWholeRange) return null
-        if (allowInputRef && allowWholeRange && visibleLets !== null && args[i] === null) continue
+        if (allowMissing && allowWholeRange && args[i] === null) continue
         if ((inlineRanges || (allowWholeRange && !ref)) && ownProp(args[i], 'type') === 'Call' && !ownProp(args[i], 'kwargs')
             && ownProp(args[i], 'name') === 'vec2' && safeArrayLength(ownProp(args[i], 'args')) === 2) {
             const rawRange = denseArray(ownProp(args[i], 'args'))
@@ -2439,7 +2439,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
                 } else if ((inlineRanges || ((scalarInput || signalInput) && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                    if (!inlineRanges && !hasNumericMapArguments(component, allowInputRef && visibleLets !== null)) return null
+                    if (!inlineRanges && !hasNumericMapArguments(component, allowMissing)) return null
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
                 } else {
                     return null
