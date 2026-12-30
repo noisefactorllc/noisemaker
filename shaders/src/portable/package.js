@@ -108,10 +108,66 @@ export function foldCase(name) {
 }
 
 // A copy, so that the loaded package does not change when the caller's bytes do.
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
+const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const MAP_ENTRIES = Map.prototype.entries
+
+function isArrayBuffer(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof ArrayBuffer) return true
+    if (!ARRAY_BUFFER_BYTE_LENGTH) return false
+    try {
+        ARRAY_BUFFER_BYTE_LENGTH.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
+    }
+    return Boolean(buffer.detached)
+}
+
+function isUint8Array(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof Uint8Array) return true
+    if (!TYPED_ARRAY_TAG) return false
+    try {
+        return TYPED_ARRAY_TAG.call(value) === 'Uint8Array'
+    } catch {
+        return false
+    }
+}
+
+function readMapEntries(value) {
+    if (value === null || typeof value !== 'object') return null
+    try {
+        return [...MAP_ENTRIES.call(value)]
+    } catch {
+        return null
+    }
+}
+
 function toBytes(content, copy = true) {
-    if (content instanceof Uint8Array) {
-        if (content.buffer?.detached) return null
-        return copy ? new Uint8Array(content) : content
+    if (isUint8Array(content)) {
+        if (isBufferDetached(content.buffer)) return null
+        try {
+            if (copy) return new Uint8Array(content)
+            return content instanceof Uint8Array
+                ? content
+                : new Uint8Array(content.buffer, content.byteOffset, content.byteLength)
+        } catch {
+            return null
+        }
     }
     if (typeof content === 'string') return new TextEncoder().encode(content)
     return null
@@ -164,9 +220,9 @@ function formatPath(value) {
 export function readFileMap(files, options = {}) {
     const rawCopy = ownProp(options, 'copy')
     const copy = rawCopy === undefined ? true : rawCopy
-    const entries = files instanceof Map
-        ? [...files]
-        : (files && typeof files === 'object' && !Array.isArray(files) ? Object.entries(files) : null)
+    const mapEntries = readMapEntries(files)
+    const entries = mapEntries
+        ?? (files && typeof files === 'object' && !Array.isArray(files) ? Object.entries(files) : null)
     if (!entries) return { files: null, diagnostics: [diagnostic('not-a-file-map', '', 'a package is a map of paths to file contents')] }
     const diagnostics = []
     const normal = new Map()
@@ -342,12 +398,13 @@ export function loadPortablePackage(files, options = {}) {
     // A declaration with no descriptor here passes the structural check only,
     // and the result says so. A legacy package declares none, and the
     // descriptors given are still read.
+    const givenLength = given.length
     const descriptorList = []
-    for (let i = 0; i < given.length; i++) {
+    for (let i = 0; i < givenLength; i++) {
         descriptorList.push(Object.hasOwn(given, i) ? given[i] : undefined)
     }
     for (const entry of carried) descriptorList.push(entry.descriptor)
-    const pathOf = index => (index < given.length ? `capabilityDescriptors.${index}` : carried[index - given.length].path)
+    const pathOf = index => (index < givenLength ? `capabilityDescriptors.${index}` : carried[index - givenLength].path)
     const checked = checkCapabilityDeclarations(normalized.profile === 'v2' ? normalized.definition : null, descriptorList, pathOf)
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
 
@@ -418,7 +475,8 @@ export function loadPortablePackage(files, options = {}) {
         }
     }
     const programSet = new Set()
-    for (let index = 0; index < passes.length; index++) {
+    const passCount = passes.length
+    for (let index = 0; index < passCount; index++) {
         const pass = Object.hasOwn(passes, index) ? passes[index] : undefined
         if (!pass || typeof pass !== 'object' || Array.isArray(pass)) {
             diagnostics.push(diagnostic('invalid-value', `passes.${index}`, `passes.${index} must be a pass object`))
@@ -518,13 +576,18 @@ function readDescriptorFile(path, bytes, diagnostics) {
  */
 export function packageFiles(loaded) {
     const files = ownProp(loaded, 'files')
-    if (!(files instanceof Map)) throw new TypeError('packageFiles takes a loaded package')
+    const entries = readMapEntries(files)
+    if (!entries) throw new TypeError('packageFiles takes a loaded package')
     const out = new Map()
-    for (const [path, bytes] of files) {
-        if (typeof path !== 'string' || !(bytes instanceof Uint8Array) || bytes.buffer?.detached) {
+    for (const [path, bytes] of entries) {
+        if (typeof path !== 'string' || !isUint8Array(bytes) || isBufferDetached(bytes.buffer)) {
             throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
         }
-        out.set(path, new Uint8Array(bytes))
+        try {
+            out.set(path, new Uint8Array(bytes))
+        } catch {
+            throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
+        }
     }
     return out
 }
@@ -643,9 +706,18 @@ async function inflate(data, size) {
  * @returns {Promise<{files: Map<string, Uint8Array>|null, diagnostics: Array}>}
  */
 export async function fileMapFromZip(bytes, options = {}) {
-    const data = bytes instanceof Uint8Array
-        ? (bytes.buffer?.detached ? null : bytes)
-        : (bytes instanceof ArrayBuffer && !bytes.detached ? new Uint8Array(bytes) : null)
+    let data = null
+    if (isUint8Array(bytes)) {
+        if (!isBufferDetached(bytes.buffer)) {
+            try {
+                data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+            } catch {
+                data = null
+            }
+        }
+    } else if (isArrayBuffer(bytes) && !isBufferDetached(bytes)) {
+        data = new Uint8Array(bytes)
+    }
     const refuse = (code, path, message) => ({ files: null, diagnostics: [diagnostic(code, path, message)] })
     if (!data) return refuse('not-an-archive', '', 'a ZIP archive is bytes (a Uint8Array or an ArrayBuffer)')
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength)

@@ -31,6 +31,62 @@ const VALID_ROLES = new Set(POINT_ATTRIBUTE_ROLES)
 const MAX_OBJECT_ID = 0xFFFFFFFF
 const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const MAP_GET = Map.prototype.get
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
+
+function typedArrayTag(value) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG) return null
+    try {
+        return TYPED_ARRAY_TAG.call(value)
+    } catch {
+        return null
+    }
+}
+
+function isUint8Array(value) {
+    return value instanceof Uint8Array || typedArrayTag(value) === 'Uint8Array'
+}
+
+function isFloat32Array(value) {
+    return value instanceof Float32Array || typedArrayTag(value) === 'Float32Array'
+}
+
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
+    }
+    return Boolean(buffer.detached)
+}
+
+function isMap(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof Map) return true
+    if (!MAP_SIZE) return false
+    try {
+        MAP_SIZE.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isCrossRealmObjectPrototype(proto) {
+    if (proto === null || Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    return Boolean(
+        ctorDesc &&
+        Object.hasOwn(ctorDesc, 'value') &&
+        typeof ctorDesc.value === 'function' &&
+        ctorDesc.value.prototype === proto
+    )
+}
 
 export const BUILTIN_POINT_ATTRIBUTE_SPECS = /* @__PURE__ */ Object.freeze({
     xyz: Object.freeze({
@@ -114,7 +170,8 @@ export class PointAttributeLayoutError extends Error {
     constructor(diagnostics, message = null) {
         const list = []
         if (Array.isArray(diagnostics)) {
-            for (let i = 0; i < diagnostics.length; i++) {
+            const count = diagnostics.length
+            for (let i = 0; i < count; i++) {
                 if (!Object.hasOwn(diagnostics, i)) continue
                 const entry = diagnostics[i]
                 const rawCode = ownProp(entry, 'code')
@@ -146,7 +203,7 @@ function isPlainRecord(value) {
     try {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
         const proto = Object.getPrototypeOf(value)
-        return proto === Object.prototype || proto === null
+        return proto === Object.prototype || proto === null || isCrossRealmObjectPrototype(proto)
     } catch {
         return false
     }
@@ -171,7 +228,7 @@ function formatValue(value) {
 function readOwnValue(record, key, path, diagnostics) {
     const desc = Object.getOwnPropertyDescriptor(record, key)
     if (!desc) return { present: false, value: undefined }
-    if (!('value' in desc)) {
+    if (!Object.hasOwn(desc, 'value')) {
         diagnostics.push(diagnostic('accessor-value', path, `${path} is an accessor; a point attribute layout holds data only`))
         return { present: true, accessor: true, value: undefined }
     }
@@ -179,16 +236,17 @@ function readOwnValue(record, key, path, diagnostics) {
 }
 
 function readOwnArrayValues(arr, path, diagnostics) {
-    const out = new Array(arr.length)
+    const length = arr.length
+    const out = new Array(length)
     let ok = true
-    for (let i = 0; i < arr.length; i++) {
+    for (let i = 0; i < length; i++) {
         const desc = Object.getOwnPropertyDescriptor(arr, i)
         if (!desc) {
             diagnostics.push(diagnostic('invalid-value', `${path}.${i}`, `${path}.${i} is a hole; arrays must be dense`))
             ok = false
             continue
         }
-        if (!('value' in desc)) {
+        if (!Object.hasOwn(desc, 'value')) {
             diagnostics.push(diagnostic('accessor-value', `${path}.${i}`, `${path}.${i} is an accessor; a point attribute layout holds data only`))
             ok = false
             continue
@@ -559,35 +617,49 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
     if (!Array.isArray(attributes)) {
         return [diagnostic('invalid-value', basePath, `${basePath} must be a normalized point attribute layout`)]
     }
-    const assetMap = assets instanceof Map ? assets : new Map()
+    const hasAssetsMap = isMap(assets)
+    const attrCount = attributes.length
+    let layoutDimsRead = false
+    let layoutWidth
+    let layoutHeight
 
-    for (let index = 0; index < attributes.length; index++) {
+    for (let index = 0; index < attrCount; index++) {
         if (!Object.hasOwn(attributes, index)) continue
         const attr = attributes[index]
         if (!isRecord(attr)) continue
         const assetPath = `${basePath}.attributes.${index}.asset`
         const attrAsset = ownProp(attr, 'asset')
-        const attrName = ownProp(attr, 'name')
         if (attrAsset === undefined) {
             if (requireAllPayloads) {
+                const attrName = ownProp(attr, 'name')
                 diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
                     `attribute '${attrName}' is missing its binary payload asset declaration`))
             }
             continue
         }
-        const bytes = assetMap.get(attrAsset)
-        if (!(bytes instanceof Uint8Array)) {
+        const attrName = ownProp(attr, 'name')
+        const bytes = hasAssetsMap ? MAP_GET.call(assets, attrAsset) : undefined
+        if (!isUint8Array(bytes)) {
             diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
                 `attribute '${attrName}' payload '${attrAsset}' is missing from the package`))
             continue
         }
-        if (bytes.buffer?.detached) {
+        let byteLength
+        try {
+            byteLength = bytes.byteLength
+        } catch {
+            byteLength = -1
+        }
+        if (isBufferDetached(bytes.buffer) || byteLength < 0) {
             diagnostics.push(diagnostic('invalid-value', assetPath,
                 `attribute '${attrName}' payload '${attrAsset}' uses a detached buffer`))
             continue
         }
-        const layoutWidth = ownProp(layout, 'width')
-        const layoutHeight = ownProp(layout, 'height')
+        if (!layoutDimsRead) {
+            layoutWidth = ownProp(layout, 'width')
+            layoutHeight = ownProp(layout, 'height')
+            layoutDimsRead = true
+        }
         const attrFormat = ownProp(attr, 'format')
         let expected
         try {
@@ -602,9 +674,9 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
             }
             continue
         }
-        if (bytes.byteLength !== expected) {
+        if (byteLength !== expected) {
             diagnostics.push(diagnostic('attribute-payload-size-mismatch', assetPath,
-                `attribute '${attrName}' payload '${attrAsset}' has ${bytes.byteLength} bytes, expected ${expected} bytes for ${layoutWidth}x${layoutHeight} ${attrFormat}`))
+                `attribute '${attrName}' payload '${attrAsset}' has ${byteLength} bytes, expected ${expected} bytes for ${layoutWidth}x${layoutHeight} ${attrFormat}`))
         }
     }
     return diagnostics
@@ -652,18 +724,20 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
         diagnostics.push(diagnostic('layout-kind-mismatch', `${basePath}.kind`,
             `cannot replace '${currentKind}' point resource with '${candidateKind}' layout`))
     }
-    const currentWidth = ownProp(currentLayout, 'width')
-    const currentHeight = ownProp(currentLayout, 'height')
-    const candidateWidth = ownProp(candidateLayout, 'width')
-    const candidateHeight = ownProp(candidateLayout, 'height')
-    if (ownProp(opts, 'requireMatchingDimensions') === true &&
-        (candidateWidth !== currentWidth || candidateHeight !== currentHeight)) {
-        diagnostics.push(diagnostic('layout-dimensions-mismatch', basePath,
-            `replacement layout dimensions ${candidateWidth}x${candidateHeight} must match attached resource ${currentWidth}x${currentHeight}`))
+    if (ownProp(opts, 'requireMatchingDimensions') === true) {
+        const currentWidth = ownProp(currentLayout, 'width')
+        const currentHeight = ownProp(currentLayout, 'height')
+        const candidateWidth = ownProp(candidateLayout, 'width')
+        const candidateHeight = ownProp(candidateLayout, 'height')
+        if (candidateWidth !== currentWidth || candidateHeight !== currentHeight) {
+            diagnostics.push(diagnostic('layout-dimensions-mismatch', basePath,
+                `replacement layout dimensions ${candidateWidth}x${candidateHeight} must match attached resource ${currentWidth}x${currentHeight}`))
+        }
     }
 
     const currentByName = new Map()
-    for (let index = 0; index < currentAttributes.length; index++) {
+    const currentCount = currentAttributes.length
+    for (let index = 0; index < currentCount; index++) {
         if (!Object.hasOwn(currentAttributes, index)) continue
         const attr = currentAttributes[index]
         if (!isRecord(attr)) continue
@@ -677,7 +751,8 @@ export function checkPointAttributeLayoutCompatibility(currentLayout, candidateL
     }
     const candidateByName = new Map()
     const candidateEntries = []
-    for (let index = 0; index < candidateAttributes.length; index++) {
+    const candidateCount = candidateAttributes.length
+    for (let index = 0; index < candidateCount; index++) {
         if (!Object.hasOwn(candidateAttributes, index)) continue
         const attr = candidateAttributes[index]
         if (!isRecord(attr)) continue
@@ -719,31 +794,44 @@ export function encodePointAttributePayload(data, format) {
         throw new TypeError(`encodePointAttributePayload: format must be 'rgba32f' or 'rgba8', got ${formatValue(format)}`)
     }
     if (format === 'rgba8') {
-        if (!(data instanceof Uint8Array)) {
+        if (!isUint8Array(data)) {
             throw new TypeError('encodePointAttributePayload(rgba8) requires a Uint8Array')
         }
-        if (data.buffer?.detached) {
+        if (isBufferDetached(data.buffer)) {
             throw new TypeError('encodePointAttributePayload(rgba8) cannot read a detached buffer')
         }
-        if (data.length % 4 !== 0) {
-            throw new RangeError(`encodePointAttributePayload(rgba8) requires a multiple of 4 channels, got ${data.length}`)
+        let len
+        try {
+            len = data.length
+        } catch {
+            throw new TypeError('encodePointAttributePayload(rgba8) cannot read a detached buffer')
+        }
+        if (len % 4 !== 0) {
+            throw new RangeError(`encodePointAttributePayload(rgba8) requires a multiple of 4 channels, got ${len}`)
         }
         return new Uint8Array(data)
     }
-    if (!(data instanceof Float32Array)) {
+    if (!isFloat32Array(data)) {
         throw new TypeError('encodePointAttributePayload(rgba32f) requires a Float32Array')
     }
-    if (data.buffer?.detached) {
+    if (isBufferDetached(data.buffer)) {
         throw new TypeError('encodePointAttributePayload(rgba32f) cannot read a detached buffer')
     }
-    if (data.length % 4 !== 0) {
-        throw new RangeError(`encodePointAttributePayload(rgba32f) requires a multiple of 4 channels, got ${data.length}`)
+    let len
+    let raw
+    try {
+        len = data.length
+        raw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    } catch {
+        throw new TypeError('encodePointAttributePayload(rgba32f) cannot read a detached buffer')
+    }
+    if (len % 4 !== 0) {
+        throw new RangeError(`encodePointAttributePayload(rgba32f) requires a multiple of 4 channels, got ${len}`)
     }
     if (IS_LITTLE_ENDIAN) {
-        return new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength))
+        return new Uint8Array(raw)
     }
-    const raw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    const out = new Uint8Array(data.byteLength)
+    const out = new Uint8Array(raw.byteLength)
     for (let i = 0; i < raw.length; i += 4) {
         out[i] = raw[i + 3]
         out[i + 1] = raw[i + 2]
@@ -762,26 +850,32 @@ export function encodePointAttributePayload(data, format) {
  * @returns {Float32Array|Uint8Array}
  */
 export function decodePointAttributePayload(bytes, format, width, height) {
-    if (!(bytes instanceof Uint8Array)) {
+    if (!isUint8Array(bytes)) {
         throw new TypeError('decodePointAttributePayload requires a Uint8Array')
     }
-    if (bytes.buffer?.detached) {
+    if (isBufferDetached(bytes.buffer)) {
+        throw new TypeError('decodePointAttributePayload cannot read a detached buffer')
+    }
+    let byteLength
+    try {
+        byteLength = bytes.byteLength
+    } catch {
         throw new TypeError('decodePointAttributePayload cannot read a detached buffer')
     }
     const expected = expectedPointAttributePayloadBytes(width, height, format)
-    if (bytes.byteLength !== expected) {
-        throw new RangeError(`Point attribute payload length ${bytes.byteLength} does not match expected ${expected} bytes for ${width}x${height} ${format}`)
+    if (byteLength !== expected) {
+        throw new RangeError(`Point attribute payload length ${byteLength} does not match expected ${expected} bytes for ${width}x${height} ${format}`)
     }
     if (format === 'rgba8') {
         return new Uint8Array(bytes)
     }
     if (IS_LITTLE_ENDIAN) {
-        const copy = new Uint8Array(bytes.byteLength)
+        const copy = new Uint8Array(byteLength)
         copy.set(bytes)
         return new Float32Array(copy.buffer)
     }
-    const copy = new Uint8Array(bytes.byteLength)
-    for (let i = 0; i < bytes.byteLength; i += 4) {
+    const copy = new Uint8Array(byteLength)
+    for (let i = 0; i < byteLength; i += 4) {
         copy[i] = bytes[i + 3]
         copy[i + 1] = bytes[i + 2]
         copy[i + 2] = bytes[i + 1]

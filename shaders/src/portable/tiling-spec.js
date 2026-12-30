@@ -105,7 +105,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
                 })
             }
         }
-        if (!isFiniteNumber(spec.px) || spec.px < 0) {
+        const rawPx = ownProp(spec, 'px')
+        if (!isFiniteNumber(rawPx) || rawPx < 0) {
             diagnostics.push({
                 code: 'invalid-value',
                 path: `${basePath}.px`,
@@ -133,21 +134,24 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
                 })
             }
         }
-        if (typeof spec.param !== 'string' || spec.param.length === 0) {
+        const rawParam = ownProp(spec, 'param')
+        if (typeof rawParam !== 'string' || rawParam.length === 0) {
             diagnostics.push({
                 code: 'invalid-value',
                 path: `${basePath}.param`,
                 message: `${basePath}.param must be a non-empty parameter name`
             })
-        } else if (!isRecord(globals) || !Object.prototype.hasOwnProperty.call(globals, spec.param)) {
+        } else if (!isRecord(globals) || !Object.prototype.hasOwnProperty.call(globals, rawParam)) {
             diagnostics.push({
                 code: 'unknown-binding',
                 path: `${basePath}.param`,
-                message: `${basePath}.param names '${spec.param}', which is not declared in globals`
+                message: `${basePath}.param names '${rawParam}', which is not declared in globals`
             })
         }
+        const numValues = {}
         for (const numKey of ['scale', 'add', 'min', 'max']) {
             const val = ownProp(spec, numKey)
+            numValues[numKey] = val
             if (val !== undefined && !isFiniteNumber(val)) {
                 diagnostics.push({
                     code: 'invalid-value',
@@ -156,8 +160,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
                 })
             }
         }
-        const rawMin = ownProp(spec, 'min')
-        const rawMax = ownProp(spec, 'max')
+        const rawMin = numValues.min
+        const rawMax = numValues.max
         if (isFiniteNumber(rawMin) && rawMin < 0) {
             diagnostics.push({
                 code: 'invalid-value',
@@ -201,7 +205,7 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
             })
         }
     }
-    const items = spec[combineKey]
+    const items = ownProp(spec, combineKey)
     if (!Array.isArray(items) || items.length === 0) {
         diagnostics.push({
             code: 'invalid-value',
@@ -210,7 +214,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
         })
         return diagnostics
     }
-    for (let i = 0; i < items.length; i++) {
+    const itemCount = items.length
+    for (let i = 0; i < itemCount; i++) {
         const item = Object.hasOwn(items, i) ? items[i] : undefined
         diagnostics.push(...validateSamplingRadius(item, globals, `${basePath}.${combineKey}.${i}`, depth + 1))
     }
@@ -327,7 +332,8 @@ function normalizePassesArray(def) {
     const rawPasses = ownProp(def, 'passes')
     if (Array.isArray(rawPasses)) {
         const out = []
-        for (let i = 0; i < rawPasses.length; i++) {
+        const count = rawPasses.length
+        for (let i = 0; i < count; i++) {
             if (Object.hasOwn(rawPasses, i)) out.push(rawPasses[i])
         }
         return out
@@ -342,6 +348,19 @@ function normalizePassesArray(def) {
     return []
 }
 
+function cloneDimSpec(value, seen = new WeakMap()) {
+    if (!isRecord(value)) return value
+    if (seen.has(value)) return seen.get(value)
+    const copy = Object.create(null)
+    seen.set(value, copy)
+    for (const key of Object.keys(value)) {
+        if (!Object.prototype.propertyIsEnumerable.call(value, key)) continue
+        const val = value[key]
+        if (val !== undefined) copy[key] = cloneDimSpec(val, seen)
+    }
+    return copy
+}
+
 function dimSpecsEqual(a, b, seen = new WeakMap()) {
     if (Array.isArray(a) || Array.isArray(b)) return false
     if (typeof a === 'number') return Number.isFinite(a) && a === b
@@ -354,46 +373,45 @@ function dimSpecsEqual(a, b, seen = new WeakMap()) {
         seen.set(a, paired)
     }
     paired.add(b)
-    const ka = Object.keys(a).filter(k => a[k] !== undefined).sort()
-    const kb = Object.keys(b).filter(k => b[k] !== undefined).sort()
+    const ka = Object.keys(a).sort()
+    const kb = Object.keys(b).sort()
     if (ka.length !== kb.length) return false
     return ka.every((k, i) => k === kb[i] && dimSpecsEqual(a[k], b[k], seen))
 }
 
-function viewportCoversOutputs(pass, textures) {
-    const viewport = ownProp(pass, 'viewport')
+function viewportCoversOutputs(viewport, outputs, textures) {
     if (!viewport) return true
     if (typeof viewport === 'string') return viewport === 'screen' || viewport === 'full' || viewport === '100%'
     if (!isRecord(viewport)) return false
     const vx = ownProp(viewport, 'x') ?? 0
     const vy = ownProp(viewport, 'y') ?? 0
     if (vx !== 0 || vy !== 0) return false
-    const widthSpec = ownProp(viewport, 'width') ?? ownProp(viewport, 'w')
-    const heightSpec = ownProp(viewport, 'height') ?? ownProp(viewport, 'h')
+    const widthSpec = cloneDimSpec(ownProp(viewport, 'width') ?? ownProp(viewport, 'w'))
+    const heightSpec = cloneDimSpec(ownProp(viewport, 'height') ?? ownProp(viewport, 'h'))
     for (const extent of [widthSpec, heightSpec]) {
         const validNumber = typeof extent === 'number' && Number.isFinite(extent) && extent > 0
         const validString = typeof extent === 'string' && extent.trim().length > 0
-        const validRecord = isRecord(extent) && Object.keys(extent).some(k => extent[k] !== undefined)
+        const validRecord = isRecord(extent) && Object.keys(extent).length > 0
         if (!validNumber && !validString && !validRecord) return false
     }
-    const passOutputsMap = ownProp(pass, 'outputs')
-    const passStorageMap = ownProp(pass, 'storageTextures')
-    const outputs = [
-        ...(isRecord(passOutputsMap) ? Object.values(passOutputsMap) : []),
-        ...(isRecord(passStorageMap) ? Object.values(passStorageMap) : [])
-    ]
     if (outputs.length === 0) return false
+    const checkedTextures = new Map()
     return outputs.every(id => {
         if (typeof id !== 'string') return false
+        if (checkedTextures.has(id)) return checkedTextures.get(id)
         const spec = Object.hasOwn(textures, id) ? textures[id] : undefined
+        let covered
         if (!isRecord(spec)) {
-            return dimSpecsEqual(widthSpec, 'screen') && dimSpecsEqual(heightSpec, 'screen')
+            covered = dimSpecsEqual(widthSpec, 'screen') && dimSpecsEqual(heightSpec, 'screen')
+        } else {
+            const rawSpecWidth = ownProp(spec, 'width')
+            const rawSpecHeight = ownProp(spec, 'height')
+            const specWidth = rawSpecWidth === undefined ? 'screen' : cloneDimSpec(rawSpecWidth)
+            const specHeight = rawSpecHeight === undefined ? 'screen' : cloneDimSpec(rawSpecHeight)
+            covered = dimSpecsEqual(specWidth, widthSpec) && dimSpecsEqual(specHeight, heightSpec)
         }
-        const rawSpecWidth = ownProp(spec, 'width')
-        const rawSpecHeight = ownProp(spec, 'height')
-        const specWidth = rawSpecWidth === undefined ? 'screen' : rawSpecWidth
-        const specHeight = rawSpecHeight === undefined ? 'screen' : rawSpecHeight
-        return dimSpecsEqual(specWidth, widthSpec) && dimSpecsEqual(specHeight, heightSpec)
+        checkedTextures.set(id, covered)
+        return covered
     })
 }
 
@@ -416,8 +434,12 @@ export function inferEffectTilingRestrictions(effectDef) {
     const passes = normalizePassesArray(effectDef)
 
     const persistentNames = new Set()
+    const globalRefs = new Set()
+    const allTextures = Object.create(null)
     for (const map of [textures, textures3d]) {
         for (const [texName, spec] of Object.entries(map)) {
+            allTextures[texName] = spec
+            if (texName.startsWith('global_')) globalRefs.add(texName)
             if (isRecord(spec) && ownProp(spec, 'persistent') === true && !persistentNames.has(texName)) {
                 persistentNames.add(texName)
                 reasons.push(`declares persistent texture '${texName}'`)
@@ -430,57 +452,8 @@ export function inferEffectTilingRestrictions(effectDef) {
         reasons.push(`reads host-filled mesh geometry ('${externalMesh}')`)
     }
 
-    const globalRefs = new Set()
-    for (const texName of [...Object.keys(textures), ...Object.keys(textures3d)]) {
-        if (texName.startsWith('global_')) globalRefs.add(texName)
-    }
-    for (const pass of passes) {
-        if (!isRecord(pass)) continue
-        for (const map of [ownProp(pass, 'inputs'), ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
-            if (!isRecord(map)) continue
-            for (const ref of Object.values(map)) {
-                if (typeof ref === 'string' && ref.startsWith('global_')) {
-                    globalRefs.add(ref)
-                }
-            }
-        }
-    }
-    if (globalRefs.size > 0) {
-        reasons.push(`uses shared global state (${[...globalRefs].sort().join(', ')})`)
-    }
-
     const feedbackInputs = new Set()
     const scatterDrawModes = new Set()
-    for (const pass of passes) {
-        if (!isRecord(pass)) continue
-        const drawMode = ownProp(pass, 'drawMode')
-        if (typeof drawMode === 'string' && drawMode.length > 0 && drawMode !== 'quad') {
-            scatterDrawModes.add(drawMode)
-        }
-        const inputs = ownProp(pass, 'inputs')
-        if (isRecord(inputs)) {
-            for (const ref of Object.values(inputs)) {
-                if (ref === 'feedback' || ref === 'selfTex' || (typeof ref === 'string' && ref.startsWith('feedback_') && ref.length > 'feedback_'.length)) {
-                    feedbackInputs.add(ref)
-                }
-            }
-        }
-        for (const map of [ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
-            if (!isRecord(map)) continue
-            for (const ref of Object.values(map)) {
-                if (typeof ref === 'string' && ref.startsWith('feedback_')) {
-                    feedbackInputs.add(ref)
-                }
-            }
-        }
-    }
-    if (feedbackInputs.size > 0) {
-        reasons.push(`reads previous-frame feedback (${[...feedbackInputs].sort().join(', ')})`)
-    }
-    if (scatterDrawModes.size > 0) {
-        reasons.push(`uses full-frame geometry draw mode (${[...scatterDrawModes].sort().join(', ')})`)
-    }
-
     const reads = []
     const writes = []
     const definite = []
@@ -491,30 +464,43 @@ export function inferEffectTilingRestrictions(effectDef) {
             definite.push(true)
             continue
         }
-        const passOutputs = []
-        const seenOut = new Set()
-        for (const map of [ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
-            if (!isRecord(map)) continue
-            for (const ref of Object.values(map)) {
-                if (typeof ref === 'string' && !seenOut.has(ref)) {
-                    seenOut.add(ref)
-                    passOutputs.push(ref)
-                }
-            }
+        const drawMode = ownProp(pass, 'drawMode')
+        if (typeof drawMode === 'string' && drawMode.length > 0 && drawMode !== 'quad') {
+            scatterDrawModes.add(drawMode)
         }
         const passInputs = new Set()
         const inputs = ownProp(pass, 'inputs')
         if (isRecord(inputs)) {
             for (const ref of Object.values(inputs)) {
-                if (typeof ref === 'string') passInputs.add(ref)
+                if (typeof ref !== 'string') continue
+                passInputs.add(ref)
+                if (ref.startsWith('global_')) globalRefs.add(ref)
+                if (ref === 'feedback' || ref === 'selfTex' || (ref.startsWith('feedback_') && ref.length > 'feedback_'.length)) {
+                    feedbackInputs.add(ref)
+                }
+            }
+        }
+        const passOutputs = []
+        const allPassOutputs = []
+        const seenOut = new Set()
+        for (const map of [ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
+            if (!isRecord(map)) continue
+            for (const ref of Object.values(map)) {
+                allPassOutputs.push(ref)
+                if (typeof ref !== 'string') continue
+                if (ref.startsWith('global_')) globalRefs.add(ref)
+                if (ref.startsWith('feedback_')) feedbackInputs.add(ref)
+                if (!seenOut.has(ref)) {
+                    seenOut.add(ref)
+                    passOutputs.push(ref)
+                }
             }
         }
         const viewport = ownProp(pass, 'viewport')
         const clear = ownProp(pass, 'clear')
-        const drawMode = ownProp(pass, 'drawMode')
         const blend = ownProp(pass, 'blend')
         const conditions = ownProp(pass, 'conditions')
-        const partialViewport = Boolean(viewport && !clear && !viewportCoversOutputs(pass, { ...textures, ...textures3d }))
+        const partialViewport = Boolean(viewport && !clear && !viewportCoversOutputs(viewport, allPassOutputs, allTextures))
         const partial = Boolean((drawMode && drawMode !== 'quad') || blend || partialViewport)
         if (partial) {
             for (const key of passOutputs) passInputs.add(key)
@@ -522,6 +508,16 @@ export function inferEffectTilingRestrictions(effectDef) {
         reads.push(passInputs)
         writes.push(passOutputs)
         definite.push(!conditions && !partial)
+    }
+
+    if (globalRefs.size > 0) {
+        reasons.push(`uses shared global state (${[...globalRefs].sort().join(', ')})`)
+    }
+    if (feedbackInputs.size > 0) {
+        reasons.push(`reads previous-frame feedback (${[...feedbackInputs].sort().join(', ')})`)
+    }
+    if (scatterDrawModes.size > 0) {
+        reasons.push(`uses full-frame geometry draw mode (${[...scatterDrawModes].sort().join(', ')})`)
     }
 
     const definitelyWritten = new Set()

@@ -36,7 +36,76 @@ const V2_MANIFEST_FILE_FIELDS = ['encoding', 'length', 'sha256']
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
-const isSharedBuffer = buffer => typeof SharedArrayBuffer === 'function' && buffer instanceof SharedArrayBuffer
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
+const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+const SHARED_ARRAY_BUFFER_BYTE_LENGTH = typeof SharedArrayBuffer === 'function'
+    ? Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength')?.get
+    : undefined
+
+function isCrossRealmObjectPrototype(proto) {
+    if (proto === null || Object.getPrototypeOf(proto) !== null) return false
+    const ctorDesc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+    return Boolean(
+        ctorDesc &&
+        Object.hasOwn(ctorDesc, 'value') &&
+        typeof ctorDesc.value === 'function' &&
+        ctorDesc.value.prototype === proto
+    )
+}
+
+function isPlainObject(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+    const proto = Object.getPrototypeOf(value)
+    return proto === Object.prototype || proto === null || isCrossRealmObjectPrototype(proto)
+}
+
+function isArrayBuffer(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof ArrayBuffer) return true
+    if (!ARRAY_BUFFER_BYTE_LENGTH) return false
+    try {
+        ARRAY_BUFFER_BYTE_LENGTH.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isBufferDetached(buffer) {
+    if (!buffer || typeof buffer !== 'object') return false
+    if (ARRAY_BUFFER_DETACHED) {
+        try {
+            return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+        } catch {
+            return false
+        }
+    }
+    return Boolean(buffer.detached)
+}
+
+function isSharedBuffer(buffer) {
+    if (buffer === null || typeof buffer !== 'object') return false
+    if (typeof SharedArrayBuffer === 'function' && buffer instanceof SharedArrayBuffer) return true
+    if (!SHARED_ARRAY_BUFFER_BYTE_LENGTH) return false
+    try {
+        SHARED_ARRAY_BUFFER_BYTE_LENGTH.call(buffer)
+        return true
+    } catch {
+        return false
+    }
+}
+
+function isUint8Array(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof Uint8Array) return true
+    if (!TYPED_ARRAY_TAG) return false
+    try {
+        return TYPED_ARRAY_TAG.call(value) === 'Uint8Array'
+    } catch {
+        return false
+    }
+}
 
 function fail(condition, message, code) {
     if (!condition) {
@@ -47,8 +116,7 @@ function fail(condition, message, code) {
 }
 
 function record(value, label) {
-    fail(value !== null && typeof value === 'object' && !Array.isArray(value)
-        && [Object.prototype, null].includes(Object.getPrototypeOf(value)), `${label} must be an object`)
+    fail(isPlainObject(value), `${label} must be an object`)
 }
 
 function shape(value, fields, label) {
@@ -109,12 +177,16 @@ function defineOwn(target, key, value) {
 
 function toInputBytes(packed, label = 'packed workspace') {
     let bytes
-    if (packed instanceof ArrayBuffer) {
-        fail(!packed.detached, `${label} buffer is detached`)
+    if (isArrayBuffer(packed)) {
+        fail(!isBufferDetached(packed), `${label} buffer is detached`)
         bytes = new Uint8Array(packed)
     } else if (ArrayBuffer.isView(packed)) {
-        fail(!packed.buffer?.detached, `${label} buffer is detached`)
-        bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength)
+        fail(!isBufferDetached(packed.buffer), `${label} buffer is detached`)
+        try {
+            bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength)
+        } catch {
+            throw new TypeError(`${label} buffer is detached`)
+        }
     } else {
         throw new TypeError(`${label} must be binary data`)
     }
@@ -204,11 +276,18 @@ function fileMap(files, label) {
         seen.add(folded)
         shape(file, ['encoding', 'data'], `${label}/${path}`)
         // Binary files, images included, stay raw bytes.
-        fail(file.encoding === 'utf8' || file.encoding === 'binary', `${label}/${path} encoding must be utf8 or binary`)
-        fail(file.encoding === 'utf8' ? typeof file.data === 'string' : file.data instanceof Uint8Array,
-            `${label}/${path} data must be ${file.encoding === 'utf8' ? 'a string' : 'a Uint8Array'}`)
-        if (file.encoding === 'binary') {
-            fail(!file.data.buffer?.detached, `${label}/${path} data buffer is detached`)
+        const encoding = ownProp(file, 'encoding')
+        fail(encoding === 'utf8' || encoding === 'binary', `${label}/${path} encoding must be utf8 or binary`)
+        const data = ownProp(file, 'data')
+        fail(encoding === 'utf8' ? typeof data === 'string' : isUint8Array(data),
+            `${label}/${path} data must be ${encoding === 'utf8' ? 'a string' : 'a Uint8Array'}`)
+        if (encoding === 'binary') {
+            fail(!isBufferDetached(data.buffer), `${label}/${path} data buffer is detached`)
+            try {
+                void data.byteLength
+            } catch {
+                throw new TypeError(`${label}/${path} data buffer is detached`)
+            }
         }
     }
 }
@@ -351,18 +430,21 @@ function functionNameV2(files, label) {
 function validateMedia(media, assets) {
     fail(Array.isArray(media), 'composition.media must be an array')
     const seenIds = new Set()
-    for (let i = 0; i < media.length; i++) {
+    const count = media.length
+    for (let i = 0; i < count; i++) {
         fail(Object.hasOwn(media, i), 'composition.media entry must be an object')
         const entry = media[i]
         shape(entry, V2_MEDIA_FIELDS, `composition.media[${i}]`)
-        fail(typeof entry.id === 'string' && entry.id.trim().length > 0 && !entry.id.includes('\0'),
+        const id = ownProp(entry, 'id')
+        fail(typeof id === 'string' && id.trim().length > 0 && !id.includes('\0'),
             `composition.media[${i}].id must be a nonempty string`)
-        fail(!seenIds.has(entry.id), `duplicate composition.media id: ${entry.id}`)
-        seenIds.add(entry.id)
-        fail(typeof entry.asset === 'string' && Object.hasOwn(assets, entry.asset),
-            `composition.media[${i}].asset references missing asset: ${formatLabel(entry.asset)}`)
-        fail(assets[entry.asset].encoding === 'binary',
-            `composition.media[${i}].asset must reference a binary asset: ${entry.asset}`)
+        fail(!seenIds.has(id), `duplicate composition.media id: ${id}`)
+        seenIds.add(id)
+        const asset = ownProp(entry, 'asset')
+        fail(typeof asset === 'string' && Object.hasOwn(assets, asset),
+            `composition.media[${i}].asset references missing asset: ${formatLabel(asset)}`)
+        fail(assets[asset].encoding === 'binary',
+            `composition.media[${i}].asset must reference a binary asset: ${asset}`)
     }
 }
 
@@ -380,20 +462,24 @@ function validate(workspace) {
     validId(workspace.id, 'workspace.id')
     fail(Number.isSafeInteger(workspace.revision) && workspace.revision >= 0,
         'workspace.revision must be a nonnegative safe integer')
-    fail(Array.isArray(workspace.effects), 'workspace.effects must be an array')
+    const effects = workspace.effects
+    fail(Array.isArray(effects), 'workspace.effects must be an array')
     const ids = new Set()
     const functions = new Set()
-    for (let i = 0; i < workspace.effects.length; i++) {
-        fail(Object.hasOwn(workspace.effects, i), 'effect must be an object')
-        const effect = workspace.effects[i]
+    const effectCount = effects.length
+    for (let i = 0; i < effectCount; i++) {
+        fail(Object.hasOwn(effects, i), 'effect must be an object')
+        const effect = effects[i]
         shape(effect, ['id', 'files'], 'effect')
-        validId(effect.id, 'effect.id')
-        fail(!ids.has(effect.id), 'duplicate effect.id')
-        ids.add(effect.id)
-        fileMap(effect.files, `effect ${effect.id}`)
+        const effectId = ownProp(effect, 'id')
+        const effectFiles = ownProp(effect, 'files')
+        validId(effectId, 'effect.id')
+        fail(!ids.has(effectId), 'duplicate effect.id')
+        ids.add(effectId)
+        fileMap(effectFiles, `effect ${effectId}`)
         const func = version === 1
-            ? functionNameV1(effect.files)
-            : functionNameV2(effect.files, `effects/${effect.id}`)
+            ? functionNameV1(effectFiles)
+            : functionNameV2(effectFiles, `effects/${effectId}`)
         fail(!functions.has(func), 'duplicate effect function identity')
         functions.add(func)
     }
@@ -410,12 +496,14 @@ function validate(workspace) {
         'composition.dsl must be nonempty')
     const dependencies = workspace.composition.effectIds
     fail(Array.isArray(dependencies), 'composition.effectIds must reference unique existing effects')
-    for (let i = 0; i < dependencies.length; i++) {
-        fail(Object.hasOwn(dependencies, i) && ids.has(dependencies[i]),
-            'composition.effectIds must reference unique existing effects')
+    const depCount = dependencies.length
+    const seenDeps = new Set()
+    for (let i = 0; i < depCount; i++) {
+        fail(Object.hasOwn(dependencies, i), 'composition.effectIds must reference unique existing effects')
+        const dep = dependencies[i]
+        fail(ids.has(dep) && !seenDeps.has(dep), 'composition.effectIds must reference unique existing effects')
+        seenDeps.add(dep)
     }
-    fail(new Set(dependencies).size === dependencies.length,
-        'composition.effectIds must reference unique existing effects')
     return workspace
 }
 
@@ -778,9 +866,11 @@ export function unpackWorkspace(packed, options = {}) {
             file.data = file.encoding === 'utf8' ? decodeUtf8PreserveBom(data) : data
         }
     }
-    for (let i = 0; i < workspace.effects.length; i++) {
-        fail(Object.hasOwn(workspace.effects, i), 'effect must be an object')
-        const effect = workspace.effects[i]
+    const unpackEffects = workspace.effects
+    const unpackEffectCount = unpackEffects.length
+    for (let i = 0; i < unpackEffectCount; i++) {
+        fail(Object.hasOwn(unpackEffects, i), 'effect must be an object')
+        const effect = unpackEffects[i]
         shape(effect, ['id', 'files'], 'effect')
         validId(effect.id, 'effect.id')
         fill(effect.files, `effects/${effect.id}/`, `effect ${effect.id}`)
@@ -888,25 +978,31 @@ export async function readPortable(packed, options = {}) {
 }
 
 export function isImageBytes(bytes) {
-    if (!(bytes instanceof Uint8Array) || bytes.buffer?.detached) return false
+    if (!isUint8Array(bytes) || isBufferDetached(bytes.buffer)) return false
+    let length
+    try {
+        length = bytes.length
+    } catch {
+        return false
+    }
     // PNG
-    if (bytes.length >= 8
+    if (length >= 8
         && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
         && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
         return true
     }
     // JPEG
-    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    if (length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
         return true
     }
     // GIF87a / GIF89a
-    if (bytes.length >= 6
+    if (length >= 6
         && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
         && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
         return true
     }
     // WebP (RIFF....WEBP)
-    if (bytes.length >= 12
+    if (length >= 12
         && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
         && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
         return true
