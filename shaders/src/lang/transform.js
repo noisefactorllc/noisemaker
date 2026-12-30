@@ -182,8 +182,7 @@ function defineOwnDataProp(obj, key, value) {
 function findStepByIndex(compiled, stepIndex) {
     let location = null
     visitCompiledSteps(compiled?.plans, ({ plan, topPlanIndex, chainIndex, step }) => {
-        if (!location && !ownProp(step, 'builtin') && Object.hasOwn(step, 'op') &&
-            Object.hasOwn(step, 'temp') && step.temp === stepIndex) {
+        if (!location && !ownProp(step, 'builtin') && Object.hasOwn(step, 'temp') && step.temp === stepIndex) {
             location = { plan, planIndex: topPlanIndex, chainIndex, step }
         }
     })
@@ -1151,18 +1150,18 @@ function computeNamespaceInfo(effectNamespace, resolvedNewName, searchNamespaces
 }
 
 function isStepStarterPosition(step, chainIndex, searchOrder) {
-    const currentIsStarter = checkIsStarter(step.op, searchOrder)
-    return chainIndex === 0 || (currentIsStarter && (step.from === null || step.from === undefined))
+    const currentIsStarter = checkIsStarter(ownProp(step, 'op'), searchOrder)
+    return chainIndex === 0 || (currentIsStarter && ownProp(step, 'from') == null)
 }
 
 function validateStarterPlacement(step, chainIndex, newEffectName, newIsStarter, isLegacy1x, searchOrder) {
     const isStarterPosition = isStepStarterPosition(step, chainIndex, searchOrder)
     if (isStarterPosition && !newIsStarter) {
-        return `Cannot replace starter effect '${formatValue(step.op)}' with non-starter effect '${newEffectName}'. ` +
+        return `Cannot replace starter effect '${formatValue(ownProp(step, 'op'))}' with non-starter effect '${newEffectName}'. ` +
             `The first effect in a chain must be a starting effect.`
     }
     if (!isStarterPosition && newIsStarter && isLegacy1x) {
-        return `Cannot replace non-starter effect '${formatValue(step.op)}' with starter effect '${newEffectName}'. ` +
+        return `Cannot replace non-starter effect '${formatValue(ownProp(step, 'op'))}' with starter effect '${newEffectName}'. ` +
             `Starting effects can only appear at the beginning of a chain.`
     }
     return null
@@ -1306,7 +1305,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     }
 
     const { plan, chainIndex, step } = location
-    const oldEffectName = step.op
+    const oldEffectName = ownProp(step, 'op')
 
     // Builtin chain nodes (_write, _read, ...) are structural, not user effects.
     // Replacing one would corrupt the chain's output wiring.
@@ -2035,8 +2034,8 @@ export function listSteps(compiled, options = {}) {
     const steps = []
 
     visitCompiledSteps(plans, ({ topPlanIndex: planIndex, chainIndex, step }) => {
-        if (!Object.hasOwn(step, 'op')) return
-        const effectName = step.op
+        if (!Object.hasOwn(step, 'op') && !Object.hasOwn(step, 'temp')) return
+        const effectName = ownProp(step, 'op')
         const isStarter = checkIsStarter(effectName, searchOrder)
         const builtin = isBuiltinOp(effectName)
         const isStarterPosition = chainIndex === 0 || (isStarter && ownProp(step, 'from') == null)
@@ -2097,18 +2096,18 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
 
     const { chainIndex, step } = location
 
-    if (isBuiltinOp(step.op)) {
+    const effectName = ownProp(step, 'op')
+    if (isBuiltinOp(effectName)) {
         return {
             success: false,
-            error: `Cannot replace builtin '${step.op}': it is a structural chain node, not an effect.`
+            error: `Cannot replace builtin '${effectName}': it is a structural chain node, not an effect.`
         }
     }
 
-    const currentIsStarter = checkIsStarter(step.op, searchOrder)
-    const isStarterPosition = chainIndex === 0
-        || (currentIsStarter && (step.from === null || step.from === undefined))
+    const currentIsStarter = checkIsStarter(effectName, searchOrder)
+    const isStarterPosition = chainIndex === 0 || (currentIsStarter && ownProp(step, 'from') == null)
     const allowInlineStarters = !isLegacy1xProgram(compiled)
-    const oldInstance = getEffectInstance(step.op)
+    const oldInstance = getEffectInstance(effectName)
 
     // Collect all registered ops
     const starters = []

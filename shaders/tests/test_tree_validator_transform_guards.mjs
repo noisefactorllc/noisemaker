@@ -174,6 +174,24 @@ test('transform ignores inherited step identity and arguments in listings and re
     assert.match(replaceEffect(compiled, 9, 'filter.blur').error, /Step with index 9 not found/)
 })
 
+test('transform keeps an owned temp when only the prototype supplies an op', () => {
+    const step = Object.assign(Object.create({
+        op: '_scene.scene', builtin: true, args: { leaked: true },
+    }), { temp: 1 })
+    const compiled = { plans: [{ chain: [{ op: 'synth.noise', temp: 0 }, step] }] }
+    withOpsMap({}, () => {
+        registerOp('filter.blur', { args: [] })
+        const listed = listSteps(compiled)
+        assert.equal(listed.length, 2)
+        assert.equal(listed[1].effectName, undefined)
+        assert.deepEqual(listed[1].args, {})
+        assert.equal(getCompatibleReplacements(compiled, 1).success, true)
+        const result = replaceEffect(compiled, 1, 'filter.blur')
+        assert.equal(result.success, true)
+        assert.equal(result.program.plans[0].chain[1].op, 'filter.blur')
+    })
+})
+
 test('transform ignores sparse searchOrder holes under Array.prototype pollution', () => {
     const compiled = { plans: [{ chain: [
         { op: '_scene.scene', temp: 0, args: { _ast: { type: 'Call', name: 'scene', args: [] } } },
