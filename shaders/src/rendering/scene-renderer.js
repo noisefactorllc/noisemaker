@@ -39,6 +39,7 @@ const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 const MAP_CLEAR = Map.prototype.clear
 const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_CLEAR = Set.prototype.clear
 const SET_DELETE = Set.prototype.delete
@@ -2525,7 +2526,7 @@ export class SceneRenderer {
       plannedLighting.set(count, { id, spec })
     }
 
-    if (plannedLighting.size > 0) {
+    if (MAP_SIZE.call(plannedLighting) > 0) {
       if (SET_SIZE.call(cachedLightCounts) > 0) {
         appendOwnArrayItem(batch.accept, () => {
           SET_FOR_EACH.call(cachedLightCounts, count => this._touchLightingProgram(count))
