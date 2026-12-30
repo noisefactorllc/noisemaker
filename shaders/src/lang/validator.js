@@ -4897,10 +4897,12 @@ export function validate(ast, options = {}) {
                                 && ownProp(resControl, 'type') === 'Number'
                                 && Number.isFinite(ownProp(resControl, 'value'))
                         })) return true
-                        if ((field.type === 'Oscillator' || field.type === 'Audio')
-                            && ownProp(field, 'min')?.type === 'Ident'
-                            && ownProp(ownProp(resField, 'min'), 'type') === 'Midi'
-                            && ownProp(ownProp(resField, 'min'), '_varRef') === ownProp(field, 'min').name) {
+                        const minSrc = ownProp(field, 'min')
+                        const minRes = ownProp(resField, 'min')
+                        const minType = ownProp(minRes, 'type')
+                        if (minSrc?.type === 'Ident' && ownProp(minRes, '_varRef') === minSrc.name
+                            && (((field.type === 'Oscillator' || field.type === 'Audio') && minType === 'Midi')
+                                || ((field.type === 'Midi' || field.type === 'Audio') && minType === 'Oscillator'))) {
                             return true
                         }
                         const enumFields = field.type === 'Audio'

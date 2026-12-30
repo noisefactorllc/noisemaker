@@ -2636,26 +2636,34 @@ function resolvedAutomationEnumNode(resField, names, srcField) {
     return base ? { ...base, commentsBefore: commentsBefore(srcField) } : null
 }
 
-function isLiteralMidiNode(node) {
-    if (ownProp(node, 'type') !== 'Midi') return false
-    const numericFields = AUTOMATION_NUMERIC_CONTROL_FIELDS.Midi
+function isLiteralAutomationNode(node, expectedType) {
+    if (ownProp(node, 'type') !== expectedType) return false
+    const numericFields = AUTOMATION_NUMERIC_CONTROL_FIELDS[expectedType]
     for (let i = 0; i < numericFields.length; i++) {
         const val = ownProp(node, numericFields[i])
         if (val === undefined) continue
         if (ownProp(val, '_varRef') || ownProp(val, 'type') !== 'Number' || !Number.isFinite(ownProp(val, 'value'))) return false
     }
-    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS.Midi
+    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[expectedType]
     const enumFields = Object.keys(enumSpecs)
     for (let i = 0; i < enumFields.length; i++) {
         const val = ownProp(node, enumFields[i])
         if (val === undefined) continue
         if (ownProp(val, '_varRef') || !resolvedAutomationEnumValue(val, enumSpecs[enumFields[i]])) return false
     }
-    for (let i = 0; i < DEVICE_IDENTITY_KEYS.length; i++) {
-        const val = ownProp(node, DEVICE_IDENTITY_KEYS[i])
-        if (val !== undefined && ownProp(val, '_varRef')) return false
+    if (expectedType === 'Midi') {
+        for (let i = 0; i < DEVICE_IDENTITY_KEYS.length; i++) {
+            const val = ownProp(node, DEVICE_IDENTITY_KEYS[i])
+            if (val !== undefined && ownProp(val, '_varRef')) return false
+        }
     }
     return true
+}
+
+function isInlineMinAutomationAlias(ownerType, control, node) {
+    if (control !== 'min') return false
+    if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
+    return (ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')
 }
 
 function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true) {
@@ -2681,8 +2689,7 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
         } else if (isAutomationNodeType(resFieldType) && (allowNested
-            || (field === 'min' && (resolvedType === 'Oscillator' || resolvedType === 'Audio')
-                && detached && isLiteralMidiNode(resField)))) {
+            || (detached && isInlineMinAutomationAlias(resolvedType, field, resField)))) {
             if (detached) {
                 if (sceneFormat) {
                     const stripped = { ...resField, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
@@ -3852,9 +3859,11 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 const control = fields[j]
                                 const fVal = ownProp(field, control)
                                 const pVal = ownProp(previous, control)
-                                if (control === 'min' && (fieldType === 'Oscillator' || fieldType === 'Audio')
-                                    && isLiteralMidiNode(fVal) && isLiteralMidiNode(pVal)) {
-                                    if (automationReturnKey(fVal, 'Midi') !== automationReturnKey(pVal, 'Midi')
+                                if (isInlineMinAutomationAlias(fieldType, control, fVal)
+                                    && ownProp(pVal, 'type') === ownProp(fVal, 'type')
+                                    && isInlineMinAutomationAlias(fieldType, control, pVal)) {
+                                    const aliasType = ownProp(fVal, 'type')
+                                    if (automationReturnKey(fVal, aliasType) !== automationReturnKey(pVal, aliasType)
                                         || ownProp(fVal, '_varRef') !== ownProp(pVal, '_varRef')) {
                                         merged[control] = undefined
                                     }
