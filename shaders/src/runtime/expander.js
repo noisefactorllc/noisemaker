@@ -2421,7 +2421,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             particleWriter.pass.uniforms.particleNormalize = 1
                             // A draw between the placement and solver reads
                             // the same state, including billboard depth keys.
-                            for (const reader of particleWriter.readers) reader.particleCoordMode = 1
+                            const readers = particleWriter.readers
+                            for (let i = 0; i < readers.length; i++) readers[i].particleCoordMode = 1
                         }
                         if (placement) pass.uniforms.particleNormalize = 0
                         particleWriter = { pass, grid, placement, readers: [] }
@@ -2429,7 +2430,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         const native = particleWriter?.placement && !particleWriter.pass.uniforms.particleNormalize
                         pass.uniforms.particleCoordMode = native ? 2 : particleWriter ? 1 : 0
                         pass.uniforms.particleGrid = particleWriter?.grid ? 1 : 0
-                        if (native) particleWriter.readers.push(pass.uniforms)
+                        if (native) appendOwnArrayItem(particleWriter.readers, pass.uniforms)
                     }
                 }
 
