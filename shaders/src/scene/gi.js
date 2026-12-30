@@ -91,7 +91,8 @@ export function countGlowing(ir, counts) {
         const node = nodes[index]
         if (!countsMesh(node, counts)) continue
         const id = ownOption(node, 'material')
-        if (!materials || id === undefined || !Object.hasOwn(materials, id)) continue
+        const validId = typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
+        if (!materials || !validId || !Object.hasOwn(materials, id)) continue
         const emission = ownOption(materials[id], 'emission')
         if (!emission) continue
         const scopes = []

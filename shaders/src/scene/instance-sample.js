@@ -1,6 +1,29 @@
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
 import { isVectorLike, ownOption } from './node.js'
 
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)?.get
+
+function cloneOwnSource(source) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+    throw new TypeError('Invalid instance')
+  }
+  const out = {}
+  for (const key of Reflect.ownKeys(source)) {
+    const desc = Object.getOwnPropertyDescriptor(source, key)
+    if (!desc || !desc.enumerable) continue
+    Object.defineProperty(out, key, {
+      value: source[key],
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+  }
+  return out
+}
+
 function finite(value) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
     throw new RangeError('Expected a finite Float32 field value')
@@ -31,10 +54,12 @@ function sampler(field, options) {
   const height = ownOption(field, 'height')
   const channels = ownOption(field, 'channels')
   const data = ownOption(field, 'data')
-  const bytes = data instanceof Uint8Array
+  const dataTag = ArrayBuffer.isView(data) && typedArrayTag ? typedArrayTag.call(data) : undefined
+  const bytes = dataTag === 'Uint8Array'
+  const floats = dataTag === 'Float32Array'
   if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1 ||
-      (channels !== 1 && channels !== 4) || (!bytes && !(data instanceof Float32Array)) ||
-      data.length !== width * height * channels) {
+      (channels !== 1 && channels !== 4) || (!bytes && !floats) ||
+      data.buffer?.detached || data.length !== width * height * channels) {
     throw new TypeError('Invalid field dimensions, channels or data')
   }
   if (!bytes && !data.every(Number.isFinite)) throw new RangeError('Nonfinite field data')
@@ -81,10 +106,9 @@ export function sampleField2D(field, u, v, options = {}) {
 }
 
 function projection(options, mode) {
-  if (mode === 'uv') return (record, source) => {
-    const uv = ownOption(source, 'uv')
-    if (!uv) throw new TypeError('Missing instance UV')
-    return uv
+  if (mode === 'uv') return (record, uv64) => {
+    if (!uv64) throw new TypeError('Missing instance UV')
+    return uv64
   }
   if (mode !== 'xy' && mode !== 'xz') throw new RangeError('Invalid instance projection')
   const bounds = ownOption(options, 'bounds')
@@ -154,12 +178,17 @@ export function mapFieldToInstances(instances, field, mappings) {
   for (let i = 0; i < instances.length; i++) {
     if (!Object.hasOwn(instances, i)) throw new TypeError('Missing instance')
     const source = instances[i]
-    const record = { ...source, position: vector(ownOption(source, 'position'), 3, Position) }
-    for (const key of ['normal', 'tangent', 'rotation', 'scale', 'baseColor', 'uv']) {
-      const value = ownOption(source, key)
-      if (value !== undefined) record[key] = vector(value, key === 'uv' ? 2 : 3)
+    const record = cloneOwnSource(source)
+    const rawPos = Object.hasOwn(record, 'position') ? record.position : ownOption(source, 'position')
+    record.position = vector(rawPos, 3, Position)
+    for (const key of ['normal', 'tangent', 'rotation', 'scale', 'baseColor']) {
+      const value = Object.hasOwn(record, key) ? record[key] : ownOption(source, key)
+      if (value !== undefined) record[key] = vector(value, 3)
     }
-    const [u, v] = project(record, source)
+    const rawUv = Object.hasOwn(record, 'uv') ? record.uv : ownOption(source, 'uv')
+    const uv64 = rawUv !== undefined ? vector(rawUv, 2, Float64Array) : null
+    if (uv64) record.uv = new Float32Array(uv64)
+    const [u, v] = project(record, uv64)
     if (mode !== 'uv') record.position = new Float32Array(record.position)
     const [r, g = r, b = r, a = 1] = sample(u, v)
     const channels = { r, g, b, a, luma: 0.2126 * r + 0.7152 * g + 0.0722 * b }

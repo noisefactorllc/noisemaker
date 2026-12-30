@@ -75,18 +75,20 @@ export function expandEcho(options = {}, capture) {
   const { copies, phase, step, span, boundary, order, ease, opacity, scale } = echoParameters(options)
   const bindings = ownOption(options, 'bindings', [])
   if (!Array.isArray(bindings)) throw new TypeError('Expected scene bindings')
+  const snappedBindings = []
   for (let i = 0; i < bindings.length; i++) {
     const binding = Object.hasOwn(bindings, i) ? bindings[i] : undefined
     const descriptor = ownOption(binding, 'descriptor')
-    if (!isSceneSignal(descriptor) && !(isAnimationDescriptor(descriptor) && descriptor.type === 'Oscillator')) {
+    if (!isSceneSignal(descriptor) && !(isAnimationDescriptor(descriptor) && ownOption(descriptor, 'type') === 'Oscillator')) {
       throw new TypeError('Echo requires deterministic scene bindings')
     }
+    snappedBindings.push(binding)
   }
-  if ((bindings.length || capture !== undefined) && typeof capture !== 'function') {
+  if ((snappedBindings.length || capture !== undefined) && typeof capture !== 'function') {
     throw new TypeError('Expected a numeric echo capture function')
   }
 
-  const restore = keepBindingValues(bindings)
+  const restore = keepBindingValues(snappedBindings)
   try {
     const last = copies - 1
     const records = new Array(copies)
@@ -104,7 +106,7 @@ export function expandEcho(options = {}, capture) {
       const time = samplePhase(phase, lag, boundary, wrappedLag)
       const t = age === 0 || age === 1 ? age : ease(age)
       const record = { ordinal, phase: Math.fround(time), opacity: opacity(t), scale: scale(t) }
-      if (bindings.length) evaluateBindings(bindings, time)
+      if (snappedBindings.length) evaluateBindings(snappedBindings, time)
       if (capture) record.values = snapshot(capture)
       records[i] = record
     }
