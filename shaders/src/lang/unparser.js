@@ -2157,6 +2157,26 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
 }
 
+function structuredAutomationReturnExpression(source, options) {
+    const expression = source.value
+    const controls = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnControls
+    if (!controls) return expression
+    const exprType = ownProp(expression, 'type')
+    if (typeof exprType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, exprType)) return expression
+    const visible = ownProp(options, 'visibleLets')
+    const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[exprType]
+    let next = expression
+    for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]
+        const num = ownProp(controls, field)
+        const srcField = ownProp(expression, field)
+        if (num === undefined || ownProp(srcField, 'type') !== 'Ident' || safeSetHas(visible, ownProp(srcField, 'name'))) continue
+        if (next === expression) next = { ...expression }
+        next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+    }
+    return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
+}
+
 function formatLetBinding(expr, options, indent = '', formatPlain) {
     const snapped = new WeakMap()
     if (hasSceneComments(expr, new Set(), snapped)) {
@@ -2737,7 +2757,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 if (fallbackType === 'Midi') return `${comments}${indent}return ${formatStructuredMidi(null, fallback, options, new WeakMap())}`
                 return `${comments}${indent}return ${formatLetBinding(fallback, options, indent, expr)}`
             }
-            return `${comments}${indent}return ${formatLetBinding(returnExpression(node, options), options, indent, expr)}`
+            const nextValue = returnExpression(node, options)
+            const renderedValue = nextValue === node.value ? structuredAutomationReturnExpression(node, options) : nextValue
+            return `${comments}${indent}return ${formatLetBinding(renderedValue, options, indent, expr)}`
         }
         case 'ChainTail':
             return `${comments}${tail(node.chain, indent)}`
@@ -3139,7 +3161,32 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
         MAP_SET.call(editsByCall, source, { returnValue: undefined })
     }
+    const recordAutomationReturnControls = plan => {
+        const source = ownProp(plan, 'source')
+        const expr = source?.value
+        const exprType = ownProp(expr, 'type')
+        if (typeof exprType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, exprType)) return false
+        const resolved = ownProp(plan, 'value')
+        const sameNode = ownProp(resolved, 'type') === exprType
+        const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[exprType]
+        const prior = MAP_GET.call(editsByCall, source)?.returnControls
+        const controls = Object.create(null)
+        for (let i = 0; i < fields.length; i++) {
+            const field = fields[i]
+            const srcField = ownProp(expr, field)
+            const resField = ownProp(resolved, field)
+            const num = ownProp(resField, 'value')
+            const matches = sameNode && ownProp(srcField, 'type') === 'Ident'
+                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
+                && ownProp(resField, 'type') === 'Number' && Number.isFinite(num)
+                && (!prior || Object.is(ownProp(prior, field), num))
+            controls[field] = matches ? num : undefined
+        }
+        MAP_SET.call(editsByCall, source, { returnControls: controls })
+        return true
+    }
     const recordReturn = plan => {
+        if (recordAutomationReturnControls(plan)) return
         const source = ownProp(plan, 'source')
         const call = source?.value
         if (call?.type !== 'Call') return recordAliasReturn(plan)

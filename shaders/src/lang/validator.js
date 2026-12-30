@@ -4873,6 +4873,25 @@ export function validate(ast, options = {}) {
                 if (count >= 2 && count <= 4 && name === `vec${count}` && someOwnArray(args, arg => arg?.type === 'Ident')) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
+            } else if (skippingMaybe && stmt.value && (stmt.value.type === 'Audio' || stmt.value.type === 'Oscillator' || stmt.value.type === 'Midi')) {
+                const resolvedType = ownProp(node.value, 'type')
+                if (resolvedType === stmt.value.type) {
+                    const fields = resolvedType === 'Audio'
+                        ? ['min', 'max', 'channel']
+                        : resolvedType === 'Oscillator'
+                            ? ['min', 'max', 'speed', 'offset', 'seed']
+                            : ['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members']
+                    for (let fi = 0; fi < fields.length; fi++) {
+                        const field = fields[fi]
+                        const srcField = ownProp(stmt.value, field)
+                        const resField = ownProp(node.value, field)
+                        if (srcField?.type === 'Ident' && ownProp(resField, 'type') === 'Number'
+                            && ownProp(resField, '_varRef') === srcField.name && Number.isFinite(ownProp(resField, 'value'))) {
+                            appendOwnArrayItem(skippedAliases ??= [], compiled)
+                            break
+                        }
+                    }
+                }
             }
             return compiled
         }

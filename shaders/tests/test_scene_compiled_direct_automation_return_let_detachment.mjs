@@ -115,7 +115,7 @@ describe('detached numeric controls in direct automation returns in compiled sce
         })
     }
 
-    it('preserves partial controls, inner comments, local scope isolation, and excludes structured bodies', () => {
+    it('preserves partial controls, inner comments, and local scope isolation', () => {
         // Partial detachment: detached channel resolves while visible default min stays editable
         const partial = program([
             'search synth',
@@ -189,14 +189,5 @@ describe('detached numeric controls in direct automation returns in compiled sce
         assert.equal(scopedReopened.plans[0].else[0].value.channel.value, 2)
         assert.match(scopedSaved, /let v = 4[\s\S]*return midi\(channel: v\)[\s\S]*else \{[\s\S]*return audio\(band: mid, channel: 2\)/)
         assert.equal(unparse(scopedReopened), scopedSaved)
-
-        // Structured bodies remain excluded from this compiled-only change
-        const structured = program([
-            'search synth',
-            'let v = 2',
-            'maybe(1) { return midi(channel: v) }',
-            'render(o0)'
-        ].join('\n'))
-        assert.match(unparse({ ...structured, vars: [] }), /return midi\(channel: v\)/)
     })
 })
