@@ -555,7 +555,7 @@ function hasMapRangeReference(args) {
     return someOwnArray(args, arg => arg?.type === 'Ident'
         || ((literalInput || signalInput) && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && safeArrayLength(arg.args) === 2
             && someOwnArray(arg.args, field => field?.type === 'Ident'
-                || (literalInput && field?.type === 'Call'
+                || (field?.type === 'Call'
                     && isNumericReturnSignal(field, safeArrayLength(field.args), SIGNAL_PARAMETERS, MATH_ARITY)
                     && someOwnArray(field.args, inner => inner?.type === 'Ident')))))
 }
