@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall, isReturnMapInput, isReturnMathCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2108,6 +2108,26 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             properties[key] = visibleLets === null ? { ...call, _varRef: ownProp(node, '_varRef') } : call
             continue
         }
+        if (direct && type === 'Call' && !ownProp(node, '_varRef')) {
+            const name = ownProp(node, 'name')
+            const rawArgs = ownProp(node, 'args')
+            const count = safeArrayLength(rawArgs)
+            if (ownProp(node, 'kwargs') || !isReturnMathCall({ name }, count, MATH_ARITY)) return null
+            const args = []
+            for (let j = 0; j < count; j++) {
+                const component = ownArrayItem(rawArgs, j)
+                const value = ownProp(component, 'value')
+                const ref = ownProp(component, '_varRef')
+                if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
+                    appendOwnArrayItem(args, typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+                        ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value })
+                } else {
+                    appendOwnArrayItem(args, null)
+                }
+            }
+            properties[key] = { type: 'Call', name, args }
+            continue
+        }
         if (literal && isAutomationNodeType(type)) {
             properties[key] = node
             continue
@@ -2149,6 +2169,30 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
             const nested = returnObjectExpression(node, propValue, visibleLets, options, false)
             properties[key] = nested === node ? node : { ...nested, commentsBefore: commentsBefore(node) }
             if (nested !== node) changed = true
+        } else if (direct && ownProp(node, 'type') === 'Call' && !ownProp(node, '_varRef')
+            && ownProp(propValue, 'type') === 'Call' && !ownProp(propValue, '_varRef')
+            && ownProp(node, 'name') === ownProp(propValue, 'name')) {
+            const nodeArgs = denseArray(ownProp(node, 'args'))
+            const resArgs = denseArray(ownProp(propValue, 'args'))
+            let argsChanged = false
+            if (nodeArgs.length === resArgs.length) {
+                for (let j = 0; j < nodeArgs.length; j++) {
+                    const arg = nodeArgs[j]
+                    const entry = resArgs[j]
+                    const argRef = ownProp(arg, 'type') === 'Ident' ? ownProp(arg, 'name') : ownProp(arg, '_varRef')
+                    if (!entry || typeof argRef !== 'string' || safeSetHas(visibleLets, argRef)) continue
+                    if (ownProp(entry, 'type') === 'Number' && Number.isFinite(ownProp(entry, 'value'))) {
+                        nodeArgs[j] = { type: 'Number', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
+                        argsChanged = true
+                    }
+                }
+            }
+            if (argsChanged) {
+                properties[key] = { ...node, args: nodeArgs, commentsBefore: commentsBefore(node), commentsAtEnd: commentsAtEnd(node) }
+                changed = true
+            } else {
+                properties[key] = node
+            }
         } else if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && propValue) {
             if (isAutomationNodeType(ownProp(propValue, 'type'))) {
                 if (sceneFormat) {
@@ -3717,6 +3761,21 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                         const field = current.properties[key]
                         if (direct && isReturnObjectLiteral(field) && isReturnObjectLiteral(previous)) {
                             retainShared(field, previous, false)
+                        } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
+                            && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
+                            && ownProp(field, 'name') === ownProp(previous, 'name')) {
+                            const args = denseArray(ownProp(field, 'args'))
+                            const prevArgs = denseArray(ownProp(previous, 'args'))
+                            if (args.length !== prevArgs.length) {
+                                delete current.properties[key]
+                            } else {
+                                for (let j = 0; j < args.length; j++) {
+                                    if (!args[j] || !prevArgs[j] || argValueKey(args[j]) !== argValueKey(prevArgs[j])) {
+                                        args[j] = null
+                                    }
+                                }
+                                current.properties[key] = { ...field, args }
+                            }
                         } else if (!previous || propertyKey(previous) !== propertyKey(field)) {
                             delete current.properties[key]
                         }
