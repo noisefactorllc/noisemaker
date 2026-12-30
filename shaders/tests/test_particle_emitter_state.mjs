@@ -134,6 +134,23 @@ test('particle coordinates follow the live writer through placements, draws and 
     }
 })
 
+test('placements share the solver frame across feedback and intermediate draws', () => {
+    for (const chain of ['flow().attractor()', 'physical().heightGrid()',
+        'heightGrid().pointsRender().attractor().flow()', 'attractor().heightGrid().physical()']) {
+        const { passes } = compileGraph([
+            'search synth, points, render',
+            `noise().pointsEmit().${chain}.pointsRender().write(o0)`,
+            'render(o0)'
+        ].join('\n'))
+        const writers = passes.filter(p => p.outputs.outXYZ && ['points.heightGrid', 'points.attractor'].includes(p.effectKey))
+        assert.ok(writers.length)
+        for (const p of writers) assert.equal(p.uniforms.particleNormalize, 1, chain)
+        for (const p of passes.filter(p => p.effectFunc === 'pointsRender' && p.inputs.xyzTex)) {
+            assert.equal(p.uniforms.particleCoordMode, 1, chain)
+        }
+    }
+})
+
 test('motion composition follows the emitter through image filters and ends at a placement or draw', () => {
     const { passes, textures } = compileGraph([
         'search synth, points, render, filter',

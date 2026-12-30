@@ -2417,20 +2417,24 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         pass.uniforms.particleAdvanced = particleWriter ? 1 : 0
                         const grid = pass.effectKey === 'points.heightGrid'
                         const placement = grid || pass.effectKey === 'points.attractor'
-                        if (!placement && particleWriter?.placement) {
-                            particleWriter.pass.uniforms.particleNormalize = 1
-                            // A draw between the placement and solver reads
-                            // the same state, including billboard depth keys.
-                            const readers = particleWriter.readers
-                            for (let i = 0; i < readers.length; i++) readers[i].particleCoordMode = 1
+                        // The final output also feeds the first solver on the next tick.
+                        // All placement writers and their readers share one frame per emitter.
+                        const frame = particleWriter?.frame ?? { normalized: false, placements: [], readers: [] }
+                        if (!placement && !frame.normalized) {
+                            frame.normalized = true
+                            for (let i = 0; i < frame.placements.length; i++) frame.placements[i].particleNormalize = 1
+                            for (let i = 0; i < frame.readers.length; i++) frame.readers[i].particleCoordMode = 1
                         }
-                        if (placement) pass.uniforms.particleNormalize = 0
-                        particleWriter = { pass, grid, placement, readers: [] }
+                        if (placement) {
+                            pass.uniforms.particleNormalize = frame.normalized ? 1 : 0
+                            if (!frame.normalized) appendOwnArrayItem(frame.placements, pass.uniforms)
+                        }
+                        particleWriter = { grid, frame }
                     } else if (findCooperatingGroupResource(effectDef, 'global_xyz')) {
-                        const native = particleWriter?.placement && !particleWriter.pass.uniforms.particleNormalize
-                        pass.uniforms.particleCoordMode = native ? 2 : particleWriter ? 1 : 0
+                        const frame = particleWriter?.frame
+                        pass.uniforms.particleCoordMode = !frame ? 0 : frame.normalized ? 1 : 2
                         pass.uniforms.particleGrid = particleWriter?.grid ? 1 : 0
-                        if (native) appendOwnArrayItem(particleWriter.readers, pass.uniforms)
+                        if (frame && !frame.normalized) appendOwnArrayItem(frame.readers, pass.uniforms)
                     }
                 }
 
