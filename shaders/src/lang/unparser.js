@@ -2397,9 +2397,15 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     const scalarInput = x === null || ownProp(x, 'type') === 'Number'
-    const allowWholeRange = allowRangeRefs && ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
+    const literalInput = ownProp(x, 'type') === 'Number' && !ownProp(x, '_varRef')
+    const ref1 = ownProp(args[1], '_varRef')
+    const ref2 = ownProp(args[2], '_varRef')
+    const singleWholeRange = Boolean(ref1) !== Boolean(ref2)
+        || (allowInputRef && visibleLets !== null
+            && ((args[1] === null && args[2] && !ref2) || (args[2] === null && args[1] && !ref1)))
+    const allowWholeRange = allowRangeRefs && (literalInput || (scalarInput && singleWholeRange))
     const inlineRanges = allowRangeRefs && (scalarInput || signalInput)
-        && !ownProp(args[1], '_varRef') && !ownProp(args[2], '_varRef')
+        && !ref1 && !ref2
     for (let i = 1; i < args.length; i++) {
         const ref = ownProp(args[i], '_varRef')
         if (ref && !allowWholeRange) return null
@@ -2434,7 +2440,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         for (let j = 0; j < range.args.length; j++) {
             const component = range.args[j]
             const componentRef = ownProp(component, '_varRef')
-            if (!inlineRanges && componentRef) return null
+            if ((ref || !inlineRanges) && componentRef) return null
             const value = ownProp(component, 'value')
             range.args[j] = allowInputRef && typeof componentRef === 'string'
                 ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value }
@@ -4111,6 +4117,13 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             if (args.length !== prevArgs.length) {
                                 delete current.properties[key]
                             } else if (ownProp(field, 'name') === 'map') {
+                                const scalarInput = ownProp(args[0], 'type') === 'Number' && typeof ownProp(args[0], '_varRef') === 'string'
+                                    && (prevArgs[0] === null || (ownProp(prevArgs[0], 'type') === 'Number'
+                                        && ownProp(prevArgs[0], '_varRef') === ownProp(args[0], '_varRef')))
+                                const inlineRange = (cur, prev) => cur?.type === 'Call' && !ownProp(cur, '_varRef')
+                                    && prev?.type === 'Call' && !ownProp(prev, '_varRef')
+                                const wholeRange = (cur, prev) => cur?.type === 'Call' && typeof ownProp(cur, '_varRef') === 'string'
+                                    && (prev === null || (prev?.type === 'Call' && ownProp(prev, '_varRef') === ownProp(cur, '_varRef')))
                                 const inlineRanges = args.length === 3
                                     && ((ownProp(args[0], 'type') === 'Number'
                                             && (ownProp(args[0], '_varRef')
@@ -4122,16 +4135,17 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                             && args[0].name === prevArgs[0].name
                                             && isNumericReturnSignal(args[0], safeArrayLength(args[0].args), SIGNAL_PARAMETERS, MATH_ARITY)
                                             && safeArrayLength(args[0].args) === safeArrayLength(prevArgs[0].args)))
-                                    && args[1]?.type === 'Call' && !ownProp(args[1], '_varRef')
-                                    && prevArgs[1]?.type === 'Call' && !ownProp(prevArgs[1], '_varRef')
-                                    && args[2]?.type === 'Call' && !ownProp(args[2], '_varRef')
-                                    && prevArgs[2]?.type === 'Call' && !ownProp(prevArgs[2], '_varRef')
+                                    && inlineRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2])
                                 const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
-                                const mixedRanges = args.length === 3 && opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
-                                    && arraySome(opposite.args, component => ownProp(component, '_varRef'))
-                                    && args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
-                                    && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
-                                    && Object.is(args[0].value, prevArgs[0].value)
+                                const mixedRanges = args.length === 3
+                                    && ((opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
+                                            && arraySome(opposite.args, component => ownProp(component, '_varRef'))
+                                            && args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
+                                            && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
+                                            && Object.is(args[0].value, prevArgs[0].value))
+                                        || (scalarInput
+                                            && ((wholeRange(args[1], prevArgs[1]) && inlineRange(args[2], prevArgs[2]))
+                                                || (inlineRange(args[1], prevArgs[1]) && wholeRange(args[2], prevArgs[2])))))
                                 if (!inlineRanges && !mixedRanges && (args.length !== 3 || !args[1] || !prevArgs[1] || !args[2] || !prevArgs[2]
                                     || argValueKey(args[1]) !== argValueKey(prevArgs[1])
                                     || argValueKey(args[2]) !== argValueKey(prevArgs[2]))) {
