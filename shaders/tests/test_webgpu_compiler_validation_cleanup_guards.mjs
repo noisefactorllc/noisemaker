@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
-import { compileGraphFor } from '../src/runtime/compiler.js'
+import { compileGraphFor, swapGraph } from '../src/runtime/compiler.js'
 
 if (!globalThis.GPUTextureUsage) {
     globalThis.GPUTextureUsage = {
@@ -196,4 +196,43 @@ test('compiler.js compileGraphFor ignores array graph options and array pipeline
     const compiledFromArrayPipe = compileGraphFor(arrayPipeline, source)
     assert.ok(compiledFromArrayPipe && !Array.isArray(compiledFromArrayPipe))
     assert.equal(compiledFromArrayPipe._isScene, true)
+})
+
+test('compiler.js a failed swap preserves the refusal and cleanup despite unreadable diagnostics', t => {
+    const messages = []
+    t.mock.method(console, 'error', (_, message) => messages.push(message))
+    const diagnostics = [null, { severity: 'error', message: 'bad scene' }]
+    Object.defineProperty(diagnostics, 0, { get() { throw new Error('bad slot') } })
+    const failure = { code: 'ERR_COMPILATION_FAILED', diagnostics }
+    const graph = {}
+    const pruned = []
+    const pipeline = {
+        graph,
+        runPendingLifecycleInits() { throw failure },
+        pruneUnreferencedPrograms(accepted) { pruned.push(accepted) },
+    }
+    assert.equal(swapGraph(pipeline, {}), false)
+    assert.equal(pipeline.swapRefusal, failure)
+    assert.equal(pruned.length, 1)
+    assert.equal(pruned[0], graph)
+    assert.deepEqual(messages, ['bad scene'])
+})
+
+test('compiler.js recompilation reports only the original own error slots', t => {
+    const messages = []
+    t.mock.method(console, 'error', (_, message) => messages.push(message))
+    const errors = [{
+        get message() {
+            errors.push('appended')
+            return 'bad pass'
+        },
+    }]
+    errors[2] = 'last'
+    Object.setPrototypeOf(errors, Object.assign(Object.create(Array.prototype), { 1: 'inherited' }))
+    for (const code of ['ERR_EXPANSION_FAILED', 'ERR_VOLUME_ATLAS_SIZE']) {
+        errors.length = 3
+        const opts = { get graph() { throw { code, errors } } }
+        assert.equal(compileGraphFor({}, '', opts), null)
+    }
+    assert.deepEqual(messages, ['bad pass; last', 'bad pass; last'])
 })

@@ -474,6 +474,22 @@ function readErrorProp(obj, key) {
     }
 }
 
+// Snapshot own slots before formatting. A message getter can mutate the list,
+// and an unreadable entry must not interrupt cleanup of a refused graph.
+function readErrorItems(list) {
+    const items = []
+    const count = readErrorProp(list, 'length')
+    if (!Number.isSafeInteger(count)) return items
+    for (let i = 0; i < count; i++) {
+        try {
+            if (Object.hasOwn(list, i)) items.push(list[i])
+        } catch {
+            // Keep the remaining diagnostics available.
+        }
+    }
+    return items
+}
+
 /**
  * Format a compilation error object as readable text.
  */
@@ -485,9 +501,7 @@ function formatError(err) {
     const diagnostics = code === 'ERR_COMPILATION_FAILED' ? readErrorProp(err, 'diagnostics') : null
     if (code === 'ERR_COMPILATION_FAILED' && Array.isArray(diagnostics)) {
         const formatted = []
-        for (let i = 0; i < diagnostics.length; i++) {
-            if (!Object.hasOwn(diagnostics, i)) continue
-            const d = diagnostics[i]
+        for (const d of readErrorItems(diagnostics)) {
             if (!d || typeof d !== 'object' || readErrorProp(d, 'severity') !== 'error') continue
             const rawMsg = readErrorProp(d, 'message')
             let msg = rawMsg ? safeString(rawMsg) : 'Unknown error'
@@ -505,9 +519,7 @@ function formatError(err) {
     if ((code === 'ERR_EXPANSION_FAILED' || code === 'ERR_VOLUME_ATLAS_SIZE')
         && Array.isArray(errors)) {
         const formatted = []
-        for (let i = 0; i < errors.length; i++) {
-            if (!Object.hasOwn(errors, i)) continue
-            const e = errors[i]
+        for (const e of readErrorItems(errors)) {
             const rawMsg = e && typeof e === 'object' ? readErrorProp(e, 'message') : undefined
             formatted.push(rawMsg ? safeString(rawMsg) : safeString(e))
         }
