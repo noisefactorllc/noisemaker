@@ -53,6 +53,15 @@ function safeArrayLength(array) {
     return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : -1
 }
 
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true
+    })
+}
+
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -61,7 +70,7 @@ function ownProp(obj, key) {
 function omit(record, keys) {
     const entries = []
     for (const key of Object.keys(record)) {
-        if (!keys.includes(key) && Object.hasOwn(record, key)) entries.push([key, record[key]])
+        if (!keys.includes(key) && Object.hasOwn(record, key)) appendOwnArrayItem(entries, [key, record[key]])
     }
     return Object.fromEntries(entries)
 }
@@ -135,34 +144,34 @@ function readOwnDataProperty(obj, key) {
 // is bounded by MAX_DEPTH.
 function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopLevelKeys = null } = {}) {
     if (typeof value === 'function') {
-        diagnostics.push(diagnostic('function-value', path, `${path || 'the package'} is a function; a package holds data only`))
+        appendOwnArrayItem(diagnostics, diagnostic('function-value', path, `${path || 'the package'} is a function; a package holds data only`))
         return undefined
     }
     if (typeof value === 'string') {
         if (FUNCTION_SOURCE.test(value)) {
-            diagnostics.push(diagnostic('function-string', path, `${path} holds function source; a package holds data only`))
+            appendOwnArrayItem(diagnostics, diagnostic('function-string', path, `${path} holds function source; a package holds data only`))
         }
         return value
     }
     if (!value || typeof value !== 'object') return value
     if (state.open.has(value)) {
-        diagnostics.push(diagnostic('cyclic-value', path, `${path || 'the package'} refers to itself`))
+        appendOwnArrayItem(diagnostics, diagnostic('cyclic-value', path, `${path || 'the package'} refers to itself`))
         return undefined
     }
     if (depth >= MAX_DEPTH) {
-        diagnostics.push(diagnostic('too-deep', path, `${path || 'the package'} nests deeper than ${MAX_DEPTH} levels`))
+        appendOwnArrayItem(diagnostics, diagnostic('too-deep', path, `${path || 'the package'} nests deeper than ${MAX_DEPTH} levels`))
         return undefined
     }
     state.open.add(value)
     try {
         if (ArrayBuffer.isView(value)) {
-            diagnostics.push(diagnostic('invalid-value', path, `${path} cannot contain a buffer view`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} cannot contain a buffer view`))
             return undefined
         }
         if (Array.isArray(value)) {
             const count = safeArrayLength(value)
             if (count < 0) {
-                diagnostics.push(diagnostic('invalid-value', path, `${path} has an invalid array length`))
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} has an invalid array length`))
                 return undefined
             }
             const copy = []
@@ -170,14 +179,14 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
                 const childPath = join(path, i)
                 const prop = Object.getOwnPropertyDescriptor(value, i)
                 if (!prop) {
-                    copy.push(undefined)
+                    appendOwnArrayItem(copy, undefined)
                     continue
                 }
                 if (!Object.hasOwn(prop, 'value')) {
-                    diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
+                    appendOwnArrayItem(diagnostics, diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
                     continue
                 }
-                copy.push(readPackageValue(prop.value, childPath, diagnostics, state, depth + 1))
+                appendOwnArrayItem(copy, readPackageValue(prop.value, childPath, diagnostics, state, depth + 1))
             }
             return copy
         }
@@ -186,12 +195,12 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
             if (depth === 0 && skipTopLevelKeys && skipTopLevelKeys.has(key)) continue
             const childPath = join(path, key)
             if (RESERVED_KEYS.includes(key)) {
-                diagnostics.push(diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
+                appendOwnArrayItem(diagnostics, diagnostic('reserved-key', childPath, `${childPath} uses the reserved key ${key}`))
                 continue
             }
             const prop = Object.getOwnPropertyDescriptor(value, key)
             if (!prop || !Object.hasOwn(prop, 'value')) {
-                diagnostics.push(diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
+                appendOwnArrayItem(diagnostics, diagnostic('accessor-value', childPath, `${childPath} is an accessor; a package holds data only`))
                 continue
             }
             if (depth === 0 && LIFECYCLE_KEYS.includes(key)) {
@@ -202,7 +211,7 @@ function readPackageValue(value, path, diagnostics, state, depth = 0, { skipTopL
         }
         return copy
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-value', path, `${path || 'the package'} could not be read: ${formatDiagnosticError(error)}`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path || 'the package'} could not be read: ${formatDiagnosticError(error)}`))
         return undefined
     } finally {
         state.open.delete(value)
@@ -226,17 +235,25 @@ function editDistance(a, b) {
 
 // "is not a field", with the nearest known field when one is close.
 function unknownFieldMessage(path, key, known, of = 'a version 2 package') {
-    const nearest = known
-        .map((candidate) => [candidate, editDistance(key.toLowerCase(), candidate.toLowerCase())])
-        .filter(([, distance]) => distance <= 2)
-        .sort((x, y) => x[1] - y[1])[0]
-    return `${path} is not a field of ${of}${nearest ? `; did you mean ${nearest[0]}?` : ''}`
+    const lowerKey = key.toLowerCase()
+    let nearest
+    let bestDistance = Infinity
+    for (let i = 0, count = safeArrayLength(known); i < count; i++) {
+        if (!Object.hasOwn(known, i)) continue
+        const candidate = known[i]
+        const distance = editDistance(lowerKey, candidate.toLowerCase())
+        if (distance <= 2 && distance < bestDistance) {
+            nearest = candidate
+            bestDistance = distance
+        }
+    }
+    return `${path} is not a field of ${of}${nearest ? `; did you mean ${nearest}?` : ''}`
 }
 
 function unknownFields(value, known, path, diagnostics, of) {
     for (const key of Object.keys(value)) {
         if (!known.includes(key) && !RESERVED_KEYS.includes(key)) {
-            diagnostics.push(diagnostic('unknown-field', join(path, key), unknownFieldMessage(join(path, key), key, known, of)))
+            appendOwnArrayItem(diagnostics, diagnostic('unknown-field', join(path, key), unknownFieldMessage(join(path, key), key, known, of)))
         }
     }
 }
@@ -245,39 +262,39 @@ const IDENTIFIER_RULE = 'letters, digits and underscores, not starting with a di
 
 function checkEnum(value, allowed, path, diagnostics) {
     if (value !== undefined && !allowed.includes(value)) {
-        diagnostics.push(diagnostic('invalid-value', path, `${path} must be one of ${allowed.join(', ')}`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be one of ${allowed.join(', ')}`))
     }
 }
 
 function checkGlobals(globals, diagnostics) {
     if (globals === undefined) return
     if (!isRecord(globals)) {
-        diagnostics.push(diagnostic('invalid-value', 'globals', 'globals must be an object of parameters'))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'globals', 'globals must be an object of parameters'))
         return
     }
     for (const [name, spec] of Object.entries(globals)) {
         const path = `globals.${name}`
-        if (!IDENTIFIER.test(name)) diagnostics.push(diagnostic('invalid-name', path, `${path}: a parameter name is a DSL identifier (${IDENTIFIER_RULE})`))
+        if (!IDENTIFIER.test(name)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', path, `${path}: a parameter name is a DSL identifier (${IDENTIFIER_RULE})`))
         if (!isRecord(spec)) {
-            diagnostics.push(diagnostic('invalid-value', path, `${path} must be a parameter object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be a parameter object`))
             continue
         }
         unknownFields(spec, GLOBAL_SPEC_KEYS, path, diagnostics)
         const type = ownProp(spec, 'type')
         const unset = ownProp(spec, 'unset')
         const ui = ownProp(spec, 'ui')
-        if (type === undefined) diagnostics.push(diagnostic('missing-field', `${path}.type`, `${path}.type is required`))
+        if (type === undefined) appendOwnArrayItem(diagnostics, diagnostic('missing-field', `${path}.type`, `${path}.type is required`))
         checkEnum(type, GLOBAL_TYPES, `${path}.type`, diagnostics)
         if (unset !== undefined) {
             if (type !== undefined && GLOBAL_TYPES.includes(type) && !INPUT_TEXTURE_TYPES.includes(type)) {
-                diagnostics.push(diagnostic('invalid-value', `${path}.unset`, `${path}.unset is only valid for surface, volume, or geometry parameters`))
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.unset`, `${path}.unset is only valid for surface, volume, or geometry parameters`))
             } else {
                 checkEnum(unset, UNSET_BEHAVIORS, `${path}.unset`, diagnostics)
             }
         }
         if (ui !== undefined) {
             if (!isRecord(ui)) {
-                diagnostics.push(diagnostic('invalid-value', `${path}.ui`, `${path}.ui must be an object`))
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.ui`, `${path}.ui must be an object`))
             } else {
                 unknownFields(ui, UI_KEYS, `${path}.ui`, diagnostics)
                 // false hides the parameter's control.
@@ -295,7 +312,7 @@ function checkSizeFields(spec, dimensions, path, diagnostics) {
         for (const key of INERT_DIM_SPEC_KEYS) {
             if (!Object.hasOwn(size, key)) continue
             const field = `${path}.${dimension}.${key}`
-            diagnostics.push(diagnostic('unsupported-field', field, `${field} has no effect on the resolved size. Remove this field.`))
+            appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', field, `${field} has no effect on the resolved size. Remove this field.`))
         }
     }
 }
@@ -303,13 +320,13 @@ function checkSizeFields(spec, dimensions, path, diagnostics) {
 function checkTextures(textures, field, diagnostics) {
     if (textures === undefined) return
     if (!isRecord(textures)) {
-        diagnostics.push(diagnostic('invalid-value', field, `${field} must be an object of texture descriptors`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', field, `${field} must be an object of texture descriptors`))
         return
     }
     for (const [name, spec] of Object.entries(textures)) {
         const path = `${field}.${name}`
         if (!isRecord(spec)) {
-            diagnostics.push(diagnostic('invalid-value', path, `${path} must be a texture descriptor`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be a texture descriptor`))
             continue
         }
         unknownFields(spec, TEXTURE_SPEC_KEYS, path, diagnostics)
@@ -324,16 +341,17 @@ function checkTextures(textures, field, diagnostics) {
 // options and bindings is the descriptor's to say (./descriptor.js).
 function checkCooperatingGroups(groups, diagnostics) {
     if (groups === undefined) return
-    if (!Array.isArray(groups) || groups.length === 0) {
-        diagnostics.push(diagnostic('invalid-value', 'cooperatingGroups', 'cooperatingGroups must be a non-empty array of group declarations'))
+    const count = safeArrayLength(groups)
+    if (count <= 0) {
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'cooperatingGroups', 'cooperatingGroups must be a non-empty array of group declarations'))
         return
     }
     const seenGroups = new Set()
-    for (let index = 0, count = groups.length; index < count; index++) {
+    for (let index = 0; index < count; index++) {
         const entry = Object.hasOwn(groups, index) ? groups[index] : undefined
         const path = `cooperatingGroups.${index}`
         if (!isRecord(entry)) {
-            diagnostics.push(diagnostic('invalid-value', path, `${path} must be an object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be an object`))
             continue
         }
         unknownFields(entry, COOPERATING_GROUP_KEYS, path, diagnostics, 'a cooperating group declaration')
@@ -341,25 +359,25 @@ function checkCooperatingGroups(groups, diagnostics) {
         const role = ownProp(entry, 'role')
         const resources = ownProp(entry, 'resources')
         if (typeof group !== 'string' || !IDENTIFIER.test(group)) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.group`, `${path}.group must be a DSL identifier`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.group`, `${path}.group must be a DSL identifier`))
         } else if (seenGroups.has(group)) {
-            diagnostics.push(diagnostic('duplicate-group', `${path}.group`, `${path}.group declares '${group}' more than once`))
+            appendOwnArrayItem(diagnostics, diagnostic('duplicate-group', `${path}.group`, `${path}.group declares '${group}' more than once`))
         } else {
             seenGroups.add(group)
         }
         if (!COOPERATING_GROUP_ROLES.includes(role)) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`))
         }
         if (!isRecord(resources) || Object.keys(resources).length === 0) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.resources`, `${path}.resources must be a non-empty object mapping global_* texture names to roles`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.resources`, `${path}.resources must be a non-empty object mapping global_* texture names to roles`))
             continue
         }
         for (const [texName, access] of Object.entries(resources)) {
             if (!texName.startsWith('global_') || texName.length <= 'global_'.length) {
-                diagnostics.push(diagnostic('invalid-name', `${path}.resources.${texName}`, `${path}.resources.${texName} must be a global_* texture name`))
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-name', `${path}.resources.${texName}`, `${path}.resources.${texName} must be a global_* texture name`))
             }
             if (!COOPERATING_RESOURCE_ROLES.includes(access)) {
-                diagnostics.push(diagnostic('invalid-value', `${path}.resources.${texName}`, `${path}.resources.${texName} must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`))
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.resources.${texName}`, `${path}.resources.${texName} must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`))
             }
         }
     }
@@ -367,8 +385,9 @@ function checkCooperatingGroups(groups, diagnostics) {
 
 function checkCapabilities(capabilities, declared, diagnostics) {
     if (capabilities === undefined) return
-    if (!Array.isArray(capabilities)) {
-        diagnostics.push(diagnostic('invalid-value', 'capabilities',
+    const count = safeArrayLength(capabilities)
+    if (count < 0) {
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'capabilities',
             'capabilities must be a list of declarations: [{ "id": "<owner>/<name>", "version": 1 }]'))
         return
     }
@@ -381,11 +400,11 @@ function checkCapabilities(capabilities, declared, diagnostics) {
         ...(isRecord(declaredTextures3d) ? Object.keys(declaredTextures3d) : []),
     ])
     const globalNames = new Set(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : [])
-    for (let index = 0, count = capabilities.length; index < count; index++) {
+    for (let index = 0; index < count; index++) {
         const entry = Object.hasOwn(capabilities, index) ? capabilities[index] : undefined
         const path = `capabilities.${index}`
         if (!isRecord(entry)) {
-            diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
             continue
         }
         unknownFields(entry, CAPABILITY_KEYS, path, diagnostics, 'a capability declaration')
@@ -394,26 +413,26 @@ function checkCapabilities(capabilities, declared, diagnostics) {
         const options = ownProp(entry, 'options')
         const bindings = ownProp(entry, 'bindings')
         if (id === undefined) {
-            diagnostics.push(diagnostic('missing-field', `${path}.id`, `${path}.id is required: the capability's <owner>/<name>`))
+            appendOwnArrayItem(diagnostics, diagnostic('missing-field', `${path}.id`, `${path}.id is required: the capability's <owner>/<name>`))
         } else if (typeof id !== 'string' || !CAPABILITY_ID.test(id)) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.id`,
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.id`,
                 `${path}.id must be <owner>/<name>, in lower case letters, digits and hyphens`))
         } else if (ids.has(id)) {
-            diagnostics.push(diagnostic('duplicate-capability', `${path}.id`, `${path}.id: ${id} is declared more than once`))
+            appendOwnArrayItem(diagnostics, diagnostic('duplicate-capability', `${path}.id`, `${path}.id: ${id} is declared more than once`))
         } else {
             ids.add(id)
         }
         if (version === undefined) {
-            diagnostics.push(diagnostic('missing-field', `${path}.version`, `${path}.version is required: the capability's contract version`))
+            appendOwnArrayItem(diagnostics, diagnostic('missing-field', `${path}.version`, `${path}.version is required: the capability's contract version`))
         } else if (!Number.isSafeInteger(version) || version < 1) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.version`, `${path}.version must be a positive integer`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.version`, `${path}.version must be a positive integer`))
         }
         if (options !== undefined && !isRecord(options)) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.options`, `${path}.options must be an object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.options`, `${path}.options must be an object`))
         }
         if (bindings === undefined) continue
         if (!isRecord(bindings)) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.bindings`, `${path}.bindings must be an object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.bindings`, `${path}.bindings must be an object`))
             continue
         }
         unknownFields(bindings, BINDING_KINDS, `${path}.bindings`, diagnostics, 'capability bindings')
@@ -422,17 +441,17 @@ function checkCapabilities(capabilities, declared, diagnostics) {
             if (roles === undefined) continue
             const kindPath = `${path}.bindings.${kind}`
             if (!isRecord(roles)) {
-                diagnostics.push(diagnostic('invalid-value', kindPath, `${kindPath} must map role names to names`))
+                appendOwnArrayItem(diagnostics, diagnostic('invalid-value', kindPath, `${kindPath} must map role names to names`))
                 continue
             }
             const names = kind === 'parameters' ? globalNames : textureNames
             for (const [role, name] of Object.entries(roles)) {
                 const rolePath = `${kindPath}.${role}`
-                if (!IDENTIFIER.test(role)) diagnostics.push(diagnostic('invalid-name', rolePath, `${rolePath}: a role name is an identifier (${IDENTIFIER_RULE})`))
+                if (!IDENTIFIER.test(role)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', rolePath, `${rolePath}: a role name is an identifier (${IDENTIFIER_RULE})`))
                 if (typeof name !== 'string' || name.length === 0) {
-                    diagnostics.push(diagnostic('invalid-value', rolePath, `${rolePath} must name a ${kind === 'parameters' ? 'global' : 'texture'} of the package`))
+                    appendOwnArrayItem(diagnostics, diagnostic('invalid-value', rolePath, `${rolePath} must name a ${kind === 'parameters' ? 'global' : 'texture'} of the package`))
                 } else if (!names.has(name)) {
-                    diagnostics.push(diagnostic('unknown-binding', rolePath,
+                    appendOwnArrayItem(diagnostics, diagnostic('unknown-binding', rolePath,
                         `${rolePath}: the package declares no ${kind === 'parameters' ? 'global' : 'texture'} named ${name}`))
                 }
             }
@@ -479,7 +498,7 @@ function checkHandedOn(declared, passes, diagnostics) {
         if (typeof value !== 'string' || value.trim() === '') continue
         // The expander ignores outputTex3d, passthrough or not, when a pass writes outputTex3d.
         if (field === 'outputTex3d' && writesOut3d) {
-            diagnostics.push(diagnostic('unsupported-field', field,
+            appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', field,
                 'outputTex3d has no effect when a pass writes outputTex3d; remove the field or that pass output'))
             continue
         }
@@ -496,14 +515,14 @@ function checkHandedOn(declared, passes, diagnostics) {
         const remedy = field === 'outputTex3d'
             ? 'name a 2D texture declared in textures, a global_ texture of the chain, or inputTex3d to pass the input through'
             : 'name a 2D texture declared in textures, or inputGeo to pass the input through'
-        diagnostics.push(diagnostic('unsupported-field', field, `${field} names ${JSON.stringify(value)}, which is ${reason}; ${remedy}`))
+        appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', field, `${field} names ${JSON.stringify(value)}, which is ${reason}; ${remedy}`))
     }
 }
 
 // Version 2 passes: an object keyed by DSL identifier, in declaration order.
 function normalizePasses(passes, diagnostics) {
     if (!isRecord(passes) || Object.keys(passes).length === 0) {
-        diagnostics.push(diagnostic('invalid-passes', 'passes',
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-passes', 'passes',
             Array.isArray(passes)
                 ? 'passes is an array, the legacy form; in version 2 it is an object keyed by pass name: { "main": { "program": "..." } }'
                 : 'passes must be a non-empty object keyed by pass name: { "main": { "program": "..." } }'))
@@ -512,9 +531,9 @@ function normalizePasses(passes, diagnostics) {
     const list = []
     for (const [name, pass] of Object.entries(passes)) {
         const path = `passes.${name}`
-        if (!IDENTIFIER.test(name)) diagnostics.push(diagnostic('invalid-name', path, `${path}: a pass name is a DSL identifier (${IDENTIFIER_RULE})`))
+        if (!IDENTIFIER.test(name)) appendOwnArrayItem(diagnostics, diagnostic('invalid-name', path, `${path}: a pass name is a DSL identifier (${IDENTIFIER_RULE})`))
         if (!isRecord(pass)) {
-            diagnostics.push(diagnostic('invalid-value', path, `${path} must be a pass object`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', path, `${path} must be a pass object`))
             continue
         }
         unknownFields(pass, PASS_KEYS, path, diagnostics)
@@ -522,7 +541,7 @@ function normalizePasses(passes, diagnostics) {
         if (isRecord(viewport)) checkSizeFields(viewport, ['width', 'height'], `${path}.viewport`, diagnostics)
         for (const key of INERT_PASS_KEYS) {
             if (ownProp(pass, key) !== undefined) {
-                diagnostics.push(diagnostic('unsupported-field', `${path}.${key}`,
+                appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', `${path}.${key}`,
                     `${path}.${key} has no effect: the backends allocate storage buffers from the shader bindings; remove it`))
             }
         }
@@ -530,27 +549,30 @@ function normalizePasses(passes, diagnostics) {
         if (isRecord(inputs)) {
             for (const [binding, texture] of Object.entries(inputs)) {
                 if (INERT_PIPELINE_INPUTS.includes(texture)) {
-                    diagnostics.push(diagnostic('unsupported-field', `${path}.inputs.${binding}`,
+                    appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', `${path}.inputs.${binding}`,
                         `${path}.inputs.${binding}: the ${texture} input has no effect, because nothing writes it and it always reads blank`))
                 }
             }
         }
         const workgroups = ownProp(pass, 'workgroups')
-        if (Array.isArray(workgroups) && workgroups.some((value, idx) => Object.hasOwn(workgroups, idx) && typeof value === 'string')) {
-            diagnostics.push(diagnostic('unsupported-field', `${path}.workgroups`,
+        const workgroupCount = safeArrayLength(workgroups)
+        for (let index = 0; index < workgroupCount; index++) {
+            if (!Object.hasOwn(workgroups, index) || typeof workgroups[index] !== 'string') continue
+            appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', `${path}.workgroups`,
                 `${path}.workgroups: a uniform name has no effect, because the dispatch size is never resolved from one; give positive integers`))
+            break
         }
         const passName = ownProp(pass, 'name')
         if (passName !== undefined && passName !== name) {
-            diagnostics.push(diagnostic('invalid-value', `${path}.name`, `${path}.name must equal its key, or be left out`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-value', `${path}.name`, `${path}.name must equal its key, or be left out`))
         }
         const program = ownProp(pass, 'program')
         if (typeof program !== 'string' || program.length === 0) {
-            diagnostics.push(diagnostic('missing-field', `${path}.program`, `${path}.program must name a shader program`))
+            appendOwnArrayItem(diagnostics, diagnostic('missing-field', `${path}.program`, `${path}.program must name a shader program`))
         }
         checkEnum(ownProp(pass, 'type'), PASS_TYPES, `${path}.type`, diagnostics)
         checkEnum(ownProp(pass, 'drawMode'), DRAW_MODES, `${path}.drawMode`, diagnostics)
-        list.push({ name, ...omit(pass, ['name']) })
+        appendOwnArrayItem(list, { name, ...omit(pass, ['name']) })
     }
     return list
 }
@@ -633,7 +655,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
 
     const diagnostics = []
     if (formatProp.value !== PORTABLE_FORMAT) {
-        diagnostics.push(diagnostic('unsupported-format', 'format', `format must be "${PORTABLE_FORMAT}"`))
+        appendOwnArrayItem(diagnostics, diagnostic('unsupported-format', 'format', `format must be "${PORTABLE_FORMAT}"`))
         return { profile: null, definition: null, diagnostics }
     }
 
@@ -641,15 +663,15 @@ export function normalizePortableDefinition(pkg, options = {}) {
     try {
         versionProp = readOwnDataProperty(pkg, 'version')
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-value', 'version', `version could not be read: ${formatDiagnosticError(error)}`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'version', `version could not be read: ${formatDiagnosticError(error)}`))
         return { profile: null, definition: null, diagnostics }
     }
     if (versionProp.kind === 'accessor') {
-        diagnostics.push(diagnostic('accessor-value', 'version', 'version is an accessor; a package holds data only'))
+        appendOwnArrayItem(diagnostics, diagnostic('accessor-value', 'version', 'version is an accessor; a package holds data only'))
         return { profile: null, definition: null, diagnostics }
     }
     if (versionProp.value !== PORTABLE_VERSION) {
-        diagnostics.push(diagnostic('unsupported-version', 'version',
+        appendOwnArrayItem(diagnostics, diagnostic('unsupported-version', 'version',
             versionProp.kind === 'missing' || versionProp.value === undefined
                 ? `a package with a format marker states version ${PORTABLE_VERSION}`
                 : `version ${formatDiagnosticJsonValue(versionProp.value)} is not supported; this core reads version ${PORTABLE_VERSION}. ` +
@@ -661,12 +683,12 @@ export function normalizePortableDefinition(pkg, options = {}) {
     try {
         const shadersProp = readOwnDataProperty(pkg, 'shaders')
         if (shadersProp.kind === 'accessor') {
-            diagnostics.push(diagnostic('accessor-value', 'shaders', 'shaders is an accessor; a package holds data only'))
+            appendOwnArrayItem(diagnostics, diagnostic('accessor-value', 'shaders', 'shaders is an accessor; a package holds data only'))
         } else {
             shaders = shadersProp.value
         }
     } catch (error) {
-        diagnostics.push(diagnostic('invalid-value', 'shaders', `shaders could not be read: ${formatDiagnosticError(error)}`))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'shaders', `shaders could not be read: ${formatDiagnosticError(error)}`))
     }
 
     const declared = readPackageValue(pkg, '', diagnostics, { open: new Set() }, 0, {
@@ -675,25 +697,25 @@ export function normalizePortableDefinition(pkg, options = {}) {
     for (const key of Object.keys(declared)) {
         if (PACKAGE_KEYS.includes(key) || RESERVED_KEYS.includes(key)) continue
         if (key === 'paramAliases') {
-            diagnostics.push(diagnostic('unsupported-field', 'paramAliases', 'paramAliases is not supported in a Portable package; rename the parameter instead'))
+            appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', 'paramAliases', 'paramAliases is not supported in a Portable package; rename the parameter instead'))
         } else if (LIFECYCLE_KEYS.includes(key) || RUNTIME_STATE_KEYS.includes(key)) {
-            diagnostics.push(diagnostic('unsupported-field', key, `${key} belongs to JS definitions; a package holds data only`))
+            appendOwnArrayItem(diagnostics, diagnostic('unsupported-field', key, `${key} belongs to JS definitions; a package holds data only`))
         } else {
-            diagnostics.push(diagnostic('unknown-field', key, unknownFieldMessage(key, key, PACKAGE_KEYS)))
+            appendOwnArrayItem(diagnostics, diagnostic('unknown-field', key, unknownFieldMessage(key, key, PACKAGE_KEYS)))
         }
     }
     if (shaders !== undefined && !loadedShaders) {
-        diagnostics.push(diagnostic('unknown-field', 'shaders', 'shaders is not a field of a version 2 package: shader sources are files beside it'))
+        appendOwnArrayItem(diagnostics, diagnostic('unknown-field', 'shaders', 'shaders is not a field of a version 2 package: shader sources are files beside it'))
     }
     const declaredFunc = ownProp(declared, 'func')
     const declaredName = ownProp(declared, 'name')
     const func = declaredFunc ?? declaredName
     if (typeof func !== 'string' || !IDENTIFIER.test(func)) {
-        diagnostics.push(diagnostic('missing-field', declaredFunc === undefined ? 'name' : 'func', 'func, or name when func is left out, must be a DSL identifier'))
+        appendOwnArrayItem(diagnostics, diagnostic('missing-field', declaredFunc === undefined ? 'name' : 'func', 'func, or name when func is left out, must be a DSL identifier'))
     }
     const starter = ownProp(declared, 'starter')
     if (starter !== undefined && typeof starter !== 'boolean') {
-        diagnostics.push(diagnostic('invalid-value', 'starter', 'starter must be true or false'))
+        appendOwnArrayItem(diagnostics, diagnostic('invalid-value', 'starter', 'starter must be true or false'))
     }
     checkGlobals(ownProp(declared, 'globals'), diagnostics)
     checkTextures(ownProp(declared, 'textures'), 'textures', diagnostics)
@@ -704,12 +726,16 @@ export function normalizePortableDefinition(pkg, options = {}) {
     const pointAttributeLayout = ownProp(declared, 'pointAttributeLayout')
     if (pointAttributeLayout !== undefined) {
         const layoutResult = normalizePointAttributeLayout(pointAttributeLayout)
-        diagnostics.push(...layoutResult.diagnostics)
+        const items = layoutResult.diagnostics
+        const count = safeArrayLength(items)
+        for (let i = 0; i < count; i++) {
+            if (Object.hasOwn(items, i)) appendOwnArrayItem(diagnostics, items[i])
+        }
     }
     const passes = normalizePasses(ownProp(declared, 'passes'), diagnostics)
     checkHandedOn(declared, passes, diagnostics)
     for (const d of validateTilingDeclaration({ ...declared, passes })) {
-        diagnostics.push(diagnostic(d.code, d.path, d.message))
+        appendOwnArrayItem(diagnostics, diagnostic(d.code, d.path, d.message))
     }
     if (diagnostics.length > 0) return { profile: 'v2', definition: null, diagnostics }
 
@@ -725,19 +751,19 @@ export function normalizePortableDefinition(pkg, options = {}) {
         const field = /^"([A-Za-z0-9_]+)" (.*)$/s.exec(message)
         if (name) {
             const path = `passes.${name}${pass[2] ?? ''}`
-            diagnostics.push(diagnostic('invalid-declaration', path, `${path}: ${pass[3]}`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', path, `${path}: ${pass[3]}`))
         } else if (texture) {
             const table = isRecord(declaredTextures3d) && Object.hasOwn(declaredTextures3d, texture[1]) ? 'textures3d' : 'textures'
             const path = `${table}.${texture[1]}${texture[2]}`
-            diagnostics.push(diagnostic('invalid-declaration', path, `${path}: ${texture[3]}`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', path, `${path}: ${texture[3]}`))
         } else if (field && DECLARATIVE_TOP_LEVEL_KEYS.includes(field[1])) {
-            diagnostics.push(diagnostic('invalid-declaration', field[1], `${field[1]} ${field[2]}`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', field[1], `${field[1]} ${field[2]}`))
         } else if (global) {
-            diagnostics.push(diagnostic('invalid-declaration', `globals.${global[1]}`, `globals.${global[1]}: ${global[2]}`))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', `globals.${global[1]}`, `globals.${global[1]}: ${global[2]}`))
         } else if (/^Unknown tag /.test(message)) {
-            diagnostics.push(diagnostic('invalid-declaration', 'tags', message))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', 'tags', message))
         } else {
-            diagnostics.push(diagnostic('invalid-declaration', '', message))
+            appendOwnArrayItem(diagnostics, diagnostic('invalid-declaration', '', message))
         }
     }
     if (diagnostics.length > 0) return { profile: 'v2', definition: null, diagnostics }
