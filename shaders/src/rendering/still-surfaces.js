@@ -16,10 +16,19 @@
 
 import { stripShaderComments } from '../runtime/preflight.js'
 
+const MAP_CLEAR = Map.prototype.clear
+const MAP_VALUES = Map.prototype.values
+const SET_VALUES = Set.prototype.values
+const MAP_HAS = Map.prototype.has
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+
 function stringSet(names) {
   const set = new Set()
   for (let i = 0, count = names.length; i < count; i++) {
-    if (Object.hasOwn(names, i)) set.add(names[i])
+    if (Object.hasOwn(names, i)) SET_ADD.call(set, names[i])
   }
   return set
 }
@@ -27,7 +36,11 @@ function stringSet(names) {
 /** What every program can read about the picture. Compared for each surface, read or not. */
 const PICTURE = Object.freeze(['resolution', 'fullResolution', 'tileOffset', 'renderScale'])
 /** What follows from those. */
-const FROM_PICTURE = stringSet(PICTURE).add('aspect').add('aspectRatio').add('aspectInv').add('invFullResolution')
+const FROM_PICTURE = stringSet(PICTURE)
+SET_ADD.call(FROM_PICTURE, 'aspect')
+SET_ADD.call(FROM_PICTURE, 'aspectRatio')
+SET_ADD.call(FROM_PICTURE, 'aspectInv')
+SET_ADD.call(FROM_PICTURE, 'invFullResolution')
 
 /**
  * The fields of a pass that draws one full picture from its inputs. With a value in any other
@@ -102,8 +115,8 @@ function readObjectProperty(obj, key) {
   let current = obj
   const seen = new Set()
   for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
-    if (seen.has(current) || isObjectPrototype(current)) return undefined
-    seen.add(current)
+    if (SET_HAS.call(seen, current) || isObjectPrototype(current)) return undefined
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return obj[key]
     current = Object.getPrototypeOf(current)
   }
@@ -246,7 +259,7 @@ export function programReads(program) {
     for (let i = 0; i < list.length; i++) {
       const name = list[i]
       if (name === undefined) return null
-      if (!name.startsWith('_pad')) names.add(name)
+      if (!name.startsWith('_pad')) SET_ADD.call(names, name)
     }
   }
   return names
@@ -320,9 +333,9 @@ export class StillSurfaces {
     if (passCount < 0 || readObjectProperty(pipeline, 'hasSimulation')) return 0
     if (graph !== this._graph) {
       this._graph = graph
-      this._found.clear()
+      MAP_CLEAR.call(this._found)
     }
-    let found = this._found.get(name)
+    let found = MAP_GET.call(this._found, name)
     if (!found || this._replaced(found.programs)) {
       const sceneStart = readObjectProperty(pipeline, 'sceneStartIndex')
       const end = typeof sceneStart === 'function' ? (sceneStart.call(pipeline) ?? 0) : 0
@@ -354,7 +367,7 @@ export class StillSurfaces {
       const passes = this._makers(`global_${name}`, end, new Map(), passEntries, graphPrograms, textureLookup)
       const programs = []
       if (passes) {
-        for (const item of Map.prototype.values.call(passes)) {
+        for (const item of MAP_VALUES.call(passes)) {
           appendOwnArrayItem(programs, item)
         }
       }
@@ -364,7 +377,7 @@ export class StillSurfaces {
         values: [],
         version: 0
       }
-      this._found.set(name, found)
+      MAP_SET.call(this._found, name, found)
     }
     if (!found.still || !this._read(found.programs)) {
       found.values.length = found.version = 0
@@ -449,7 +462,7 @@ export class StillSurfaces {
     const passKeys = Object.keys(pass)
     for (let i = 0; i < passKeys.length; i++) {
       const field = passKeys[i]
-      if (PLAIN_FIELDS.has(field)) continue
+      if (SET_HAS.call(PLAIN_FIELDS, field)) continue
       if (!Object.prototype.propertyIsEnumerable.call(pass, field)) continue
       const value = pass[field]
       if (value !== undefined && value !== null && value !== false) return null
@@ -464,8 +477,8 @@ export class StillSurfaces {
     const passUniforms = ownProp(pass, 'uniforms')
     const inputsRecord = isRecord(passInputs) ? passInputs : {}
     const uniformsRecord = isRecord(passUniforms) ? passUniforms : {}
-    for (const name of Set.prototype.values.call(reads)) {
-      if (!Object.hasOwn(inputsRecord, name) && !Object.hasOwn(uniformsRecord, name) && !FROM_PICTURE.has(name)) return null
+    for (const name of SET_VALUES.call(reads)) {
+      if (!Object.hasOwn(inputsRecord, name) && !Object.hasOwn(uniformsRecord, name) && !SET_HAS.call(FROM_PICTURE, name)) return null
     }
     const inputKeys = Object.keys(inputsRecord)
     for (let i = 0; i < inputKeys.length; i++) {
@@ -474,7 +487,7 @@ export class StillSurfaces {
       const texInfo = textureLookup ? textureLookup(input) : undefined
       if (readObjectProperty(texInfo, 'mipmaps') || !this._makers(input, index, found, passEntries, graphPrograms, textureLookup)) return null
     }
-    if (!found.has(pass)) found.set(pass, { pass, program: programObj, inputs: passInputs })
+    if (!MAP_HAS.call(found, pass)) MAP_SET.call(found, pass, { pass, program: programObj, inputs: passInputs })
     return found
   }
 }

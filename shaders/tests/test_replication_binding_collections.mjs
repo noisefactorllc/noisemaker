@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { StillSurfaces } from '../src/rendering/still-surfaces.js'
+import { collectBindings } from '../src/scene/bindings.js'
+import { evaluateSignal, statefulNodes } from '../src/scene/signals.js'
 import { createReplicationPlan } from '../src/scene/replicate.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 
@@ -68,4 +71,57 @@ for (const [Type, names] of [
 test('empty replication still identifies an unused declaration', () => {
     const nodes = [{ type: 'replicate' }]
     assert.throws(() => without(Set, 'values', () => createReplicationPlan({ nodes })), /requires a mesh descendant/)
+})
+
+test('scene bindings preserve channel order when set helpers change', () => {
+    const time = { type: 'SceneSignal', op: 'time', args: [] }
+    for (const name of ['add', 'has', 'delete']) {
+        const root = { threshold: time, _position: [time, 0, 0] }
+        const result = without(Set, name, () => collectBindings({ root }))
+        assert.deepEqual(result.map(binding => binding.channel), ['position', 'threshold'])
+    }
+})
+
+test('stateful signal dependencies are visited before their consumers without inherited map hooks', () => {
+    const a = { type: 'SceneSignal', op: 'stateful', args: ['a', 'select', 0, [1]] }
+    const b = { type: 'SceneSignal', op: 'stateful', args: ['b', 'select', 0, [a]] }
+    for (const name of ['set', 'forEach']) {
+        assert.deepEqual(without(Map, name, () => statefulNodes([b, a])), [a, b])
+    }
+})
+
+test('scene time uses the cached phase even when map lookups change', () => {
+    const time = { type: 'SceneSignal', op: 'time', args: [] }
+    for (const name of ['has', 'get', 'set']) {
+        const cache = new Map()
+        const values = without(Map, name, () => [
+            evaluateSignal(time, 0.25, cache), evaluateSignal(time, 0.75, cache)
+        ])
+        assert.deepEqual(values, [0.25, 0.25])
+    }
+})
+
+test('still surface versions change only for changed uniforms without inherited collection hooks', () => {
+    const probe = () => {
+        const uniforms = { scale: 1 }
+        const pass = { id: 'p', program: 'fill', inputs: {}, outputs: { color: 'global_o1' }, uniforms }
+        const graph = { programs: { fill: { glsl: 'uniform float scale;' } }, passes: [pass] }
+        const globalUniforms = { resolution: [64, 64], fullResolution: [64, 64], tileOffset: [0, 0], renderScale: 1 }
+        const surfaces = new StillSurfaces({ graph, globalUniforms, width: 64, height: 64, frameIndex: 1, sceneStartIndex: () => 1 })
+        const initial = surfaces.version('o1')
+        const same = surfaces.version('o1')
+        uniforms.scale = 2
+        return [initial, same, surfaces.version('o1')]
+    }
+    function check([initial, same, changed]) {
+        assert.ok(initial > 0)
+        assert.equal(same, initial)
+        assert.equal(changed, initial + 1)
+    }
+    for (const name of ['get', 'set', 'has', 'clear', 'values']) {
+        check(without(Map, name, probe))
+    }
+    for (const name of ['has', 'add', 'values']) {
+        check(without(Set, name, probe))
+    }
 })

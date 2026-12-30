@@ -2,6 +2,15 @@ import { colorMix, hexRgb, hsl } from './colors.js'
 import { snoise } from './signal-noise.js'
 import { SIGNAL_PARAMETERS, MATH_ARITY, STATEFUL_PARAMETERS, isStatefulSignalCall } from './signal-specs.js'
 
+const MAP_HAS = Map.prototype.has
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_FOR_EACH = Map.prototype.forEach
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
+
 function signalFields(value, type = ownProp(value, 'type')) {
     if (type !== 'SceneSignal') return null
     const op = ownProp(value, 'op')
@@ -178,10 +187,10 @@ function containsSignal(value, op, path) {
     if (!array && !fields) return false
     if (fields && fields.op === op) return true
     if (!path) path = new Set()
-    if (path.has(value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
-    path.add(value)
+    if (SET_HAS.call(path, value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
+    SET_ADD.call(path, value)
     const found = someOwnElement(array ? value : fields.args, child => containsSignal(child, op, path))
-    path.delete(value)
+    SET_DELETE.call(path, value)
     return found
 }
 
@@ -220,8 +229,8 @@ export function statefulNodes(values) {
         const array = Array.isArray(value)
         const fields = array ? null : signalFields(value)
         if (!array && !fields) return
-        if (path.has(value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
-        path.add(value)
+        if (SET_HAS.call(path, value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
+        SET_ADD.call(path, value)
         if (array) {
             const length = value.length
             let id
@@ -231,16 +240,16 @@ export function statefulNodes(values) {
                 if (i === 0) id = item
                 visit(item)
             }
-            if (stateful && id !== undefined) nodes.set(id, stateful)
+            if (stateful && id !== undefined) MAP_SET.call(nodes, id, stateful)
         } else {
             const { op, args } = fields
             visit(args, op === 'stateful' ? value : null)
         }
-        path.delete(value)
+        SET_DELETE.call(path, value)
     }
     visit(values)
     const result = []
-    nodes.forEach(value => {
+    MAP_FOR_EACH.call(nodes, value => {
         Object.defineProperty(result, result.length, {
             __proto__: null,
             value, writable: true, enumerable: true, configurable: true
@@ -256,7 +265,7 @@ export function sampleStateful(nodes, clock, phase, cache) {
         stepCache = new Map()
         return nodes
     }, (signal, read) => {
-        stepCache.set(HISTORY, read)
+        MAP_SET.call(stepCache, HISTORY, read)
         const args = signal.args
         const _id = Object.hasOwn(args, 0) ? args[0] : undefined
         const op = Object.hasOwn(args, 1) ? args[1] : undefined
@@ -270,19 +279,19 @@ export function sampleStateful(nodes, clock, phase, cache) {
         }
         return node
     })
-    cache.set(HISTORY, id => clock.get(id))
+    MAP_SET.call(cache, HISTORY, id => clock.get(id))
 }
 
 function resolveSignal(signal, phase, cache, binders, bindOnly) {
-    if (cache.has(signal)) {
-        const cached = cache.get(signal)
+    if (MAP_HAS.call(cache, signal)) {
+        const cached = MAP_GET.call(cache, signal)
         if (cached === RESOLVING) throw diagnostic(RangeError, 'Scene signal cycle', signal.loc)
         return cached
     }
     let value
     if (signal.op === 'stateful') {
         if (bindOnly) return signal
-        value = cache.get(HISTORY)?.(signal.args[0])
+        value = MAP_GET.call(cache, HISTORY)?.(signal.args[0])
         if (!Number.isFinite(value)) throw diagnostic(TypeError, 'Missing scene signal history', signal.loc)
     } else if (signal.op === 'time' || signal.op === 'binder') {
         if (signal.op === 'time' && bindOnly) return signal
@@ -291,17 +300,17 @@ function resolveSignal(signal, phase, cache, binders, bindOnly) {
             throw diagnostic(RangeError, `Scene signal '${signal.op}' produced a non-finite value`, signal.loc)
         }
     } else {
-        cache.set(signal, RESOLVING)
+        MAP_SET.call(cache, signal, RESOLVING)
         try {
             const resolve = v => isSceneSignal(v) ? resolveSignal(v, phase, cache, binders, bindOnly) : v
             const args = mapOwnElements(signal.args, v => Array.isArray(v) ? mapOwnElements(v, resolve) : resolve(v))
             value = bindOnly ? expression(signal.op, args, signal.loc) : checked(signal.op, args, signal.loc)
         } catch (error) {
-            cache.delete(signal)
+            MAP_DELETE.call(cache, signal)
             throw error
         }
     }
-    cache.set(signal, value)
+    MAP_SET.call(cache, signal, value)
     return value
 }
 

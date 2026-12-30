@@ -21,6 +21,12 @@ import { MAX_WEIGHT_CELLS, scatterWeighted } from './scatter-weighted.js'
 import { scatterStream } from './scatter-stream.js'
 import { isFloat32View } from './math.js'
 
+const MAP_HAS = Map.prototype.has
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
 const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset').get
@@ -95,8 +101,8 @@ export async function bindScatterSources(specs, pipeline) {
     const diagnostics = []
     for (const spec of ownItems(snapshotList(specs))) {
         const name = ownBindingProp(spec, 'source')
-        if (!fields.has(name)) fields.set(name, await pipeline.readScatterSurface(name, MAX_WEIGHT_CELLS))
-        samples.set(spec, sampleSurface(spec, name, fields.get(name), diagnostics))
+        if (!MAP_HAS.call(fields, name)) MAP_SET.call(fields, name, await pipeline.readScatterSurface(name, MAX_WEIGHT_CELLS))
+        MAP_SET.call(samples, spec, sampleSurface(spec, name, MAP_GET.call(fields, name), diagnostics))
     }
     return { samples, diagnostics }
 }
@@ -275,8 +281,8 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
     const visited = new Set()
 
     const scanNode = (node) => {
-        if (!node || typeof node !== 'object' || visited.has(node)) return
-        visited.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(visited, node)) return
+        SET_ADD.call(visited, node)
         const id = ownBindingProp(node, 'id')
         const nodeScope = id == null ? 'node' : formatNodeScope(id)
         for (const channel of ownItems(TRANSFORM_CHANNELS)) {
@@ -507,7 +513,7 @@ function bindingPlace(b) {
         return null
     }
     const channel = ownBindingProp(b, 'channel')
-    if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) return null
+    if (typeof channel !== 'string' || !channel || SET_HAS.call(UNSAFE_CHANNEL_KEYS, channel)) return null
     const kind = ownBindingProp(b, 'kind')
     const index = ownBindingProp(b, 'index')
     const transform = kind === 'transform' || (kind === undefined && isTransformChannel(channel))
