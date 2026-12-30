@@ -78,7 +78,8 @@ export function configureWebGPUColorOutput(context, configuration, fallback = un
     if (!configure || !isRecord(configuration)) return SRGB
     const base = cloneRecordWithout(
         configuration,
-        fallback === undefined ? COLOR_OUTPUT_OVERRIDDEN_KEYS : COLOR_OUTPUT_P3_OVERRIDDEN_KEYS
+        fallback === undefined ? COLOR_OUTPUT_OVERRIDDEN_KEYS : COLOR_OUTPUT_P3_OVERRIDDEN_KEYS,
+        true
     )
     const resolvedFallback = fallback === undefined ? { ...base, colorSpace: SRGB } : fallback
     try {
@@ -117,9 +118,10 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-function cloneRecordWithout(record, excluded) {
+function cloneRecordWithout(record, excluded, includeSymbols = false) {
     const out = {}
-    for (const key of Reflect.ownKeys(record)) {
+    const keys = includeSymbols ? Reflect.ownKeys(record) : Object.keys(record)
+    for (const key of keys) {
         if (excluded.has(key) || !Object.prototype.propertyIsEnumerable.call(record, key)) continue
         Object.defineProperty(out, key, {
             value: record[key],
@@ -168,17 +170,12 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             const toneMapping = ownProp(opts, 'toneMapping')
             const wide = { ...cloneRecordWithout(config, WIDE_OVERRIDDEN_KEYS), format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
             const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
-            let hasGetConfiguration = false
-            let getConfiguration
             for (const mode of modes) {
                 const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
                 try {
                     configure(candidate)
                     // WebIDL silently ignores unsupported dictionary members.
-                    if (!hasGetConfiguration) {
-                        hasGetConfiguration = true
-                        getConfiguration = context.getConfiguration
-                    }
+                    const getConfiguration = context.getConfiguration
                     const actual = typeof getConfiguration === 'function'
                         ? Reflect.apply(getConfiguration, context, [])
                         : undefined

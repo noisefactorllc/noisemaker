@@ -93,9 +93,17 @@ test('palettes.js rejects Array palettes with channel fields, stops on invalid s
 
 test('color-output.js skips deleted keys, avoids unused option/config getters, and caches host methods once', () => {
   // 1. cloneRecordWithout skips keys deleted by an earlier getter without reading inherited prototype values,
-  //    and configureWebGPUCanvas caches context.getConfiguration once across modes and reads actual.toneMapping once.
+  //    ignores symbol getters on wide canvas clone, reads current getConfiguration once per configure attempt,
+  //    and reads actual.toneMapping once.
   const proto = { later: 'inherited' }
   const cfg = Object.create(proto)
+  const ignoredSym = Symbol('ignored')
+  Object.defineProperty(cfg, ignoredSym, {
+    enumerable: true,
+    get() {
+      throw new Error('wide canvas clone must not read symbol properties')
+    }
+  })
   Object.defineProperty(cfg, 'first', {
     enumerable: true,
     configurable: true,
@@ -136,12 +144,40 @@ test('color-output.js skips deleted keys, avoids unused option/config getters, a
   })
   assert.equal(res.colorOutput, DISPLAY_P3)
   assert.equal(Object.hasOwn(configuredArg, 'later'), false)
-  assert.equal(getConfigReads, 1)
+  assert.equal(getConfigReads, 2)
   assert.equal(toneMappingReads, 1)
 
-  // 2. configureWebGPUColorOutput skips unused colorSpace (and toneMapping when fallback is provided).
+  // A configure() that replaces this.getConfiguration per attempt must see the fresh method on retry.
+  const dynamicCtx = {
+    configure(arg) {
+      if (arg.toneMapping?.mode === 'extended') {
+        this.getConfiguration = () => ({
+          colorSpace: DISPLAY_P3,
+          format: P3_CANVAS_FORMAT,
+          toneMapping: { mode: 'standard' }
+        })
+      } else {
+        this.getConfiguration = () => ({
+          colorSpace: SRGB,
+          format: 'bgra8unorm'
+        })
+      }
+    }
+  }
+  const dynRes = configureWebGPUCanvas(dynamicCtx, { format: 'bgra8unorm' }, {
+    requested: DISPLAY_P3,
+    toneMapping: 'extended',
+    env: { matchMedia: () => ({ matches: true }) }
+  })
+  assert.equal(dynRes.colorOutput, SRGB)
+  assert.equal(dynamicCtx.getConfiguration().colorSpace, SRGB)
+
+  // 2. configureWebGPUColorOutput skips unused colorSpace (and toneMapping when fallback is provided)
+  //    while preserving enumerable own symbol properties like spread.
+  const keptSym = Symbol('kept')
   const p3OnlyCfg = {
     device: 'dev',
+    [keptSym]: 42,
     get colorSpace() { throw new Error('unused colorSpace read') },
     get toneMapping() { throw new Error('unused toneMapping read') }
   }
@@ -151,6 +187,7 @@ test('color-output.js skips deleted keys, avoids unused option/config getters, a
     getConfiguration() { return webgpuConfigured }
   }
   assert.equal(configureWebGPUColorOutput(wgCtx, p3OnlyCfg, { device: 'dev', colorSpace: SRGB }), DISPLAY_P3)
+  assert.equal(webgpuConfigured[keptSym], 42)
 
   // 3. webgpuConfiguredColorSpace and configureWebGL2ColorOutput reject Array host/config objects.
   const arrayActual = Object.assign([], { colorSpace: DISPLAY_P3 })
