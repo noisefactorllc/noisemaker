@@ -191,11 +191,11 @@ render(o0)`)
         assert.match(disagreedType, /other: 0\.5/)
     })
 
-    it('excludes osc speed alias, unrelated controls, deeper automation, non-literal aliases, and nested objects', () => {
+    it('restores supported controls while excluding self aliases, deeper automation, non-literal aliases and nested objects', () => {
         const cases = [
             ['osc speed osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
-            ['osc offset midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: v\b/],
-            ['osc offset audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: v\b/],
+            ['osc offset midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: midi\(channel: 3\)/],
+            ['osc offset audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(offset: v)}\nrender(o0)', /offset: audio\(band: mid\)/],
             ['osc seed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: v\b/],
             ['osc seed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(seed: v)}\nrender(o0)', /seed: v\b/],
             ['midi sensitivity audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: audio\(band: mid\)/],
@@ -213,6 +213,85 @@ render(o0)`)
             assert.deepEqual(compiled.diagnostics, [], label)
             const saved = unparse({ ...compiled, vars: [] })
             assert.match(saved, pattern, label)
+        }
+    })
+})
+
+describe('MIDI and audio offset aliases in inline oscillator return properties', () => {
+    for (const [type, value, edited] of [
+        ['Midi', 'midi(channel: 3)', 'midi(channel: 7)'],
+        ['Audio', 'audio(band: mid)', 'audio(band: bass)']
+    ]) {
+        for (const [scope, body] of [
+            ['compiled', 'RETURN'],
+            ['branch', 'if (true) { RETURN }'],
+            ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'],
+            ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('retains the ' + type + ' offset in ' + scope + ' returns', () => {
+                const statement = 'return /* root */ {/* property */ c: osc(/* offset */ offset: v) /* end */}'
+                const result = compile('search synth\nlet v = ' + value + '\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+                assert.deepEqual(result.diagnostics, [])
+                const readOffset = source => {
+                    const prop = readAutomationProp(source)
+                    assert.equal(prop.type, 'Oscillator')
+                    assert.equal(prop.offset.type, type)
+                    return type === 'Midi' ? prop.offset.channel.value : prop.offset.band.name
+                }
+                const live = unparse(result)
+                assert.equal(readOffset(live.replace(value, edited)), type === 'Midi' ? 7 : 'bass')
+                const saved = unparse({ ...result, vars: [] })
+                assert.equal(readOffset(saved), type === 'Midi' ? 3 : 'mid')
+                for (const marker of ['/* root */', '/* property */', '/* offset */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, result.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(result), live)
+            })
+        }
+    }
+
+    it('preserves visible offsets, partial detachment and source-free plans', () => {
+        const program = compile('search synth\nlet v = midi(channel: 3)\nlet x = 0.2\n' +
+            'return {c: osc(speed: x, offset: v), weight: x}\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        const keep = name => unparse({ ...program, vars: program.vars.filter(variable => variable.name === name) })
+        const detached = readAutomationProp(keep('x').replace('x = 0.2', 'x = 0.3'))
+        assert.equal(detached.offset.channel.value, 3)
+        assert.equal(detached.speed.value, 0.3)
+        const visible = readAutomationProp(keep('v').replace('channel: 3', 'channel: 7'))
+        assert.equal(visible.offset.channel.value, 7)
+        assert.equal(visible.speed.value, 0.2)
+        const clone = structuredClone(program)
+        const noSource = { ...clone, vars: [], plans: clone.plans.map(plan => ({ ...plan, source: undefined })) }
+        assert.equal(readAutomationProp(unparse(noSource)).offset.channel.value, 3)
+    })
+
+    it('retains offsets only when shared part uses agree', () => {
+        const save = band => {
+            const program = compile('search synth\nlet v = audio(band: mid)\nlet x = 0.2\n' +
+                'part p { if (true) { return {c: osc(speed: x, offset: v)} } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet v = audio(band: ' + band + ')\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save('mid'), /speed: 0\.2,\s*offset: audio\(band: mid\)/)
+        assert.match(save('bass'), /speed: 0\.2,\s*offset: v\b/)
+    })
+
+    it('leaves local bindings, nested objects and non-literal aliases intact', () => {
+        for (const body of [
+            'let v = midi(channel: 3)\nif (true) { let v = audio(band: mid)\nreturn {c: osc(offset: v)} }',
+            'let v = audio(band: mid)\nreturn {outer: {c: osc(offset: v)}}',
+            'let x = 3\nlet v = midi(channel: x)\nreturn {c: osc(offset: v)}',
+            'let x = midi(channel: 3)\nlet v = audio(band: mid, min: x)\nreturn {c: osc(offset: v)}'
+        ]) {
+            const result = compile('search synth\n' + body + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            assert.match(unparse({ ...result, vars: [] }), /offset: v\b/)
         }
     })
 })
