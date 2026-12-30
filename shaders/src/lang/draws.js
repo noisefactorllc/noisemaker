@@ -96,8 +96,9 @@ export function fnv1a32(text) {
         throw new TypeError('fnv1a32 requires a string')
     }
     let h = 0x811C9DC5
-    for (const byte of encoder.encode(text)) {
-        h ^= byte
+    const bytes = encoder.encode(text)
+    for (let i = 0; i < bytes.length; i++) {
+        h ^= bytes[i]
         h = Math.imul(h, 0x01000193) >>> 0
     }
     return h >>> 0
@@ -146,7 +147,9 @@ export function randIntFrom(u, min, max) {
     assertInt32Bound(min, 'min')
     assertInt32Bound(max, 'max')
     if (max < min) {
-        [min, max] = [max, min]
+        const tmp = min
+        min = max
+        max = tmp
     }
     const range = max - min + 1
     return min + (u % range)
@@ -230,10 +233,11 @@ export function randColorFrom(u, options = {}) {
     if (!Number.isFinite(h)) {
         throw new RangeError('randColor(): h must be a number')
     }
-    for (const [name, value] of [['s', s], ['v', v]]) {
-        if (!Number.isFinite(value) || value < 0 || value > 1) {
-            throw new RangeError(`randColor(): ${name} must be between 0 and 1`)
-        }
+    if (!Number.isFinite(s) || s < 0 || s > 1) {
+        throw new RangeError('randColor(): s must be between 0 and 1')
+    }
+    if (!Number.isFinite(v) || v < 0 || v > 1) {
+        throw new RangeError('randColor(): v must be between 0 and 1')
     }
     const hw = h - Math.floor(h)
     const channel = (n) => {
@@ -265,9 +269,14 @@ export const pathSegment = Object.freeze({
  * @returns {string}
  */
 export function joinKey(...segments) {
-    return segments
-        .filter(segment => segment !== undefined && segment !== null && segment !== '')
-        .map(formatValue)
-        .filter(segment => segment !== '')
-        .join('/')
+    let out = ''
+    for (let i = 0; i < segments.length; i++) {
+        const segment = segments[i]
+        if (segment === undefined || segment === null || segment === '') continue
+        const formatted = formatValue(segment)
+        if (formatted === '') continue
+        if (out.length > 0) out += '/'
+        out += formatted
+    }
+    return out
 }
