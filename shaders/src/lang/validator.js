@@ -534,6 +534,13 @@ function someOwnArray(array, test) {
     return false
 }
 
+function hasColorMixMathReference(call) {
+    if (call.name !== 'colorMix' || call.kwargs || safeArrayLength(call.args) !== 3) return false
+    const amount = Object.hasOwn(call.args, 2) && call.args[2]
+    return amount?.type === 'Call' && isReturnMathCall(amount, safeArrayLength(amount.args), MATH_ARITY)
+        && someOwnArray(amount.args, arg => arg?.type === 'Ident')
+}
+
 function hasMapRangeReference(args) {
     const literalInput = Object.hasOwn(args, 0) && args[0]?.type === 'Number'
     return someOwnArray(args, arg => arg?.type === 'Ident'
@@ -4890,6 +4897,7 @@ export function validate(ast, options = {}) {
                                 || (allowInlineMath && arg?.type === 'Call'
                                     && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
                                     && someOwnArray(arg.args, inner => inner?.type === 'Ident'))))
+                            || hasColorMixMathReference(field)
                             || (!field.kwargs && fieldCount === 3
                                 && isReturnMapInput(field, 3, SIGNAL_PARAMETERS.map)
                                 && (hasMapRangeReference(field.args)
@@ -4953,6 +4961,7 @@ export function validate(ast, options = {}) {
                         || (Object.hasOwn(stmt.value.args, 1) && stmt.value.args[1]?.type === 'Ident')
                         || (Object.hasOwn(stmt.value.args, 2) && stmt.value.args[2]?.type === 'Ident'
                             && safeArrayLength(stmt.value.args) <= 4)))
+                    || hasColorMixMathReference(stmt.value)
                     || ownProp(stmt.value.kwargs, 'a')?.type === 'Ident'
                     || ownProp(stmt.value.kwargs, 'b')?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)

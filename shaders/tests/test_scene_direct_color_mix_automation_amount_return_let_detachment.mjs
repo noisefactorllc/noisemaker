@@ -239,3 +239,86 @@ render(o0)`)
         assert.match(unparse({ ...arbitraryCall, vars: [] }), /amount: v/)
     })
 })
+
+describe('detached numeric math arguments in positional colorMix amounts', () => {
+    const check = source => {
+        const result = compile(source)
+        assert.deepEqual(result.diagnostics, [])
+        return result
+    }
+
+    it('leaves amounts within nested objects unchanged', () => {
+        const compiled = check('search synth\nlet v = 0.4\nreturn {outer: {c: colorMix(#000000, #ffffff, sin(v))}}\nrender(o0)')
+        assert.match(unparse({ ...compiled, vars: [] }), /sin\(v\)/)
+    })
+
+    for (const [shape, wrap, read] of [
+        ['direct', call => call, value => value],
+        ['property', call => '{ /* property */ c: ' + call + ' }', value => value.properties.c]
+    ]) {
+        const amount = text => read(findReturnPlan(check(text.replace('maybe(0)', 'maybe(1)'))).value).args[2]
+        for (const [name, body] of [
+            ['compiled', 'RETURN'],
+            ['branch', 'if (true) { RETURN }'],
+            ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'],
+            ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('retains ' + shape + ' amounts in ' + name + ' returns', () => {
+                const statement = 'return /* mix */ ' + wrap('colorMix(#000000, #ffffff, /* amount */ pow(/* base */ v, u))')
+                const compiled = check('search synth\nlet v = 0.4\nlet u = 2\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+                const live = unparse(compiled)
+                assert.equal(amount(live.replace('v = 0.4', 'v = 0.7')).args[0].value, 0.7)
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'u') })
+                assert.deepEqual(amount(partial.replace('u = 2', 'u = 3')).args.map(arg => arg.value), [0.4, 3])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(amount(saved).args.map(arg => arg.value), [0.4, 2])
+                for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                const reopened = check(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+
+        it('preserves color operands and source-free ' + shape + ' amounts', () => {
+            const statement = 'return ' + wrap('colorMix(a, #ffffff, sin(v))')
+            const compiled = check('search synth\nlet a = #112233\nlet v = 0.4\n' + statement + '\nrender(o0)')
+            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+            const saved = unparse({ ...compiled, plans, vars: [] })
+            assert.equal(amount(saved).args[0].value, 0.4)
+            assert.match(saved, /colorMix\(#112233, #ffffff, sin\(0\.4\)\)/)
+            assert.equal(unparse(check(saved)), saved)
+            const visible = unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] })
+            assert.match(visible, /sin\(v\)/)
+        })
+
+        it('checks shared ' + shape + ' amounts across skipped and active parts', () => {
+            const save = value => {
+                const statement = 'return ' + wrap('colorMix(#000000, #ffffff, sin(v))')
+                const compiled = check('search synth\nlet v = 0.4\npart p { if (true) { ' + statement + ' } }\n' +
+                    'maybe(0) { use(p, _id: "first") }\nlet v = ' + value + '\nuse(p, _id: "last")\nrender(o0)')
+                return unparse({ ...compiled, vars: [] })
+            }
+            assert.match(save(0.4), /sin\(0\.4\)/)
+            assert.match(save(0.7), /sin\(v\)/)
+        })
+
+        it('keeps ' + shape + ' local bindings and unsupported amount forms intact', () => {
+            for (const args of ['sin(cos(v))', 'sin(v, 0)', 'sin(x: v)', 'unknown(v)', 'amount: sin(v)', 'sin(v), space: 1']) {
+                const statement = 'return ' + wrap('colorMix(#000000, #ffffff, ' + args + ')')
+                const compiled = check('search synth\nlet v = 0.4\n' + statement + '\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /\bv\b/)
+            }
+            for (const value of ['midi(channel: 2)', '1 / 0']) {
+                const statement = 'return ' + wrap('colorMix(#000000, #ffffff, sin(v))')
+                const compiled = check('search synth\nlet v = ' + value + '\n' + statement + '\nrender(o0)')
+                assert.match(unparse({ ...compiled, vars: [] }), /sin\(v\)/)
+            }
+            const local = check('search synth\nlet v = 0.4\nif (true) { let v = 0.7\nreturn ' +
+                wrap('colorMix(#000000, #ffffff, sin(v))') + ' }\nrender(o0)')
+            assert.match(unparse({ ...local, vars: [] }), /sin\(v\)/)
+        })
+    }
+})

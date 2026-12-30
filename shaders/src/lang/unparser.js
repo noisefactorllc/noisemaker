@@ -2228,7 +2228,9 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const count = safeArrayLength(ownProp(arg, 'args'))
                     if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
                         && arg.name === entry.name && count === safeArrayLength(entry.args)
-                        && ((ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
+                        && ((ownProp(node, 'name') === 'colorMix' && j === 2 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
+                                && isReturnMathCall(arg, count, MATH_ARITY))
+                            || (ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
                             || (ownProp(node, 'name') === 'map' && j === 0 && nodeArgs.length === 3 && !ownProp(node, 'kwargs')
                                 && isReturnMathCall(arg, count, MATH_ARITY))
                             || ((isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
@@ -2334,7 +2336,9 @@ function resolvedReturnColorMix(resolved, inline = false) {
     const ref = ownProp(args[2], '_varRef')
     if (!inline && ref) return null
     const amount = ownProp(args[2], 'value')
-    if (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount)) return null
+    const math = inline && !ref && ownProp(args[2], 'type') === 'Call'
+        && isReturnMathCall(args[2], safeArrayLength(ownProp(args[2], 'args')), MATH_ARITY)
+    if (!math && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
     for (let i = 0; i < 2; i++) {
         const colorRef = ownProp(args[i], '_varRef')
         if (colorRef && (!inline || ref || typeof colorRef !== 'string')) return null
@@ -2342,8 +2346,12 @@ function resolvedReturnColorMix(resolved, inline = false) {
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = colorRef ? { type: 'Color', value, _varRef: colorRef } : { type: 'Color', value }
     }
-    args[2] = inline && typeof ref === 'string'
-        ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
+    if (math) {
+        args[2] = { type: 'Call', name: args[2].name, args: inlineReturnArguments(args[2], null, false) }
+    } else {
+        args[2] = inline && typeof ref === 'string'
+            ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
+    }
     return { type: 'Call', name: 'colorMix', args }
 }
 
@@ -2506,7 +2514,11 @@ function colorMixReturnOperands(call, resolved, prior) {
         const component = ownArrayItem(resArgs, 2)
         const amount = numericReturnValue(arg, component, fromPlan)
         const previous = prior && ownArrayItem(prior.positional, 2)
-        if (amount !== undefined && (!prior || (previous?.type === 'Number' && Object.is(previous.value, amount)))) {
+        if (count === 3 && !call.kwargs && !ownProp(resolved, 'kwargs')
+            && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')
+            && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY) && (!prior || Array.isArray(previous))) {
+            appendOwnArrayItem(positional, numericReturnComponents(arg, component, safeArrayLength(arg.args), previous, false, false))
+        } else if (amount !== undefined && (!prior || (previous?.type === 'Number' && Object.is(previous.value, amount)))) {
             appendOwnArrayItem(positional, { type: 'Number', value: amount })
         } else {
             const automation = returnAutomationComponent(arg, component, fromPlan, prior, previous)
@@ -2537,6 +2549,14 @@ function applyColorMixReturnOperands(expression, operands, visible, options) {
         for (let i = 0; i < operands.positional.length && i < args.length; i++) {
             const operand = ownArrayItem(operands.positional, i)
             const arg = args[i]
+            if (i === 2 && Array.isArray(operand) && arg?.type === 'Call') {
+                const nested = applyReturnComponents(arg, operand, visible, options)
+                if (nested !== arg) {
+                    args[i] = { ...nested, commentsBefore: commentsBefore(arg) }
+                    argsChanged = true
+                }
+                continue
+            }
             if (!operand || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
             args[i] = operand.kind === 'automation'
                 ? returnAutomationExpression(operand, arg, visible, options)

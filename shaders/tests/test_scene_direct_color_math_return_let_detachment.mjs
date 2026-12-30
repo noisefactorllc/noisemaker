@@ -164,13 +164,13 @@ render(o0)`)
         assert.match(shared(2, 0.9), /rgb\(pow\(0\.4, 2\), g, 0\)/)
     })
 
-    it('excludes named/mixed arguments, nested objects, other constructors, deeper nesting, automation in math, let-bound math, and non-finite args', () => {
+    it('restores positional colorMix amounts and excludes named/mixed arguments, nested objects, deeper nesting, automation in math, let-bound math, and non-finite args', () => {
         const cases = [
             ['named hsl args', 'search synth\nlet v = 0.4\nreturn hsl(h: sin(v), s: 0.5, l: 0.5)\nrender(o0)', /h: sin\(v\)/],
             ['mixed hsl keyword tail', 'search synth\nlet v = 0.4\nreturn hsl(0, 1, l: pow(v, 2))\nrender(o0)', /l: pow\(v, 2\)/],
             ['mixed hsl positional math with kwargs', 'search synth\nlet v = 0.4\nreturn hsl(sin(v), s: 0.5, l: 0.5)\nrender(o0)', /sin\(v\)/],
             ['nested object property color math', 'search synth\nlet v = 0.4\nreturn {outer: {c: rgb(sin(v), 0, 0)}}\nrender(o0)', /rgb\(sin\(v\), 0, 0\)/],
-            ['colorMix constructor with math', 'search synth\nlet v = 0.4\nreturn colorMix(rgb(1, 0, 0), rgb(0, 0, 1), sin(v))\nrender(o0)', /sin\(v\)/],
+            ['colorMix constructor with math', 'search synth\nlet v = 0.4\nreturn colorMix(rgb(1, 0, 0), rgb(0, 0, 1), sin(v))\nrender(o0)', /sin\(0\.4\)/],
             ['deeper nested math inside rgb', 'search synth\nlet v = 0.4\nreturn rgb(abs(sin(v)), 0, 0)\nrender(o0)', /sin\(v\)/],
             ['snoise inside rgb', 'search synth\nlet v = 0.4\nreturn rgb(snoise(v), 0, 0)\nrender(o0)', /rgb\(snoise\(v\), 0, 0\)/],
             ['named control inside math', 'search synth\nlet v = 0.4\nreturn rgb(sin(x: v), 0, 0)\nrender(o0)', /x: v/],
