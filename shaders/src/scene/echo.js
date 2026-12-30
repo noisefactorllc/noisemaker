@@ -76,13 +76,20 @@ export function expandEcho(options = {}, capture) {
   const bindings = ownOption(options, 'bindings', [])
   if (!Array.isArray(bindings)) throw new TypeError('Expected scene bindings')
   const snappedBindings = []
-  for (let i = 0; i < bindings.length; i++) {
+  const bindingCount = bindings.length
+  for (let i = 0; i < bindingCount; i++) {
     const binding = Object.hasOwn(bindings, i) ? bindings[i] : undefined
     const descriptor = ownOption(binding, 'descriptor')
     if (!isSceneSignal(descriptor) && !(isAnimationDescriptor(descriptor) && ownOption(descriptor, 'type') === 'Oscillator')) {
       throw new TypeError('Echo requires deterministic scene bindings')
     }
     snappedBindings.push(binding)
+  }
+  if (Object.hasOwn(bindings, 'signalClock')) {
+    Object.defineProperty(snappedBindings, 'signalClock', { value: bindings.signalClock })
+  }
+  if (Object.hasOwn(bindings, 'sampleSignals')) {
+    Object.defineProperty(snappedBindings, 'sampleSignals', { value: bindings.sampleSignals })
   }
   if ((snappedBindings.length || capture !== undefined) && typeof capture !== 'function') {
     throw new TypeError('Expected a numeric echo capture function')

@@ -175,7 +175,8 @@ export function mapFieldToInstances(instances, field, mappings) {
   if (!relief && !scale && !rotation && !opacity && !ink) throw new TypeError('Missing field mapping')
 
   const records = []
-  for (let i = 0; i < instances.length; i++) {
+  const instanceCount = instances.length
+  for (let i = 0; i < instanceCount; i++) {
     if (!Object.hasOwn(instances, i)) throw new TypeError('Missing instance')
     const source = instances[i]
     const record = cloneOwnSource(source)

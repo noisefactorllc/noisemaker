@@ -74,6 +74,26 @@ test('instance-sample accepts cross-realm field buffers, rejects detached buffer
     assert.equal(Object.hasOwn(mapped[0], 'extra'), false)
     assert.equal(mapped[0].opacity, 0.5)
     assert.deepEqual(Array.from(mapped[0].scale), [2, 2, 2])
+
+    const shrinkingInstances = [
+        { position: [0, 0, 0], uv: [0.5, 0.5] },
+        { position: [1, 0, 0], uv: [0.5, 0.5] },
+    ]
+    Object.defineProperty(shrinkingInstances, 0, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            shrinkingInstances.length = 1
+            return { position: [0, 0, 0], uv: [0.5, 0.5] }
+        },
+    })
+    assert.throws(
+        () => mapFieldToInstances(shrinkingInstances, field, {
+            projection: 'uv',
+            scale: { channel: 'r', gain: 1, bias: 0 },
+        }),
+        TypeError,
+    )
 })
 
 test('gi.countGlowing tolerates null-prototype, symbol, and non-string/non-integer material ids without throwing', () => {
@@ -124,4 +144,46 @@ test('echo.expandEcho snapshots bindings once and requires own Oscillator descri
     const records = expandEcho({ copies: 2, step: 0.25, bindings }, () => [target._position[0]])
     assert.equal(bindingReads, 1)
     assert.equal(records.length, 2)
+
+    let keepCalls = 0
+    let sampleCalls = 0
+    let restoreCalls = 0
+    const statefulBindings = [validBinding]
+    Object.defineProperty(statefulBindings, 'signalClock', {
+        value: {
+            keep() {
+                keepCalls += 1
+                return () => {
+                    restoreCalls += 1
+                }
+            },
+        },
+    })
+    Object.defineProperty(statefulBindings, 'sampleSignals', {
+        value() {
+            sampleCalls += 1
+        },
+    })
+    const statefulRecords = expandEcho(
+        { copies: 2, step: 0.25, bindings: statefulBindings },
+        () => [target._position[0]],
+    )
+    assert.equal(statefulRecords.length, 2)
+    assert.equal(keepCalls, 1)
+    assert.equal(sampleCalls, 2)
+    assert.equal(restoreCalls, 1)
+
+    const shrinkingBindings = [validBinding, validBinding]
+    Object.defineProperty(shrinkingBindings, 0, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            shrinkingBindings.length = 1
+            return validBinding
+        },
+    })
+    assert.throws(
+        () => expandEcho({ copies: 2, step: 0.25, bindings: shrinkingBindings }, () => [target._position[0]]),
+        TypeError,
+    )
 })
