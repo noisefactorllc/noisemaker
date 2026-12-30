@@ -61,7 +61,7 @@ function buildSet(...lists) {
         const list = lists[argIndex]
         const count = safeArrayLength(list)
         for (let i = 0; i < count; i++) {
-            if (Object.hasOwn(list, i)) Set.prototype.add.call(set, list[i])
+            if (Object.hasOwn(list, i)) SET_ADD.call(set, list[i])
         }
     }
     return set
@@ -826,7 +826,7 @@ export function validate(ast, options = {}) {
             for (const step of ownArrayItems(plan?.chain)) {
                 if (step.op === '_write' || step.op === '_write3d') {
                     const name = step.args?.tex?.name ?? step.args?.tex3d?.name
-                    if (name) written.add(name)
+                    if (name) SET_ADD.call(written, name)
                     continue
                 }
                 if (step.op === '_scene.scene') continue
@@ -835,7 +835,7 @@ export function validate(ast, options = {}) {
                     if (name && !written.has(name)) state.add(name)
                 }
             }
-            for (const name of ownArrayItems(writes(plan))) written.add(name)
+            for (const name of ownArrayItems(writes(plan))) SET_ADD.call(written, name)
         }
         const reported = new Set()
         const visit = (ref, loc) => {
@@ -850,7 +850,7 @@ export function validate(ast, options = {}) {
             for (const step of ownArrayItems(plan.chain)) {
                 if (step.op === '_scene.scene' && step.args?._skip !== true) visitSceneReads(step.args?._ast, visit)
             }
-            for (const name of ownArrayItems(writes(plan))) earlier.add(name)
+            for (const name of ownArrayItems(writes(plan))) SET_ADD.call(earlier, name)
         }
     }
 
@@ -912,11 +912,11 @@ export function validate(ast, options = {}) {
         args._id = id
         const origin = idNode._letIdOrigin
         if (origin !== undefined) {
-            if (letIdUses.has(origin)) {
+            if (SET_HAS.call(letIdUses, origin)) {
                 pushDiag('S011', at, `_id: "${id}" is in a 'let' value used more than once, so its uses would share one id`)
                 return
             }
-            letIdUses.add(origin)
+            SET_ADD.call(letIdUses, origin)
         }
         MAP_SET.call(elementIdRecords, args, { id, at, scope: idScope() })
     }
@@ -996,8 +996,8 @@ export function validate(ast, options = {}) {
     // Number each `_id:` written in a `let` value, once, so that every use of
     // the value carries the same origin through `clone()`.
     function markLetIds(node, seen = new Set()) {
-        if (!node || typeof node !== 'object' || seen.has(node)) return
-        seen.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(seen, node)) return
+        SET_ADD.call(seen, node)
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
@@ -1065,8 +1065,8 @@ export function validate(ast, options = {}) {
         const ids = new Set()
         const seen = new Set()
         const visit = (node) => {
-            if (!node || typeof node !== 'object' || seen.has(node)) return
-            seen.add(node)
+            if (!node || typeof node !== 'object' || SET_HAS.call(seen, node)) return
+            SET_ADD.call(seen, node)
             if (Array.isArray(node)) {
                 const len = safeArrayLength(node)
                 for (let i = 0; i < len; i++) {
@@ -1076,7 +1076,7 @@ export function validate(ast, options = {}) {
             }
             if (node.type === 'PartDecl') return
             for (const idNode of ownArrayItems([node._id, node.kwargs?._id])) {
-                if (idNode?.type === 'String' && ELEMENT_ID.test(idNode.value)) ids.add(idNode.value)
+                if (idNode?.type === 'String' && ELEMENT_ID.test(idNode.value)) SET_ADD.call(ids, idNode.value)
             }
             for (const value of ownArrayItems(Object.values(node))) visit(value)
         }
@@ -1136,8 +1136,8 @@ export function validate(ast, options = {}) {
     const letCallPositions = new Set()
     const sourcePosition = loc => loc && `${loc.line}:${loc.col}`
     function recordLetCalls(node, seen = new Set()) {
-        if (!node || typeof node !== 'object' || seen.has(node)) return
-        seen.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(seen, node)) return
+        SET_ADD.call(seen, node)
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
@@ -1145,7 +1145,7 @@ export function validate(ast, options = {}) {
             }
             return
         }
-        if (node.type === 'Call' && node.loc) letCallPositions.add(sourcePosition(node.loc))
+        if (node.type === 'Call' && node.loc) SET_ADD.call(letCallPositions, sourcePosition(node.loc))
         for (const value of ownArrayItems(Object.values(node))) recordLetCalls(value, seen)
     }
     // Declarations of each `let` name in one key scope.
@@ -1685,7 +1685,7 @@ export function validate(ast, options = {}) {
     }
 
     function isSceneNamedCall(name) {
-        return SCENE_CALL_NAMES.has(name) && (!canResolveOpName(name) || sceneProgram)
+        return SET_HAS.call(SCENE_CALL_NAMES, name) && (!canResolveOpName(name) || sceneProgram)
     }
 
     function resolveCall(call, storedCall = false) {
@@ -1851,8 +1851,8 @@ export function validate(ast, options = {}) {
     const isLegacy1x = typeof ast.shaders?.value === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(ast.shaders.value)
     // A scene can be called directly or through a binding.
     function namesScene(node, seen = new Set()) {
-        if (!node || typeof node !== 'object' || seen.has(node)) return false
-        seen.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(seen, node)) return false
+        SET_ADD.call(seen, node)
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
@@ -2007,7 +2007,7 @@ export function validate(ast, options = {}) {
         if (literals.has(node)) return node
         if (node.type === 'Ident' && node._choiceLiteral) return node
         if (node.type === 'Call' || (typeof node.type === 'string' && Object.hasOwn(descriptorEnumFields, node.type))) markChoices(node)
-        if (node.type === 'Ident' && resolving.names.has(node.name)) {
+        if (node.type === 'Ident' && SET_HAS.call(resolving.names, node.name)) {
             // Outside scene() nothing reads the resolved elements of an array
             // literal, and the stable language reports nothing for a name
             // there. The name stays a name.
@@ -2023,19 +2023,19 @@ export function validate(ast, options = {}) {
             }
             return {type:'Number', value:0, _automationInvalid:true}
         }
-        if (inScene && node.type === 'Ident' && sceneBinders.has(node.name)) {
+        if (inScene && node.type === 'Ident' && SET_HAS.call(sceneBinders, node.name)) {
             return node
         }
         if (node.type === 'Ident' && MAP_HAS.call(symbols, node.name)) {
             // Inside a literal, a name that leads back to the `let` being read
             // stays a name: reading it again would never end.
-            if (literalDepth > 0 && expandingNames.has(node.name)) return node
+            if (literalDepth > 0 && SET_HAS.call(expandingNames, node.name)) return node
             chargeLiteralRead(MAP_GET.call(symbols, node.name))
             const stored = clone(MAP_GET.call(symbols, node.name))
             appendOwnArrayItem(expanding, { name: node.name, stored })
-            expandingNames.add(node.name)
+            SET_ADD.call(expandingNames, node.name)
             appendOwnArrayItem(resolving.path, node.name)
-            resolving.names.add(node.name)
+            SET_ADD.call(resolving.names, node.name)
             const blockedForOuterLet = inScene && sceneBinders.size > 0 ? copySet(sceneBinders) : null
             let result
             try {
@@ -2137,7 +2137,7 @@ export function validate(ast, options = {}) {
             // value is.
             if (resolving.path.length > 0 || call.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { __proto__: null, value: true })
             if (kw) mappedCall.kwargs = kw
-            const resolvedCall = (inScene && sceneBinders.has(call.name))
+            const resolvedCall = (inScene && SET_HAS.call(sceneBinders, call.name))
                 ? mappedCall
                 : resolveCall(mappedCall, lastOwnItem(expanding)?.stored === call)
             return withLiteralSource(call, resolvedCall)
@@ -2307,8 +2307,8 @@ export function validate(ast, options = {}) {
     // while it compiles. They are its own, and no compiled plan carries one:
     // outside scene() an array literal keeps only its elements as written.
     function dropMarks(node, seen = new Set()) {
-        if (!node || typeof node !== 'object' || seen.has(node)) return
-        seen.add(node)
+        if (!node || typeof node !== 'object' || SET_HAS.call(seen, node)) return
+        SET_ADD.call(seen, node)
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
             for (let i = 0; i < len; i++) {
@@ -2494,9 +2494,9 @@ export function validate(ast, options = {}) {
         const names = new Set()
         for (const c of ownArrayItems(own)) {
             const id = c.kwargs?._id
-            if (id?.type === 'String' && id._varRef === undefined && ELEMENT_ID.test(id.value) && !names.has(id.value)) {
+            if (id?.type === 'String' && id._varRef === undefined && ELEMENT_ID.test(id.value) && !SET_HAS.call(names, id.value)) {
                 c._letName = id.value
-                names.add(id.value)
+                SET_ADD.call(names, id.value)
             }
         }
         for (const c of ownArrayItems(own)) {

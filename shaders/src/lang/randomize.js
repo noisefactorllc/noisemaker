@@ -55,6 +55,8 @@ export class RandomCallError extends Error {
 }
 
 const MAX_ARRAY_LENGTH = 0xffffffff
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
 
 function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
@@ -157,8 +159,8 @@ function formatDiagnosticValue(value) {
  */
 export function containsRandom(node, active = new Set()) {
     if (!node || typeof node !== 'object') return false
-    if (active.has(node)) return false
-    active.add(node)
+    if (SET_HAS.call(active, node)) return false
+    SET_ADD.call(active, node)
     try {
         if (Array.isArray(node)) {
             const count = safeArrayLength(node)
