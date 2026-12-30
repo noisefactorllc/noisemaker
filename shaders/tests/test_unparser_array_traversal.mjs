@@ -77,3 +77,25 @@ test('an absent elif source uses the compiled condition', () => {
     const plans = [{ type: 'Branch', source, elif: [{ cond: 2 }] }]
     assert.equal(withoutSlot('0', () => unparse({ plans })), 'if (1) {\n} elif (2) {\n}')
 })
+
+test('scene calls preserve their arguments when descriptor fields are inherited', () => {
+    const fov = { type: 'Number', value: 45 }
+    const camera = { type: 'Call', name: 'camera', args: [], kwargs: { fov } }
+    const _ast = { type: 'Call', name: 'scene', args: [camera] }
+    const step = { scene: true, op: '_scene.scene', args: { _ast } }
+    const program = { plans: [{ chain: [step] }] }
+    const expected = unparse(program)
+    assert.match(expected, /camera\(fov: 45\)/)
+    const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+    let text
+    try {
+        Object.defineProperty(Object.prototype, 'get', {
+            __proto__: null, configurable: true, value() { throw new Error('inherited descriptor getter') }
+        })
+        text = unparse(program)
+    } finally {
+        if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+        else delete Object.prototype.get
+    }
+    assert.equal(text, expected)
+})
