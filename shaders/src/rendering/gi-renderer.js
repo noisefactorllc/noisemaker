@@ -20,10 +20,63 @@ import { GiLightingPrograms, OwnPrograms } from './own-programs.js'
 import { KeptMeans } from './still-surfaces.js'
 import { WorldLight } from './world-light.js'
 
+const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+
+function isObjectPrototype(proto) {
+  return proto !== null &&
+    Object.getPrototypeOf(proto) === null &&
+    Object.hasOwn(proto, 'constructor') &&
+    Object.hasOwn(proto, 'hasOwnProperty') &&
+    Object.hasOwn(proto, 'isPrototypeOf') &&
+    Object.hasOwn(proto, 'toString')
+}
+
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function ownProp(obj, key) {
+  return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeArrayLength(array) {
+  if (!Array.isArray(array)) return -1
+  const len = array.length
+  return Number.isSafeInteger(len) && len >= 0 && len <= MAX_SAFE_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(target, value) {
+  Object.defineProperty(target, target.length, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true
+  })
+}
+
+function setOwnArraySlot(target, index, value) {
+  if (Array.isArray(target)) {
+    Object.defineProperty(target, index, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true
+    })
+  } else {
+    target[index] = value
+  }
+}
+
 function readObjectProperty(obj, key) {
-  if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) return undefined
+  if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function') || Array.isArray(obj) || ArrayBuffer.isView(obj)) {
+    return undefined
+  }
   let current = obj
-  while (current !== null && current !== Object.prototype) {
+  const seen = new Set()
+  for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
+    if (seen.has(current) || isObjectPrototype(current)) return undefined
+    seen.add(current)
     if (Object.hasOwn(current, key)) return obj[key]
     current = Object.getPrototypeOf(current)
   }
@@ -84,8 +137,8 @@ export function guideSize(width, height, out = [0, 0]) {
     MARGIN * SHORT_SIDE / Math.min(width, height),
     LONG_SIDE / Math.max(width, height)
   )
-  out[0] = Math.max(1, Math.round(width * scale))
-  out[1] = Math.max(1, Math.round(height * scale))
+  setOwnArraySlot(out, 0, Math.max(1, Math.round(width * scale)))
+  setOwnArraySlot(out, 1, Math.max(1, Math.round(height * scale)))
   return out
 }
 
@@ -255,8 +308,10 @@ export class GiRenderer {
     let reach = giRadius
     if (this.world) {
       const worldScene = {}
-      if (scene !== null && typeof scene === 'object') {
-        for (const key of Object.keys(scene)) {
+      if (isPlainRecord(scene)) {
+        const sceneKeys = Object.keys(scene)
+        for (let i = 0; i < sceneKeys.length; i++) {
+          const key = sceneKeys[i]
           if (key === 'lightCount' || key === 'meshNodes' || key === 'materials' || key === 'emitters') continue
           if (Object.prototype.propertyIsEnumerable.call(scene, key)) {
             Object.defineProperty(worldScene, key, {
@@ -278,10 +333,15 @@ export class GiRenderer {
   }
 
   _place(camera, width, height) {
-    const { tile, near, far } = camera
-    const fullWidth = tile ? tile.fullWidth : width
-    const fullHeight = tile ? tile.fullHeight : height
-    const [w, h] = guideSize(fullWidth, fullHeight, this._size)
+    const rawTile = readObjectProperty(camera, 'tile')
+    const tile = isPlainRecord(rawTile) ? rawTile : null
+    const near = readObjectProperty(camera, 'near')
+    const far = readObjectProperty(camera, 'far')
+    const fullWidth = tile ? ownProp(tile, 'fullWidth') : width
+    const fullHeight = tile ? ownProp(tile, 'fullHeight') : height
+    const size = guideSize(fullWidth, fullHeight, this._size)
+    const w = size[0]
+    const h = size[1]
     const guide = this.camera
     for (let i = 0; i < 3; i++) {
       this._origin[i] = guide._position[i] = camera._position[i]
@@ -289,9 +349,9 @@ export class GiRenderer {
       guide.up[i] = camera.up[i]
     }
     const view = mat4.copy(guide._viewMatrix, camera.getViewMatrix())
-    const projection = camera.projection
+    const projection = readObjectProperty(camera, 'projection')
     const parallel = projection === 'orthographic'
-    const half = parallel ? camera.orthoHeight / 2 : Math.tan(camera.fov * Math.PI / 360)
+    const half = parallel ? readObjectProperty(camera, 'orthoHeight') / 2 : Math.tan(readObjectProperty(camera, 'fov') * Math.PI / 360)
     const aspect = fullWidth / fullHeight
     // The margin or more on every side. The guide's size is in whole pixels.
     const halfHeight = half * MARGIN * Math.max(1, aspect * h / w)
@@ -313,10 +373,10 @@ export class GiRenderer {
 
     const scaleX = half * aspect / halfWidth
     const scaleY = half / halfHeight
-    this._frame[0] = tile ? tile.width / fullWidth * scaleX : scaleX
-    this._frame[1] = tile ? tile.height / fullHeight * scaleY : scaleY
-    this._frame[2] = 0.5 + ((tile ? tile.x / fullWidth : 0) - 0.5) * scaleX
-    this._frame[3] = 0.5 + ((tile ? tile.y / fullHeight : 0) - 0.5) * scaleY
+    this._frame[0] = tile ? ownProp(tile, 'width') / fullWidth * scaleX : scaleX
+    this._frame[1] = tile ? ownProp(tile, 'height') / fullHeight * scaleY : scaleY
+    this._frame[2] = 0.5 + ((tile ? ownProp(tile, 'x') / fullWidth : 0) - 0.5) * scaleX
+    this._frame[3] = 0.5 + ((tile ? ownProp(tile, 'y') / fullHeight : 0) - 0.5) * scaleY
   }
 
   /**
@@ -329,7 +389,9 @@ export class GiRenderer {
     if (!Number.isInteger(index) || index < 0 || index >= CUBE_DIRECTIONS) {
       throw new RangeError(`Guide cube direction index must be an integer in 0..${CUBE_DIRECTIONS - 1}`)
     }
-    const [right, up, forward] = this._axes
+    const right = this._axes[0]
+    const up = this._axes[1]
+    const forward = this._axes[2]
     if (index === 0) {
       const extent = Math.hypot(this._up[0], this._up[1], this._up[2])
       if (!Number.isFinite(extent) || extent <= 0) {
@@ -342,14 +404,20 @@ export class GiRenderer {
         forward[i] = this._forward[i]
       }
     }
-    const [ahead, way, over, side] = CUBE_TURNS[index]
-    const [f, u] = [this._axes[ahead], this._axes[over]]
+    const turnEntry = CUBE_TURNS[index]
+    const ahead = turnEntry[0]
+    const way = turnEntry[1]
+    const over = turnEntry[2]
+    const side = turnEntry[3]
+    const f = this._axes[ahead]
+    const u = this._axes[over]
     for (let i = 0; i < 3; i++) {
       this._forward[i] = way * f[i]
       this._up[i] = side * u[i] * this._extent
     }
     for (let i = 0; i < 3; i++) {
-      const [j, k] = [(i + 1) % 3, (i + 2) % 3]
+      const j = (i + 1) % 3
+      const k = (i + 2) % 3
       this._right[i] = this._forward[j] * this._up[k] - this._forward[k] * this._up[j]
     }
     this.camera.look(this._forward, this._up)
@@ -370,16 +438,23 @@ export class GiRenderer {
     const color = { formats: ['rgba16f'] }
     this._lighting.plan(batch, lightCount, shadowed,
       () => config.getDeferredLightingShader(lang, lightCount, true, shadowed), this.gathers ? [color, light] : [color])
-    const programs = [
-      ...(!this.gathers
-        ? [[this._names.depth, 0, () => giDepthShader(lang)]]
-        : cube
-          ? [[this._names.cube, 0, () => giCubeGatherShader(lang)], [this._names.keep, 0, () => giKeepShader(lang), [light, color]]]
-          : [[this._names.gather, 0, () => giGatherShader(lang)]]),
-      [this._names.filter, 0, () => giFilterShader(lang)],
-      [this._names.mean, 0, () => giMeanShader(lang), [color]]
-    ]
-    for (const [id, version, source, targets = [light]] of programs) {
+    const programs = []
+    if (!this.gathers) {
+      appendOwnArrayItem(programs, [this._names.depth, 0, () => giDepthShader(lang), [light]])
+    } else if (cube) {
+      appendOwnArrayItem(programs, [this._names.cube, 0, () => giCubeGatherShader(lang), [light]])
+      appendOwnArrayItem(programs, [this._names.keep, 0, () => giKeepShader(lang), [light, color]])
+    } else {
+      appendOwnArrayItem(programs, [this._names.gather, 0, () => giGatherShader(lang), [light]])
+    }
+    appendOwnArrayItem(programs, [this._names.filter, 0, () => giFilterShader(lang), [light]])
+    appendOwnArrayItem(programs, [this._names.mean, 0, () => giMeanShader(lang), [color]])
+    for (let i = 0; i < programs.length; i++) {
+      const entry = programs[i]
+      const id = entry[0]
+      const version = entry[1]
+      const source = entry[2]
+      const targets = entry[3]
       if (batch.specs.has(id) || this._programs.has(id, version)) continue
       if (!mean && id === this._names.mean) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets }, version)
@@ -388,7 +463,7 @@ export class GiRenderer {
     // The lighting plan already requires one shadow layout throughout the batch.
     if (this.shadowed !== shadowed && !this._shadowPlans.has(batch)) {
       this._shadowPlans.add(batch)
-      batch.accept.push(() => { this.shadowed = shadowed })
+      appendOwnArrayItem(batch.accept, () => { this.shadowed = shadowed })
     }
   }
 
@@ -419,7 +494,8 @@ export class GiRenderer {
 
   /** Create the textures of this frame and send its area lights. */
   allocate() {
-    const [width, height] = this._size
+    const width = this._size[0]
+    const height = this._size[1]
     // After one that could not be created all of them are made anew.
     const sized = width === this.width && height === this.height && this._guideShadowed !== null
     if (!sized || this.shadowed !== this._guideShadowed) {
@@ -430,7 +506,10 @@ export class GiRenderer {
       // Until all of them stand the guide fits neither.
       this._guideShadowed = null
       try {
-        for (const [id, type] of GUIDE_TEXTURES) {
+        for (let i = 0; i < GUIDE_TEXTURES.length; i++) {
+          const entry = GUIDE_TEXTURES[i]
+          const id = entry[0]
+          const type = entry[1]
           // Only the depth changes with the shadows.
           if (sized && type !== 'r32f') continue
           if (sized) this.backend.destroyTexture(id)
@@ -438,12 +517,12 @@ export class GiRenderer {
           const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
           if (this._shaderLang === 'wgsl' && format === 'rgba32f') spec.rowOrder = 'top-down'
           this._createTarget(id, spec)
-          if (!sized) createdGuide.push(id)
+          if (!sized) appendOwnArrayItem(createdGuide, id)
         }
       } catch (error) {
         if (!sized) {
-          for (const id of createdGuide) {
-            try { this.backend.destroyTexture(id) } catch { /* preserve the allocation error */ }
+          for (let i = 0; i < createdGuide.length; i++) {
+            try { this.backend.destroyTexture(createdGuide[i]) } catch { /* preserve the allocation error */ }
           }
           this.width = 0
           this.height = 0
@@ -489,13 +568,17 @@ export class GiRenderer {
   /** Take the mean of each emitter texture, before any lighting pass. One that cannot have changed stays. */
   drawMeans(frameState) {
     const { textures, textureCount } = this.emitters
-    if (!Array.isArray(textures) || !Number.isSafeInteger(textureCount) || textureCount <= 0) return
-    const count = Math.min(textureCount, textures.length, this._meanPasses.length)
+    const texLen = safeArrayLength(textures)
+    if (texLen <= 0 || !Number.isSafeInteger(textureCount) || textureCount <= 0) return
+    const count = Math.min(textureCount, texLen, this._meanPasses.length)
     for (let i = 0; i < count; i++) {
       if (!Object.hasOwn(textures, i)) continue
       const entry = textures[i]
-      if (!entry || typeof entry !== 'object') continue
-      const { surface, uvScale, uvOffset } = entry
+      if (!isPlainRecord(entry)) continue
+      const surface = ownProp(entry, 'surface')
+      if (typeof surface !== 'string' || !surface) continue
+      const uvScale = ownProp(entry, 'uvScale')
+      const uvOffset = ownProp(entry, 'uvOffset')
       if (!this._means.due(i, surface, uvScale, uvOffset, frameState)) continue
       const pass = this._meanPasses[i]
       pass.inputs.u_albedoTexture = `global_${surface}`
@@ -513,7 +596,8 @@ export class GiRenderer {
 
   /** Keep what the guide shows in one direction of a cube. */
   keep(index, frameState) {
-    for (const pass of this.keepPasses) {
+    for (let i = 0; i < this.keepPasses.length; i++) {
+      const pass = this.keepPasses[i]
       pass.uniforms.u_giLeft = pass.viewport.x = index * this.width
       pass.viewport.w = this.width
       pass.viewport.h = this.height
@@ -565,14 +649,21 @@ export class GiRenderer {
     const hadGuide = this.width > 0
     this.width = 0
     this.height = 0
-    if (hadGuide) for (const [id] of GUIDE_TEXTURES) this.backend.destroyTexture(id)
+    if (hadGuide) {
+      for (let i = 0; i < GUIDE_TEXTURES.length; i++) {
+        this.backend.destroyTexture(GUIDE_TEXTURES[i][0])
+      }
+    }
   }
 
   /** Release what only the faces of a cubemap export need. */
   releaseCube() {
     const hadCube = this._cubeWidth > 0
     this._cubeWidth = 0
-    if (hadCube) for (const id of [CUBE_LIGHT, CUBE_NORMAL]) this.backend.destroyTexture(id)
+    if (hadCube) {
+      this.backend.destroyTexture(CUBE_LIGHT)
+      this.backend.destroyTexture(CUBE_NORMAL)
+    }
   }
 
   /**
