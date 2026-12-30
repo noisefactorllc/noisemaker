@@ -65,6 +65,10 @@ export function geometryTargets(shadowed, volume = false) {
 }
 
 export class GBufferConfig {
+  width
+  height
+  targets
+
   /**
    * @param {number} width  - framebuffer width in pixels
    * @param {number} height - framebuffer height in pixels

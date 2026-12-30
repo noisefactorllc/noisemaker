@@ -2,6 +2,23 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 
+test('GBufferConfig owns its dimensions and attachments despite inherited setters', () => {
+    class Derived extends GBufferConfig {}
+    for (const key of ['width', 'height', 'targets']) {
+        Object.defineProperty(Derived.prototype, key, {
+            set() { throw new Error(`inherited setter for ${key}`) }
+        })
+    }
+    const config = new Derived(32, 64)
+    const original = new GBufferConfig(32, 64)
+    assert.deepEqual({ ...config }, { ...original })
+    const targets = config.targets
+    config.resize(128, 256)
+    assert.equal(config.width, 128)
+    assert.equal(config.height, 256)
+    assert.equal(config.targets, targets)
+})
+
 test('GBufferConfig rejects unsafe integer dimensions in constructor and resize', () => {
     for (const badDim of [Number.MAX_SAFE_INTEGER + 1, 1e25, 1e30]) {
         assert.throws(() => new GBufferConfig(badDim, 64), RangeError)
