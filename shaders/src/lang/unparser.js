@@ -1686,8 +1686,21 @@ function unparseCall(call, options = {}) {
             : undefined)
     // The element id goes first among the keywords
     const elementId = elementIdValue(rawId)
+    const source = ownProp(call, 'sourceCall')
+    const sourceKwargs = ownProp(source, 'kwargs')
+    const sourceId = ownProp(sourceKwargs, '_id')
+    const sourceSkip = ownProp(sourceKwargs, '_skip')
+    const annotations = source ? new WeakMap() : null
+    const omittedId = sourceId && elementId === undefined ? commentsBefore(sourceId, annotations) : null
+    const omittedSkip = sourceSkip && !call.writeSkipFalse && ownProp(kwargSnapRecord, '_skip') !== true
+        ? commentsBefore(sourceSkip, annotations) : null
+    const positions = omittedId?.length || omittedSkip?.length ? new Map() : null
+    const keyword = (key, text) => {
+        if (positions) MAP_SET.call(positions, key, parts.length)
+        appendOwnArrayItem(parts, text)
+    }
     if (elementId !== undefined) {
-        appendOwnArrayItem(parts, `_id: ${formatStringLiteral(elementId)}`)
+        keyword('_id', `_id: ${formatStringLiteral(elementId)}`)
     }
 
     // Handle kwargs (named arguments)
@@ -1702,7 +1715,7 @@ function unparseCall(call, options = {}) {
             // Migrated draw-key origin for merged effects stays quoted like _id
             if (key === '_drawOp') {
                 const origin = elementIdValue(value)
-                if (origin !== undefined) appendOwnArrayItem(parts, `_drawOp: ${formatStringLiteral(origin)}`)
+                if (origin !== undefined) keyword(key, `_drawOp: ${formatStringLiteral(origin)}`)
                 continue
             }
             // Skip _skip: false, unless it overrides a let that skips
@@ -1731,7 +1744,7 @@ function unparseCall(call, options = {}) {
             const label = joinOwnStrings(labelParts, '\n' + childIndent)
             const randomSource = ownProp(call.randomSources, key)
             if (randomSource) {
-                appendOwnArrayItem(parts, `${label}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
+                keyword(key, `${label}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
                 continue
             }
 
@@ -1750,7 +1763,7 @@ function unparseCall(call, options = {}) {
                 }
             }
 
-            appendOwnArrayItem(parts, `${label}: ${formatArgument(value, spec, sourceForm)}`)
+            keyword(key, `${label}: ${formatArgument(value, spec, sourceForm)}`)
         }
     }
 
@@ -1761,16 +1774,34 @@ function unparseCall(call, options = {}) {
 
     const callName = safeSceneToken(name)
     // Keep the rendered values (including edits) and attach the original call's annotations.
-    const source = ownProp(call, 'sourceCall')
     if (source) {
-        const sourceId = elementId !== undefined ? ownProp(ownProp(source, 'kwargs'), '_id') : undefined
-        const annotations = new WeakMap()
-        if (commentsAtEnd(source, annotations).length || commentsBefore(sourceId, annotations).length) {
+        let idNode = elementId !== undefined ? sourceId : undefined
+        let container = source
+        if (positions) {
+            // Follow source order, carrying each removed annotation to the next
+            // emitted keyword or to the close if no keyword follows it.
+            let pending = []
+            const keys = Object.keys(sourceKwargs)
+            for (let k = 0; k < keys.length; k++) {
+                const key = keys[k]
+                const before = key === '_id' ? omittedId : key === '_skip' ? omittedSkip : null
+                if (before?.length) {
+                    for (let i = 0; i < before.length; i++) appendOwnArrayItem(pending, before[i])
+                } else if (pending.length && MAP_HAS.call(positions, key)) {
+                    const index = MAP_GET.call(positions, key)
+                    if (key === '_id') idNode = { commentsBefore: [...pending, ...commentsBefore(idNode, annotations)] }
+                    else parts[index] = joinOwnStrings([...pending, parts[index]], '\n' + childIndent)
+                    pending = []
+                }
+            }
+            if (pending.length) container = { commentsAtEnd: [...pending, ...commentsAtEnd(source, annotations)] }
+        }
+        if (commentsAtEnd(container, annotations).length || commentsBefore(idNode, annotations).length) {
             const entries = []
             for (let i = 0; i < parts.length; i++) {
-                appendOwnArrayItem(entries, { node: i === 0 ? sourceId : undefined, text: parts[i] })
+                appendOwnArrayItem(entries, { node: i === 0 ? idNode : undefined, text: parts[i] })
             }
-            return `${callName}(\n${blockLines(entries, source, childIndent, annotations)}\n${parentIndent})`
+            return `${callName}(\n${blockLines(entries, container, childIndent, annotations)}\n${parentIndent})`
         }
     }
 
