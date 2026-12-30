@@ -203,6 +203,18 @@ test('invert3 preserves representable entries when a cofactor underflows', () =>
     assert.equal(swapped[2][2], s)
 })
 
+test('invert3 preserves the determinant when a leading cofactor underflows', () => {
+    const s = 2 ** -600
+    const diagonal = invert3([[1 / s, 0, 0], [0, s, 0], [0, 0, s]])
+    assert.equal(diagonal[0][0], s)
+    assert.equal(diagonal[1][1], 1 / s)
+    assert.equal(diagonal[2][2], 1 / s)
+    const swapped = invert3([[0, 1 / s, 0], [s, 0, 0], [0, 0, s]])
+    assert.equal(swapped[1][0], s)
+    const rotated = invert3([[0, 0, 1 / s], [s, 0, 0], [0, s, 0]])
+    assert.equal(rotated[2][0], s)
+})
+
 test('invert3 rejects singular, non-finite, and malformed 3x3 matrices', () => {
     for (const bad of [
         [[1, 0, 0], [0, 0, 0], [0, 0, 1]],

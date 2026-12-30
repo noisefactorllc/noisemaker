@@ -111,20 +111,28 @@ export function invert3(m) {
         }
     }
     const [a, b, c, d, e, f, g, h, i] = entries
-    const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    const minor = (x, y, z, w, canScale) => {
+        const left = x * y
+        const right = z * w
+        if (canScale && Math.max(Math.abs(left), Math.abs(right)) < 2 ** -1022) {
+            // Scale before the products underflow, using the smaller factor to avoid overflow.
+            const scale = 2 ** 1023
+            const product = (u, v) => Math.abs(u) < Math.abs(v) ? (u * scale) * v : u * (v * scale)
+            return [product(x, y) - product(z, w), scale]
+        }
+        return [left - right, 1]
+    }
+    const term = (factor, x, y, z, w) => {
+        const [value, scale] = minor(x, y, z, w, Math.abs(factor) > 1)
+        return (factor / scale) * value
+    }
+    const det = term(a, e, i, f, h) - term(b, d, i, f, g) + term(c, d, h, e, g)
     if (!Number.isFinite(det) || det === 0) {
         throw new RangeError('invert3 matrix is singular or non-finite')
     }
     const entry = (x, y, z, w) => {
-        const left = x * y
-        const right = z * w
-        if (Math.abs(det) < 1 && Math.max(Math.abs(left), Math.abs(right)) < 2 ** -1022) {
-            // Scale before the products underflow, using the smaller factor to avoid overflow.
-            const scale = 2 ** 1023
-            const product = (u, v) => Math.abs(u) < Math.abs(v) ? (u * scale) * v : u * (v * scale)
-            return (product(x, y) - product(z, w)) / (det * scale)
-        }
-        return (left - right) / det
+        const [value, scale] = minor(x, y, z, w, Math.abs(det) < 1)
+        return value / (det * scale)
     }
     const inv = [
         [entry(e, i, f, h), entry(c, h, b, i), entry(b, f, c, e)],
