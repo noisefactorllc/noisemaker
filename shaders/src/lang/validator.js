@@ -225,7 +225,18 @@ function visitSceneReads(node, visit, seen = new Set()) {
         const nodeType = ownProp(node, 'type')
         const nodeArgs = ownProp(node, 'args')
         const nodeKwargs = ownProp(node, 'kwargs')
-        const argsSnap = Array.isArray(nodeArgs) ? snapshotOwnArray(nodeArgs) : null
+        let argsSnap = null
+        let firstArg
+        if (Array.isArray(nodeArgs)) {
+            argsSnap = []
+            const argLen = nodeArgs.length
+            for (let i = 0; i < argLen; i++) {
+                if (!Object.hasOwn(nodeArgs, i)) continue
+                const val = nodeArgs[i]
+                if (i === 0) firstArg = val
+                argsSnap.push(val)
+            }
+        }
         let kwEntries = null
         if (isPlainRecord(nodeKwargs)) {
             kwEntries = []
@@ -240,7 +251,7 @@ function visitSceneReads(node, visit, seen = new Set()) {
             const nodeName = ownProp(node, 'name')
             let ref
             if (nodeName === 'surface' || nodeName === 'environment' || nodeName === 'volume') {
-                ref = argsSnap && argsSnap.length > 0 ? argsSnap[0] : undefined
+                ref = firstArg
             } else if (nodeName === 'deform' && kwEntries) {
                 for (let i = 0; i < kwEntries.length; i++) {
                     if (kwEntries[i][0] === 'heightMap') {

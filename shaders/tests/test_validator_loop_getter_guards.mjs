@@ -175,6 +175,29 @@ test('analyzeSceneDependencies caches plans/chain/scene-AST loop lengths and sna
     assert.deepEqual(deps3.diagnostics, [])
     assert.equal(envArgReads, 1)
     assert.equal(deformMapReads, 1)
+
+    // 4. Sparse [, OutputRef] in environment()/surface()/volume() args must NOT shift slot 1 into slot 0.
+    const sparseEnvArgs = new Array(2)
+    sparseEnvArgs[1] = { type: 'OutputRef', name: 'o1' }
+    const deps4 = analyzeSceneDependencies([
+        {
+            chain: [{
+                op: '_scene.scene',
+                args: {
+                    _ast: {
+                        type: 'Call',
+                        name: 'scene',
+                        args: [{ type: 'Call', name: 'environment', args: sparseEnvArgs, kwargs: {} }],
+                        kwargs: {},
+                    },
+                },
+            }],
+            write: { kind: 'output', name: 'o0' },
+        },
+        { chain: [sceneStep('o0')], write: { kind: 'output', name: 'o1' } },
+    ])
+    assert.deepEqual(deps4.order, [0, 1])
+    assert.deepEqual(deps4.diagnostics, [])
 })
 
 test('validate caches loop lengths on searchOrder, ast.plans, and ast.parts', () => {
