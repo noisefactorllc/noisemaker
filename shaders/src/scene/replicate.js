@@ -58,9 +58,9 @@ function* ownItems(list) {
   }
 }
 
-function mapOwn(list, project, start = 0) {
+function mapOwn(list, project, start = 0, end = list.length) {
   const result = []
-  for (let i = start, end = list.length; i < end; i++) {
+  for (let i = start; i < end; i++) {
     const item = Object.hasOwn(list, i) ? list[i] : undefined
     appendOwnArrayItem(result, project ? project(item) : item)
   }
@@ -86,7 +86,7 @@ function copyRepeatVector(values) {
   if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) {
     throw new TypeError('Expected a replication vector')
   }
-  return Array.from({ length }, (_, i) => Object.hasOwn(values, i) ? values[i] : undefined)
+  return mapOwn(values, null, 0, length)
 }
 
 function materialHasBinderSignal(mat) {
@@ -192,8 +192,10 @@ function collectLeaves(ir, nodes, materials = null) {
   // Ancestry and the budget must refer to the same authored slots.
   // Keep missing slots in place for sceneAncestry's indexed diagnostic.
   const nodeCount = sourceNodes.length
-  const irNodes = Array.from({ length: nodeCount }, (_, i) =>
-    Object.hasOwn(sourceNodes, i) ? sourceNodes[i] : undefined)
+  if (!Number.isSafeInteger(nodeCount) || nodeCount < 0 || nodeCount > 0xffffffff) {
+    throw new TypeError('createReplicationPlan requires a valid ir.nodes array length')
+  }
+  const irNodes = mapOwn(sourceNodes, null, 0, nodeCount)
   const liveNodes = new Map()
   const liveAt = index => {
     if (!liveNodes.has(index)) liveNodes.set(index, Object.hasOwn(nodes, index) ? nodes[index] : undefined)
@@ -672,7 +674,11 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
       }
       written++
       // A previously dead slot can change the path of a reused record.
-      for (let i = 0, end = indexPath.length; i < end; i++) record.indexPath[i] = indexPath[i]
+      const path = record.indexPath
+      for (let i = 0, end = indexPath.length; i < end; i++) {
+        if (Object.hasOwn(path, i)) path[i] = indexPath[i]
+        else defineOwnProperty(path, i, indexPath[i])
+      }
       record.worldMatrix.set(world)
       if (matFields) {
         record.baseColor = matFields.baseColor

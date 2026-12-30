@@ -115,6 +115,7 @@ function readObjectProperty(obj, key) {
             return undefined
         }
         if (current !== obj && (next === null || isObjectPrototype(current))) break
+        if (key === Symbol.iterator && Array.isArray(current)) return undefined
         if (Object.hasOwn(current, key)) return obj[key]
         current = next
     }

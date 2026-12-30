@@ -109,8 +109,8 @@ function canvasConfigure(context) {
     }
 }
 
-const COLOR_OUTPUT_OVERRIDDEN_KEYS = new Set(['colorSpace'])
-const COLOR_OUTPUT_P3_OVERRIDDEN_KEYS = new Set(['colorSpace', 'toneMapping'])
+const COLOR_OUTPUT_OVERRIDDEN_KEYS = new Set().add('colorSpace')
+const COLOR_OUTPUT_P3_OVERRIDDEN_KEYS = new Set().add('colorSpace').add('toneMapping')
 
 /**
  * Configure a WebGPU canvas for Display P3 with standard tone mapping, and
@@ -156,7 +156,7 @@ export const P3_CANVAS_FORMAT = 'rgba16float'
 const COPY_SRC = 0x01
 const RENDER_ATTACHMENT = 0x10
 
-const WIDE_OVERRIDDEN_KEYS = new Set(['format', 'usage', 'colorSpace', 'toneMapping'])
+const WIDE_OVERRIDDEN_KEYS = new Set().add('format').add('usage').add('colorSpace').add('toneMapping')
 
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined

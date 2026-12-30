@@ -6,6 +6,13 @@ const ALPHA_MODES = Object.freeze([
     'premultiplied'
 ])
 
+function alphaModeIndex(mode) {
+    for (let i = 0; i < ALPHA_MODES.length; i++) {
+        if (ALPHA_MODES[i] === mode) return i
+    }
+    return -1
+}
+
 // The source binding, the fullscreen triangle and the source read, which both
 // resolve shaders share.
 const RESOLVE_SOURCE = `
@@ -134,7 +141,7 @@ function validateDescriptor(descriptor) {
     if (colorSpace !== 'srgb' && colorSpace !== 'display-p3') {
         throw new TypeError("WebGPU frame export colorSpace must be 'srgb' or 'display-p3'")
     }
-    if (!ALPHA_MODES.includes(alphaMode)) {
+    if (alphaModeIndex(alphaMode) === -1) {
         throw new TypeError("WebGPU frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
     if (!Number.isFinite(fps) || fps <= 0) {
@@ -541,7 +548,7 @@ export class WebGPUFrameExportAdapter {
                 constants: {
                     NM_DISPLAY_P3: displayP3 ? 1 : 0,
                     NM_CLAMP_TO_SRGB: clampToSrgb ? 1 : 0,
-                    NM_ALPHA_MODE: ALPHA_MODES.indexOf(slot.alphaMode)
+                    NM_ALPHA_MODE: alphaModeIndex(slot.alphaMode)
                 },
                 targets: [{ format: 'rgba16float' }]
             },
@@ -558,7 +565,8 @@ export class WebGPUFrameExportAdapter {
         const { pipelineLayout } = this._shared
         const shaderModule = this.device.createShaderModule({ code: RESOLVE_SHADER })
         const pipelines = {}
-        for (const alphaMode of ALPHA_MODES) {
+        for (let i = 0; i < ALPHA_MODES.length; i++) {
+            const alphaMode = ALPHA_MODES[i]
             pipelines[alphaMode] = this.device.createRenderPipeline({
                 layout: pipelineLayout,
                 vertex: {
