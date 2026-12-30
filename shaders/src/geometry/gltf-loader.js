@@ -330,8 +330,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     // "When bufferView is undefined, the accessor MUST be initialized with
     // zeros" (glTF 2.0 5.1.1). Sparse accessors then substitute into that
     // base; we do not read sparse, so the zeros stand.
-    const normalized = ownProp(accessor, 'normalized')
-    const decoded = raw => ({ raw, componentType, accessorType, normalized })
+    const decoded = raw => ({ raw, componentType, accessorType, normalized: ownProp(accessor, 'normalized') })
     const bufferViewIdx = ownProp(accessor, 'bufferView')
     if (bufferViewIdx === undefined) {
       return decoded(new TypedArrayCtor(accessorCount * numComponents))
