@@ -420,6 +420,17 @@ export function parse(tokens, options = {}) {
         return node
     }
 
+    function keepReadSkip(node, rawSkip) {
+        if (rawSkip === undefined) return
+        if (rawSkip?.type !== 'Boolean') {
+            node._skip = rawSkip
+            return
+        }
+        // Normalization removes the value node. Keep its annotations before the call's closing comments.
+        keepComments(node, 'commentsAtEnd', ownProp(rawSkip, 'commentsBefore') ?? [])
+        if (rawSkip.value === true) node._skip = true
+    }
+
     function transformOscInvocation(call, nameToken) {
         const args = Array.isArray(call.args) ? call.args : []
         const kwargs = callKeywords(call) ?? {}
@@ -1971,15 +1982,7 @@ export function parse(tokens, options = {}) {
                 surface: surface,
                 loc: locOf(nameToken)
             }
-            // Preserve _skip flag or raw expression for validation
-            const rawSkip = ownProp(kwargs, '_skip')
-            if (rawSkip !== undefined) {
-                if (rawSkip?.type === 'Boolean') {
-                    if (rawSkip.value === true) node._skip = true
-                } else {
-                    node._skip = rawSkip
-                }
-            }
+            keepReadSkip(node, ownProp(kwargs, '_skip'))
             // The element id, checked by the validator
             const rawId = ownProp(kwargs, '_id')
             if (rawId !== undefined) node._id = rawId
@@ -2011,15 +2014,7 @@ export function parse(tokens, options = {}) {
                 geo: geo || null,  // null for single-arg form
                 loc: locOf(nameToken)
             }
-            // Preserve _skip flag or raw expression for validation
-            const rawSkip = ownProp(kwargs, '_skip')
-            if (rawSkip !== undefined) {
-                if (rawSkip?.type === 'Boolean') {
-                    if (rawSkip.value === true) node._skip = true
-                } else {
-                    node._skip = rawSkip
-                }
-            }
+            keepReadSkip(node, ownProp(kwargs, '_skip'))
             // The element id, checked by the validator
             const rawId = ownProp(kwargs, '_id')
             if (rawId !== undefined) node._id = rawId

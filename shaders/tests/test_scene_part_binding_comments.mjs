@@ -153,6 +153,35 @@ render(o0)`)
     })
 }
 
+for (const [name, args, write] of [
+    ['read', 'surface: o0', 'write(o1)'],
+    ['read3d', 'tex3d: vol1, geo: geo1', 'write3d(vol2, geo2)']
+]) {
+    for (const skip of [true, false]) {
+        test(`a scene part keeps normalized ${name} annotations when _skip is ${skip}`, () => {
+            const id = skip ? '' : ', _id: "layered"'
+            const program = compile(`search synth
+part layer {
+    ${name}(${args}, /* skip */ _skip: // flag
+        ${skip}${id} /* end */).${write}
+}
+scene(mesh("box")).write(o0)
+use(layer)
+render(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            const saved = unparse(program)
+            assert.deepEqual(saved.match(/\/\* skip \*\/|\/\/ flag|\/\* end \*\//g), ['/* skip */', '// flag', '/* end */'])
+            assert.equal(saved.includes('_skip: true'), skip)
+            assert.equal(saved.includes('_skip:'), skip)
+            assert.equal(saved.includes('_id: "layered"'), !skip)
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.deepEqual(compileScene(reopened), compileScene(program))
+            assert.equal(unparse(reopened), saved)
+        })
+    }
+}
+
 for (const comment of ['/* kept */', '// kept', '']) {
     test(`a local scene binding in a part round-trips with ${comment || 'no comment'}`, () => {
         const value = comment ? `sin(${comment}\ntime)` : 'sin(time)'
