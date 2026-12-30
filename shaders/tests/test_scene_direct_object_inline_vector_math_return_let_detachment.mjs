@@ -26,6 +26,9 @@ function readProp(text, key = 'c') {
 
 describe('detached numeric arguments inside math calls in inline vector properties of direct object returns', () => {
     for (const [label, decl, fromText, toText, expr, vecName, mathIndex, mathName, expectedOrig, expectedEdited] of [
+        ['vec2(snoise(v), 1)', 'let v = 0.4', '0.4', '0.9', 'vec2(/* outer */ snoise(/* inner */ v /* innerEnd */), 1 /* outerEnd */)', 'vec2', 0, 'snoise', 0.4, 0.9],
+        ['vec3(1, snoise(v, 1), 0)', 'let v = 0.4', '0.4', '0.9', 'vec3(1, /* outer */ snoise(/* inner */ v, 1 /* innerEnd */), 0 /* outerEnd */)', 'vec3', 1, 'snoise', 0.4, 0.9],
+        ['vec4(0, 1, 0, snoise(v, 1, 2, 3))', 'let v = 0.4', '0.4', '0.9', 'vec4(0, 1, 0, /* outer */ snoise(/* inner */ v, 1, 2, 3 /* innerEnd */) /* outerEnd */)', 'vec4', 3, 'snoise', 0.4, 0.9],
         ['vec2(sin(v), 0.5)', 'let v = 0.4', '0.4', '0.9', 'vec2(/* outer */ sin(/* inner */ v /* innerEnd */), 0.5 /* outerEnd */)', 'vec2', 0, 'sin', 0.4, 0.9],
         ['vec3(1, cos(v), 0)', 'let v = -0.25', '-0.25', '0.75', 'vec3(1, /* outer */ cos(/* inner */ v /* innerEnd */), 0 /* outerEnd */)', 'vec3', 1, 'cos', -0.25, 0.75],
         ['vec4(0, 1, 0, pow(v, 2))', 'let v = 0.4', '0.4', '0.8', 'vec4(0, 1, 0, /* outer */ pow(/* inner */ v, 2 /* innerEnd */) /* outerEnd */)', 'vec4', 3, 'pow', 0.4, 0.8]
@@ -172,7 +175,9 @@ render(o0)`)
             ['nested object inline vector math', 'search synth\nlet v = 0.4\nreturn {outer: {c: vec2(sin(v), 0.5)}}\nrender(o0)', /vec2\(sin\(v\), 0\.5\)/],
             ['deeper nested math inside inline vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(abs(sin(v)), 0.5)}\nrender(o0)', /sin\(v\)/],
             ['inline color property with math', 'search synth\nlet v = 0.4\nreturn {c: rgb(sin(v), 0, 0)}\nrender(o0)', /rgb\(sin\(0\.4\), 0, 0\)/],
-            ['snoise inside inline vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(snoise(v), 0.5)}\nrender(o0)', /vec2\(snoise\(v\), 0\.5\)/],
+            ['named snoise inside inline vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(snoise(x: v), 0.5)}\nrender(o0)', /vec2\(snoise\(x: v\), 0\.5\)/],
+            ['nested vector property', 'search synth\nlet v = 0.4\nreturn {outer: {c: vec2(snoise(v), 0.5)}}\nrender(o0)', /vec2\(snoise\(v\), 0\.5\)/],
+            ['snoise inside invalid vector', 'search synth\nlet v = 0.4\nreturn {c: vec3(snoise(v), 0.5)}\nrender(o0)', /vec3\(snoise\(v\), 0\.5\)/],
             ['named control in inner math', 'search synth\nlet v = 0.4\nreturn {c: vec2(sin(x: v), 0.5)}\nrender(o0)', /x: v/],
             ['named control on vector', 'search synth\nlet v = 0.4\nreturn {c: vec2(x: sin(v), y: 0.5)}\nrender(o0)', /sin\(v\)/],
             ['wrong inner math arity', 'search synth\nlet v = 0.4\nreturn {c: vec2(sin(v, 1), 0.5)}\nrender(o0)', /sin\(v, 1\)/],

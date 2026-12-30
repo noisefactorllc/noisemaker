@@ -190,6 +190,9 @@ describe('detached math arguments in direct vector returns', () => {
     }
 
     for (const [expr, index, slot, other] of [
+        ['vec2(/* call */ snoise(/* value */ v), u)', 0, 0, 1],
+        ['vec3(u, /* call */ snoise(u, /* value */ v), 0)', 1, 1, 0],
+        ['vec4(0, 1, u, /* call */ snoise(u, 1, 2, /* value */ v))', 3, 3, 2],
         ['vec2(/* call */ sin(/* value */ v), u)', 0, 0, 1],
         ['vec3(u, /* call */ cos(/* value */ v), 0)', 1, 0, 0],
         ['vec4(0, 1, u, /* call */ pow(u, /* value */ v))', 3, 1, 2]
@@ -248,7 +251,11 @@ describe('detached math arguments in direct vector returns', () => {
             ['0.4', 'if (true) { let v = 0.7\nreturn vec2(sin(v), 0) }'],
             ['midi(channel: 3)', 'return vec2(sin(v), 0)'],
             ['0.4', 'return vec2(abs(sin(v)), 0)'],
-            ['0.4', 'return vec2(snoise(v), 0)'],
+            ['0.4', 'return vec2(snoise(x: v), 0)'],
+            ['0.4', 'return vec2(snoise(v, 1, 2, 3, 4), 0)'],
+            ['0.4', 'return vec2(abs(snoise(v)), 0)'],
+            ['0.4', 'return vec3(snoise(v), 0)'],
+            ['0.4', 'return vec2(snoise(v), y: 0)'],
             ['0.4', 'return vec2(unknown(v), 0)'],
             ['0.4', 'return vec2(sin(x: v), 0)'],
             ['0.4', 'return vec2(sin(v, 0), 0)'],
@@ -337,3 +344,21 @@ for (const inline of [false, true]) {
         })
     })
 }
+
+describe('snoise bindings in returned vectors', () => {
+    for (const expr of ['vec2(snoise(v, u), 1)', '{c: vec2(snoise(v, u), 1)}']) {
+        it('preserves local and conflicting names independently in ' + expr, () => {
+            const save = body => {
+                const compiled = compile('search synth\nlet v = 0.4\nlet u = 0.2\n' + body + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                return unparse({ ...compiled, vars: [] })
+            }
+            const local = save('if (true) { let v = 0.7\nreturn ' + expr + ' }')
+            assert.match(local, /snoise\(v, 0\.2\)/)
+            const part = 'part p { if (true) { return ' + expr + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = value => save(part + 'let v = ' + value + '\nuse(p, _id: "last")')
+            assert.match(shared(0.4), /snoise\(0\.4, 0\.2\)/)
+            assert.match(shared(0.7), /snoise\(v, 0\.2\)/)
+        })
+    }
+})

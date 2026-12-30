@@ -337,7 +337,8 @@ export function isReturnAutomationMath(type, field, call, count, mathArity) {
 
 export function isNestedReturnSignal(outer, outerCount, inner, innerCount, parameters, mathArity) {
     return isReturnMathCall(inner, innerCount, mathArity)
-        || (inner.name === 'snoise' && isReturnMathCall(outer, outerCount, mathArity)
+        || (inner.name === 'snoise'
+            && (isReturnMathCall(outer, outerCount, mathArity) || isReturnVectorCall(outer, outerCount))
             && isNumericReturnSignal(inner, innerCount, parameters, mathArity))
 }
 
