@@ -229,6 +229,40 @@ test('randomize requires non-array own ctx properties and skips sparse array hol
     })
 })
 
+test('randomize keeps absent bounds and seeds independent of inherited defaults', () => {
+    const node = { type: 'Random', fn: 'rand', args: [] }
+    const ctx = { seed: 7, key: 'scene' }
+    const expected = resolveRandom(node, ctx)
+    for (const [name, value] of [['min', { type: 'Number', value: 2 }], ['seed', 7]]) {
+        const original = Object.getOwnPropertyDescriptor(Object.prototype, name)
+        try {
+            Object.defineProperty(Object.prototype, name, { configurable: true, value, writable: true })
+            assert.deepEqual(resolveRandom(node, ctx), expected)
+            assert.throws(() => resolveRandom(node, null), RandomCallError)
+        } finally {
+            if (original) Object.defineProperty(Object.prototype, name, original)
+            else delete Object.prototype[name]
+        }
+    }
+})
+
+test('randomize ignores buffer views posing as expressions and draw contexts', () => {
+    const node = { type: 'Random', fn: 'rand', args: [] }
+    for (const view of [new Uint8Array(1), new DataView(new ArrayBuffer(1))]) {
+        Object.assign(view, node, { seed: 7, key: 'scene' })
+        assert.equal(containsRandom(view), false)
+        assert.throws(() => resolveRandom(node, view), RandomCallError)
+    }
+})
+
+test('draws ignore color getters on buffer views', () => {
+    const expected = randColorFrom(42)
+    for (const view of [new Uint8Array(1), new DataView(new ArrayBuffer(1))]) {
+        Object.defineProperty(view, 'h', { get() { throw new Error('read h') } })
+        assert.equal(randColorFrom(42, view), expected)
+    }
+})
+
 test('draws randColorFrom ignores prototype-inherited h/s/v options', () => {
     const inherited = Object.create({ h: 0, s: 1, v: 1 })
     assert.equal(randColorFrom(42, inherited), randColorFrom(42, {}))

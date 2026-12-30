@@ -49,7 +49,7 @@ export class RandomCallError extends Error {
 }
 
 function isPlainRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -309,7 +309,7 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
             isShadowed: ownProp(ctx, 'isShadowed'),
             choicesFor: ownProp(ctx, 'choicesFor'),
         }
-        : {}
+        : Object.create(null)
     const safePath = []
     if (Array.isArray(path)) {
         for (let i = 0, count = path.length; i < count; i++) {
@@ -461,7 +461,7 @@ function resolveCall(node, ctx, path, active, knownFn = UNREAD) {
     }
     const rawKwargs = ownProp(node, 'kwargs')
     const bound = bindArguments(node, names, fnName, rawKwargs)
-    const value = {}
+    const value = Object.create(null)
     for (const name of names) {
         if (bound[name] !== undefined) {
             value[name] = resolveRandomNode(bound[name], ctx, [...path, pathSegment.named(name)], active)
@@ -491,7 +491,7 @@ function resolveCall(node, ctx, path, active, knownFn = UNREAD) {
                 return withLoc({ type: 'Boolean', value: chanceFrom(u, numberOf(value.p, 'chance(p)')) }, node)
             }
             default: {
-                const given = {}
+                const given = Object.create(null)
                 for (const name of names) {
                     if (value[name] !== undefined) given[name] = numberOf(value[name], 'randColor()')
                 }

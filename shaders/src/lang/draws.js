@@ -219,7 +219,8 @@ function toHexByte(c) {
  */
 export function randColorFrom(u, options = {}) {
     assertUint32(u, 'draw')
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options)
+        ? options : {}
     let h = Object.hasOwn(opts, 'h') ? opts.h : undefined
     let s = Object.hasOwn(opts, 's') ? opts.s : undefined
     let v = Object.hasOwn(opts, 'v') ? opts.v : undefined
