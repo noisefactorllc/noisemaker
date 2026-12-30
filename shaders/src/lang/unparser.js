@@ -2101,6 +2101,12 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
             properties[key] = node
             continue
         }
+        if (direct && type === 'Object' && typeof ownProp(node, '_varRef') === 'string') {
+            const nested = resolvedReturnObject(node, visibleLets)
+            if (!nested) return null
+            properties[key] = visibleLets === null ? { ...nested, _varRef: ownProp(node, '_varRef') } : nested
+            continue
+        }
         const rawValue = ownProp(node, 'value')
         const color = direct && type === 'Color' && returnColorComponents(rawValue)
         const value = color || rawValue
