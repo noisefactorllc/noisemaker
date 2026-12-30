@@ -322,7 +322,7 @@ describe('detached scalar map input paired with a whole vec2 alias and opposite 
             ['two whole vec2 aliases inline', 'let a = vec2(0, 1)\nlet b = vec2(0, 10)\nlet x = 0.8\nreturn { c: map(x, a, b) }', /c: map\(x, a, b\)/],
             ['non-literal whole vec2 alias direct', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(x, bounds, vec2(0, v))', /map\(0\.8, bounds, vec2\(0, v\)\)/],
             ['non-literal whole vec2 alias inline', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(x, bounds, vec2(0, v)) }', /c: map\(x, bounds, vec2\(0, v\)\)/],
-            ['non-literal whole vec2 alias with literal opposite inline', 'let a = 0\nlet bounds = vec2(a, 1)\nlet x = 0.8\nreturn { c: map(x, bounds, vec2(0, 10)) }', /c: map\(x, bounds, vec2\(0, 10\)\)/],
+            ['named whole vec2 alias with literal opposite inline', 'let a = 0\nlet bounds = vec2(x: a, y: 1)\nlet x = 0.8\nreturn { c: map(x, bounds, vec2(0, 10)) }', /c: map\(x, bounds, vec2\(0, 10\)\)/],
             ['deeper math in opposite vec2 direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(x, bounds, vec2(0, sin(cos(v))))', /map\(0\.8, bounds, vec2\(0, sin\(cos\(v\)\)\)\)/],
             ['deeper math in opposite vec2 inline', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn { c: map(x, bounds, vec2(0, sin(cos(v)))) }', /c: map\(x, bounds, vec2\(0, sin\(cos\(v\)\)\)\)/],
             ['named snoise in opposite vec2 direct', 'let bounds = vec2(0, 1)\nlet x = 0.8\nlet v = 0.4\nreturn map(x, vec2(snoise(x: v), 1), bounds)', /map\(0\.8, vec2\(snoise\(x: v\), 1\), bounds\)/],

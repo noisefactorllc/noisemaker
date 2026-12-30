@@ -543,3 +543,75 @@ describe('whole map ranges paired with positional signals on the opposite side',
         })
     }
 })
+
+describe('scalar inputs with a named range built from scalar bindings', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        const program = body => {
+            const result = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet span = vec2(v, 1)\n' + body + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return result
+        }
+        for (const [side, expr, slot] of [
+            ['from', 'map(x, /* span */ span, vec2(0, 10))', 1],
+            ['to', 'map(x, vec2(0, 10), /* span */ span)', 2]
+        ]) {
+            const stmt = 'return ' + (key ? '{c: ' + expr + '}' : expr)
+            const read = src => {
+                const args = readMapCall(src, key).args
+                assert.equal(args[slot].type, 'Call')
+                assert.equal(args[slot].name, 'vec2')
+                assert.equal(args[slot].args[0].type, 'Number')
+                return [args[0].value, ...args[slot].args.map(arg => arg.value)]
+            }
+            for (const [name, body] of [
+                ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+                ['skipped', 'maybe(0) { RETURN }'], ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('retains ' + label + ' ' + side + ' values in ' + name + ' returns', () => {
+                    const compiled = program(body.replace('RETURN', stmt))
+                    const save = (...keys) => unparse({ ...compiled, vars: compiled.vars.filter(item => keys.includes(item.name)) })
+                    const edit = text => text.replace('x = 0.8', 'x = 0.6').replace('v = 0.4', 'v = 0.2')
+                    assert.deepEqual(read(edit(unparse(compiled))), [0.6, 0.2, 1])
+                    const detached = save()
+                    assert.deepEqual(read(detached), [0.8, 0.4, 1])
+                    assert.equal(detached.split('/* span */').length, 2)
+                    assert.deepEqual(read(edit(save('x'))), [0.6, 0.4, 1])
+                    assert.deepEqual(read(edit(save('v'))), [0.8, 0.2, 1])
+                    assert.deepEqual(read(edit(save('v', 'span'))), [0.8, 0.2, 1])
+                    const reopened = compile(detached)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), detached)
+                })
+            }
+            it('restores ' + label + ' ' + side + ' values from the plan', () => {
+                const compiled = stripSources(program(stmt))
+                assert.deepEqual(read(unparse({ ...compiled, vars: [] })), [0.8, 0.4, 1])
+            })
+        }
+
+        it('preserves visible, shadowed and shared ' + label + ' range components', () => {
+            const stmt = 'return ' + (key ? '{c: ' : '') + 'map(x, span, vec2(0, 10))' + (key ? '}' : '')
+            const save = body => unparse({ ...program(body), vars: [] })
+            const local = program('if (true) { let v = 0.2\n' + stmt + ' }')
+            const shadowed = unparse({ ...local, vars: local.vars.filter(item => item.name === 'v') })
+            assert.equal(readMapCall(shadowed, key).args[1].args[0].value, 0.4)
+            const visible = unparse({ ...program(stmt), vars: [] }, {}, { visibleLets: ['v'] })
+            assert.match(visible, /map\(0\.8, vec2\(v, 1\), vec2\(0, 10\)\)/)
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => save(part + 'let ' + decl + '\nuse(p, _id: "last")')
+            assert.match(shared('x = 0.3'), /map\(x, vec2\(0\.4, 1\), vec2\(0, 10\)\)/)
+            assert.match(shared('span = vec2(v, 1)'), /map\(0\.8, vec2\(0\.4, 1\), vec2\(0, 10\)\)/)
+            assert.match(shared('span = vec2(v, 2)'), /map\(0\.8, span, vec2\(0, 10\)\)/)
+        })
+
+        it('keeps invalid or unsupported ' + label + ' range bindings', () => {
+            const expr = 'map(x, span, vec2(0, 10))'
+            const stmt = 'return ' + (key ? '{c: ' + expr + '}' : expr)
+            for (const vector of ['vec2(v)', 'vec3(v, 1, 2)', 'vec2(v, 1 / 0)', 'vec2(sin(v), 1)', 'vec2(x: v, y: 1)']) {
+                const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet span = ' + vector + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [], vector)
+                assert.match(unparse({ ...compiled, vars: [] }), /, span, vec2\(0, 10\)/, vector)
+            }
+        })
+    }
+})
