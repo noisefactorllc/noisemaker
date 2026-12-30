@@ -37,6 +37,42 @@ test('every scene → filter → scene permutation has the same current-frame or
     }
 })
 
+function withChangedMethod(Type, key, run) {
+    const original = Object.getOwnPropertyDescriptor(Type.prototype, key)
+    try {
+        Object.defineProperty(Type.prototype, key, {
+            ...original, value() { throw new Error(`unexpected ${Type.name}.${key}`) }
+        })
+        return run()
+    } finally {
+        Object.defineProperty(Type.prototype, key, original)
+    }
+}
+
+for (const [Type, key] of [[Set, 'has'], [Set, 'add'], [Map, 'has'], [Map, 'get'], [Map, 'set']]) {
+    test(`multi-scene order survives changes to ${Type.name}.${key}`, () => {
+        const { plans } = program(consumer, filter, producer)
+        const result = withChangedMethod(Type, key, () => analyzeSceneDependencies(plans))
+        assert.deepEqual(result, { order: [2, 1, 0], diagnostics: [] })
+    })
+
+    test(`cycle location and marked history survive changes to ${Type.name}.${key}`, () => {
+        const loop = 'scene(mesh("box").material(surface(o0))).write(o1)'
+        const { plans } = program(consumer, filter, loop)
+        const result = withChangedMethod(Type, key, () => analyzeSceneDependencies(plans))
+        assert.deepEqual(result.order, [])
+        assert.equal(result.diagnostics.length, 1)
+        const [error] = result.diagnostics
+        assert.equal(error.code, 'S005')
+        assert.equal(error.identifier, 'o2')
+        assert.deepEqual(error.location, { line: 2, column: 30 })
+        const history = plans[2].chain[0]
+        const resolved = withChangedMethod(Type, key, () =>
+            analyzeSceneDependencies(plans, (step, ref) => step === history && ref.name === 'o0'))
+        assert.deepEqual(resolved, { order: [2, 1, 0], diagnostics: [] })
+    })
+}
+
 test('active plans retain source order for ties and respect intermediate writes and named reads', () => {
     const named = 'read(o3).mix(tex: read(o1)).write(o2)'
     const p = program(consumer, named, 'read(o4).write(o5)', 'scene(mesh("box")).write(o1).write(o6)')

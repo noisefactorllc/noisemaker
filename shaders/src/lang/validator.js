@@ -18,8 +18,11 @@ import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
 const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_SET = Map.prototype.set
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
 const SET_FOR_EACH = Set.prototype.forEach
 const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 
 function copyMap(source) {
     const result = new Map()
@@ -250,8 +253,8 @@ function callToSurface(node) {
 // Share the vocabulary and source positions used by S015 and the multi-scene
 // dependency analysis. A scene's inputs live in its resolved argument tree.
 function visitSceneReads(node, visit, seen = new Set()) {
-    if ((!Array.isArray(node) && !isPlainRecord(node)) || seen.has(node)) return
-    seen.add(node)
+    if ((!Array.isArray(node) && !isPlainRecord(node)) || SET_HAS.call(seen, node)) return
+    SET_ADD.call(seen, node)
     try {
         if (Array.isArray(node)) {
             const len = safeArrayLength(node)
@@ -339,13 +342,13 @@ function visitSceneReads(node, visit, seen = new Set()) {
 function sceneCycle(incoming, start) {
     const path = new Map()
     let index = start
-    while (!path.has(index)) {
+    while (!MAP_HAS.call(path, index)) {
         const { 0: before, 1: read } = incoming[index].entries().next().value
-        path.set(index, { before, read })
+        MAP_SET.call(path, index, { before, read })
         index = before
     }
-    while (!path.get(index).read) index = path.get(index).before
-    const { name, loc } = path.get(index).read
+    while (!MAP_GET.call(path, index).read) index = MAP_GET.call(path, index).before
+    const { name, loc } = MAP_GET.call(path, index).read
     const position = diagnosticLocation(loc)
     return {
         code: 'S005',
@@ -568,7 +571,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
                 const stepArgs = isPlainRecord(rawStepArgs) ? rawStepArgs : null
                 const skip = ownProp(stepArgs, '_skip') === true
                 if (!skip && stepOp === '_scene.scene') {
-                    connected.add(i)
+                    SET_ADD.call(connected, i)
                 }
                 appendOwnArrayItem(stepSnaps, { step, stepOp, stepArgs, skip })
             }
@@ -580,14 +583,14 @@ export function analyzeSceneDependencies(plans, isFeedback) {
     const incoming = mapOwnArray(indices, () => new Map())
     const outgoing = mapOwnArray(indices, () => new Set())
     function precede(before, after, read) {
-        if (read || !incoming[after].has(before)) incoming[after].set(before, read)
-        outgoing[before].add(after)
+        if (read || !MAP_HAS.call(incoming[after], before)) MAP_SET.call(incoming[after], before, read)
+        SET_ADD.call(outgoing[before], after)
     }
 
     const surfaces = new Map()
     function surface(name) {
-        if (!surfaces.has(name)) surfaces.set(name, { writers: [], reads: [] })
-        return surfaces.get(name)
+        if (!MAP_HAS.call(surfaces, name)) MAP_SET.call(surfaces, name, { writers: [], reads: [] })
+        return MAP_GET.call(surfaces, name)
     }
     for (let index = 0; index < planCount; index++) {
         if (!Object.hasOwn(planSnapshots, index)) continue
@@ -627,7 +630,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
                     if (!Object.prototype.propertyIsEnumerable.call(stepArgs, key)) continue
                     const ref = stepArgs[key]
                     const refKind = ownProp(ref, 'kind')
-                    if (typeof refKind === 'string' && SCENE_SURFACE_KINDS.has(refKind)) {
+                    if (typeof refKind === 'string' && SET_HAS.call(SCENE_SURFACE_KINDS, refKind)) {
                         read(ref, ownProp(ownProp(ownProp(step, 'rawKwargs'), key), 'loc') ?? ownProp(ownProp(step, 'sourceCall'), 'loc') ?? ownProp(step, 'sourceLoc'))
                     }
                 }
@@ -653,15 +656,16 @@ export function analyzeSceneDependencies(plans, isFeedback) {
     // Leave independent simulation components in program order, including
     // their read-before-write loops. Only walk edges connected to scenes.
     for (const index of connected) {
-        for (const before of incoming[index].keys()) connected.add(before)
-        for (const after of outgoing[index]) connected.add(after)
+        for (const before of incoming[index].keys()) SET_ADD.call(connected, before)
+        for (const after of outgoing[index]) SET_ADD.call(connected, after)
     }
-    const pending = new Set(ownArrayItems(indices))
+    const pending = new Set()
+    for (let i = 0; i < planCount; i++) SET_ADD.call(pending, i)
     const order = []
     while (pending.size) {
         let next
         for (const index of pending) {
-            if (!connected.has(index) || !incoming[index].size) {
+            if (!SET_HAS.call(connected, index) || !incoming[index].size) {
                 next = index
                 break
             }
