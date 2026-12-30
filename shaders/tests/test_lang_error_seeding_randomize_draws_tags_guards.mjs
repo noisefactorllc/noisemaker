@@ -144,6 +144,56 @@ test('seeding reattaches compiledRecompileKey JSDoc, rejects array compiled/opti
     })
 })
 
+test('randomize keeps the initial bounds of scene values, arguments and seed paths', () => {
+    const ctx = { seed: 42, key: 'scene' }
+    const literal = { type: 'Number', value: 4 }
+    const growing = (value, extra) => {
+        const list = []
+        Object.defineProperty(list, 0, {
+            get() {
+                list.push(extra)
+                return value
+            },
+        })
+        return list
+    }
+    const random = { type: 'Random', fn: 'rand', args: [] }
+    assert.equal(containsRandom(growing(literal, random)), false)
+    const array = { type: 'ArrayLiteral', elements: growing(literal, random) }
+    assert.deepEqual(resolveRandom(array, ctx).elements, [literal])
+    const vector = { type: 'Call', name: 'vec2', args: growing(literal, random) }
+    assert.deepEqual(resolveRandom(vector, ctx).args, [literal])
+    assert.deepEqual(resolveRandom(random, ctx, growing('x', 'y')), resolveRandom(random, ctx, ['x']))
+    assert.throws(() => resolveRandom({ ...random, args: growing(literal, literal) }, ctx), /both bounds/)
+})
+
+test('randomize ignores pick and choice entries added by earlier getters', () => {
+    const names = []
+    let extraReads = 0
+    const append = list => Object.defineProperty(list, 1, {
+        get() {
+            extraReads++
+            return undefined
+        },
+    })
+    Object.defineProperty(names, 0, {
+        get() {
+            append(names)
+            return 'sine'
+        },
+    })
+    const args = []
+    Object.defineProperty(args, 0, {
+        get() {
+            append(args)
+            return { type: 'Random', fn: 'choices', args: [{ type: 'Ident', name: 'osc' }, { type: 'Ident', name: 'type' }] }
+        },
+    })
+    const chosen = resolveRandom({ type: 'Random', fn: 'pick', args }, { seed: 7, key: 'k', choicesFor: () => names })
+    assert.equal(chosen.name, 'sine')
+    assert.equal(extraReads, 0)
+})
+
 test('randomize requires non-array own ctx properties and skips sparse array holes', () => {
     const randNode = { type: 'Random', fn: 'rand', args: [] }
 

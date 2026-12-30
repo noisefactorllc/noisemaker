@@ -238,9 +238,10 @@ export class VolumeRenderer {
    * @param {string} passId - Pass variant this state belongs to
    * @param {object} node - Volume node the pass draws
    * @param {object} handle - Geometry handle carrying the box texture ids
+   * @param {string} surface - Volume atlas selected for this draw
    * @returns {object} Reusable { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba }
    */
-  _passState(passId, node, handle) {
+  _passState(passId, node, handle, surface) {
     let byNode = this._passStates.get(passId)
     if (!byNode) {
       byNode = new WeakMap()
@@ -261,7 +262,7 @@ export class VolumeRenderer {
       // this resolves with no extra plumbing. The content is this frame's when
       // a chain before the scene wrote it, and the previous frame's otherwise,
       // as for surface(oN) materials and environment(oN).
-      u_volumeAtlas: `global_${formatDiagnosticText(node.surface)}`
+      u_volumeAtlas: `global_${formatDiagnosticText(surface)}`
     }
     const uniforms = {
       u_modelMatrix: null,
@@ -326,7 +327,7 @@ export class VolumeRenderer {
       normalMatrix,
       baseColorRgba,
       meshId: handle.meshId,
-      surface: node.surface
+      surface
     }
     byNode.set(node, state)
     return state
@@ -361,7 +362,8 @@ export class VolumeRenderer {
     const variant = this._variantState(passId)
     const passes = variant.passes
     passes.length = 0
-    if (!Array.isArray(volumeNodes) || volumeNodes.length === 0) return passes
+    const volumeCount = Array.isArray(volumeNodes) ? volumeNodes.length : 0
+    if (volumeCount === 0) return passes
     if (!this.meshRenderer || typeof this.meshRenderer.getGeometry !== 'function') {
       throw new TypeError('VolumeRenderer.buildVolumePasses requires a meshRenderer with getGeometry()')
     }
@@ -385,10 +387,14 @@ export class VolumeRenderer {
       clipEnabled = 1
     }
 
-    const handle = this.meshRenderer.getGeometry('box', BOX_PARAMS)
-    if (!handle) return passes
-    if (typeof handle !== 'object' || Array.isArray(handle) ||
-        typeof handle.meshId !== 'string' || handle.meshId.length === 0 ||
+    const geometry = this.meshRenderer.getGeometry('box', BOX_PARAMS)
+    if (!geometry) return passes
+    const handle = {
+      meshId: ownProp(geometry, 'meshId'),
+      vertexCount: ownProp(geometry, 'vertexCount'),
+      texWidth: ownProp(geometry, 'texWidth')
+    }
+    if (typeof handle.meshId !== 'string' || handle.meshId.length === 0 ||
         typeof handle.vertexCount !== 'number' || !Number.isSafeInteger(handle.vertexCount) || handle.vertexCount < 1 ||
         typeof handle.texWidth !== 'number' || !Number.isSafeInteger(handle.texWidth) || handle.texWidth < 1) {
       throw new TypeError('VolumeRenderer.buildVolumePasses requires a valid box geometry handle')
@@ -410,18 +416,18 @@ export class VolumeRenderer {
     const firstClear = ownProp(safeOpts, 'firstClear') === true
     const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
 
-    for (let i = 0; i < volumeNodes.length; i++) {
+    for (let i = 0; i < volumeCount; i++) {
       if (!Object.hasOwn(volumeNodes, i)) continue
       const node = volumeNodes[i]
-      if (!node || typeof node !== 'object' || Array.isArray(node) || typeof node.getWorldMatrix !== 'function') continue
-      const modelMatrix = node.getWorldMatrix()
+      if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+      const getWorldMatrix = node.getWorldMatrix
+      if (typeof getWorldMatrix !== 'function') continue
+      const modelMatrix = Reflect.apply(getWorldMatrix, node, [])
       if (!isMatrix16(modelMatrix)) continue
 
-      const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-        (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
-      const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && !Array.isArray(materials) && Object.hasOwn(materials, node.materialId))
-        ? materials[node.materialId]
-        : undefined
+      const materialId = ownProp(node, 'materialId')
+      const hasValidMatId = (typeof materialId === 'string' && materialId.length > 0) || Number.isFinite(materialId)
+      const rawMaterial = hasValidMatId ? ownProp(materials, materialId) : undefined
       const materialRecord = rawMaterial && typeof rawMaterial === 'object' && !Array.isArray(rawMaterial) ? rawMaterial : undefined
       const mat = materialRecord || EMPTY_MATERIAL
       const rawPbr = ownProp(mat, 'pbr')
@@ -431,12 +437,13 @@ export class VolumeRenderer {
       const roughness = boundedNumber(ownProp(pbr, 'roughness'), 1, 0.045, 1)
       const emission = boundedNumber(ownProp(mat, 'emission'), 0, 0, Number.POSITIVE_INFINITY)
 
-      const state = this._passState(passId, node, handle)
+      const surface = ownProp(node, 'surface')
+      const state = this._passState(passId, node, handle, surface)
       const { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba } = state
 
-      if (state.surface !== node.surface) {
-        state.surface = node.surface
-        inputs.u_volumeAtlas = `global_${formatDiagnosticText(node.surface)}`
+      if (state.surface !== surface) {
+        state.surface = surface
+        inputs.u_volumeAtlas = `global_${formatDiagnosticText(surface)}`
       }
 
       // World -> local carries the ray into the box's own [-1,1] space. A
@@ -468,8 +475,9 @@ export class VolumeRenderer {
       // Rewritten every frame like every other uniform here: the pass state is
       // reused in place, so a mode written only at construction would pin the
       // node to whatever it was built with.
-      uniforms.u_mode = (typeof node.mode === 'string' && Object.hasOwn(VOLUME_MODES, node.mode))
-        ? VOLUME_MODES[node.mode]
+      const mode = ownProp(node, 'mode')
+      uniforms.u_mode = (typeof mode === 'string' && Object.hasOwn(VOLUME_MODES, mode))
+        ? VOLUME_MODES[mode]
         : DEFAULT_VOLUME_MODE
       // A material replaces the atlas-derived albedo outright; without one the
       // shader falls back to the volume's own RGB. surface() albedo is rejected

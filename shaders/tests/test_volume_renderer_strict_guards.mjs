@@ -29,6 +29,50 @@ function stubMeshRenderer(handle = { meshId: 'box_0', vertexCount: 36, texWidth:
     }
 }
 
+test('volume passes retain the original slots and the selected material, mode and atlas', () => {
+    const renderer = new VolumeRenderer(stubMeshRenderer())
+    const node = new VolumeNode({ surface: 'vol0' })
+    const nodes = [node]
+    let materialReads = 0
+    let modeReads = 0
+    let surfaceReads = 0
+    Object.defineProperties(node, {
+        materialId: { get() {
+            if (materialReads++ === 0) nodes.push(new VolumeNode({ surface: 'vol1' }))
+            return materialReads === 1 ? 'stone' : 'other'
+        } },
+        surface: { get: () => ++surfaceReads === 1 ? 'vol0' : 'vol2' },
+        mode: { get: () => ++modeReads === 1 ? 'voxel' : 'smooth' },
+    })
+    const materials = { stone: { emission: 1 }, other: { emission: 9 } }
+    const passes = renderer.buildVolumePasses(nodes, materials, stubCamera(), 64, 64)
+    assert.equal(passes.length, 1)
+    assert.equal(passes[0].uniforms.u_emissionStrength, 1)
+    assert.equal(passes[0].uniforms.u_mode, 1)
+    assert.equal(passes[0].inputs.u_volumeAtlas, 'global_vol0')
+    assert.deepEqual([materialReads, modeReads, surfaceReads], [1, 1, 1])
+    const [reused] = renderer.buildVolumePasses([node], materials, stubCamera(), 64, 64)
+    assert.equal(reused.inputs.u_volumeAtlas, 'global_vol2')
+    assert.equal(reused.uniforms.u_mode, 0)
+    assert.deepEqual([materialReads, modeReads, surfaceReads], [2, 2, 2])
+})
+
+test('volume passes use the geometry fields that passed validation', () => {
+    const handle = { meshId: 'box_0', vertexCount: 36, texWidth: 6 }
+    const reads = new Set()
+    const renderer = new VolumeRenderer(stubMeshRenderer(new Proxy(handle, {
+        get(target, key) {
+            assert.ok(!reads.has(key), `duplicate read of ${String(key)}`)
+            reads.add(key)
+            return target[key]
+        },
+    })))
+    const [pass] = renderer.buildVolumePasses([new VolumeNode({ surface: 'vol0' })], {}, stubCamera(), 64, 64)
+    assert.equal(pass.count, 36)
+    assert.equal(pass.uniforms.u_meshTexWidth, 6)
+    assert.equal(pass.inputs.u_positions, 'global_box_0_positions')
+})
+
 test('volume camera and material uniforms stay finite in float32 across reused passes', () => {
     const vr = new VolumeRenderer(stubMeshRenderer())
     const node = new VolumeNode({ surface: 'vol0', material: 'stone' })

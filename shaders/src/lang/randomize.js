@@ -115,7 +115,7 @@ export function containsRandom(node, active = new Set()) {
     active.add(node)
     try {
         if (Array.isArray(node)) {
-            for (let i = 0; i < node.length; i++) {
+            for (let i = 0, count = node.length; i < count; i++) {
                 if (!Object.hasOwn(node, i)) continue
                 if (containsRandom(node[i], active)) return true
             }
@@ -206,10 +206,11 @@ function bindArguments(node, names, fnName, rawKwargs) {
     const bound = Object.create(null)
     const rawArgs = ownProp(node, 'args')
     const args = Array.isArray(rawArgs) ? rawArgs : []
-    if (args.length > names.length) {
+    const argCount = args.length
+    if (argCount > names.length) {
         throw new RandomCallError(node, `${fnName}() takes at most ${names.length} argument${names.length === 1 ? '' : 's'}`)
     }
-    for (let i = 0; i < args.length; i++) {
+    for (let i = 0; i < argCount; i++) {
         if (!Object.hasOwn(args, i)) continue
         bound[names[i]] = args[i]
     }
@@ -267,9 +268,10 @@ function resolveChoices(node, ctx) {
     }
     const rawArgs = ownProp(node, 'args')
     const args = Array.isArray(rawArgs) ? rawArgs : []
+    const argCount = args.length
     const effect = Object.hasOwn(args, 0) ? args[0] : undefined
     const param = Object.hasOwn(args, 1) ? args[1] : undefined
-    if (!effect || !param || args.length !== 2 || ownProp(node, 'kwargs')) {
+    if (!effect || !param || argCount !== 2 || ownProp(node, 'kwargs')) {
         throw new RandomCallError(node, 'choices(effect, parameter) requires an effect and a parameter')
     }
     const names = ctx.choicesFor(effect, param)
@@ -277,7 +279,7 @@ function resolveChoices(node, ctx) {
         throw new RandomCallError(node, 'choices() did not return a list of choices')
     }
     const out = []
-    for (let i = 0; i < names.length; i++) {
+    for (let i = 0, count = names.length; i < count; i++) {
         if (!Object.hasOwn(names, i)) continue
         const name = names[i]
         if (typeof name !== 'string' || !name) continue
@@ -310,7 +312,7 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
         : {}
     const safePath = []
     if (Array.isArray(path)) {
-        for (let i = 0; i < path.length; i++) {
+        for (let i = 0, count = path.length; i < count; i++) {
             if (Object.hasOwn(path, i)) safePath.push(path[i])
         }
     }
@@ -374,7 +376,7 @@ function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, 
                 const rawElements = ownProp(node, 'elements')
                 const elements = Array.isArray(rawElements) ? rawElements : []
                 const resolvedElements = []
-                for (let i = 0; i < elements.length; i++) {
+                for (let i = 0, count = elements.length; i < count; i++) {
                     if (!Object.hasOwn(elements, i)) continue
                     resolvedElements.push(resolveRandomNode(elements[i], safeCtx, [...safePath, pathSegment.component(i)], active))
                 }
@@ -404,7 +406,7 @@ function resolveRandomNode(node, safeCtx, safePath, active, knownType = UNREAD, 
                 const rawCallArgs = ownProp(node, 'args')
                 const callArgs = Array.isArray(rawCallArgs) ? rawCallArgs : []
                 const resolvedArgs = []
-                for (let i = 0; i < callArgs.length; i++) {
+                for (let i = 0, count = callArgs.length; i < count; i++) {
                     if (!Object.hasOwn(callArgs, i)) continue
                     resolvedArgs.push(resolveRandomNode(callArgs[i], safeCtx, [...safePath, pathSegment.component(i)], active))
                 }
@@ -510,7 +512,7 @@ function resolvePick(node, ctx, path, active, fnName, rawKwargs) {
     const items = []
     const rawPickArgs = ownProp(node, 'args')
     const pickArgs = Array.isArray(rawPickArgs) ? rawPickArgs : []
-    for (let i = 0; i < pickArgs.length; i++) {
+    for (let i = 0, count = pickArgs.length; i < count; i++) {
         if (!Object.hasOwn(pickArgs, i)) continue
         const arg = pickArgs[i]
         const argType = ownProp(arg, 'type')
