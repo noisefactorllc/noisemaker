@@ -3,6 +3,31 @@ import test from 'node:test'
 import { compile, unparse } from '../src/lang/index.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 
+for (const use of [
+    'use(layer, _id: "first")',
+    `use(
+  // layer
+  layer,
+  // instance
+  _id: "first"
+  // end
+)`
+]) {
+    test(`a scene part keeps the authored use arguments ${use.includes('//') ? 'with comments' : 'in compact form'}`, () => {
+        const program = compile(`search synth
+part layer { scene(mesh("box")).write(o0) }
+${use}
+render(o0)`)
+        assert.deepEqual(program.diagnostics, [])
+        const saved = unparse(program)
+        assert.ok(saved.includes(use), saved)
+        const reopened = compile(saved)
+        assert.deepEqual(reopened.diagnostics, [])
+        assert.deepEqual(compileScene(reopened), compileScene(program))
+        assert.equal(unparse(reopened), saved)
+    })
+}
+
 for (const comment of ['/* kept */', '// kept', '']) {
     test(`a local scene binding in a part round-trips with ${comment || 'no comment'}`, () => {
         const value = comment ? `sin(${comment}\ntime)` : 'sin(time)'

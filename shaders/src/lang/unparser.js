@@ -2078,8 +2078,13 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
     const element = (el, lineIndent) => {
         switch (el.type) {
-            case 'Use':
+            case 'Use': {
+                const snapped = new WeakMap()
+                if (hasSceneComments(el, new Set(), snapped)) {
+                    return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'), new Set(), snapped)
+                }
                 return callText({ name: 'use', args: [el.target], kwargs: el.kwargs })
+            }
             case 'Write': {
                 const id = idPart(el)
                 return `write(${el.surface?.name ?? el.surface}${id ? `, ${id}` : ''})`
