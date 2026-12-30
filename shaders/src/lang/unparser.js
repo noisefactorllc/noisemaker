@@ -2853,6 +2853,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
         : arrayIndexOf(vars, v) >= (cameraStatement.varsBefore ?? 0)
 
     const letBindings = new Map()
+    const visibleDeclarations = new Map()
     const emitVars = (at) => {
         const group = MAP_GET.call(varsBefore, at) || []
         let cameraPending = cameraStatement !== undefined && cameraAt === at
@@ -2893,10 +2894,15 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     const kwKeys = Object.keys(v.expr.kwargs)
                     for (let k = 0; k < kwKeys.length; k++) checkArg(v.expr.kwargs[kwKeys[k]])
                 }
-                MAP_SET.call(letBindings, v.name, { expr: v.expr, parent, vectors, arity: (parent?.arity ?? 0) + exprArgs.length })
+                // A partial call inherits the skip flag unless it supplies its own.
+                const skip = ownProp(v.expr.kwargs, '_skip')
+                const skipLet = skip === undefined ? parent?.skipLet
+                    : skip?.type === 'Ident' ? MAP_GET.call(visibleDeclarations, skip.name) : undefined
+                MAP_SET.call(letBindings, v.name, { expr: v.expr, parent, vectors, skipLet, arity: (parent?.arity ?? 0) + exprArgs.length })
             } else {
                 MAP_SET.call(letBindings, v.name, v.expr?.type === 'Ident' ? parent : undefined)
             }
+            MAP_SET.call(visibleDeclarations, v.name, v)
             appendOwnArrayItem(lines, `let ${v.name} = ${exprStr}`)
         }
         if (cameraPending) appendOwnArrayItem(lines, formatSourceStatement(cameraStatement.source, options))
@@ -3348,12 +3354,19 @@ function unparsePlans(compiled, overrides, options, cursor) {
                 delete call.kwargs.stateSize
             }
 
-            // A let that skips the element supplies `_skip: true` to every call
-            // of its name. When the host un-skipped this call, by deleting
-            // `_skip` or setting it false, the call writes `_skip: false`: an
-            // absent `_skip` means false, and the let would otherwise skip it
-            // again on reopen.
-            if (asLetCall && step.letSkips && call.kwargs._skip !== true) {
+            const skipLet = step.letCall && step.letCallOp === step.op && MAP_GET.call(letBindings, step.letCall)?.skipLet
+            const localSkip = skipLet && ownProp(step.sourceCall?.kwargs, '_skip')
+            if (skipLet && localSkip === undefined
+                && ownProp(step.letCallArgs, '_skip') === argValueKey(call.kwargs._skip === true)) {
+                // A named call already inherits the flag. Expand its name only
+                // if the same declaration is still visible at the call site.
+                if (asLetCall) delete call.kwargs._skip
+                else if (MAP_GET.call(visibleDeclarations, skipLet.name) === skipLet) {
+                    call.kwargs._skip = { _varRef: skipLet.name }
+                }
+            } else if (asLetCall && (step.letSkips || localSkip?.type === 'Boolean') && call.kwargs._skip !== true) {
+                // Keep an explicit false even if the inherited flag is also
+                // false today. Omitting it would let a later change mute the call.
                 call.kwargs._skip = false
                 call.writeSkipFalse = true
             }
