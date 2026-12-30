@@ -60,30 +60,112 @@ const NORMALIZE_DIVISOR = {
 }
 const NORMALIZE_SIGNED = { 5120: true, 5122: true }
 
+const MAX_ARRAY_LENGTH = 0xffffffff
 const arrayBufferLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get
+const arrayBufferDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get ?? null
+const sharedArrayBufferLength = typeof SharedArrayBuffer === 'function'
+  ? Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, 'byteLength').get
+  : null
 const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
+const typedArrayBuffer = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'buffer').get
+const typedArrayByteOffset = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteOffset').get
+const typedArrayByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteLength').get
+const dataViewBuffer = Object.getOwnPropertyDescriptor(DataView.prototype, 'buffer').get
+const dataViewByteOffset = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteOffset').get
+const dataViewByteLength = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get
+
+function isDetachedBuffer(buffer) {
+  if (!arrayBufferDetached) return false
+  try {
+    return arrayBufferDetached.call(buffer) === true
+  } catch {
+    return false
+  }
+}
+
+function getBackingBufferByteLength(buffer) {
+  try {
+    if (isDetachedBuffer(buffer)) return -1
+    return arrayBufferLength.call(buffer)
+  } catch {
+    if (sharedArrayBufferLength) {
+      try {
+        return sharedArrayBufferLength.call(buffer)
+      } catch {
+        return -1
+      }
+    }
+    return -1
+  }
+}
+
+function isObjectPrototype(proto) {
+  if (!proto || typeof proto !== 'object') return false
+  if (proto === Object.prototype) return true
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  if (parent !== null) return false
+  try {
+    const hasOwnDesc = Object.getOwnPropertyDescriptor(proto, 'hasOwnProperty')
+    const toStringDesc = Object.getOwnPropertyDescriptor(proto, 'toString')
+    return typeof hasOwnDesc?.value === 'function' && typeof toStringDesc?.value === 'function'
+  } catch {
+    return false
+  }
+}
+
+function safeArrayLength(arr) {
+  if (!Array.isArray(arr)) return 0
+  const len = arr.length
+  return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+}
+
+function appendOwnArrayItem(arr, value) {
+  Object.defineProperty(arr, arr.length, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
 
 /**
  * Normalize a binary buffer entry into `{ buffer, byteOffset, byteLength }`,
- * or `null` when absent. Rejects non-buffer objects so callers cannot pass a
- * typed array view or plain object into a typed-array copy constructor by accident.
+ * or `null` when absent. Rejects non-buffer objects, Proxy views, and detached
+ * buffers so callers cannot pass invalid views or objects into typed-array
+ * constructors by accident.
  */
 function normalizeBuffer(chunk, index) {
   if (chunk === null || chunk === undefined) {
     return null
   }
+  const label = index === undefined ? 'GLB data' : `glTF buffer ${index}`
   if (ArrayBuffer.isView(chunk)) {
-    const prototype = typedArrayTag.call(chunk) === undefined ? DataView.prototype : typedArrayPrototype
-    const read = key => Object.getOwnPropertyDescriptor(prototype, key).get.call(chunk)
-    return { buffer: read('buffer'), byteOffset: read('byteOffset'), byteLength: read('byteLength') }
+    try {
+      const isTypedArray = typedArrayTag.call(chunk) !== undefined
+      const buffer = isTypedArray ? typedArrayBuffer.call(chunk) : dataViewBuffer.call(chunk)
+      const byteOffset = isTypedArray ? typedArrayByteOffset.call(chunk) : dataViewByteOffset.call(chunk)
+      const byteLength = isTypedArray ? typedArrayByteLength.call(chunk) : dataViewByteLength.call(chunk)
+      const backingLength = getBackingBufferByteLength(buffer)
+      if (backingLength < 0 || !Number.isSafeInteger(byteOffset) || byteOffset < 0 ||
+          !Number.isSafeInteger(byteLength) || byteLength < 0 || byteOffset + byteLength > backingLength) {
+        throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`)
+      }
+      return { buffer, byteOffset, byteLength }
+    } catch {
+      throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`)
+    }
   }
-  try {
-    return { buffer: chunk, byteOffset: 0, byteLength: arrayBufferLength.call(chunk) }
-  } catch {
-    const label = index === undefined ? 'GLB data' : `glTF buffer ${index}`
-    throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`)
+  const byteLength = getBackingBufferByteLength(chunk)
+  if (byteLength >= 0) {
+    return { buffer: chunk, byteOffset: 0, byteLength }
   }
+  throw new TypeError(`${label} must be an ArrayBuffer or ArrayBufferView`)
 }
 
 /**
@@ -185,7 +267,8 @@ function formatGltfValue(value) {
 }
 
 function getArrayElement(list, index) {
-  if (!Array.isArray(list) || !Number.isSafeInteger(index) || index < 0 || index >= list.length || !Object.hasOwn(list, index)) {
+  const len = safeArrayLength(list)
+  if (!Number.isSafeInteger(index) || index < 0 || index >= len || !Object.hasOwn(list, index)) {
     return undefined
   }
   return list[index]
@@ -195,15 +278,24 @@ function getArrayElement(list, index) {
  * Internal shared implementation for both parseGLB and parseGLTF.
  */
 function parseGLTFInternal(jsonChunk, bufferChunks) {
-  const prototype = jsonChunk && Object.getPrototypeOf(jsonChunk)
-  if (!jsonChunk || typeof jsonChunk !== 'object' || Array.isArray(jsonChunk) ||
-      (prototype !== null && Object.getPrototypeOf(prototype) !== null)) {
+  if (!isRecord(jsonChunk)) {
+    throw new TypeError('glTF JSON must be a non-null plain object')
+  }
+  let prototype
+  try {
+    prototype = Object.getPrototypeOf(jsonChunk)
+  } catch {
+    throw new TypeError('glTF JSON must be a non-null plain object')
+  }
+  if (prototype !== null && !isObjectPrototype(prototype)) {
     throw new TypeError('glTF JSON must be a non-null plain object')
   }
   const normalizedBuffers = []
-  for (let i = 0, end = bufferChunks.length; i < end; i++) {
-    normalizedBuffers.push(Object.hasOwn(bufferChunks, i) ? normalizeBuffer(bufferChunks[i], i) : null)
+  const bufferCount = safeArrayLength(bufferChunks)
+  for (let i = 0; i < bufferCount; i++) {
+    appendOwnArrayItem(normalizedBuffers, Object.hasOwn(bufferChunks, i) ? normalizeBuffer(bufferChunks[i], i) : null)
   }
+  const declaredBuffers = ownProp(jsonChunk, 'buffers')
   const accessors = ownProp(jsonChunk, 'accessors')
   const bufferViews = ownProp(jsonChunk, 'bufferViews')
 
@@ -238,7 +330,8 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     // "When bufferView is undefined, the accessor MUST be initialized with
     // zeros" (glTF 2.0 5.1.1). Sparse accessors then substitute into that
     // base; we do not read sparse, so the zeros stand.
-    const decoded = raw => ({ raw, componentType, accessorType, normalized: ownProp(accessor, 'normalized') })
+    const normalized = ownProp(accessor, 'normalized')
+    const decoded = raw => ({ raw, componentType, accessorType, normalized })
     const bufferViewIdx = ownProp(accessor, 'bufferView')
     if (bufferViewIdx === undefined) {
       return decoded(new TypedArrayCtor(accessorCount * numComponents))
@@ -255,14 +348,14 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     }
 
     // GLB padding is outside the logical buffer, even when the backing view includes it.
-    const declaration = getArrayElement(ownProp(jsonChunk, 'buffers'), bufferIndex)
+    const declaration = getArrayElement(declaredBuffers, bufferIndex)
     const declaredLength = ownProp(declaration, 'byteLength')
     const bufferLength = declaredLength === undefined ? binChunk.byteLength : declaredLength
     if (!Number.isSafeInteger(bufferLength) || bufferLength < 0) {
-      throw new Error(`glTF buffer ${bufferIndex} has invalid byteLength: ${formatGltfValue(bufferLength)}`)
+      throw new Error(`glTF buffer ${formatGltfValue(bufferIndex)} has invalid byteLength: ${formatGltfValue(bufferLength)}`)
     }
     if (bufferLength > binChunk.byteLength) {
-      throw new Error(`glTF buffer ${bufferIndex} byteLength exceeds buffer bounds (${bufferLength} > ${binChunk.byteLength})`)
+      throw new Error(`glTF buffer ${formatGltfValue(bufferIndex)} byteLength exceeds buffer bounds (${bufferLength} > ${binChunk.byteLength})`)
     }
     const viewOffset = ownProp(bufferView, 'byteOffset') ?? 0
     const viewLength = ownProp(bufferView, 'byteLength')
@@ -299,6 +392,16 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
       throw new Error(
         `glTF accessor ${formatGltfValue(accessorIndex)} exceeds bufferView ${formatGltfValue(bufferViewIdx)} bounds ` +
         `(${accOffset + requiredBytes} > ${viewLength})`
+      )
+    }
+
+    const liveBackingLength = getBackingBufferByteLength(binChunk.buffer)
+    const liveAvailable = liveBackingLength >= binChunk.byteOffset
+      ? Math.min(binChunk.byteLength, liveBackingLength - binChunk.byteOffset)
+      : 0
+    if (liveBackingLength < binChunk.byteOffset || bufferLength > liveAvailable) {
+      throw new Error(
+        `glTF buffer ${formatGltfValue(bufferIndex)} byteLength exceeds buffer bounds (${bufferLength} > ${liveAvailable})`
       )
     }
 
@@ -355,86 +458,92 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   // Extract meshes from all primitives
   const meshes = []
   const rawMeshes = ownProp(jsonChunk, 'meshes')
+  const meshCount = safeArrayLength(rawMeshes)
 
-  if (Array.isArray(rawMeshes)) {
-    for (let m = 0, end = rawMeshes.length; m < end; m++) {
-      if (!Object.hasOwn(rawMeshes, m)) continue
-      const mesh = rawMeshes[m]
-      const primitives = ownProp(mesh, 'primitives')
-      if (!Array.isArray(primitives)) continue
-      for (let p = 0, end = primitives.length; p < end; p++) {
-        if (!Object.hasOwn(primitives, p)) continue
-        const primitive = primitives[p]
-        if (!isRecord(primitive)) continue
-        const entry = {
-          positions: null,
-          normals: null,
-          uvs: null,
-          indices: null,
-        }
-
-        const rawAttrs = ownProp(primitive, 'attributes')
-        const attributes = isRecord(rawAttrs) ? rawAttrs : {}
-
-        // Positions (required)
-        const positionIdx = ownProp(attributes, 'POSITION')
-        if (positionIdx !== undefined) {
-          entry.positions = readAttributeAsFloat(positionIdx, 'POSITION', 'VEC3')
-        }
-
-        // Normals (optional)
-        const normalIdx = ownProp(attributes, 'NORMAL')
-        if (normalIdx !== undefined) {
-          entry.normals = readAttributeAsFloat(normalIdx, 'NORMAL', 'VEC3')
-        }
-
-        // UVs (optional)
-        const uvIdx = ownProp(attributes, 'TEXCOORD_0')
-        if (uvIdx !== undefined) {
-          entry.uvs = readAttributeAsFloat(uvIdx, 'TEXCOORD_0', 'VEC2')
-        }
-
-        // Indices (optional but common)
-        const indicesIdx = ownProp(primitive, 'indices')
-        if (indicesIdx !== undefined) {
-          const { raw: rawIndices, accessorType, normalized } = readAccessor(indicesIdx)
-          if (accessorType !== 'SCALAR' || normalized ||
-              !(rawIndices instanceof Uint8Array || rawIndices instanceof Uint16Array || rawIndices instanceof Uint32Array)) {
-            throw new Error('glTF indices must use an unnormalized unsigned SCALAR accessor')
-          }
-          entry.indices = rawIndices instanceof Uint8Array ? new Uint32Array(rawIndices) : rawIndices
-        }
-
-        meshes.push(entry)
+  for (let m = 0; m < meshCount; m++) {
+    if (!Object.hasOwn(rawMeshes, m)) continue
+    const mesh = rawMeshes[m]
+    const primitives = ownProp(mesh, 'primitives')
+    const primCount = safeArrayLength(primitives)
+    for (let p = 0; p < primCount; p++) {
+      if (!Object.hasOwn(primitives, p)) continue
+      const primitive = primitives[p]
+      if (!isRecord(primitive)) continue
+      const entry = {
+        positions: null,
+        normals: null,
+        uvs: null,
+        indices: null,
       }
+
+      const rawAttrs = ownProp(primitive, 'attributes')
+      const attributes = isRecord(rawAttrs) ? rawAttrs : {}
+
+      // Positions (required)
+      const positionIdx = ownProp(attributes, 'POSITION')
+      if (positionIdx !== undefined) {
+        entry.positions = readAttributeAsFloat(positionIdx, 'POSITION', 'VEC3')
+      }
+
+      // Normals (optional)
+      const normalIdx = ownProp(attributes, 'NORMAL')
+      if (normalIdx !== undefined) {
+        entry.normals = readAttributeAsFloat(normalIdx, 'NORMAL', 'VEC3')
+      }
+
+      // UVs (optional)
+      const uvIdx = ownProp(attributes, 'TEXCOORD_0')
+      if (uvIdx !== undefined) {
+        entry.uvs = readAttributeAsFloat(uvIdx, 'TEXCOORD_0', 'VEC2')
+      }
+
+      // Indices (optional but common)
+      const indicesIdx = ownProp(primitive, 'indices')
+      if (indicesIdx !== undefined) {
+        const { raw: rawIndices, accessorType, normalized } = readAccessor(indicesIdx)
+        if (accessorType !== 'SCALAR' || normalized ||
+            !(rawIndices instanceof Uint8Array || rawIndices instanceof Uint16Array || rawIndices instanceof Uint32Array)) {
+          throw new Error('glTF indices must use an unnormalized unsigned SCALAR accessor')
+        }
+        entry.indices = rawIndices instanceof Uint8Array ? new Uint32Array(rawIndices) : rawIndices
+      }
+
+      appendOwnArrayItem(meshes, entry)
     }
   }
 
   return {
     meshes,
     toGeometries() {
-      return meshes.map((mesh, index) => {
-        const positions = mesh.positions
+      const geometries = []
+      const count = safeArrayLength(meshes)
+      for (let index = 0; index < count; index++) {
+        if (!Object.hasOwn(meshes, index)) continue
+        const mesh = meshes[index]
+        const positions = ownProp(mesh, 'positions')
         if (!positions) {
           throw new Error(`glTF mesh primitive ${index} is missing required POSITION attribute`)
         }
-        const indices = mesh.indices || generateIndices(Math.floor(positions.length / 3))
-        const normals = mesh.normals || generateNormals(positions, indices)
+        const rawIndices = ownProp(mesh, 'indices')
+        const indices = rawIndices || generateIndices(Math.floor(positions.length / 3))
+        const rawNormals = ownProp(mesh, 'normals')
+        const normals = rawNormals || generateNormals(positions, indices)
         // glTF puts the image origin at the upper left. Surface textures
         // and generated UVs use the lower left. Keep the parsed mesh intact.
-        const sourceUVs = mesh.uvs
-        const uvs = sourceUVs ? sourceUVs.slice() : generateUVs(positions)
+        const sourceUVs = ownProp(mesh, 'uvs')
+        const uvs = sourceUVs ? new Float32Array(sourceUVs) : generateUVs(positions)
         if (sourceUVs) {
           for (let i = 1; i < uvs.length; i += 2) uvs[i] = 1 - uvs[i]
         }
 
-        return new Geometry({
+        appendOwnArrayItem(geometries, new Geometry({
           positions,
           normals,
           uvs,
           indices: new Uint32Array(indices),
-        })
-      })
+        }))
+      }
+      return geometries
     },
   }
 }
