@@ -93,7 +93,7 @@ export async function bindScatterSources(specs, pipeline) {
     const fields = new Map()
     const samples = new Map()
     const diagnostics = []
-    for (const spec of snapshotList(specs)) {
+    for (const spec of ownItems(snapshotList(specs))) {
         const name = ownBindingProp(spec, 'source')
         if (!fields.has(name)) fields.set(name, await pipeline.readScatterSurface(name, MAX_WEIGHT_CELLS))
         samples.set(spec, sampleSurface(spec, name, fields.get(name), diagnostics))
@@ -104,6 +104,13 @@ export async function bindScatterSources(specs, pipeline) {
 const isHoistableBinding = value => isAnimationDescriptor(value) && !hasBinderSignal(value)
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
+function isTransformChannel(channel) {
+    for (let i = 0; i < TRANSFORM_CHANNELS.length; i++) {
+        if (TRANSFORM_CHANNELS[i] === channel) return true
+    }
+    return false
+}
+
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
 
 function formatNodeScope(id) {
@@ -192,6 +199,17 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
     return min + percentage * span
 }
 
+function safeArrayLength(list) {
+    const length = list.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function* ownItems(list) {
+    for (let i = 0, end = safeArrayLength(list); i < end; i++) {
+        if (Object.hasOwn(list, i)) yield list[i]
+    }
+}
+
 function snapshotList(items) {
     if (!Array.isArray(items)) {
         const iterator = items[Symbol.iterator]
@@ -199,7 +217,7 @@ function snapshotList(items) {
         return Array.from({ [Symbol.iterator]: () => iterator.call(items) })
     }
     const result = []
-    const count = items.length
+    const count = safeArrayLength(items)
     for (let i = 0; i < count; i++) {
         if (Object.hasOwn(items, i)) defineOwnProperty(result, result.length, items[i])
     }
@@ -224,7 +242,7 @@ function hoistScalar(bindings, target, channel, range, meta, now) {
 
 function hoistVector(bindings, target, channel, arr, range, meta, now) {
     if (!target || typeof target !== 'object' || !Array.isArray(arr)) return
-    const length = arr.length
+    const length = safeArrayLength(arr)
     for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(arr, i)) continue
         const descriptor = arr[i]
@@ -261,7 +279,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         visited.add(node)
         const id = ownBindingProp(node, 'id')
         const nodeScope = id == null ? 'node' : formatNodeScope(id)
-        for (const channel of TRANSFORM_CHANNELS) {
+        for (const channel of ownItems(TRANSFORM_CHANNELS)) {
             const arrKey = `_${channel}`
             const arr = Object.hasOwn(node, arrKey) ? node[arrKey] : null
             hoistVector(bindings, node, channel, arr, channel === 'rotation' ? ROTATION_RANGE : null,
@@ -269,7 +287,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }
         const replication = Object.hasOwn(node, 'replication') ? node.replication : null
         if (replication && typeof replication === 'object') {
-            for (const channel of REPLICATE_VECTORS) {
+            for (const channel of ownItems(REPLICATE_VECTORS)) {
                 const angle = channel === 'rotation' || channel === 'orientation'
                 const arr = Object.hasOwn(replication, channel) ? replication[channel] : null
                 hoistVector(bindings, replication, channel, arr,
@@ -287,13 +305,13 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }
         const children = Object.hasOwn(node, 'children') ? node.children : null
         if (Array.isArray(children)) {
-            const childCount = children.length
+            const childCount = safeArrayLength(children)
             for (let i = 0; i < childCount; i++) {
                 if (!Object.hasOwn(children, i)) continue
                 scanNode(children[i])
             }
         } else if (children && typeof children === 'object') {
-            for (const child of snapshotList(children)) scanNode(child)
+            for (const child of ownItems(snapshotList(children))) scanNode(child)
         }
     }
     scanNode(Object.hasOwn(tree, 'root') ? tree.root : null)
@@ -327,20 +345,20 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }, now)
     }
     if (Array.isArray(lights)) {
-        const lightCount = lights.length
+        const lightCount = safeArrayLength(lights)
         for (let i = 0; i < lightCount; i++) {
             if (!Object.hasOwn(lights, i)) continue
             scanLight(lights[i], i)
         }
     } else if (lights && typeof lights === 'object') {
         let lightIdx = 0
-        for (const light of snapshotList(lights)) scanLight(light, lightIdx++)
+        for (const light of ownItems(snapshotList(lights))) scanLight(light, lightIdx++)
     }
 
     // Materials: baseColor (solid.color / surface.tint), uvScale, uvOffset, pbr.metallic/roughness, emission
     const materials = Object.hasOwn(tree, 'materials') ? tree.materials : null
     if (materials && typeof materials === 'object' && !Array.isArray(materials)) {
-        for (const [matKey, mat] of Object.entries(materials)) {
+        for (const { 0: matKey, 1: mat } of ownItems(Object.entries(materials))) {
             if (!mat || typeof mat !== 'object') continue
             const colorField = Object.hasOwn(mat, 'albedoSurface') && mat.albedoSurface ? 'surface.tint' : 'solid.color'
             hoistVector(bindings, mat, 'baseColor', Object.hasOwn(mat, 'baseColor') ? mat.baseColor : null, SCENE_BINDING_RANGES.material.baseColor, {
@@ -412,7 +430,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
             ['ssao', SCENE_BINDING_RANGES.scene.ssao, 0],
             ['ssaoRadius', SCENE_BINDING_RANGES.scene.ssaoRadius, 1e-6]
         ]
-        for (const [field, range, min] of scalarDefs) {
+        for (const { 0: field, 1: range, 2: min } of ownItems(scalarDefs)) {
             hoistScalar(bindings, s, field, range, {
                 kind: 'scalar',
                 scope: 'scene',
@@ -420,7 +438,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
                 min
             }, now)
         }
-        for (const field of ['background', 'sky', 'ground']) {
+        for (const field of ownItems(['background', 'sky', 'ground'])) {
             hoistVector(bindings, s, field, Object.hasOwn(s, field) ? s[field] : null, SCENE_BINDING_RANGES.scene[field], {
                 kind: 'vector',
                 scope: 'scene',
@@ -433,7 +451,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
     // Fog: near, far, density, color
     const fog = Object.hasOwn(tree, 'fog') ? tree.fog : null
     if (fog && typeof fog === 'object') {
-        for (const field of ['near', 'far', 'density']) {
+        for (const field of ownItems(['near', 'far', 'density'])) {
             hoistScalar(bindings, fog, field, SCENE_BINDING_RANGES.fog[field], {
                 kind: 'fog',
                 scope: 'fog',
@@ -451,7 +469,7 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
 
     const gi = Object.hasOwn(tree, 'gi') ? tree.gi : null
     if (gi && typeof gi === 'object') {
-        for (const field of ['intensity', 'radius']) {
+        for (const field of ownItems(['intensity', 'radius'])) {
             hoistScalar(bindings, gi, field, SCENE_BINDING_RANGES.gi[field], {
                 kind: 'gi',
                 scope: 'gi',
@@ -462,7 +480,10 @@ export function collectBindings(tree, loopDuration = 10, camera = null) {
         }
     }
 
-    const nodes = statefulNodes([...bindings.map(b => b.descriptor), ...Object.values(camera?.fields ?? {})])
+    const descriptors = []
+    for (const binding of ownItems(bindings)) defineOwnProperty(descriptors, descriptors.length, binding.descriptor)
+    for (const field of ownItems(Object.values(camera?.fields ?? {}))) defineOwnProperty(descriptors, descriptors.length, field)
+    const nodes = statefulNodes(descriptors)
     if (nodes.length) {
         const clock = new SceneSignalClock(loopDuration, { resetOnJump: true })
         Object.defineProperty(bindings, 'signalClock', { value: clock })
@@ -488,12 +509,12 @@ function bindingPlace(b) {
     if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) return null
     const kind = ownBindingProp(b, 'kind')
     const index = ownBindingProp(b, 'index')
-    const transform = kind === 'transform' || (kind === undefined && TRANSFORM_CHANNELS.includes(channel))
+    const transform = kind === 'transform' || (kind === undefined && isTransformChannel(channel))
     const position = kind === 'light-vector' && channel === 'position'
     if (transform || kind === 'light-vector' || kind === 'vector' || channel === 'color') {
         const arrKey = transform || position ? `_${channel}` : channel
         const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
-        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length || !Object.hasOwn(arr, index)) return null
+        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= safeArrayLength(arr) || !Object.hasOwn(arr, index)) return null
         return { holder: arr, key: index, node: transform || position ? target : null, value: arr[index] }
     }
     if (!Object.hasOwn(target, channel)) return null
@@ -530,7 +551,7 @@ function restorePlaces(kept, failures = []) {
 export function keepBindingValues(bindings) {
     const kept = []
     if (Array.isArray(bindings)) {
-        const count = bindings.length
+        const count = safeArrayLength(bindings)
         for (let i = 0; i < count; i++) {
             if (!Object.hasOwn(bindings, i)) continue
             const place = bindingPlace(bindings[i])
@@ -561,18 +582,20 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     // MIDI uniform, but a frame is a single instant and sharing it keeps every
     // trigger falloff in a scene consistent with itself.
     const now = Date.now()
-    const list = snapshotList(bindings).map(binding => {
+    const list = snapshotList(bindings)
+    for (let i = 0; i < list.length; i++) {
+        const binding = list[i]
         const saved = Object.create(null)
-        for (const key of ['target', 'channel', 'kind', 'index', 'descriptor', 'range', 'scope', 'field', 'min', 'max', 'nonNegative']) {
+        for (const key of ownItems(['target', 'channel', 'kind', 'index', 'descriptor', 'range', 'scope', 'field', 'min', 'max', 'nonNegative'])) {
             saved[key] = ownBindingProp(binding, key)
         }
-        return saved
-    })
+        list[i] = saved
+    }
     const cache = new Map()
     if (Object.hasOwn(bindings, 'sampleSignals')) bindings.sampleSignals?.(normalizedTime, cache)
     const kept = []
     try {
-        for (const binding of list) {
+        for (const binding of ownItems(list)) {
             const place = bindingPlace(binding)
             if (!place) continue
             writePlace(place, bindingValue(binding, normalizedTime, externalState, now, cache), kept)

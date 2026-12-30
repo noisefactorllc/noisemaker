@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
+import { registerEffect, withEffectsMap } from '../src/runtime/registry.js'
 import { elementIdentity, expand, expandScenePlans } from '../src/runtime/expander.js'
 
 function withPrototypePollutionSync(proto, descriptors, fn) {
@@ -194,4 +195,23 @@ test('expander.js: survives Array.prototype method/iterator/setter pollution dur
     assert.equal(result2x.errors.length, 1)
     assert.equal(result2x.passes.length, 1)
     assert.equal(result2x.renderSurface, 'o0')
+})
+
+test('vec3 bounds cannot inherit a component deleted by an earlier getter', () => {
+    const min = [0, 1, 2]
+    const proto = Object.create(Array.prototype, { 1: { get() { throw new Error('inherited range') } } })
+    Object.setPrototypeOf(min, proto)
+    Object.defineProperty(min, 0, { get() { delete min[1]; return 0 } })
+    withEffectsMap(new Map(), () => {
+        registerEffect('synth.rangeTest', {
+            name: 'rangeTest', namespace: 'synth', tiling: 'exact',
+            passes: [{ program: 'main', inputs: {}, outputs: { color: 'outputTex' } }],
+            globals: { offset: { type: 'vec3', min, max: 10, uniform: 'uOffset' } },
+            textures: {}, programs: { main: {} },
+        })
+        const step = { op: 'synth.rangeTest', args: {}, temp: 0 }
+        const graph = expand({ plans: [{ chain: [step], write: 'o0' }] })
+        assert.deepEqual(graph.errors, [])
+        assert.equal(Object.hasOwn(graph.passes[0].uniformSpecs, 'uOffset'), false)
+    })
 })

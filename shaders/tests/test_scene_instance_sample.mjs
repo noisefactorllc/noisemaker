@@ -189,3 +189,28 @@ test('reject invalid projections, sparse inputs, invalid mappings, overflow and 
   assert.throws(() => map({ position: { channel: 'r', axis: 'normal' } }, [{ ...item, normal: [0, 0, 0] }]))
   assert.throws(() => map({ rotation: { channel: 'r', axis: 'x', gain: 2e38 } }, [{ ...item, uv: [1, 1] }]))
 })
+
+test('instance mapping uses own projection, channel and scale components', () => {
+  const options = {
+    projection: 'xy', bounds: [[0, 0], [2, 3]], baseColor: rgb,
+    rotation: { channel: 'g', axis: 'y' }, scale: { channel: 'a', bias: 1 }
+  }
+  const expected = mapFieldToInstances([item], rgba, options)
+  const proto = Array.prototype
+  const { map, includes, indexOf, fill, [Symbol.iterator]: iterator } = proto
+  const fail = () => { throw new Error('inherited sample operation') }
+  let mapped, single
+  try {
+    proto.map = proto.includes = proto.indexOf = proto.fill = proto[Symbol.iterator] = fail
+    mapped = mapFieldToInstances([item], rgba, options)
+    single = mapFieldToInstances([item], grid, { baseColor: 'r' })
+  } finally {
+    proto.map = map
+    proto.includes = includes
+    proto.indexOf = indexOf
+    proto.fill = fill
+    proto[Symbol.iterator] = iterator
+  }
+  assert.deepEqual(mapped, expected)
+  assert.deepEqual(single, mapFieldToInstances([item], grid, { baseColor: 'r' }))
+})

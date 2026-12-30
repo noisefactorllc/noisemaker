@@ -480,7 +480,10 @@ export class SceneTree {
         }
       }
       if (hasContainer) {
-        tree._replicationPlan = createReplicationPlan(ir, nodes, tree.materials)
+        // Plan against the same authored slots as the live nodes, even for accessor-backed arrays.
+        tree._replicationPlan = createReplicationPlan({
+          nodes: descs, materials: irMaterials, settings: irSettings, gi: irGi, lights
+        }, nodes, tree.materials)
       }
     }
 

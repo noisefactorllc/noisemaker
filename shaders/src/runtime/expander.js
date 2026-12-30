@@ -137,8 +137,8 @@ function vec3UniformRange(def) {
         if (safeArrayLength(bound) === 3 &&
             Object.hasOwn(bound, 0) && Object.hasOwn(bound, 1) && Object.hasOwn(bound, 2)) {
             const v0 = bound[0]
-            const v1 = bound[1]
-            const v2 = bound[2]
+            const v1 = Object.hasOwn(bound, 1) ? bound[1] : undefined
+            const v2 = Object.hasOwn(bound, 2) ? bound[2] : undefined
             if (Number.isFinite(v0) && Number.isFinite(v1) && Number.isFinite(v2)) {
                 return [v0, v1, v2]
             }

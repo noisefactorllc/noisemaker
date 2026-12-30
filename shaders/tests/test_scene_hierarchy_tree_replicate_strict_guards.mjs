@@ -209,3 +209,14 @@ test('the hierarchy2 surface check rejects a second camera in nested groups', as
   assert.equal(invalid.expectedError, true)
   assert.match(invalid.diagnostic, /second declaration|one camera/)
 })
+
+test('SceneTree replication uses the node slots read while constructing the tree', () => {
+  const ir = validReplicateIR()
+  const mesh = ir.nodes[1]
+  let reads = 0
+  Object.defineProperty(ir.nodes, 1, { get() { return ++reads === 1 ? mesh : undefined } })
+  const tree = SceneTree.fromIR(ir)
+  tree.expandReplicatedInstances()
+  assert.equal(reads, 1)
+  assert.equal(tree.getMeshNodes()[0].instances.length, 2)
+})

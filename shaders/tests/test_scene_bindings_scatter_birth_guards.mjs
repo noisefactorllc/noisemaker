@@ -243,3 +243,31 @@ test('binding collection installs scalar and vector descriptors in order', () =>
   const bindings = withInheritedArraySetter(() => collectBindings({ root }))
   assert.deepEqual(bindings.map(binding => binding.channel), ['position', 'threshold'])
 })
+
+test('scene bindings collect and evaluate without inherited array methods or iterators', () => {
+  const root = { _position: [time, 0, 0] }
+  const proto = Array.prototype
+  const { map, includes, [Symbol.iterator]: iterator } = proto
+  const fail = () => { throw new Error('inherited binding operation') }
+  try {
+    proto.map = proto.includes = proto[Symbol.iterator] = fail
+    const bindings = collectBindings({ root, settings: {}, materials: {} })
+    evaluateBindings(bindings, 0.5)
+  } finally {
+    proto.map = map
+    proto.includes = includes
+    proto[Symbol.iterator] = iterator
+  }
+  assert.deepEqual(root._position, [0.5, 0, 0])
+})
+
+test('invalid binding list lengths do not probe any slots', () => {
+  const bindings = new Proxy([], {
+    get(target, key, receiver) { return key === 'length' ? Infinity : Reflect.get(target, key, receiver) },
+    getOwnPropertyDescriptor(target, key) {
+      if (key !== 'sampleSignals' && key !== 'signalClock') assert.fail('invalid binding slot was traversed')
+      return Reflect.getOwnPropertyDescriptor(target, key)
+    }
+  })
+  evaluateBindings(bindings, 0)
+})
