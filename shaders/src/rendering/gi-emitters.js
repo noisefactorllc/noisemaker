@@ -44,6 +44,15 @@ const Z_AXIS = Object.freeze([0, 0, 1])
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+const SET_HAS = Set.prototype.has
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
+
 function isObjectPrototype(proto) {
   if (proto === Object.prototype) return true
   if (proto === null || typeof proto !== 'object') return false
@@ -89,8 +98,8 @@ function readObjectProperty(target, key) {
   let current = target
   let depth = 0
   const seen = new Set()
-  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
-    seen.add(current)
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current)) {
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return Reflect.get(current, key, target)
     try {
       current = Object.getPrototypeOf(current)
@@ -418,17 +427,17 @@ export class EmitterSet {
     this.count = 0
     this.overflow = false
     this.textureCount = 0
-    this._nodes.clear()
+    SET_CLEAR.call(this._nodes)
   }
 
   /** Whether a mesh that is not instanced is an area light. */
   has(node) {
-    return this._nodes.has(node)
+    return SET_HAS.call(this._nodes, node)
   }
 
   /** Which copies of an instanced mesh are area lights, by index, or undefined. */
   copies(node) {
-    return this._nodes.has(node) ? this._copies.get(node) : undefined
+    return SET_HAS.call(this._nodes, node) ? WEAK_MAP_GET.call(this._copies, node) : undefined
   }
 
   /**
@@ -452,11 +461,11 @@ export class EmitterSet {
       if (!isRecord(node)) continue
       const id = readObjectProperty(node, 'materialId')
       const materialId = typeof id === 'number' ? String(id) : id
-      if (!readers.has(materialId)) {
+      if (!MAP_HAS.call(readers, materialId)) {
         const material = lookupMaterial(materials, materialId)
-        readers.set(materialId, isRecord(material) ? materialReader(material) : null)
+        MAP_SET.call(readers, materialId, isRecord(material) ? materialReader(material) : null)
       }
-      const readDefault = readers.get(materialId)
+      const readDefault = MAP_GET.call(readers, materialId)
       if (!readDefault) continue
       const instances = readObjectProperty(node, 'instances')
       if (!Array.isArray(instances)) {
@@ -623,12 +632,15 @@ export class EmitterSet {
     this.owners[slot].index = index
     this.count++
     if (index >= 0) {
-      let copies = this._copies.get(node)
-      if (copies?.length !== instanceCount) this._copies.set(node, copies = new Uint8Array(instanceCount))
-      else if (!this._nodes.has(node)) TYPED_ARRAY_FILL.call(copies, 0)
+      let copies = WEAK_MAP_GET.call(this._copies, node)
+      if (!copies || TYPED_ARRAY_LENGTH.call(copies) !== instanceCount) {
+        WEAK_MAP_SET.call(this._copies, node, copies = new Uint8Array(instanceCount))
+      } else if (!SET_HAS.call(this._nodes, node)) {
+        TYPED_ARRAY_FILL.call(copies, 0)
+      }
       copies[index] = 1
     }
-    this._nodes.add(node)
+    SET_ADD.call(this._nodes, node)
   }
 
   /** The column with the mean of a part of a texture. */
