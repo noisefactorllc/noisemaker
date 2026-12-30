@@ -320,15 +320,18 @@ export function isReturnMathCall(call, count, mathArity) {
 export function isInlineAutomationMath(type, field, call, count, mathArity) {
     const inline = type === 'Oscillator'
         ? field === 'min' || field === 'max' || field === 'speed' || field === 'offset' || field === 'seed'
-        : (type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max' || field === 'channel')
-    return (inline || (type === 'Midi' && field === 'sensitivity'))
-        && isReturnAutomationMath(type, field, call, count, mathArity)
+        : type === 'Audio'
+            ? field === 'min' || field === 'max' || field === 'channel'
+            : type === 'Midi' && (field === 'min' || field === 'max' || field === 'channel'
+                || field === 'sensitivity' || field === 'cc' || field === 'nrpn' || field === 'members')
+    return inline && isReturnAutomationMath(type, field, call, count, mathArity)
 }
 
 export function isReturnAutomationMath(type, field, call, count, mathArity) {
     const allowed = (type === 'Oscillator' && (field === 'min' || field === 'max' || field === 'speed' || field === 'offset' || field === 'seed'))
-        || ((type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max' || field === 'channel'))
-        || (type === 'Midi' && field === 'sensitivity')
+        || (type === 'Audio' && (field === 'min' || field === 'max' || field === 'channel'))
+        || (type === 'Midi' && (field === 'min' || field === 'max' || field === 'channel'
+            || field === 'sensitivity' || field === 'cc' || field === 'nrpn' || field === 'members'))
     return allowed && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
 }
 
