@@ -295,7 +295,7 @@ describe('detached signal aliases inside positional signals of whole vec2 map ra
 
         const excluded = [
             ['inline deeper call inside whole alias direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(cos(sin(v)), 0)\nlet b = vec2(0, 10)\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
-            ['two-layer alias chain inside whole alias direct', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet a = vec2(abs(t), 0)\nlet b = vec2(0, 10)\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
+            ['three-layer alias chain inside whole alias direct', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet q = sin(t)\nlet a = vec2(abs(q), 0)\nlet b = vec2(0, 10)\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
             ['deeper alias inside whole alias direct', 'let x = 0.8\nlet v = 0.4\nlet w = abs(sin(v))\nlet a = vec2(cos(w), 0)\nlet b = vec2(0, 10)\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
             ['named signal arg inside whole alias inline', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet a = vec2(snoise(x: w), 0)\nlet b = vec2(0, 10)\nreturn { c: map(x, a, b) }', /c: map\(x, a, b\)/],
             ['non-finite arg inside alias direct', 'let x = 0.8\nlet bad = 1 / 0\nlet w = sin(bad)\nlet a = vec2(cos(w), 0)\nlet b = vec2(0, 10)\nreturn map(x, a, b)', /map\(0\.8, a, b\)/],
@@ -389,6 +389,87 @@ describe('whole map ranges with dependent signal aliases', () => {
                     const saved = unparse({ ...program(stmt, input), vars: [] })
                     assert.match(saved, /\/\* from \*\/\s*a,\s*\/\* to \*\/\s*b/)
                 }
+            })
+        }
+    }
+})
+
+it('restores a whole map range with abs of a dependent alias', () => {
+    const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet a = vec2(abs(t), 0)\nlet b = vec2(0, 10)\nreturn map(x, a, b)\nrender(o0)')
+    assert.deepEqual(compiled.diagnostics, [])
+    assert.match(unparse({ ...compiled, vars: [] }), /map\(0\.8, vec2\(abs\(cos\(sin\(0\.4\)\)\), 0\), vec2\(0, 10\)\)/)
+})
+
+describe('dependent signal arguments inside whole map ranges', () => {
+    for (const inline of [false, true]) {
+        const label = inline ? 'inline' : 'direct'
+        const stmt = inline ? 'return {c: map(x, a, /* to */ b)}' : 'return map(x, a, /* to */ b)'
+        const ranges = 'let a = vec2(sin(u), 1)\nlet b = vec2(0, snoise(u, x))\n'
+        for (const [child, signal] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            const program = (body, value = 'cos(w)') => {
+                const compiled = compile('search synth\nlet v = 0.4\nlet x = 0.8\nlet w = ' + signal + '\nlet u = ' + value + '\n' + ranges + body + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                return compiled
+            }
+            const check = (text, v = 0.4) => {
+                const [, a, b] = readMapCall(text, inline).args
+                assert.equal(a.type, 'Call')
+                assert.equal(b.type, 'Call')
+                assert.equal(a.args[0].name, 'sin')
+                assert.equal(b.args[1].name, 'snoise')
+                assert.equal(b.args[1].args[1].value, 0.8)
+                for (const call of [a.args[0], b.args[1]]) {
+                    const input = call.args[0]
+                    assert.equal(input.name, 'cos')
+                    assert.equal(input.args[0].name, child)
+                    assert.equal(input.args[0].args.at(-1).value, v)
+                }
+            }
+            it('reopens ' + label + ' ranges with arguments depending on ' + signal, () => {
+                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', 'if (true) { ' + stmt + ' }',
+                    'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                    const compiled = program(body)
+                    const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                    const saved = save()
+                    check(saved)
+                    assert.equal(saved.split('/* to */').length, 2)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    check(unparse(compiled).replace('v = 0.4', 'v = 0.6'), 0.6)
+                    check(save('v').replace('v = 0.4', 'v = 0.7'), 0.7)
+                    assert.match(save('v', 'w'), /snoise\(cos\(w\), 0\.8\)/)
+                    assert.match(save('v', 'w', 'u'), /snoise\(u, 0\.8\)/)
+                }
+            })
+            it('preserves ' + label + ' visibility and shadows for ' + signal + ' range arguments', () => {
+                for (const key of ['v', 'w', 'u', 'x']) {
+                    const compiled = program('if (true) { let ' + key + ' = 0.9\n' + stmt + ' }')
+                    check(unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === key) }))
+                }
+                const stripped = { ...stripSources(program(stmt)), vars: [] }
+                check(unparse(stripped))
+                const visible = key => unparse(stripped, {}, { visibleLets: [key] })
+                assert.match(visible('w'), /sin\(cos\(w\)\)/)
+                assert.match(visible('u'), /snoise\(u, 0\.8\)/)
+                assert.match(visible('a'), /map\(0\.8, a, vec2\(/)
+            })
+            it('compares ' + label + ' whole ranges using ' + signal + ' across skipped uses', () => {
+                const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "one") }\n'
+                const shared = defs => unparse({ ...program(part + defs + '\nuse(p, _id: "two")'), vars: [] })
+                check(shared(ranges))
+                const changed = shared('let w = cos(0.7)\nlet u = cos(w)\nlet b = vec2(0, snoise(u, x))')
+                assert.match(changed, /vec2\(sin\(cos\(/)
+                assert.match(changed, /\/\* to \*\/\s*b\b/)
+            })
+            it('retains malformed and deeper ' + label + ' ranges with ' + signal, () => {
+                for (const value of ['cos(x: w)', 'cos(w, 1)', 'sin(cos(w))', 'max(w, 1 / 0)']) {
+                    assert.match(unparse({ ...program(stmt, value), vars: [] }), /\/\* to \*\/\s*b\b/)
+                }
+                const sparse = program(stmt)
+                const val = findReturnPlan(sparse).value
+                delete (inline ? val.properties.c : val).args[2].args[1].args[0].args[0].args[0]
+                assert.match(unparse({ ...sparse, vars: [] }), /\/\* to \*\/\s*b\b/)
             })
         }
     }

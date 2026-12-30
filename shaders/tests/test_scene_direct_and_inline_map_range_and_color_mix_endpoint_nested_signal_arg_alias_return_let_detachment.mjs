@@ -377,8 +377,12 @@ describe('detached dependent signal aliases inside inline map range and colorMix
         delete findReturnPlan(sparse).value.args[0].args[0].args[0].args[0].args[1]
         assert.match(unparse({ ...sparse, vars: [] }), /colorMix\(rgb\(sin\(u\), 1, 0\), #000000, 0\.8\)/)
 
+        const whole = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet rng = vec2(sin(u), 1)\nreturn map(x, rng, vec2(2, 3))\nrender(o0)')
+        assert.deepEqual(whole.diagnostics, [])
+        assert.match(unparse({ ...whole, vars: [] }), /map\(0\.8, vec2\(sin\(cos\(sin\(0\.4\)\)\), 1\), vec2\(2, 3\)\)/)
+
         const excluded = [
-            ['whole vec2 range alias with sin(u)', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet rng = vec2(sin(u), 1)\nreturn map(x, rng, vec2(2, 3))', /map\(0\.8, rng, vec2\(2, 3\)\)/],
+            ['whole vec2 range with deeper nesting', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet rng = vec2(abs(sin(u)), 1)\nreturn map(x, rng, vec2(2, 3))', /map\(0\.8, rng, vec2\(2, 3\)\)/],
             ['whole colorMix endpoint alias with sin(u)', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet ep = rgb(sin(u), 1, 0)\nreturn colorMix(ep, #000000, x)', /colorMix\(ep, #000000, 0\.8\)/],
             ['two-layer alias chain inside map range signal', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet u = abs(t)\nreturn map(x, vec2(sin(u), 1), vec2(2, 3))', /map\(0\.8, vec2\(sin\(u\), 1\), vec2\(2, 3\)\)/],
             ['two-layer alias chain inside colorMix endpoint signal', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet u = abs(t)\nreturn colorMix(rgb(sin(u), 1, 0), #000000, x)', /colorMix\(rgb\(sin\(u\), 1, 0\), #000000, 0\.8\)/],

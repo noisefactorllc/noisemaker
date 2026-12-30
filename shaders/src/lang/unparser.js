@@ -2499,13 +2499,13 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                     appendOwnArrayItem(wholeArgs, keepChildRef(componentRef) ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
                 } else if ((!componentRef || typeof componentRef === 'string') && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-                    && hasNumericMapArguments(component, false, true)) {
+                    && hasNumericMapArguments(component, false, componentRef ? true : 'positional')) {
                     const rawCompArgs = denseArray(ownProp(component, 'args'))
                     const compArgs = []
                     for (let k = 0; k < rawCompArgs.length; k++) {
                         const argItem = rawCompArgs[k]
                         const argRef = ownProp(argItem, '_varRef')
-                        const argAlias = resolvedSignalAlias(argItem, visibleLets, localLets)
+                        const argAlias = resolvedSignalAlias(argItem, visibleLets, localLets, !componentRef)
                         if (argAlias) {
                             appendOwnArrayItem(compArgs, keepChildRef(argRef) ? argAlias : { ...argAlias, _varRef: undefined })
                         } else {
@@ -2827,9 +2827,10 @@ function returnExpression(source, options, resolved) {
 function visibleReturnArguments(entry, visible, options) {
     const localLets = ownProp(options, 'localLets')
     const keepChildRef = refName => typeof refName === 'string' && safeSetHas(visible, refName) && !safeSetHas(localLets, refName)
+    const depthLimit = ownProp(entry, 'name') === 'vec2' ? 3 : 2
     const stripNode = (item, depth = 0) => {
         const itemRef = ownProp(item, '_varRef')
-        if (depth < 2 && item?.type === 'Call' && !keepChildRef(itemRef)) {
+        if (depth < depthLimit && item?.type === 'Call' && !keepChildRef(itemRef)) {
             const callArgs = denseArray(item.args)
             const nextCallArgs = []
             for (let k = 0; k < callArgs.length; k++) appendOwnArrayItem(nextCallArgs, stripNode(callArgs[k], depth + 1))
