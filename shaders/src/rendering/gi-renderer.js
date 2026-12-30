@@ -258,13 +258,14 @@ export class GiRenderer {
       guide.up[i] = camera.up[i]
     }
     const view = mat4.copy(guide._viewMatrix, camera.getViewMatrix())
-    const parallel = camera.projection === 'orthographic'
+    const projection = camera.projection
+    const parallel = projection === 'orthographic'
     const half = parallel ? camera.orthoHeight / 2 : Math.tan(camera.fov * Math.PI / 360)
     const aspect = fullWidth / fullHeight
     // The margin or more on every side. The guide's size is in whole pixels.
     const halfHeight = half * MARGIN * Math.max(1, aspect * h / w)
     const halfWidth = halfHeight * w / h
-    guide.projection = camera.projection
+    guide.projection = projection
     if (parallel) guide.orthoHeight = 2 * halfHeight
     else guide.fov = Math.atan(halfHeight) * 360 / Math.PI
     guide.near = near

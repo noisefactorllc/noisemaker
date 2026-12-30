@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { fileURLToPath } from 'node:url'
 
 import { compile } from '../src/lang/index.js'
@@ -486,6 +487,58 @@ test('the flags of copies follow the copies that light in each frame', () => {
     assert.deepEqual([set.copies(boxes), set.copies(spheres)].map((array, i) => array === arrays[i]), [true, true], 'a frame allocates none')
     set.collect([spheres], tree.materials, [0, 0, 0])
     assert.deepEqual(flags(), [[], [1, 1]])
+})
+
+test('area light vectors use the validated samples from any realm', () => {
+    const { tree, set } = emitters(lamp('"box"'))
+    const [node] = tree.getMeshNodes()
+    const read = baseColor => {
+        set.collect([node], { [node.materialId]: { emission: 2, baseColor } }, [0, 0, 0])
+        return [...set.data.subarray(MAX_EMITTERS * 4, MAX_EMITTERS * 4 + 3)]
+    }
+    let reads = 0
+    const color = [0.25, 0.5, 1]
+    Object.defineProperty(color, 0, { get() { return ++reads === 1 ? 0.25 : NaN } })
+    assert.deepEqual(read(color), [0.5, 1, 2])
+    assert.equal(reads, 1)
+    for (const type of ['Float32Array', 'Float64Array']) {
+        assert.deepEqual(read(runInNewContext(`new ${type}([0.25, 0.5, 1])`)), [0.5, 1, 2])
+    }
+    assert.deepEqual(read(new Uint8Array([0, 1, 0])), [2, 2, 2])
+})
+
+test('area lights ignore inherited node slots and box dimensions', () => {
+    const { tree, set } = emitters(lamp('"box"'))
+    const [node] = tree.getMeshNodes()
+    const sparse = Object.setPrototypeOf(new Array(1), Object.create(Array.prototype, { 0: { value: node } }))
+    assert.equal(set.collect(sparse, tree.materials, [0, 0, 0]).count, 0)
+    node.meshParams = Object.create({ size: [8, 8, 8] })
+    set.collect([node], tree.materials, [0, 0, 0])
+    assert.equal(set.data[2 * MAX_EMITTERS * 4], 0.5)
+})
+
+test('unrepresentable area light radiance stays dark without moving another slot', () => {
+    const { tree, set } = emitters(lamp('"box"'))
+    const [node] = tree.getMeshNodes()
+    const material = { emission: 2, baseColor: [2e38, 1, 1] }
+    set.collect([node], { [node.materialId]: material }, [0, 0, 0])
+    assert.equal(set.count, 1)
+    assert.deepEqual([...set.data.subarray(MAX_EMITTERS * 4, MAX_EMITTERS * 4 + 3)], [0, 0, 0])
+})
+
+test('GI guide uses one projection sample for camera and uniforms', () => {
+    let reads = 0
+    const camera = {
+        get projection() { return ++reads === 1 ? 'orthographic' : 'perspective' },
+        orthoHeight: 4, near: 0.1, far: 50,
+        _position: [0, 0, 0], target: [0, 0, -1], up: [0, 1, 0],
+        getViewMatrix: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    }
+    const gi = new GiRenderer({}, 'glsl')
+    gi.prepare({ intensity: 1, radius: 1 }, [], {}, camera, 64, 64)
+    assert.equal(gi.camera.projection, 'orthographic')
+    assert.equal(gi._forward[3], 1)
+    assert.equal(reads, 1)
 })
 
 test('area lights use authored material fields and copy overrides only', () => {

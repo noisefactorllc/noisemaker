@@ -58,11 +58,23 @@ function dimension(params, key, fallback) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.abs(value) : fallback
 }
 
-function vector(value, length, fallback) {
-  const list = Array.isArray(value) || value instanceof Float32Array || value instanceof Float64Array
-  if (!list || value.length !== length) return fallback
-  for (let i = 0; i < length; i++) if (!Number.isFinite(own(value, i))) return fallback
-  return value
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
+
+function vector(value, fallback, out) {
+  if (!Array.isArray(value)) {
+    const tag = typedArrayTag.call(value)
+    if (tag !== 'Float32Array' && tag !== 'Float64Array') return fallback
+  }
+  if (value.length !== fallback.length) return fallback
+  const snapshot = out ?? new Array(fallback.length)
+  for (let i = 0; i < fallback.length; i++) {
+    const component = own(value, i)
+    if (!Number.isFinite(component)) return fallback
+    snapshot[i] = component
+  }
+  return snapshot
 }
 
 /** Whether meshes of a type can be area lights. */
@@ -92,7 +104,7 @@ function localShape(meshType, params, out) {
       half[0] = half[1] = half[2] = dimension(params, 'radius', 1)
       return true
     case 'box': {
-      const size = vector(params?.size, 3, WHITE)
+      const size = vector(own(params, 'size'), WHITE, half)
       for (let i = 0; i < 3; i++) half[i] = Math.abs(size[i]) / 2
       return true
     }
@@ -251,8 +263,9 @@ export class EmitterSet {
   collect(meshNodes, materials, origin) {
     this.clear()
     for (let i = 0; i < meshNodes.length && !this.overflow; i++) {
-      const node = meshNodes[i]
-      const material = node && materials && Object.hasOwn(materials, node.materialId) ? materials[node.materialId] : null
+      const node = own(meshNodes, i)
+      if (!node) continue
+      const material = own(materials, node.materialId)
       if (!material || typeof material !== 'object') continue
       if (!Array.isArray(node.instances)) {
         const emission = this._emission(material, null)
@@ -364,8 +377,12 @@ export class EmitterSet {
     if (form === SPHERE && !(row[0][0] > 0)) part = 0
 
     const slot = this.count
-    const color = vector(own(record, 'baseColor') ?? own(material, 'baseColor'), 3, WHITE)
-    const strength = part > 0 ? emission * part : 0
+    const color = vector(own(record, 'baseColor') ?? own(material, 'baseColor'), WHITE, this._scratch)
+    let strength = part > 0 ? emission * part : 0
+    // Keep the slot dark if any channel would overflow its float texture.
+    for (let k = 0; k < 3; k++) {
+      if (!Number.isFinite(Math.fround(color[k] * strength))) strength = 0
+    }
     const surface = meanSurfaceKey(material, record)
     const { data } = this
     const texel = r => (r * MAX_EMITTERS + slot) * 4
@@ -376,8 +393,8 @@ export class EmitterSet {
       for (let r = 0; r < 3; r++) data[texel(r + 2) + k] = row[r][k]
     }
     const column = !surface ? -1 : this._columnOf(surface,
-      vector(own(record, 'uvScale') ?? own(material, 'uvScale'), 2, UV_ONE),
-      vector(own(record, 'uvOffset') ?? own(material, 'uvOffset'), 2, UV_ZERO))
+      vector(own(record, 'uvScale') ?? own(material, 'uvScale'), UV_ONE),
+      vector(own(record, 'uvOffset') ?? own(material, 'uvOffset'), UV_ZERO))
     data[texel(0) + 3] = form + TEXTURED * (column + 1)
     data[texel(1) + 3] = form === SPHERE ? row[0][0] : 0
     this.owners[slot].node = node

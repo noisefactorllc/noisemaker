@@ -831,7 +831,11 @@ function formatFragmentKey(key) {
   try {
     return String(key)
   } catch {
-    return Object.prototype.toString.call(key)
+    try {
+      return Object.prototype.toString.call(key)
+    } catch {
+      return typeof key
+    }
   }
 }
 
@@ -846,7 +850,8 @@ function joinFragments(fragments, keys) {
     throw new TypeError('Marcher fragment keys must be an array of strings')
   }
   const parts = []
-  for (let i = 0; i < keys.length; i++) {
+  const count = keys.length
+  for (let i = 0; i < count; i++) {
     const key = Object.hasOwn(keys, i) ? keys[i] : undefined
     if (typeof key !== 'string' || !Object.hasOwn(fragments, key)) {
       throw new Error(`Unknown marcher fragment: ${formatFragmentKey(key)}`)

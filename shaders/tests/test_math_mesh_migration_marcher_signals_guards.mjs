@@ -130,6 +130,24 @@ test('migration-entries helpers ignore sparse holes under Array.prototype pollut
     assert.equal(drawKeySplitParamName('fx.src', 'fx.dst', 'newP', [inheritedSplit]), 'newP')
 })
 
+test('marcher fragment selection keeps the original key count across getter changes', () => {
+    for (const body of [marcherBodyGLSL, marcherBodyWGSL]) {
+        const shorter = ['atlasIndex', 'sampleVoxel']
+        Object.defineProperty(shorter, 0, { get() { shorter.length = 1; return 'atlasIndex' } })
+        assert.throws(() => body(shorter), /Unknown marcher fragment: undefined/)
+        const longer = ['atlasIndex']
+        Object.defineProperty(longer, 0, { get() { longer.push('sampleVoxel'); return 'atlasIndex' } })
+        assert.equal(body(longer), body(['atlasIndex']))
+    }
+})
+
+test('marcher fragment diagnostics survive throwing type tags', () => {
+    const bad = Object.create(null, { [Symbol.toStringTag]: { get() { throw new Error('tag read') } } })
+    for (const body of [marcherBodyGLSL, marcherBodyWGSL]) {
+        assert.throws(() => body([bad]), /Unknown marcher fragment/)
+    }
+})
+
 test('marcherBodyGLSL and marcherBodyWGSL reject sparse key holes including under Array.prototype pollution', () => {
     const sparseKeys = new Array(2)
     sparseKeys[0] = 'atlasIndex'
