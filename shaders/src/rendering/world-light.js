@@ -352,8 +352,11 @@ export class WorldLight {
 
     for (const id of [BODIES, TREE, EMITTERS]) this._textures.set(id, null)
     if (!this._sent) {
-      this.backend.uploadDataTexture(BODIES, bodies.table.length > 0 ? bodies.table : EMPTY_TABLE, BODIES_PER_ROW * BODY_TEXELS, bodies.rows)
-      this.backend.uploadDataTexture(TREE, bodies.nodes.length > 0 ? bodies.nodes : EMPTY_TREE, NODES_PER_ROW * 2, bodies.nodeRows)
+      const { table, nodes, rows, nodeRows } = bodies
+      const hasTable = readNumericTypedArrayLength(table) > 0
+      this.backend.uploadDataTexture(BODIES, hasTable ? table : EMPTY_TABLE, BODIES_PER_ROW * BODY_TEXELS, hasTable ? rows : 1)
+      const hasTree = readNumericTypedArrayLength(nodes) > 0
+      this.backend.uploadDataTexture(TREE, hasTree ? nodes : EMPTY_TREE, NODES_PER_ROW * 2, hasTree ? nodeRows : 1)
       this._sent = true
     }
     this.backend.uploadDataTexture(EMITTERS, this._emitters, MAX_EMITTERS, EMITTER_ROWS)

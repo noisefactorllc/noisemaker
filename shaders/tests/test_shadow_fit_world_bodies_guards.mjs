@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { CasterBoxes, ShadowView } from '../src/rendering/shadow-fit.js'
-import { BODY_TEXELS, WorldBodies } from '../src/rendering/world-bodies.js'
+import { BODIES_PER_ROW, BODY_TEXELS, NODES_PER_ROW, WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes, WorldGrid } from '../src/rendering/world-grid.js'
+import { WorldLight } from '../src/rendering/world-light.js'
 import { mat4 } from '../src/scene/linalg.js'
 
 function detachTypedArray(Ctor, values, spoofLength) {
@@ -211,4 +212,84 @@ test('world bodies ignore inherited mesh fields and bound copies before emitter 
     assert.equal(new WorldBodies().collect([node], null, emitters).count, 1)
     Object.setPrototypeOf(node, { deform: true })
     assert.equal(new WorldBodies().collect([node]).count, 2)
+})
+
+test('caster collection snapshots each bound before deforming or packing copies', () => {
+    const node = { getWorldMatrix: () => mat4.create(), instances: [{}, {}] }
+    for (const mode of [null, 'twist', 'bend', 'taper', 'height']) {
+        const boxes = new CasterBoxes()
+        let middleReads = 0
+        let halfReads = 0
+        let slotReads = 0
+        const half = [1, 1, 1]
+        Object.defineProperty(half, 0, { get() { slotReads++; return 1 } })
+        Object.defineProperty(half, 'map', { get() { throw new Error('shadow method') } })
+        Object.defineProperty(half, 'slice', { get() { throw new Error('shadow method') } })
+        node.deform = mode ? { mode, strength: 0.5 } : null
+        boxes.collect([node], [], () => ({
+            get middle() { middleReads++; return [0, 0, 0] },
+            get half() { halfReads++; return half },
+        }))
+        assert.equal(boxes.count, 2)
+        assert.deepEqual([middleReads, halfReads, slotReads], [1, 1, 1])
+    }
+})
+
+test('caster bounds skip inherited components, forged DataViews and invalid typed extents', () => {
+    const node = { getWorldMatrix: () => mat4.create() }
+    const boxes = new CasterBoxes()
+    const view = Object.assign(new DataView(new ArrayBuffer(16)), { 0: 1, 1: 1, 2: 1, length: 3 })
+    const inherited = Object.setPrototypeOf([1, 1, 1], { 1: 1 })
+    delete inherited[1]
+    for (const half of [view, inherited, detachTypedArray(Float64Array, [1, 1, 1], 3),
+        makeShrunkRabTypedArray(Float32Array, [1, 1, 1], 3)]) {
+        boxes.collect([node], [], () => ({ middle: [0, 0, 0], half }))
+        assert.equal(boxes.count, 0)
+    }
+})
+
+test('world light uploads the same live views it checked without reading shadow lengths', () => {
+    const sent = []
+    const backend = { programs: new Map(), uploadDataTexture(id, data) { sent.push(data) } }
+    const light = new WorldLight(backend, 'glsl', { origin: [0, 0, 0], filterPasses: [{}, {}] }, false, 0)
+    light._want = () => false
+    const table = new Float32Array(BODIES_PER_ROW * BODY_TEXELS * 4)
+    const nodes = new Float32Array(NODES_PER_ROW * 2 * 4)
+    Object.defineProperty(table, 'length', { get() { throw new Error('shadow length') } })
+    let tableReads = 0
+    let nodeReads = 0
+    light.bodies = {
+        get table() { tableReads++; return table },
+        get nodes() { nodeReads++; return nodes },
+        rows: 1, nodeRows: 1,
+    }
+    light.allocate(2, 2)
+    assert.deepEqual([tableReads, nodeReads], [1, 1])
+    assert.equal(sent[0], table)
+    assert.equal(sent[1], nodes)
+
+    const fake = Object.assign(new DataView(new ArrayBuffer(16)), { length: 10 })
+    const detached = detachTypedArray(Float32Array, [1, 2], 10)
+    light.bodies = { table: fake, nodes: detached, rows: 1, nodeRows: 1 }
+    light._sent = false
+    sent.length = 0
+    light.allocate(2, 2)
+    assert.ok(sent[0] instanceof Float32Array)
+    assert.equal(sent[0].length, BODIES_PER_ROW * BODY_TEXELS * 4)
+    assert.equal(sent[1].length, NODES_PER_ROW * 2 * 4)
+})
+
+test('caster collection bounds volume visits before mesh callbacks and ignores inherited deformation', () => {
+    const node = Object.assign(Object.create({
+        get deform() { throw new Error('inherited deformation') },
+    }), { getWorldMatrix: () => mat4.create() })
+    const volumes = []
+    const boxes = new CasterBoxes()
+    boxes.collect([node], volumes, () => {
+        volumes.push(node)
+        return { middle: [0, 0, 0], half: [1, 1, 1] }
+    })
+    assert.equal(boxes.count, 1)
+    boxes.collect([node], [], () => Object.create({ middle: [0, 0, 0], half: [1, 1, 1] }))
+    assert.equal(boxes.count, 0)
 })

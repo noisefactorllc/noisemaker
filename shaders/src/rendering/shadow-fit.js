@@ -59,6 +59,7 @@ function readLiveVec3(vec) {
     if (len < 3) return null
     return [TYPED_ARRAY_AT.call(vec, 0), TYPED_ARRAY_AT.call(vec, 1), TYPED_ARRAY_AT.call(vec, 2)]
   }
+  if (ArrayBuffer.isView(vec)) return null
   const v0 = Object.hasOwn(vec, 0) ? vec[0] : undefined
   const v1 = Object.hasOwn(vec, 1) ? vec[1] : undefined
   const v2 = Object.hasOwn(vec, 2) ? vec[2] : undefined
@@ -95,9 +96,11 @@ function readLiveMatrix16(m, out) {
  * differ, and the edge of its light would change at the edge of the square. The normals
  * of a box with a negative size point inward.
  */
-function isFlat({ meshType, meshParams, deform }) {
-  if (deform) return false
+function isFlat(node) {
+  if (Object.hasOwn(node, 'deform') && node.deform) return false
+  const meshType = Object.hasOwn(node, 'meshType') ? node.meshType : undefined
   if (meshType !== 'box') return meshType === 'plane' || meshType === 'grid'
+  const meshParams = Object.hasOwn(node, 'meshParams') ? node.meshParams : undefined
   const size = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) && Object.hasOwn(meshParams, 'size')
     ? meshParams.size
     : undefined
@@ -176,13 +179,18 @@ function hasSurface(m, half) {
 
 // Fit a conservative local box before multiplying by the instance transform.
 // Height maps use the normalized red channel. Never mutate a cached mesh box.
-function casterBounds(bounds, deform) {
-  if (!bounds || !deform || typeof deform !== 'object' || Array.isArray(deform)) return bounds
+function casterBounds(source, deform) {
+  if (!source) return null
+  const middle = Object.hasOwn(source, 'middle') ? readLiveVec3(source.middle) : null
+  const half = Object.hasOwn(source, 'half') ? readLiveVec3(source.half) : null
+  if (!middle || !half || !middle.every(Number.isFinite) || !half.every(Number.isFinite)) return null
+  const bounds = { middle, half }
+  if (!deform || typeof deform !== 'object' || Array.isArray(deform)) return bounds
   const strength = Object.hasOwn(deform, 'strength') ? deform.strength : undefined
   if (!strength) return bounds
   const k = Math.abs(strength)
   const mode = Object.hasOwn(deform, 'mode') ? deform.mode : undefined
-  const [x, y, z] = bounds.half.map((h, i) => h + Math.abs(bounds.middle[i]))
+  const [x, y, z] = half.map((h, i) => h + Math.abs(middle[i]))
   if (mode === 'twist') {
     const radius = Math.hypot(x, z)
     return { middle: [0, bounds.middle[1], 0], half: [radius, bounds.half[1], radius] }
@@ -195,9 +203,8 @@ function casterBounds(bounds, deform) {
     const factor = 1 + k * y
     return { middle: [0, bounds.middle[1], 0], half: [factor * x, bounds.half[1], factor * z] }
   }
-  const half = bounds.half.slice()
   half[1] += k
-  return { middle: bounds.middle, half }
+  return bounds
 }
 
 const CUBE = Object.freeze({ middle: Object.freeze([0, 0, 0]), half: Object.freeze([1, 1, 1]) })
@@ -224,12 +231,13 @@ export class CasterBoxes {
    */
   collect(meshNodes, volumeNodes, boundsOf) {
     this.count = 0
+    const volumeCount = Array.isArray(volumeNodes) ? volumeNodes.length : 0
     if (Array.isArray(meshNodes) && typeof boundsOf === 'function') {
       const meshCount = meshNodes.length
       for (let i = 0; i < meshCount; i++) {
         if (!Object.hasOwn(meshNodes, i)) continue
         const node = meshNodes[i]
-        const bounds = node && casterBounds(boundsOf(node), node.deform)
+        const bounds = node && casterBounds(boundsOf(node), Object.hasOwn(node, 'deform') ? node.deform : undefined)
         if (!bounds || !keepsFace(node, bounds.half)) continue
         const matrix = node.getWorldMatrix()
         const instances = Object.hasOwn(node, 'instances') ? node.instances : undefined
@@ -248,13 +256,10 @@ export class CasterBoxes {
         }
       }
     }
-    if (Array.isArray(volumeNodes)) {
-      const volumeCount = volumeNodes.length
-      for (let i = 0; i < volumeCount; i++) {
-        if (!Object.hasOwn(volumeNodes, i)) continue
-        const node = volumeNodes[i]
-        if (node && keepsFace(node, CUBE.half)) this._add(node, CUBE, node.getWorldMatrix())
-      }
+    for (let i = 0; i < volumeCount; i++) {
+      if (!Object.hasOwn(volumeNodes, i)) continue
+      const node = volumeNodes[i]
+      if (node && keepsFace(node, CUBE.half)) this._add(node, CUBE, node.getWorldMatrix())
     }
     this.owners.length = this.count
   }
