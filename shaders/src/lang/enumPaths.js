@@ -11,7 +11,8 @@ export function normalizeMemberPath(value) {
     if (!value) { return null }
     if (Array.isArray(value)) {
         const parts = []
-        for (let i = 0; i < value.length; i++) {
+        const length = value.length
+        for (let i = 0; i < length; i++) {
             if (!Object.hasOwn(value, i)) continue
             const seg = value[i]
             if (typeof seg !== 'string') continue
@@ -31,18 +32,18 @@ export function normalizeMemberPath(value) {
 }
 
 export function pathStartsWith(path, prefix) {
-    if (!Array.isArray(prefix) || !prefix.length) { return true }
-    if (!Array.isArray(path) || path.length < prefix.length) { return false }
-    for (let i = 0; i < prefix.length; i++) {
+    const length = Array.isArray(prefix) ? prefix.length : 0
+    if (!length) { return true }
+    if (!Array.isArray(path) || path.length < length) { return false }
+    for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(path, i) || !Object.hasOwn(prefix, i)) { return false }
         if (path[i] !== prefix[i]) { return false }
     }
     return true
 }
 
-function ownElements(arr) {
+function ownElements(arr, length) {
     const out = []
-    const length = arr.length
     for (let i = 0; i < length; i++) {
         if (Object.hasOwn(arr, i)) out.push(arr[i])
     }
@@ -50,11 +51,12 @@ function ownElements(arr) {
 }
 
 export function applyEnumPrefix(path, prefix) {
-    if (!Array.isArray(path) || !path.length) { return path }
-    const densePath = ownElements(path)
+    const pathLength = Array.isArray(path) ? path.length : 0
+    if (!pathLength) { return path }
+    const densePath = ownElements(path, pathLength)
     if (!densePath.length) { return densePath }
-    if (!Array.isArray(prefix) || !prefix.length) { return densePath }
-    const densePrefix = ownElements(prefix)
+    if (!Array.isArray(prefix)) { return densePath }
+    const densePrefix = ownElements(prefix, prefix.length)
     if (!densePrefix.length) { return densePath }
     if (pathStartsWith(densePath, densePrefix)) { return densePath }
     for (let i = 1; i < densePrefix.length; i++) {
@@ -136,7 +138,7 @@ export function bareMemberName(node, spec) {
     const rawPath = ownProp(node, 'path')
     if (!Array.isArray(rawPath)) return undefined
     const length = rawPath.length
-    const path = ownElements(rawPath)
+    const path = ownElements(rawPath, length)
     if (path.length !== length || length < 2) return undefined
     const name = path[length - 1]
     if (!isBareName(name)) return undefined
@@ -167,7 +169,8 @@ export function enumArguments(call, searchOrder, fallback) {
             slots.set(value, spec)
             const pickArgs = ownProp(value, 'args')
             if (Array.isArray(pickArgs)) {
-                for (let i = 0; i < pickArgs.length; i++) {
+                const length = pickArgs.length
+                for (let i = 0; i < length; i++) {
                     if (Object.hasOwn(pickArgs, i)) add(pickArgs[i], spec)
                 }
             }
@@ -185,7 +188,8 @@ export function enumArguments(call, searchOrder, fallback) {
         const order = Array.isArray(nsOrder)
             ? nsOrder
             : (Array.isArray(searchOrder) ? searchOrder : [])
-        for (let i = 0; i < order.length; i++) {
+        const orderLength = order.length
+        for (let i = 0; i < orderLength; i++) {
             if (!Object.hasOwn(order, i)) continue
             const ns = order[i]
             if (typeof ns !== 'string' || !ns) continue
@@ -195,6 +199,7 @@ export function enumArguments(call, searchOrder, fallback) {
             const fbArgs = isPlainRecord(fallback) && Object.hasOwn(fallback, op) ? fallback[op] : undefined
             const args = Array.isArray(opArgs) ? opArgs : (Array.isArray(fbArgs) ? fbArgs : null)
             if (!args) continue
+            const specCount = args.length
             const aliases = getParamAliases(op)
             const filled = new Set()
             const callKwargs = ownProp(call, 'kwargs')
@@ -203,7 +208,7 @@ export function enumArguments(call, searchOrder, fallback) {
                     const name = Object.hasOwn(aliases, key) ? aliases[key] : key
                     filled.add(name)
                     let matchedSpec
-                    for (let j = 0; j < args.length; j++) {
+                    for (let j = 0; j < specCount; j++) {
                         if (!Object.hasOwn(args, j)) continue
                         const candidate = args[j]
                         if (ownProp(candidate, 'name') === name) {
@@ -217,12 +222,12 @@ export function enumArguments(call, searchOrder, fallback) {
             const callArgs = ownProp(call, 'args')
             const positionalsByIndex = Boolean(ownProp(call, 'positionalsByIndex'))
             if (Array.isArray(callArgs)) {
+                const argCount = callArgs.length
                 let index = 0
-                for (let j = 0; j < args.length; j++) {
+                for (let j = 0; j < specCount && index < argCount; j++) {
                     if (!Object.hasOwn(args, j)) continue
                     const spec = args[j]
                     if (!isPlainRecord(spec)) continue
-                    if (index >= callArgs.length) break
                     if (filled.has(ownProp(spec, 'name')) && !positionalsByIndex) continue
                     const argVal = Object.hasOwn(callArgs, index) ? callArgs[index] : undefined
                     index++

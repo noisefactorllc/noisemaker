@@ -41,6 +41,48 @@ test('argument keys keep the original length and skip fields deleted during read
     assert.equal(enumAlternatives(record()), 'alpha')
 })
 
+function appendingList(first, extra) {
+    const list = [first]
+    Object.defineProperty(list, 0, { get() { list.push(extra); return first } })
+    return list
+}
+
+test('enum paths ignore appended segments and require every original prefix segment', () => {
+    assert.deepEqual(normalizeMemberPath(appendingList('oscKind', 'sine')), ['oscKind'])
+    const prefix = ['oscKind', 'tri']
+    Object.defineProperty(prefix, 0, { get() { prefix.length = 1; return 'oscKind' } })
+    assert.equal(pathStartsWith(['oscKind', 'sine'], prefix), false)
+})
+
+test('enum member and prefix copying use the original path length once', () => {
+    const path = () => {
+        let reads = 0
+        return new Proxy(['oscKind', 'sine'], {
+            get(target, key) {
+                if (key === 'length' && ++reads > 1) throw new Error('reread length')
+                return target[key]
+            }
+        })
+    }
+    assert.equal(bareMemberName({ type: 'Member', path: path() }, { enum: 'oscKind' }), 'sine')
+    assert.deepEqual(applyEnumPrefix(path(), path()), ['oscKind', 'sine'])
+})
+
+test('enum argument discovery ignores appended namespaces, signature slots, positionals and picks', () => {
+    const spec = { name: 'mode', enum: 'oscKind' }
+    const other = { name: 'extra', enum: 'oscKind' }
+    const first = { type: 'Ident', name: 'sine' }
+    const extra = { type: 'Ident', name: 'tri' }
+    const slots = (fields, signature, order = ['test']) => enumArguments(
+        { type: 'Call', name: 'fixture', ...fields }, order, { 'test.fixture': signature })
+    assert.equal(slots({ args: [first] }, [spec], appendingList('missing', 'test')).size, 0)
+    assert.equal(slots({ kwargs: { extra } }, appendingList(spec, other)).size, 0)
+    assert.equal(slots({ args: [first, extra] }, appendingList(spec, other)).size, 1)
+    assert.equal(slots({ args: appendingList(first, extra) }, [spec, other]).size, 1)
+    const pick = { type: 'Random', fn: 'pick', args: appendingList(first, extra) }
+    assert.deepEqual([...slots({ args: [pick] }, [spec]).keys()], [pick, first])
+})
+
 test('enum member and argument matching use the first validated path and signature', () => {
     let pathReads = 0, prefixReads = 0, slotReads = 0
     const member = { type: 'Member', get path() { return ++pathReads === 1 ? ['oscKind', 'sine'] : null } }
