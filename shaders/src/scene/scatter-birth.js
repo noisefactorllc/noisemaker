@@ -50,15 +50,13 @@ function vectorLength(value) {
 function snapshotEmitter(matrix) {
   if (matrix === undefined) return undefined
   if (vectorLength(matrix) !== 16) throw new TypeError('Expected affine emitter matrix')
-  const result = new Array(16)
-  for (let i = 0; i < 16; i++) {
+  return Array.from({ __proto__: null, length: 16 }, (_, i) => {
     if (!Object.hasOwn(matrix, i)) {
       if (i % 4 === 3) throw new TypeError('Expected affine emitter matrix')
       throw new RangeError('worldPoint requires a finite 16-element matrix')
     }
-    result[i] = matrix[i]
-  }
-  return result
+    return matrix[i]
+  })
 }
 
 function channel(previous, name, Type, size, data = ownOption(previous, name)) {
@@ -72,7 +70,7 @@ function channel(previous, name, Type, size, data = ownOption(previous, name)) {
 // Draw uniformly in solid angle. The transposed view frame points local +Z
 // along the emission axis, including at the poles.
 function launch(axis, speed, spread, seed) {
-  const length = Math.hypot(...axis)
+  const length = Math.hypot(axis[0], axis[1], axis[2])
   if (!speed || !length) return ZERO
   const direction = axis.map(x => x / length)
   if (!spread) return direction.map(x => x * speed)
@@ -81,13 +79,13 @@ function launch(axis, speed, spread, seed) {
   const r = Math.sqrt(1 - z * z)
   const frame = lookAtMatrix(mat4.create(), direction, ZERO, UP)
   mat4.transpose(frame, frame)
-  return worldPoint([], frame, [r * Math.cos(angle), r * Math.sin(angle), z]).map(x => speed * x)
+  return worldPoint([0, 0, 0], frame, [r * Math.cos(angle), r * Math.sin(angle), z]).map(x => speed * x)
 }
 
 function initialAxis(direction, v, position, origin, linear) {
   if (direction === 'radial') return origin.map((x, i) => position[i] - x)
-  if (!linear || !Math.hypot(...v)) return v
-  return direction === 'normal' ? worldDirection([], linear, v) : worldPoint([], linear, v)
+  if (!linear || !Math.hypot(v[0], v[1], v[2])) return v
+  return direction === 'normal' ? worldDirection([0, 0, 0], linear, v) : worldPoint([0, 0, 0], linear, v)
 }
 
 function initialPhase(options, lifespan) {
@@ -166,7 +164,12 @@ export function scatterBirth(options = {}) {
     } else {
       position.set(vector(ownOption(sample, 'position')), i * 3)
     }
-    if (direction !== 'radial') axes[i] = vector(ownOption(sample, direction))
+    if (direction !== 'radial') {
+      Object.defineProperty(axes, i, {
+        __proto__: null,
+        value: vector(ownOption(sample, direction)), writable: true, enumerable: true, configurable: true
+      })
+    }
     life[i] = lifespan
     state.birthOrdinal[i] = id
     if (previous) {
@@ -183,11 +186,11 @@ export function scatterBirth(options = {}) {
     emitterMatrix, seed, occurrence, appearanceSeed: get('appearanceSeed', seed)
   })
   if (fresh.diagnostics.some(d => d.code === 'invalid')) throw new RangeError('Unrepresentable birth position')
-  const origin = space === 'world' ? pivot : emitterMatrix ? worldPoint([], emitterMatrix, ZERO).map(Math.fround) : ZERO
+  const origin = space === 'world' ? pivot : emitterMatrix ? worldPoint([0, 0, 0], emitterMatrix, ZERO).map(Math.fround) : ZERO
   const linear = emitterMatrix && emitterMatrix.slice().fill(0, 12, 15)
   for (const row of fresh.instances) {
     const i = row.ordinal
-    const axis = initialAxis(direction, axes[i], row.position, origin, linear)
+    const axis = initialAxis(direction, direction === 'radial' ? undefined : axes[i], row.position, origin, linear)
     const velocity = launch(axis, speed, spread, row.seeds.velocity)
     state.position.set(row.position, i * 3)
     state.velocity.set(velocity.map(x => scalar(x)), i * 3)

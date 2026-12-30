@@ -22,8 +22,11 @@ import {
     evaluateSignal,
     isAnimationDescriptor,
     sampleStateful,
+    statefulNodes,
 } from '../src/scene/signals.js'
-import { SceneSignalClock } from '../src/scene/stateful-signals.js'
+import { colorMix } from '../src/scene/colors.js'
+import { scatterBirth } from '../src/scene/scatter-birth.js'
+import { SceneSignalClock, StatefulSignalStore } from '../src/scene/stateful-signals.js'
 
 test('packed streams snapshot format fields once and keep the first position', () => {
     const options = { space: 'world', owner: 'stream', boundary: 'open' }
@@ -270,4 +273,107 @@ test('scene/stateful-signals.js SceneSignalClock tolerates null options and igno
     resetting.advance(0, sample)
     resetting.advance(0.9, sample)
     assert.equal(resetting.get('sum'), 1)
+})
+
+function withInheritedArraySetter(fn) {
+    const length = Array.prototype.length
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0')
+    try {
+        Object.defineProperty(Array.prototype, '0', {
+            configurable: true,
+            set() { throw new Error('inherited slot') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(Array.prototype, '0', original)
+        else delete Array.prototype[0]
+        Array.prototype.length = length
+    }
+}
+
+function withoutIterator(target, fn) {
+    const original = Object.getOwnPropertyDescriptor(target, Symbol.iterator)
+    try {
+        Object.defineProperty(target, Symbol.iterator, {
+            configurable: true,
+            get() { throw new Error('unexpected iterator') },
+        })
+        return fn()
+    } finally {
+        if (original) Object.defineProperty(target, Symbol.iterator, original)
+        else delete target[Symbol.iterator]
+    }
+}
+
+test('signal compilation and evaluation write their own arguments', () => {
+    const call = { type: 'Call', name: 'sin', args: [{ value: 0.5 }] }
+    const signal = { type: 'SceneSignal', op: 'sin', args: [0.5] }
+    const expected = Math.sin(0.5)
+    assert.equal(withInheritedArraySetter(() => compileSignal(call, arg => arg.value)), expected)
+    assert.equal(withInheritedArraySetter(() => evaluateSignal(signal, 0)), expected)
+    assert.equal(withoutIterator(Array.prototype, () => evaluateSignal(signal, 0)), expected)
+})
+
+test('stateful arguments use indexed values from compilation through sampling', () => {
+    const call = {
+        type: 'Call', name: 'select', args: [{ value: 1 }, { value: [3, 9] }],
+        kwargs: { _id: { type: 'String', value: 'choice' } },
+    }
+    const signal = withoutIterator(Array.prototype, () => compileSignal(call, arg => arg.value))
+    assert.deepEqual(signal.args, ['choice', 'select', 1, [3, 9]])
+    const args = signal.args.slice()
+    const clock = new SceneSignalClock(1)
+    withoutIterator(args, () => sampleStateful([{ ...signal, args }], clock, 0, new Map()))
+    assert.equal(clock.get('choice'), 9)
+})
+
+test('stateful traversal preserves dependency order and deduplicates without map iterators', () => {
+    const a = { type: 'SceneSignal', op: 'stateful', args: ['a', 'select', 0, [1]] }
+    const b = { type: 'SceneSignal', op: 'stateful', args: ['b', 'select', 0, [a]] }
+    const nodes = withProto(Map.prototype, { values() { throw new Error('unexpected values') } },
+        () => withInheritedArraySetter(() => statefulNodes([b, a])))
+    assert.deepEqual(nodes, [a, b])
+})
+
+test('select snapshots own candidates and commits the tick without map iteration', () => {
+    const store = new StatefulSignalStore()
+    const node = { _id: 'choice', op: 'select', index: 1, values: [3, 9] }
+    withInheritedArraySetter(() => store.step([node]))
+    assert.equal(store.get('choice'), 9)
+    withoutIterator(Map.prototype, () => store.step([{ ...node, index: 0 }]))
+    assert.equal(store.get('choice'), 3)
+    assert.throws(() => store.step([{ ...node, values: [NaN, 2] }]), /candidate/)
+    assert.equal(store.get('choice'), 3)
+})
+
+test('HSL interpolation retains the HDR range without inherited writes or iterators', () => {
+    const mix = () => colorMix([-0.4, 2, 1], [3, 0, 0.1], 0.6, 'hsl')
+    const expected = mix()
+    assert.deepEqual(withInheritedArraySetter(mix), expected)
+    assert.deepEqual(withoutIterator(Array.prototype, mix), expected)
+})
+
+test('birth samples preserve the emitter matrix and direction under inherited setters', () => {
+    const options = {
+        space: 'object', boundary: 'open', direction: 'field', speed: 2,
+        emitterMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 0, 0, 1],
+        source: [{ position: [1, 0, 0], field: [0, 3, 4] }],
+    }
+    const state = withInheritedArraySetter(() => scatterBirth(options))
+    assert.deepEqual(state.position, new Float32Array([5, 0, 0]))
+    assert.deepEqual(state.velocity, new Float32Array([0, 1.2, 1.6]))
+    const normal = {
+        ...options, direction: 'normal', spread: 20,
+        source: [{ position: [1, 0, 0], normal: [0, 3, 4] }],
+    }
+    assert.deepEqual(withInheritedArraySetter(() => scatterBirth(normal)), scatterBirth(normal))
+})
+
+test('typed emitter matrices preserve transformed positions under inherited setters', () => {
+    const emitterMatrix = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 0, 0, 1])
+    const source = { position: new Float32Array([1, 0, 0]), life: new Float32Array([1]) }
+    const result = withInheritedArraySetter(() => scatterStream({
+        owner: 'emitter', space: 'object', boundary: 'open', emitterMatrix, source,
+    }))
+    assert.deepEqual(result.instances[0].position, new Float32Array([5, 0, 0]))
 })

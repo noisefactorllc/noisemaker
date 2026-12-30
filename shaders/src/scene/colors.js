@@ -20,7 +20,7 @@ export function hsl(h, s, l) {
     return hslRgb(h, unit(s), unit(l)).map(decodeSrgb)
 }
 
-function rgbHsl([r, g, b]) {
+function rgbHsl({ 0: r, 1: g, 2: b }) {
     const hi = Math.max(r, g, b)
     const lo = Math.min(r, g, b)
     const d = hi - lo
@@ -41,11 +41,8 @@ function ownChannels(color, maxLen) {
     // Invalidated views also report zero length, but reject indexed operations.
     if (!isArray && length === 0) typedArrayAt.call(color, 0)
     const len = maxLen === undefined ? length : Math.min(length, maxLen)
-    const out = new Array(len)
-    for (let i = 0; i < len; i++) {
-        out[i] = (!isArray || Object.hasOwn(color, i)) ? color[i] : undefined
-    }
-    return out
+    return Array.from({ __proto__: null, length: len }, (_, i) =>
+        (!isArray || Object.hasOwn(color, i)) ? color[i] : undefined)
 }
 
 export function colorMix(a, b, amount, space) {
@@ -63,11 +60,17 @@ export function colorMix(a, b, amount, space) {
     if (space === 'srgb') return x.map((v, i) => decodeSrgb(mix(v, y[i])))
     // HSL saturation assumes lightness in the unit interval. Keep a common
     // black and white point for both colors without clipping HDR channels.
-    const low = Math.min(0, ...x, ...y)
-    const span = Math.max(1, ...x, ...y) - low
+    let low = 0, high = 1
+    const include = value => {
+        low = Math.min(low, value)
+        high = Math.max(high, value)
+    }
+    x.forEach(include)
+    y.forEach(include)
+    const span = high - low
     const normalize = v => (v - low) / span
-    const [h1, s1, l1] = rgbHsl(x.map(normalize))
-    const [h2, s2, l2] = rgbHsl(y.map(normalize))
+    const { 0: h1, 1: s1, 2: l1 } = rgbHsl(x.map(normalize))
+    const { 0: h2, 1: s2, 2: l2 } = rgbHsl(y.map(normalize))
     const start = h1 ?? h2 ?? 0
     const arc = turn((h2 ?? start) - start)
     const hue = start + amount * (arc > 0.5 ? arc - 1 : arc)

@@ -61,7 +61,10 @@ function diagnostic(ErrorType, message, loc) {
 }
 
 function compute(op, args, loc) {
-    const [a, b, c, d] = args
+    const a = args.length > 0 ? args[0] : undefined
+    const b = args.length > 1 ? args[1] : undefined
+    const c = args.length > 2 ? args[2] : undefined
+    const d = args.length > 3 ? args[3] : undefined
     switch (op) {
         case 'negate': return -a
         case '+': return a + b
@@ -105,7 +108,7 @@ function compute(op, args, loc) {
         case 'colorMix': return colorMix(a, b, c, d)
         case 'component': return a[b]
         default:
-            if (Object.hasOwn(MATH_ARITY, op)) return Math[op](...args)
+            if (Object.hasOwn(MATH_ARITY, op)) return Reflect.apply(Math[op], Math, args)
             throw diagnostic(TypeError, `Unknown scene operation '${op}'`, loc)
     }
 }
@@ -127,20 +130,13 @@ function someOwnElement(arr, predicate) {
 }
 
 function mapOwnElements(arr, fn) {
-    const length = arr.length
-    const out = new Array(length)
-    for (let i = 0; i < length; i++) {
-        out[i] = Object.hasOwn(arr, i) ? fn(arr[i]) : undefined
-    }
-    return out
+    return Array.from({ __proto__: null, length: arr.length }, (_, i) =>
+        Object.hasOwn(arr, i) ? fn(arr[i]) : undefined)
 }
 
 function mapDense(arr, fn, length = arr.length) {
-    const out = new Array(length)
-    for (let i = 0; i < length; i++) {
-        out[i] = fn(Object.hasOwn(arr, i) ? arr[i] : undefined)
-    }
-    return out
+    return Array.from({ __proto__: null, length }, (_, i) =>
+        fn(Object.hasOwn(arr, i) ? arr[i] : undefined))
 }
 
 function checked(op, args, loc) {
@@ -236,7 +232,14 @@ export function statefulNodes(values) {
         path.delete(value)
     }
     visit(values)
-    return [...nodes.values()]
+    const result = []
+    nodes.forEach(value => {
+        Object.defineProperty(result, result.length, {
+            __proto__: null,
+            value, writable: true, enumerable: true, configurable: true
+        })
+    })
+    return result
 }
 
 export function sampleStateful(nodes, clock, phase, cache) {
@@ -247,11 +250,13 @@ export function sampleStateful(nodes, clock, phase, cache) {
         return nodes
     }, (signal, read) => {
         stepCache.set(HISTORY, read)
-        const [_id, op, ...args] = signal.args
+        const args = signal.args
+        const _id = Object.hasOwn(args, 0) ? args[0] : undefined
+        const op = Object.hasOwn(args, 1) ? args[1] : undefined
         const node = { _id, op }
         const resolve = arg => isSceneSignal(arg) ? evaluateSignal(arg, time, stepCache) : arg
         STATEFUL_PARAMETERS[op].forEach((key, i) => {
-            const arg = Object.hasOwn(args, i) ? args[i] : undefined
+            const arg = Object.hasOwn(args, i + 2) ? args[i + 2] : undefined
             if (arg != null) node[key] = Array.isArray(arg) ? mapOwnElements(arg, resolve) : resolve(arg)
         })
         return node
@@ -335,7 +340,9 @@ export function compileSignal(node, read, anchor) {
     if (!stateful && !Object.hasOwn(SIGNAL_PARAMETERS, name)) fail(`Unknown scene signal '${name}'`)
     const keys = stateful ? STATEFUL_PARAMETERS[name] : SIGNAL_PARAMETERS[name]
     if (argCount > keys.length) fail(`Too many arguments to ${name}()`)
-    for (const key of Object.keys(kwargs)) {
+    const names = Object.keys(kwargs)
+    for (let j = 0; j < names.length; j++) {
+        const key = names[j]
         if (stateful && key === '_id') continue
         const i = keys.indexOf(key)
         if (i < 0) fail(`Unknown ${name}() argument '${key}'`, kwargs[key])
@@ -384,7 +391,9 @@ export function compileSignal(node, read, anchor) {
             }
             return number(field)
         })
-        return expression('stateful', [idValue, name, ...values], loc)
+        const params = Array.from({ __proto__: null, length: values.length + 2 }, (_, i) =>
+            i === 0 ? idValue : i === 1 ? name : values[i - 2])
+        return expression('stateful', params, loc)
     }
     if (name === 'map') {
         const from = fields[1] ? vector(fields[1], 2) : Object.freeze([0, 1])

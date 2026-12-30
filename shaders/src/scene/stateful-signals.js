@@ -124,11 +124,10 @@ function evaluate(node, op, prev, dt) {
       const values = ownOption(node, 'values')
       const count = Array.isArray(values) ? values.length : 0
       if (!count) throw new TypeError('Expected signal values')
-      const candidates = new Array(count)
-      for (let i = 0; i < count; i++) {
+      const candidates = Array.from({ __proto__: null, length: count }, (_, i) => {
         if (!Object.hasOwn(values, i)) throw new TypeError('Missing signal candidate')
-        candidates[i] = finite(values[i], 'candidate')
-      }
+        return finite(values[i], 'candidate')
+      })
       return { value: candidates[clamp(integer(node, 'index'), 0, candidates.length - 1)] }
     }
     default:
@@ -213,7 +212,7 @@ export class StatefulSignalStore {
       finite(state.value, 'output')
       next.set(id, { op, ...state })
     }
-    for (const [id, state] of next) this.#states.set(id, state)
+    next.forEach((state, id) => this.#states.set(id, state))
   }
 }
 

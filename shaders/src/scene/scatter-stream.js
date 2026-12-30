@@ -122,25 +122,23 @@ function coordinateSpace(options) {
           !Object.hasOwn(matrix, 11) || !Object.hasOwn(matrix, 15)) {
         throw new TypeError('Expected affine emitter matrix')
       }
-      affine = new Array(16)
-      for (let i = 0; i < 16; i++) {
+      affine = Array.from({ __proto__: null, length: 16 }, (_, i) => {
         if (!Object.hasOwn(matrix, i)) {
           if (i === 3 || i === 7 || i === 11 || i === 15) {
             throw new TypeError('Expected affine emitter matrix')
           }
           throw new RangeError('worldPoint requires a finite 16-element matrix')
         }
-        affine[i] = matrix[i]
-      }
+        return matrix[i]
+      })
     } else {
       if (liveTypedArrayLength(matrix) !== 16) throw new TypeError('Expected affine emitter matrix')
-      affine = new Array(16)
-      for (let i = 0; i < 16; i++) affine[i] = TYPED_ARRAY_AT.call(matrix, i)
+      affine = Array.from({ __proto__: null, length: 16 }, (_, i) => TYPED_ARRAY_AT.call(matrix, i))
     }
     if (affine[3] !== 0 || affine[7] !== 0 || affine[11] !== 0 || affine[15] !== 1) {
       throw new TypeError('Expected affine emitter matrix')
     }
-    worldPoint([], affine, [0, 0, 0])
+    worldPoint([0, 0, 0], affine, [0, 0, 0])
   }
   const transform = owner === 'emitter' ? affine : null
   const linear = transform ? transform.slice() : null
@@ -170,7 +168,7 @@ function coordinateSpace(options) {
       const value = direction || space === 'world' ? x : x - pivot[k]
       return image ? value * extent[k] : value
     })
-    return transform ? worldPoint([], direction ? linear : transform, local) : local
+    return transform ? worldPoint([0, 0, 0], direction ? linear : transform, local) : local
   }
   // Track explicit crossings and detect jumps in already wrapped streams.
   const wraps = (delta, a, b) => boundary === 'wrap' && delta.some((v, k) =>
