@@ -36,7 +36,7 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         // The feedback set is reads-before-write intersected with writes.
         assert.match(pipeline, /const readBeforeWriteSurfaces = new Set\(\)/)
         assert.match(pipeline,
-            /this\._feedbackSurfaces = new Set\(\)\s+for \(const name of readBeforeWriteSurfaces\) \{\s+if \(writtenSurfaces\.has\(name\)\) this\._feedbackSurfaces\.add\(name\)\s+\}/)
+            /this\._feedbackSurfaces = new Set\(\)\s+const readBeforeWriteList = snapshotSet\(readBeforeWriteSurfaces\)\s+for \(let i = 0; i < readBeforeWriteList\.length; i\+\+\) \{\s+const name = readBeforeWriteList\[i\]\s+if \(SET_HAS\.call\(writtenSurfaces, name\)\) SET_ADD\.call\(this\._feedbackSurfaces, name\)\s+\}/)
         // swapBuffers persists state surfaces, feedback surfaces, and explicitly
         // persistent globals: it asks keepsFinalBindings(), which holds all three.
         assert.match(pipeline,

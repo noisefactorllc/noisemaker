@@ -36,22 +36,43 @@ import {
     IDENTIFIER_PATTERN,
 } from '../portable/grammar.js'
 
-const COOPERATING_GROUP_KEYS = new Set(ownArrayItems(COOPERATING_GROUP_KEY_LIST))
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_DELETE = Set.prototype.delete
+
+function safeArrayLength(value, errors, label) {
+    const length = value.length
+    if (Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff) return length
+    if (!errors) return -1
+    errors.push(label + ': invalid array length')
+    return 0
+}
+
+function createOwnSet(items) {
+    const out = new Set()
+    const count = safeArrayLength(items)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(items, i)) SET_ADD.call(out, items[i])
+    }
+    return out
+}
+
+const COOPERATING_GROUP_KEYS = createOwnSet(COOPERATING_GROUP_KEY_LIST)
 const IDENTIFIER_RE = new RegExp(IDENTIFIER_PATTERN)
 
 // The declaration grammar is shared with the Portable normalizer, the
 // generated schema and the documentation tests (shaders/src/portable/grammar.js).
-const LAYOUT_ENTRY_KEYS = new Set(ownArrayItems(LAYOUT_ENTRY_KEY_LIST))
+const LAYOUT_ENTRY_KEYS = createOwnSet(LAYOUT_ENTRY_KEY_LIST)
 
-const BYTE_LAYOUT_KEYS = new Set(ownArrayItems(BYTE_LAYOUT_KEY_LIST))
+const BYTE_LAYOUT_KEYS = createOwnSet(BYTE_LAYOUT_KEY_LIST)
 
-const DIM_SPEC_KEYS = new Set(ownArrayItems(DIM_SPEC_KEY_LIST))
+const DIM_SPEC_KEYS = createOwnSet(DIM_SPEC_KEY_LIST)
 
-const TOP_LEVEL_KEYS = new Set(ownArrayItems(TOP_LEVEL_KEY_LIST))
+const TOP_LEVEL_KEYS = createOwnSet(TOP_LEVEL_KEY_LIST)
 
-const PIPELINE_INPUTS = new Set(ownArrayItems(PIPELINE_INPUT_LIST))
+const PIPELINE_INPUTS = createOwnSet(PIPELINE_INPUT_LIST)
 
-const PIPELINE_OUTPUTS = new Set(ownArrayItems(PIPELINE_OUTPUT_LIST))
+const PIPELINE_OUTPUTS = createOwnSet(PIPELINE_OUTPUT_LIST)
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
@@ -84,14 +105,6 @@ function appendOwnArrayItem(list, item) {
     Object.defineProperty(list, list.length, {
         __proto__: null, value: item, writable: true, enumerable: true, configurable: true
     })
-}
-
-function safeArrayLength(value, errors, label) {
-    const length = value.length
-    if (Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff) return length
-    if (!errors) return -1
-    errors.push(label + ': invalid array length')
-    return 0
 }
 
 function* ownArrayItems(items) {
@@ -519,8 +532,8 @@ function checkLayoutConflicts(entries, errors, label) {
             }
             if (aSlot !== bSlot) continue
             let overlap = false
-            for (const component of aComponents) {
-                if (bComponents.includes(component)) {
+            for (let k = 0; k < aComponents.length; k++) {
+                if (bComponents.includes(aComponents[k])) {
                     overlap = true
                     break
                 }
@@ -541,7 +554,7 @@ function checkLayoutConflicts(entries, errors, label) {
  */
 function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
     if (typeof cond === 'string') {
-        if (!context.globalKeys.has(cond)) {
+        if (!SET_HAS.call(context.globalKeys, cond)) {
             errors.push(`${label}: enabledBy references unknown global '${cond}'`)
         }
         return
@@ -550,11 +563,11 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
         errors.push(`${label}: "enabledBy" must be a global name or condition object`)
         return
     }
-    if (visited.has(cond)) {
+    if (SET_HAS.call(visited, cond)) {
         errors.push(`${label}: "enabledBy" contains a cycle`)
         return
     }
-    visited.add(cond)
+    SET_ADD.call(visited, cond)
     try {
         const condNot = ownProp(cond, 'not')
         if (condNot !== undefined) {
@@ -597,7 +610,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
             errors.push(`${label}: "enabledBy" requires a "param" string`)
             return
         }
-        if (!context.globalKeys.has(condParam)) {
+        if (!SET_HAS.call(context.globalKeys, condParam)) {
             errors.push(`${label}: enabledBy references unknown global '${condParam}'`)
         }
         const opValues = Object.create(null)
@@ -617,7 +630,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
             errors.push(`${label}: "enabledBy.notIn" must be an array`)
         }
     } finally {
-        visited.delete(cond)
+        SET_DELETE.call(visited, cond)
     }
 }
 
@@ -857,7 +870,7 @@ function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, spe
 
     if (!selectableKeys) return
 
-    const selectableSet = new Set(ownArrayItems(selectableKeys))
+    const selectableSet = createOwnSet(selectableKeys)
     const seenChoices = new Set()
     const seenHeaders = new Set()
     let openHeader = null
@@ -869,27 +882,27 @@ function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, spe
                 errors.push(`${label}: "displayOrder" header '${entry}' must have a non-empty label`)
                 continue
             }
-            if (seenHeaders.has(entry)) {
+            if (SET_HAS.call(seenHeaders, entry)) {
                 errors.push(`${label}: "displayOrder" contains duplicate header '${entry}'`)
                 continue
             }
             if (openHeader !== null && itemsUnderHeader === 0) {
                 errors.push(`${label}: "displayOrder" section '${openHeader}' has no choices`)
             }
-            seenHeaders.add(entry)
+            SET_ADD.call(seenHeaders, entry)
             openHeader = entry
             itemsUnderHeader = 0
             continue
         }
-        if (!selectableSet.has(entry)) {
+        if (!SET_HAS.call(selectableSet, entry)) {
             errors.push(`${label}: "displayOrder" references unknown choice '${entry}'`)
             continue
         }
-        if (seenChoices.has(entry)) {
+        if (SET_HAS.call(seenChoices, entry)) {
             errors.push(`${label}: "displayOrder" contains duplicate choice '${entry}'`)
             continue
         }
-        seenChoices.add(entry)
+        SET_ADD.call(seenChoices, entry)
         if (openHeader !== null) itemsUnderHeader += 1
     }
 
@@ -898,7 +911,7 @@ function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, spe
     }
 
     for (const choiceName of ownArrayItems(selectableKeys)) {
-        if (!seenChoices.has(choiceName)) {
+        if (!SET_HAS.call(seenChoices, choiceName)) {
             errors.push(`${label}: "displayOrder" is missing choice '${choiceName}'`)
         }
     }
@@ -1529,14 +1542,14 @@ function validateEffectDefinitionBody(def, errors) {
     }
     if (isObj(sourceGlobals)) {
         for (const { 0: key, 1: spec } of ownArrayItems(Object.entries(sourceGlobals))) {
-            context.globalKeys.add(key)
+            SET_ADD.call(context.globalKeys, key)
             const specType = isObj(spec) ? ownProp(spec, 'type') : undefined
             const specUniform = isObj(spec) ? ownProp(spec, 'uniform') : undefined
             appendOwnArrayItem(globalEntries, { key, spec, specType, specUniform })
             globalsTypeSnapshot[key] = isObj(spec) ? { type: specType } : spec
-            if (arrayIncludes(INPUT_TEXTURE_TYPES, specType)) context.textureGlobalKeys.add(key)
+            if (arrayIncludes(INPUT_TEXTURE_TYPES, specType)) SET_ADD.call(context.textureGlobalKeys, key)
             if (typeof specUniform === 'string' && specUniform) {
-                context.globalUniformNames.add(specUniform)
+                SET_ADD.call(context.globalUniformNames, specUniform)
             }
         }
     }
@@ -1656,10 +1669,10 @@ function validateEffectDefinitionBody(def, errors) {
     const textureEntries = isObj(sourceTextures) ? Object.entries(sourceTextures) : null
     const texture3dEntries = isObj(sourceTextures3d) ? Object.entries(sourceTextures3d) : null
     if (textureEntries) {
-        for (const { 0: name } of ownArrayItems(textureEntries)) context.declaredTextures.add(name)
+        for (const { 0: name } of ownArrayItems(textureEntries)) SET_ADD.call(context.declaredTextures, name)
     }
     if (texture3dEntries) {
-        for (const { 0: name } of ownArrayItems(texture3dEntries)) context.declaredTextures.add(name)
+        for (const { 0: name } of ownArrayItems(texture3dEntries)) SET_ADD.call(context.declaredTextures, name)
     }
 
     // --- passes ---
@@ -1705,10 +1718,10 @@ function validateEffectDefinitionBody(def, errors) {
                 const entryResources = ownProp(entry, 'resources')
                 if (typeof entryGroup !== 'string' || !IDENTIFIER_RE.test(entryGroup)) {
                     errors.push(`${label}: "group" must be a DSL identifier`)
-                } else if (seenGroups.has(entryGroup)) {
+                } else if (SET_HAS.call(seenGroups, entryGroup)) {
                     errors.push(`${label}: duplicate group '${entryGroup}'`)
                 } else {
-                    seenGroups.add(entryGroup)
+                    SET_ADD.call(seenGroups, entryGroup)
                 }
                 if (!arrayIncludes(COOPERATING_GROUP_ROLES, entryRole)) {
                     errors.push(`${label}: "role" must be one of ${joinOwnStrings(COOPERATING_GROUP_ROLES, ', ')}`)

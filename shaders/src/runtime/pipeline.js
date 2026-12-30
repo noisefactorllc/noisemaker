@@ -152,6 +152,21 @@ function snapshotMap(map, select) {
     return items
 }
 
+function createOwnSet(items) {
+    const set = new Set()
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) SET_ADD.call(set, items[i])
+    }
+    return set
+}
+
+function snapshotSet(set) {
+    const items = []
+    if (set) SET_FOR_EACH.call(set, value => appendOwnArrayItem(items, value))
+    return items
+}
+
 function* ownItems(items) {
     if (!Array.isArray(items)) {
         yield* items
@@ -1578,10 +1593,11 @@ export class Pipeline {
      */
     collectGraphTextureIds() {
         const renames = this._renameStateTextureIds
-        const ids = new Set(renames ? Set.prototype.values.call(renames) : undefined)
+        const ids = new Set()
+        if (renames) SET_FOR_EACH.call(renames, texId => SET_ADD.call(ids, texId))
         const textures = ownProp(this.graph, 'textures')
         if (textures instanceof Map) {
-            for (const texId of Map.prototype.keys.call(textures)) ids.add(texId)
+            MAP_FOR_EACH.call(textures, (_spec, texId) => SET_ADD.call(ids, texId))
         }
         // A surface accessor can add another surface while the graph is being replaced.
         const surfaces = snapshotMap(this.surfaces, surface => surface)
@@ -1591,7 +1607,7 @@ export class Pipeline {
                 ownProp(ownProp(surface, 'sceneHistory'), 'spare'), ownProp(surface, 'positions'),
                 ownProp(surface, 'normals'), ownProp(surface, 'uvs')]
             for (let j = 0; j < surfaceIds.length; j++) {
-                if (typeof surfaceIds[j] === 'string') ids.add(surfaceIds[j])
+                if (typeof surfaceIds[j] === 'string') SET_ADD.call(ids, surfaceIds[j])
             }
         }
         return ids
@@ -1615,7 +1631,9 @@ export class Pipeline {
         // An ordered draw can temporarily publish its spare between writes.
         // Restore the committed pair before deciding which textures survived.
         if (this._sceneSplit?.history && this._sceneSplit.graph !== this.graph) this.cancelSceneSplit()
-        for (const surface of this.surfaces.values()) {
+        const existingSurfaces = snapshotMap(this.surfaces, surface => surface)
+        for (let i = 0; i < existingSurfaces.length; i++) {
+            const surface = existingSurfaces[i]
             if (surface.sceneHistory && surface.sceneHistory.graph !== this.graph) delete surface.sceneHistory
         }
 
@@ -1630,12 +1648,16 @@ export class Pipeline {
         }
         for (const step of ownItems(Object.values(this.previousStepStateKeys || {}))) {
             for (const key of ownItems(Object.values(step.state))) {
-                if (someOwn(currentKeys, target => this.isRenameOf(key, target))) renameKeys.add(key)
+                if (someOwn(currentKeys, target => this.isRenameOf(key, target))) SET_ADD.call(renameKeys, key)
             }
         }
         this._renameStateTextureIds = new Set()
-        for (const key of renameKeys) {
-            if (backend.textures?.has(key)) this._renameStateTextureIds.add(key)
+        const renameKeyList = snapshotSet(renameKeys)
+        for (let i = 0; i < renameKeyList.length; i++) {
+            const key = renameKeyList[i]
+            if (backend.textures instanceof Map ? MAP_HAS.call(backend.textures, key) : backend.textures?.has(key)) {
+                SET_ADD.call(this._renameStateTextureIds, key)
+            }
         }
 
         // Dynamic surfaces the swapped-out graph declared. The base surfaces
@@ -1665,15 +1687,18 @@ export class Pipeline {
         if (!(textures instanceof Map)) return
         const active = this.collectGraphTextureIds()
         const activeRecords = new Set()
-        for (const texId of active) {
-            const record = textures.get(texId)
-            if (record) activeRecords.add(record)
+        const activeIds = snapshotSet(active)
+        for (let i = 0; i < activeIds.length; i++) {
+            const record = MAP_GET.call(textures, activeIds[i])
+            if (record) SET_ADD.call(activeRecords, record)
         }
         const destroyedRecords = new Set()
-        for (const texId of ownItems(previousTextureIds)) {
-            if (active.has(texId) || !textures.has(texId)) continue
-            const record = textures.get(texId)
-            if (activeRecords.has(record) || destroyedRecords.has(record)) {
+        const prevIds = snapshotSet(previousTextureIds)
+        for (let i = 0; i < prevIds.length; i++) {
+            const texId = prevIds[i]
+            if (SET_HAS.call(active, texId) || !MAP_HAS.call(textures, texId)) continue
+            const record = MAP_GET.call(textures, texId)
+            if (SET_HAS.call(activeRecords, record) || SET_HAS.call(destroyedRecords, record)) {
                 // A live or already-destroyed shared record: drop only this
                 // id's alias entry.
                 textures.delete(texId)
@@ -2729,14 +2754,14 @@ export class Pipeline {
         // before any texture spec is read for allocation.
         this.applyMrtFormatBudget()
 
-        const surfaceNames = new Set(ownItems(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
+        const surfaceNames = createOwnSet(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
             'geo0', 'geo1', 'geo2', 'geo3', 'geo4', 'geo5', 'geo6', 'geo7',
-            'vol0', 'vol1', 'vol2', 'vol3', 'vol4', 'vol5', 'vol6', 'vol7']))
+            'vol0', 'vol1', 'vol2', 'vol3', 'vol4', 'vol5', 'vol6', 'vol7'])
         const readBeforeWriteSurfaces = new Set()
         const writtenSurfaces = new Set()
 
         // Global mesh surfaces (mesh0-mesh7) - each mesh has 3 linked textures
-        const meshNames = new Set(ownItems(['mesh0', 'mesh1', 'mesh2', 'mesh3', 'mesh4', 'mesh5', 'mesh6', 'mesh7']))
+        const meshNames = createOwnSet(['mesh0', 'mesh1', 'mesh2', 'mesh3', 'mesh4', 'mesh5', 'mesh6', 'mesh7'])
 
         // Collect default uniforms for parameter-based texture sizing
         const defaultUniforms = this.collectDefaultUniforms()
@@ -2751,9 +2776,9 @@ export class Pipeline {
                     for (const texId of ownItems(Object.values(pass.inputs))) {
                         const globalName = this.parseGlobalName(texId)
                         if (globalName && !meshTexturePattern.test(globalName)) {
-                            surfaceNames.add(globalName)
-                            if (!writtenSurfaces.has(globalName)) {
-                                readBeforeWriteSurfaces.add(globalName)
+                            SET_ADD.call(surfaceNames, globalName)
+                            if (!SET_HAS.call(writtenSurfaces, globalName)) {
+                                SET_ADD.call(readBeforeWriteSurfaces, globalName)
                             }
                         }
                     }
@@ -2761,8 +2786,8 @@ export class Pipeline {
                 for (const texId of ownItems(passOutputIds(pass))) {
                     const globalName = this.parseGlobalName(texId)
                     if (globalName && !meshTexturePattern.test(globalName)) {
-                        surfaceNames.add(globalName)
-                        writtenSurfaces.add(globalName)
+                        SET_ADD.call(surfaceNames, globalName)
+                        SET_ADD.call(writtenSurfaces, globalName)
                     }
                 }
             }
@@ -2770,8 +2795,10 @@ export class Pipeline {
         // A surface first written and then read is frame-local scratch (such
         // as Lenia's clear/deposit density target), not cross-frame feedback.
         this._feedbackSurfaces = new Set()
-        for (const name of readBeforeWriteSurfaces) {
-            if (writtenSurfaces.has(name)) this._feedbackSurfaces.add(name)
+        const readBeforeWriteList = snapshotSet(readBeforeWriteSurfaces)
+        for (let i = 0; i < readBeforeWriteList.length; i++) {
+            const name = readBeforeWriteList[i]
+            if (SET_HAS.call(writtenSurfaces, name)) SET_ADD.call(this._feedbackSurfaces, name)
         }
 
         // The step and draw passes of the simulation clock. A new graph (a
@@ -2803,7 +2830,9 @@ export class Pipeline {
         // resolveDimension() reading the chain-scoped uniform out of
         // defaultUniforms. There is no pipeline-wide zoom; sizing is owned
         // by each effect via its own textures spec.
-        for (const name of surfaceNames) {
+        const surfaceNameList = snapshotSet(surfaceNames)
+        for (let i = 0; i < surfaceNameList.length; i++) {
+            const name = surfaceNameList[i]
             // Unwritten volume surfaces retain the native default atlas size.
             // write3d supplies explicit producer specs for both volume and geometry.
             const isVolume = /^vol[0-7]$/.test(name)
@@ -2877,7 +2906,7 @@ export class Pipeline {
                 persistent: texSpec?.persistent === true
             })
 
-            this.surfaces.set(name, {
+            MAP_SET.call(this.surfaces, name, {
                 read: `global_${name}_read`,
                 write: `global_${name}_write`,
                 currentFrame: 0
@@ -2886,8 +2915,10 @@ export class Pipeline {
 
         // Create mesh surfaces (mesh0-mesh7)
         // Each mesh surface is a linked triplet of textures: positions, normals, UVs
-        for (const name of meshNames) {
-            const oldSurface = this.surfaces.get(name)
+        const meshNameList = snapshotSet(meshNames)
+        for (let i = 0; i < meshNameList.length; i++) {
+            const name = meshNameList[i]
+            const oldSurface = MAP_GET.call(this.surfaces, name)
             if (oldSurface) {
                 // Already exists, skip
                 continue
@@ -2924,7 +2955,7 @@ export class Pipeline {
                 usage: ['render', 'sample', 'copySrc', 'copyDst', 'storage']
             })
 
-            this.surfaces.set(name, {
+            MAP_SET.call(this.surfaces, name, {
                 positions: `global_${name}_positions`,
                 normals: `global_${name}_normals`,
                 uvs: `global_${name}_uvs`,
