@@ -261,3 +261,84 @@ describe('literal audio max aliases in inline automation return properties', () 
         }
     })
 })
+
+describe('math arguments in inline audio and MIDI ranges of direct object returns', () => {
+    const read = (text, field) => {
+        const node = readAutomationProp(text)
+        const call = node[field]
+        assert.equal(call.type, 'Call')
+        return [node.type, call.name, ...call.args.map(arg => {
+            assert.equal(arg.type, 'Number')
+            return arg.value
+        })]
+    }
+
+    for (const [scope, body] of [
+        ['direct', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('preserves numeric arguments in ' + scope + ' returns', () => {
+            for (const [field, expr] of [
+                ['min', 'audio(band: mid, min: cos(v))'], ['max', 'audio(band: mid, max: pow(v, 2))'],
+                ['min', 'midi(channel: 3, min: sin(v))'], ['max', 'midi(channel: 3, max: sin(v))'],
+                ['max', 'midi(channel: 3, max: /* call */ pow(v, /* inner */ w) /* end */)']
+            ]) {
+                const src = 'search synth\nlet v = 0.4\nlet w = 2\n' + body.replace('RETURN', 'return {c: ' + expr + '}') + '\nrender(o0)'
+                const compiled = compile(src)
+                assert.deepEqual(compiled.diagnostics, [])
+                const live = unparse(compiled)
+                assert.deepEqual(read(live.replace('v = 0.4', 'v = 0'), field), read(src.replace('v = 0.4', 'v = 0'), field))
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                assert.deepEqual(read(partial.replace('w = 2', 'w = 5'), field), read(src.replace('w = 2', 'w = 5'), field))
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved, field), read(src, field))
+                if (expr.includes('/* call */')) {
+                    for (const marker of ['/* call */', '/* inner */', '/* end */']) assert.equal(saved.split(marker).length, 2)
+                }
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('keeps local names editable and requires per-argument agreement across part uses', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn {c: audio(band: mid, min: cos(v))} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const text = unparse({ ...local, vars: [] })
+        assert.deepEqual(read(text.replace('v = 2', 'v = 3'), 'min'), ['Audio', 'cos', 3])
+        const save = n => {
+            const compiled = compile('search synth\nlet v = 1\nlet w = 2\n' +
+                'part p { if (true) { return {c: midi(channel: 3, min: pow(v, w), max: cos(w))} } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(1), /min: pow\(1, 2\), max: cos\(2\)/)
+        assert.match(save(3), /min: pow\(v, 2\), max: cos\(2\)/)
+    })
+
+    it('preserves source-free math next to an automation alias', () => {
+        const compiled = compile('search synth\nlet v = 0.4\nlet m = midi(channel: 3)\nreturn {c: audio(band: mid, min: m, max: cos(v))}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [], ast: undefined, plans: compiled.plans.map(plan => ({ ...plan, source: undefined })) })
+        assert.deepEqual(read(saved, 'max'), ['Audio', 'cos', 0.4])
+        assert.equal(readAutomationProp(saved).min.type, 'Midi')
+        assert.equal(unparse(compile(saved)), saved)
+    })
+
+    it('leaves other controls, nested properties and unsupported math untouched', () => {
+        for (const expr of ['audio(band: mid, min: sin(cos(v)))', 'midi(channel: 1, min: cos(x: v))',
+            'audio(band: mid, max: pow(v))', 'audio(band: mid, max: foo(v))', 'midi(channel: 1, max: cos(m))',
+            'audio(band: mid, min: sin(z))', 'midi(channel: 1, sensitivity: sin(v))', 'osc(min: sin(v))',
+            '{x: audio(band: mid, min: cos(v))}']) {
+            const compiled = compile('search synth\nlet v = 1\nlet m = midi(channel: 2)\nlet z = 1 / 0\nreturn {c: ' + expr + '}\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})

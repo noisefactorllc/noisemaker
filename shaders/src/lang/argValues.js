@@ -318,8 +318,9 @@ export function isReturnMathCall(call, count, mathArity) {
 }
 
 export function isInlineAutomationMath(type, field, call, count, mathArity) {
-    return type === 'Oscillator' && (field === 'speed' || field === 'offset')
-        && isReturnAutomationMath(type, field, call, count, mathArity)
+    const inline = type === 'Oscillator' ? field === 'speed' || field === 'offset'
+        : (type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max')
+    return inline && isReturnAutomationMath(type, field, call, count, mathArity)
 }
 
 export function isReturnAutomationMath(type, field, call, count, mathArity) {

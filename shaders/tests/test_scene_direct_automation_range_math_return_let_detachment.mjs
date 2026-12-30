@@ -355,14 +355,14 @@ describe('detached numeric arguments in math calls on direct audio and MIDI rang
         assert.match(unparse({ ...nonFiniteConflict, vars: [] }), /return midi\(channel: 2, max: sin\(v\)\)/)
     })
 
-    it('excludes oscillator, object properties, named math, deeper calls, other controls, nested automations, and aliases', () => {
+    it('excludes oscillator, nested objects, named math, deeper calls, other controls, nested automations, and aliases', () => {
         const excluded = [
             ['osc min', 'let v = 0.4\nreturn osc(min: cos(v))', /min: cos\(v\)/],
             ['osc max', 'let v = 0.4\nreturn osc(max: sin(v))', /max: sin\(v\)/],
             ['osc seed', 'let v = 2\nreturn osc(seed: floor(v))', /seed: floor\(v\)/],
-            ['object prop audio', 'let v = 0.4\nreturn { a: audio(band: mid, min: cos(v)) }', /min: cos\(v\)/],
-            ['object prop midi', 'let v = 0.4\nreturn { m: midi(channel: 2, max: sin(v)) }', /max: sin\(v\)/],
-            ['object prop skipped', 'let v = 0.4\nmaybe(0) { return { a: audio(band: mid, min: cos(v)) } }', /min: cos\(v\)/],
+            ['nested audio property', 'let v = 0.4\nreturn { nested: { a: audio(band: mid, min: cos(v)) } }', /min: cos\(v\)/],
+            ['nested midi property', 'let v = 0.4\nreturn { nested: { m: midi(channel: 2, max: sin(v)) } }', /max: sin\(v\)/],
+            ['nested skipped property', 'let v = 0.4\nmaybe(0) { return { nested: { a: audio(band: mid, min: cos(v)) } } }', /min: cos\(v\)/],
             ['named math unary', 'let v = 0.4\nreturn audio(band: mid, min: sin(x: v))', /min: sin\(x: v\)/],
             ['named math binary', 'let v = 0.4\nreturn midi(channel: 2, max: pow(a: v, b: 2))', /max: pow\(a: v, b: 2\)/],
             ['deeper math call', 'let v = 0.4\nreturn audio(band: mid, min: sin(cos(v)))', /min: sin\(cos\(v\)\)/],
