@@ -2367,26 +2367,32 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const snapped = new WeakMap()
         const add = (value, prefix, before) => {
             const fallback = safeMapGet(edit?.argumentFallbacks, value)
-            const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
-            let rendered = value
-            if (value?.type === 'Audio' && edit?.argumentFallbacks) {
-                for (const field of VALUE_NODE_FIELDS.Audio.keys) {
-                    const ref = ownProp(value, field)
-                    const resolved = safeMapGet(edit.argumentFallbacks, ref)
-                    if (!resolved || safeSetHas(ownProp(options, 'visibleLets'), ref.name)) continue
-                    if (rendered === value) rendered = { ...value }
-                    rendered[field] = resolved
+            let text
+            if (fallback?.kind === 'midiAst') {
+                text = formatMidiAst(fallback.ast, options)
+            } else {
+                const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
+                let rendered = value
+                if (value?.type === 'Audio' && edit?.argumentFallbacks) {
+                    for (const field of VALUE_NODE_FIELDS.Audio.keys) {
+                        const ref = ownProp(value, field)
+                        const resolved = safeMapGet(edit.argumentFallbacks, ref)
+                        if (!resolved || safeSetHas(ownProp(options, 'visibleLets'), ref.name)) continue
+                        if (rendered === value) rendered = { ...value }
+                        rendered[field] = resolved
+                    }
+                    if (rendered !== value) rendered = { type: '_RawDsl', text: formatAudioAst(rendered, options) }
                 }
-                if (rendered !== value) rendered = { type: '_RawDsl', text: formatAudioAst(rendered, options) }
-            }
-            if (value?.type === 'Oscillator' && value.speed?.type === 'Ident'
-                && !safeSetHas(ownProp(options, 'visibleLets'), value.speed.name)) {
-                const speed = safeMapGet(edit?.argumentFallbacks, value.speed)
-                if (typeof speed === 'number') rendered = { ...value, speed: { type: 'Number', value: speed } }
+                if (value?.type === 'Oscillator' && value.speed?.type === 'Ident'
+                    && !safeSetHas(ownProp(options, 'visibleLets'), value.speed.name)) {
+                    const speed = safeMapGet(edit?.argumentFallbacks, value.speed)
+                    if (typeof speed === 'number') rendered = { ...value, speed: { type: 'Number', value: speed } }
+                }
+                text = detached ? fallback : expr(rendered, safeMapGet(slots, value))
             }
             appendOwnArrayItem(entries, {
                 node: before ? { commentsBefore: [...before, ...commentsBefore(value, snapped)] } : value,
-                text: prefix + (detached ? fallback : expr(rendered, safeMapGet(slots, value)))
+                text: prefix + text
             })
         }
         for (let i = 0; i < args.length; i++) add(args[i], '')
@@ -2624,8 +2630,19 @@ function filterArgumentFallbacks(entries, source, options) {
         const value = ownProp(step.args, key)
         const bound = ownProp(step.sourceArgValues, key) !== undefined
         const control = ownProp(value, 'type')
-        if (!bound && control !== 'Oscillator' && control !== 'Audio') continue
+        if (!bound && control !== 'Oscillator' && control !== 'Audio' && control !== 'Midi') continue
         const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
+        if (control === 'Midi' && !key.startsWith('_')) {
+            const ast = ownRecord(ownProp(value, '_ast'))
+            if (ownProp(ast, 'type') === 'Midi' && (arg?.type === 'Midi' || arg?.type === 'Ident')) {
+                const consensus = argValueKey(value)
+                if (arrayEvery(entries, entry => argValueKey(ownProp(entry.step.args, key)) === consensus)) {
+                    fallbacks ??= new Map()
+                    MAP_SET.call(fallbacks, arg, { kind: 'midiAst', ast })
+                }
+                continue
+            }
+        }
         if (step.from != null && arg?.type === 'Audio' && control === 'Audio') {
             const ast = ownProp(value, '_ast')
             for (const field of VALUE_NODE_FIELDS.Audio.keys) {
