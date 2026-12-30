@@ -67,16 +67,13 @@ function readProgramTable(backend) {
 
 function readDirection3(value) {
   if (Array.isArray(value)) {
-    if (value.length < 3 || !Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) || !Object.hasOwn(value, 2)) {
-      return null
-    }
+    if (value.length < 3 || !Object.hasOwn(value, 0)) return null
     const x = value[0]
+    if (typeof x !== 'number' || !Number.isFinite(x) || !Object.hasOwn(value, 1)) return null
     const y = value[1]
+    if (typeof y !== 'number' || !Number.isFinite(y) || !Object.hasOwn(value, 2)) return null
     const z = value[2]
-    return typeof x === 'number' && typeof y === 'number' && typeof z === 'number' &&
-      Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
-      ? [x, y, z]
-      : null
+    return typeof z === 'number' && Number.isFinite(z) ? [x, y, z] : null
   }
   if (!ArrayBuffer.isView(value)) return null
   let tag

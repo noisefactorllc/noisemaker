@@ -191,6 +191,31 @@ test('shadow-renderer.js guards castsShadow own properties, plan() sparse/growin
     else delete Array.prototype[1]
   }
 
+  // Own slot 0 getter deleting slot 1 must not fall through to an inherited slot 1 getter.
+  let inheritedSlot1Reads = 0
+  const protoWithSlot1 = Object.create(Array.prototype)
+  Object.defineProperty(protoWithSlot1, 1, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      inheritedSlot1Reads += 1
+      return -1
+    },
+  })
+  const deletingDir = [0, -1, 0]
+  Object.setPrototypeOf(deletingDir, protoWithSlot1)
+  Object.defineProperty(deletingDir, 0, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      delete deletingDir[1]
+      return 0
+    },
+  })
+  sr.prepare([{ lightType: 'directional', shadow: true, intensity: 1, direction: deletingDir }], [], volumes, {})
+  assert.equal(sr.count, 0)
+  assert.equal(inheritedSlot1Reads, 0)
+
   // Valid SharedArrayBuffer + throwing length getter direction still casts shadow, and direction slots are read once.
   const sabDir = new Float32Array(new SharedArrayBuffer(12))
   sabDir.set([0, -1, 0])
