@@ -313,6 +313,10 @@ export function argValueKey(value) {
     return serializeArgValue(value === undefined ? null : value, '', new Map())
 }
 
+export function isNumericReturnSignal(call, count, parameters) {
+    return !call.kwargs && call.name === 'snoise' && count > 0 && count <= parameters.snoise.length
+}
+
 export function isReturnColorCall(call, count) {
     return !call.kwargs && ((count === 3 && (call.name === 'rgb' || call.name === 'hsl'))
         || (count === 4 && call.name === 'rgba'))

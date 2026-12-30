@@ -880,3 +880,81 @@ describe('detached scalar leaves in nested return literals', () => {
         assert.match(save(1), /x: v, y: 3/)
     })
 })
+
+describe('numeric arguments in positional snoise returns', () => {
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+        it('restores numeric arguments in ' + body, () => {
+            const read = source => {
+                const reopened = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(reopened.diagnostics, [])
+                const call = findReturnPlan(reopened).value
+                assert.equal(call.name, 'snoise')
+                return call.args.map(arg => {
+                    assert.equal(arg.type, 'Number')
+                    return arg.value
+                })
+            }
+            for (const [expr, expected] of [
+                ['snoise(v)', [0.4]],
+                ['snoise(1, v)', [1, 0.4]],
+                ['snoise(v, 0.2, 0.3)', [0.4, 0.2, 0.3]],
+                ['snoise(1, /* y */ v, -2, n /* seed */)', [1, 0.4, -2, 7]]
+            ]) {
+                const original = compile('search synth\nlet v = 0.4\nlet n = 7\n' + body.replace('RETURN', 'return ' + expr) + '\nrender(o0)')
+                assert.deepEqual(original.diagnostics, [])
+                const copies = body.includes('maybe') ? [original] : [original, structuredClone(original)]
+                for (const compiled of copies) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('v = 0.4', 'v = 0')), expected.map(n => n === 0.4 ? 0 : n))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), expected)
+                    if (expected.length === 4) {
+                        const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'n') })
+                        assert.deepEqual(read(partial.replace('n = 7', 'n = 9')), [1, 0.4, -2, 9])
+                        if (compiled === original) {
+                            for (const note of ['/* y */', '/* seed */']) assert.equal(saved.split(note).length, 2)
+                        }
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('keeps local references and requires agreement for each argument of a shared part', () => {
+        const local = compile('search synth\nlet v = 1\nif (true) { let v = 2\nreturn snoise(v) }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /snoise\(v\)/)
+        const edited = compile(saved.replace('v = 2', 'v = 3'))
+        assert.deepEqual(edited.diagnostics, [])
+        assert.equal(findReturnPlan(edited).value.args[0].value, 3)
+        const save = n => {
+            const compiled = compile('search synth\nlet v = 1\nlet w = 2\n' +
+                'part p { if (true) { return snoise(v, w) } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(1), /snoise\(1, 2\)/)
+        assert.match(save(4), /snoise\(v, 2\)/)
+    })
+
+    it('ignores automation, keyword arguments, unsupported arity and arbitrary calls', () => {
+        for (const [value, call] of [
+            ['midi(channel: 3)', 'snoise(v)'],
+            ['1', 'snoise(x: v)'],
+            ['1', 'snoise(v, 0, 0, 2, 3)'],
+            ['1', 'other(v)']
+        ]) {
+            const compiled = compile('search synth\nlet v = ' + value + '\nreturn ' + call + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.ok(unparse({ ...compiled, vars: [] }).includes('return ' + call))
+        }
+    })
+})

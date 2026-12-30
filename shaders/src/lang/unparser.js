@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey, isMixedReturnHslCall, isReturnColorCall } from './argValues.js'
+import { argValueKey, isMixedReturnHslCall, isNumericReturnSignal, isReturnColorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2219,6 +2219,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         && (allowKwargs ? isRecord(ownProp(resolved, 'kwargs')) : !ownProp(resolved, 'kwargs'))
         && safeArrayLength(args) === count
     const components = []
+    const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
     // Only detach an identifier whose value agrees across part uses.
     for (let i = 0; i < count; i++) {
         const arg = ownArrayItem(call.args, i)
@@ -2228,7 +2229,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         if (sameCall && value !== undefined) {
             const matches = !prior || Object.is(priorVal, value)
             appendOwnArrayItem(components, matches ? value : undefined)
-        } else if (sameCall && !allowKwargs) {
+        } else if (sameCall && allowAutomation) {
             appendOwnArrayItem(components, returnAutomationComponent(arg, component, call === resolved, prior, priorVal))
         } else {
             appendOwnArrayItem(components, undefined)
@@ -2357,7 +2358,8 @@ function returnExpression(source, options, resolved) {
     if (resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
         const count = safeArrayLength(expression.args)
         if (!components) {
-            if (isReturnVectorCall(expression, count) || isReturnColorCall(expression, count)) {
+            if (isReturnVectorCall(expression, count) || isReturnColorCall(expression, count)
+                || isNumericReturnSignal(expression, count, SIGNAL_PARAMETERS)) {
                 components = numericReturnComponents(expression, resolved, count)
             } else if (isMixedReturnHslCall(expression, count, SIGNAL_PARAMETERS.hsl)) {
                 components = numericReturnComponents(expression, resolved, count, undefined, true)
@@ -3688,7 +3690,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             if (returnKeywords || returnComponents) MAP_SET.call(editsByCall, source, next)
             return
         }
-        if (!isReturnVectorCall(call, count) && !isReturnColorCall(call, count)) return
+        if (!isReturnVectorCall(call, count) && !isReturnColorCall(call, count)
+            && !isNumericReturnSignal(call, count, SIGNAL_PARAMETERS)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
         const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
         MAP_SET.call(editsByCall, source, { returnComponents: components })
