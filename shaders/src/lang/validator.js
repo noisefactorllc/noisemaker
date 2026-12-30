@@ -1597,6 +1597,8 @@ export function validate(ast, options = {}) {
         return keyNameFor(nextOccurrence('use'), idNode, use)
     }
 
+    let activeMaybeProbabilities = null
+
     // A maybe's decision, drawn at `<scope>/maybe_<n>/decide`.
     function maybeDecision(node, maybeKey) {
         let p = substitute(clone(node.probability))
@@ -1604,6 +1606,9 @@ export function validate(ast, options = {}) {
         if (!p || p.type !== 'Number' || typeof p.value !== 'number' || !Number.isFinite(p.value) || !(p.value >= 0 && p.value <= 1)) {
             if (p) pushDiag('S012', node, 'maybe(p): the probability must be a number between 0 and 1')
             return false
+        }
+        if (activeMaybeProbabilities) {
+            appendOwnArrayItem(activeMaybeProbabilities, [node, Object.is(p.value, -0) ? 0 : p.value])
         }
         draws = true
         return chanceFrom(drawU32(scopeSeed(), joinScopeKey(keyScope, maybeKey, 'decide')), p.value)
@@ -4857,13 +4862,23 @@ export function validate(ast, options = {}) {
         declareVarsBefore(index)
         const stmt = statements[index]
         if (!stmt || typeof stmt !== 'object') continue
+        const stmtMaybeProbabilities = []
+        activeMaybeProbabilities = stmtMaybeProbabilities
+        let compiled
         try {
-            const compiled = compileStmt(stmt)
-            if (compiled) appendOwnArrayItem(plans, compiled)
+            compiled = compileStmt(stmt)
         } catch (error) {
             if (error !== partLimitReached) throw error
             // Stop the entire expansion, not just the innermost use.
             break
+        } finally {
+            activeMaybeProbabilities = null
+        }
+        if (compiled) {
+            if (stmtMaybeProbabilities.length > 0) {
+                Object.defineProperty(compiled, 'maybeProbabilities', { __proto__: null, value: stmtMaybeProbabilities })
+            }
+            appendOwnArrayItem(plans, compiled)
         }
     }
     declareCamerasBefore(Infinity)

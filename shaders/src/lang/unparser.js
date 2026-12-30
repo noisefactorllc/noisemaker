@@ -2197,6 +2197,15 @@ function formatSourceStatement(node, options = {}, indent = '') {
         }
         return formatLetExpr(value, options, spec)
     }
+    const maybeProbabilityExpr = (maybeNode) => {
+        const prob = ownProp(maybeNode, 'probability')
+        const fallback = safeMapGet(ownProp(options, 'maybeProbabilities'), maybeNode)
+        if (typeof fallback === 'number' && prob?.type === 'Ident'
+            && !safeSetHas(ownProp(options, 'visibleLets'), prob.name)) {
+            return formatNumber(fallback)
+        }
+        return expr(prob)
+    }
     const callText = (source, lineIndent = indent, edit) => {
         const call = edit?.kwargs ? { ...source, args: edit.args, kwargs: edit.kwargs } : source
         const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
@@ -2273,7 +2282,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 }
                 return formatSceneAst(el, lineIndent, ownProp(options, 'searchNamespaces'))
             case 'MaybeTail':
-                return `maybe(${expr(el.probability)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
+                return `maybe(${maybeProbabilityExpr(el)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
             case 'Subchain': {
                 const meta = []
                 if (el.name != null) appendOwnArrayItem(meta, `name: ${formatStringLiteral(el.name)}`)
@@ -2373,7 +2382,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
         case 'PartDecl':
             return `${comments}${indent}part ${node.name} {\n${block(node.body)}\n${indent}}`
         case 'MaybeStmt':
-            return `${comments}${indent}maybe(${expr(node.probability)}) {\n${block(node.body)}\n${indent}}`
+            return `${comments}${indent}maybe(${maybeProbabilityExpr(node)}) {\n${block(node.body)}\n${indent}}`
         case 'IfStmt': {
             let text = `${comments}${indent}if (${formatLetBinding(node.condition, options, indent, expr)}) {\n${block(node.then)}\n${indent}}`
             const elifs = denseArray(node.elif)
@@ -2873,6 +2882,40 @@ function snapshotStepOverride(raw) {
     return snap
 }
 
+// Collect resolved probabilities for MaybeStmt and MaybeTail nodes across
+// plans; a shared part that evaluates to different probabilities keeps no
+// single fallback constant.
+function buildMaybeProbabilities(plans, inherited) {
+    const conflict = Symbol('conflict')
+    const map = new Map()
+    if (isNativeMap(inherited)) {
+        MAP_FOR_EACH.call(inherited, (val, key) => MAP_SET.call(map, key, val))
+    }
+    for (let i = 0; i < plans.length; i++) {
+        const entries = ownProp(plans[i], 'maybeProbabilities')
+        if (!Array.isArray(entries)) continue
+        for (let j = 0; j < entries.length; j++) {
+            const pair = ownArrayItem(entries, j)
+            if (!Array.isArray(pair)) continue
+            const node = ownArrayItem(pair, 0)
+            const value = ownArrayItem(pair, 1)
+            if (!isRecord(node) || typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) continue
+            const normalized = Object.is(value, -0) ? 0 : value
+            if (!MAP_HAS.call(map, node)) {
+                MAP_SET.call(map, node, normalized)
+            } else if (MAP_GET.call(map, node) !== normalized) {
+                MAP_SET.call(map, node, conflict)
+            }
+        }
+    }
+    if (map.size === 0) return null
+    const resolved = new Map()
+    MAP_FOR_EACH.call(map, (val, key) => {
+        if (val !== conflict) MAP_SET.call(resolved, key, val)
+    })
+    return resolved.size > 0 ? resolved : null
+}
+
 // Branch arms share one step sequence. Standalone and inline programs start at zero.
 function unparsePlans(compiled, overrides, options, cursor) {
     if (!isRecord(compiled)) return ''
@@ -2910,6 +2953,10 @@ function unparsePlans(compiled, overrides, options, cursor) {
     const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options, cursor.index, plans, planChains)
     if (sourceCallEdits.size > 0) {
         options = { ...options, sourceCallEdits }
+    }
+    const maybeProbabilities = buildMaybeProbabilities(plans, ownProp(options, 'maybeProbabilities'))
+    if (maybeProbabilities) {
+        options = { ...options, maybeProbabilities }
     }
     const lines = []
     const getEffectDef = ownProp(options, 'getEffectDef') || null
