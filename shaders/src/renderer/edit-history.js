@@ -1,4 +1,4 @@
-const routes = new Set(['controls', 'dsl', 'nodes', 'host', 'mcp'])
+const routes = new Set().add('controls').add('dsl').add('nodes').add('host').add('mcp')
 const SET_HAS = Set.prototype.has
 const encoder = new TextEncoder()
 

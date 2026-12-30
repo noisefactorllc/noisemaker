@@ -22,7 +22,7 @@ export class FrameExportQueue {
 
         this.adapter = adapter
         this._onError = onError
-        this._slots = Array.from({ length: slots }, () => ({
+        this._slots = Array.from({ __proto__: null, length: slots }, () => ({
             adapterSlot: null,
             created: false,
             pending: false,

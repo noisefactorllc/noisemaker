@@ -79,7 +79,7 @@ export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
     light: Object.freeze(['falloff', 'angle', 'penumbra', 'shadow'])
 })
 
-export const UNSAFE_CHANNEL_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+export const UNSAFE_CHANNEL_KEYS = new Set().add('__proto__').add('constructor').add('prototype')
 
 const MAX_PROTO_DEPTH = 64
 

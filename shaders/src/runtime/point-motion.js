@@ -3,10 +3,10 @@ import { STEPS_PER_SECOND } from './simulation-clock.js'
 // Only continuous solvers exchange velocities in the emitter's normalized
 // coordinates. Orbit sampling, lattice walks and explicit placements form
 // boundaries, as do particle consumers and changes of emitter.
-const solvers = new Set([
-    'points.flow', 'points.physical', 'points.flock', 'points.life',
-    'points.hydraulic', 'points.physarum', 'points.lenia'
-])
+const solvers = new Set()
+    .add('points.flow').add('points.physical').add('points.flock')
+    .add('points.life').add('points.hydraulic').add('points.physarum')
+    .add('points.lenia')
 
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
 const SET_HAS = Set.prototype.has
