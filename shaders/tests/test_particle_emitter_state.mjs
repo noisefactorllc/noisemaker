@@ -10,7 +10,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)
 await registerCatalogEffect(root, 'synth/noise', true)
 for (const id of ['render/pointsEmit', 'points/life', 'render/pointsRender', 'filter/invert',
-    'points/flow', 'points/physarum', 'points/physical', 'points/heightGrid']) {
+    'points/flow', 'points/physarum', 'points/physical', 'points/heightGrid', 'points/attractor',
+    'render/pointsBillboardRender']) {
     await registerCatalogEffect(root, id)
 }
 
@@ -109,6 +110,28 @@ test('motion input records ignore inherited solver names and reject buffer views
     }
     assert.throws(() => composePointMotion([new Uint8Array()], {}, {}, []), TypeError)
     assert.throws(() => composePointMotion([], {}, {}, [new DataView(new ArrayBuffer(4))]), TypeError)
+})
+
+test('particle coordinates follow the live writer through placements, draws and skipped behaviors', () => {
+    for (const placement of ['attractor', 'heightGrid']) {
+        const { passes } = compileGraph([
+            'search synth, points, render',
+            `noise().pointsEmit().${placement}().flow(_skip: true).pointsRender().write(o1)`,
+            `noise().pointsEmit().${placement}().pointsRender().flow().physical()`,
+            '  .pointsBillboardRender(viewMode: ortho, blendMode: alpha).write(o0)',
+            'render(o0)'
+        ].join('\n'))
+        const writers = passes.filter(p => p.effectFunc === placement && p.outputs.outXYZ)
+        assert.deepEqual(writers.map(p => p.uniforms.particleNormalize), [0, 1])
+        const reads = passes.filter(p => p.inputs.xyzTex && p.effectNamespace === 'render' && !p.outputs.outXYZ)
+        assert.ok(reads.some(p => p.program.includes('depthKeys')))
+        for (const pass of reads) {
+            const direct = pass.inputs.xyzTex === writers[0].outputs.outXYZ
+            assert.equal(pass.uniforms.particleCoordMode, direct ? 2 : 1, pass.program)
+            const grid = placement === 'heightGrid' && pass.effectFunc === 'pointsRender'
+            assert.equal(pass.uniforms.particleGrid, Number(grid), pass.program)
+        }
+    }
 })
 
 test('motion composition follows the emitter through image filters and ends at a placement or draw', () => {

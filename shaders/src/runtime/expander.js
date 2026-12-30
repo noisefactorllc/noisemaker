@@ -711,8 +711,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         // Shared particle surfaces (`global_xyz`, `global_vel`, `global_rgba`) suffix
         // with this ID; behavior and renderer private textures keep their own instance scope.
         let currentParticlePipelineId = null
-        let particleAdvanced = false
-        let particleCoordMode = 0
+        let particleWriter = null
         let currentParticleOwner = null
         // Forwarded particle pipeline surfaces set on the owning emitter (render/pointsEmit).
         // Inherited by downstream behaviors unless a behavior explicitly overrides the surface;
@@ -749,8 +748,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             currentInputVel,
             currentInputRgba,
             currentParticlePipelineId,
-            particleAdvanced,
-            particleCoordMode,
+            particleWriter,
             currentParticleOwner,
             currentParticleHeightTex,
             currentParticleDiffuseTex,
@@ -769,8 +767,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 currentInputVel = saved.currentInputVel
                 currentInputRgba = saved.currentInputRgba
                 currentParticlePipelineId = saved.currentParticlePipelineId
-                particleAdvanced = saved.particleAdvanced
-                particleCoordMode = saved.particleCoordMode
+                particleWriter = saved.particleWriter
                 currentParticleOwner = saved.currentParticleOwner
                 currentParticleHeightTex = saved.currentParticleHeightTex
                 currentParticleDiffuseTex = saved.currentParticleDiffuseTex
@@ -786,8 +783,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 currentInputVel = null
                 currentInputRgba = null
                 currentParticlePipelineId = null
-                particleAdvanced = false
-                particleCoordMode = 0
+                particleWriter = null
                 currentParticleOwner = null
                 currentParticleHeightTex = null
                 currentParticleDiffuseTex = null
@@ -1111,8 +1107,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             const createsParticleTextures = Boolean(effectDef.textures && effectDef.textures.global_xyz)
             if (createsParticleTextures) {
                 currentParticlePipelineId = stateId
-                particleAdvanced = false
-                particleCoordMode = 0
+                particleWriter = null
                 currentParticleOwner = {
                     ownerStep: step.temp,
                     ownerOp: step.op,
@@ -2414,20 +2409,27 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                 // A force modifier following an integrator applies only the
                 // change in displacement. Birth itself never advances a slot.
-                // Also record whether global_xyz holds bare emitter data (0),
-                // normalized [0, 1] behavior positions (1), or agent-unit
-                // positions (2) so downstream renderers frame unambiguously.
+                // Placements can keep their native units for a direct camera
+                // draw. A downstream solver needs normalized positions and
+                // velocities, including on the next tick's feedback path.
                 if (currentParticlePipelineId && !createsParticleTextures) {
                     if (outputs?.outXYZ === 'global_xyz') {
-                        pass.uniforms.particleAdvanced = particleAdvanced ? 1 : 0
-                        particleAdvanced = true
-                        if (effectDef.namespace === 'points' && (effectDef.func === 'heightGrid' || effectDef.func === 'attractor')) {
-                            particleCoordMode = 2
-                        } else if (particleCoordMode === 0) {
-                            particleCoordMode = 1
+                        pass.uniforms.particleAdvanced = particleWriter ? 1 : 0
+                        const grid = pass.effectKey === 'points.heightGrid'
+                        const placement = grid || pass.effectKey === 'points.attractor'
+                        if (!placement && particleWriter?.placement) {
+                            particleWriter.pass.uniforms.particleNormalize = 1
+                            // A draw between the placement and solver reads
+                            // the same state, including billboard depth keys.
+                            for (const reader of particleWriter.readers) reader.particleCoordMode = 1
                         }
+                        if (placement) pass.uniforms.particleNormalize = 0
+                        particleWriter = { pass, grid, placement, readers: [] }
                     } else if (findCooperatingGroupResource(effectDef, 'global_xyz')) {
-                        pass.uniforms.particleCoordMode = particleCoordMode
+                        const native = particleWriter?.placement && !particleWriter.pass.uniforms.particleNormalize
+                        pass.uniforms.particleCoordMode = native ? 2 : particleWriter ? 1 : 0
+                        pass.uniforms.particleGrid = particleWriter?.grid ? 1 : 0
+                        if (native) particleWriter.readers.push(pass.uniforms)
                     }
                 }
 
@@ -2462,8 +2464,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     currentInputVel = null
                     currentInputRgba = null
                     currentParticlePipelineId = null
-                    particleAdvanced = false
-                    particleCoordMode = 0
+                    particleWriter = null
                     currentParticleOwner = null
                 }
             }
