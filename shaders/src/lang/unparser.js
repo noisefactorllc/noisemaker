@@ -2387,7 +2387,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
         case 'MaybeStmt':
             return `${comments}${indent}maybe(${maybeProbabilityExpr(node)}) {\n${block(node.body)}\n${indent}}`
         case 'IfStmt': {
-            let text = `${comments}${indent}if (${formatLetBinding(node.condition, options, indent, expr)}) {\n${block(node.then)}\n${indent}}`
+            const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.condition
+            const condition = typeof fallback === 'boolean' && !safeSetHas(ownProp(options, 'visibleLets'), node.condition.name)
+                ? { ...node.condition, type: 'Boolean', value: fallback } : node.condition
+            let text = `${comments}${indent}if (${formatLetBinding(condition, options, indent, expr)}) {\n${block(node.then)}\n${indent}}`
             const elifs = denseArray(node.elif)
             for (let i = 0; i < elifs.length; i++) {
                 const e = elifs[i]
@@ -2543,13 +2546,21 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             appendOwnArrayItem(visitPlans, MAP_HAS.call(planChains, plan) ? { chain: MAP_GET.call(planChains, plan) } : plan)
         }
     }
+    const editsByCall = new Map()
+    const recordCondition = plan => {
+        const source = ownProp(plan, 'source')
+        if (source?.type !== 'IfStmt' || source.condition?.type !== 'Ident' || !owningPart(compiled, source)) return
+        // A shared part can only use a condition common to all its instances.
+        const prior = MAP_GET.call(editsByCall, source)
+        const condition = ownProp(plan, 'cond')
+        MAP_SET.call(editsByCall, source, { condition: prior && prior.condition !== condition ? undefined : condition })
+    }
     visitPlanSteps(visitPlans, null, (step, topIndex) => {
         const plan = plans[topIndex]
         const hasChain = planChains ? MAP_HAS.call(planChains, plan) : Array.isArray(ownProp(plan, 'chain'))
         recordStep(step, stepIndex++, (!hasChain && !step.builtin) || hasStructure(ownProp(plan, 'source')))
-    })
+    }, new Set(), recordCondition)
 
-    const editsByCall = new Map()
     const getEffectDef = ownProp(options, 'getEffectDef') || null
     const normalizeSurface = v => (isRecord(v) && v.kind && v.kind !== 'temp') ? v.name : v
 

@@ -242,7 +242,7 @@ function containsNode(root, target, seen = new Set()) {
     return false
 }
 
-export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
+export function visitPlanSteps(plans, planIndex, visit, seen = new Set(), visitBranch) {
     if (!Array.isArray(plans) || SET_HAS.call(seen, plans)) return
     SET_ADD.call(seen, plans)
     const planCount = safeArrayLength(plans)
@@ -262,18 +262,21 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
             }
         }
         const thenPlans = ownProp(plan, 'then')
-        if (thenPlans) visitPlanSteps(thenPlans, idx, visit, seen)
+        if (thenPlans) {
+            if (visitBranch && ownProp(plan, 'type') === 'Branch') visitBranch(plan)
+            visitPlanSteps(thenPlans, idx, visit, seen, visitBranch)
+        }
         const elifPlans = ownProp(plan, 'elif')
         if (Array.isArray(elifPlans)) {
             const branchCount = safeArrayLength(elifPlans)
             for (let j = 0; j < branchCount; j++) {
                 if (!Object.hasOwn(elifPlans, j)) continue
                 const branch = elifPlans[j]
-                if (isRecord(branch)) visitPlanSteps(ownProp(branch, 'then'), idx, visit, seen)
+                if (isRecord(branch)) visitPlanSteps(ownProp(branch, 'then'), idx, visit, seen, visitBranch)
             }
         }
         const elsePlans = ownProp(plan, 'else')
-        if (elsePlans) visitPlanSteps(elsePlans, idx, visit, seen)
+        if (elsePlans) visitPlanSteps(elsePlans, idx, visit, seen, visitBranch)
     }
 }
 
