@@ -2373,7 +2373,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const add = (value, prefix, before) => {
             const fallback = safeMapGet(edit?.argumentFallbacks, value)
             let text
-            if (fallback?.kind === 'oscAst') {
+            if (fallback?.kind === 'vector') {
+                text = wrapFrom(value, callText(value, indent, fallback))
+            } else if (fallback?.kind === 'oscAst') {
                 text = formatOscillatorAst(fallback.ast, options)
             } else if (fallback?.kind === 'midiAst') {
                 const visibleLets = ownProp(options, 'visibleLets')
@@ -2748,8 +2750,28 @@ function filterArgumentFallbacks(entries, source, options) {
         const value = ownProp(step.args, key)
         const bound = ownProp(step.sourceArgValues, key) !== undefined
         const control = ownProp(value, 'type')
-        if (!bound && control !== 'Oscillator' && control !== 'Audio' && control !== 'Midi') continue
+        const vectorArg = step.from != null && Array.isArray(value) && value.length >= 2 && value.length <= 4
+        if (!bound && !vectorArg && control !== 'Oscillator' && control !== 'Audio' && control !== 'Midi') continue
         const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
+        if (vectorArg && arg?.type === 'Call' && arg.name === `vec${value.length}` && !arg._varRef && !key.startsWith('_')) {
+            const parts = denseArray(arg.args)
+            if (parts.length !== value.length || !arraySome(opArgs, spec => spec?.name === key && spec.type === arg.name)) continue
+            let components
+            for (let j = 0; j < parts.length; j++) {
+                const ref = parts[j]
+                if (ref?.type !== 'Ident') continue
+                const resolved = ownArrayItem(value, j)
+                if (!Number.isFinite(resolved) || !arrayEvery(entries, entry => entry.stepIndex !== null
+                    && ownArrayItem(ownProp(entry.step.args, key), j) === resolved)) continue
+                components ??= new Map()
+                MAP_SET.call(components, ref, formatNumber(resolved))
+            }
+            if (components) {
+                fallbacks ??= new Map()
+                MAP_SET.call(fallbacks, arg, { kind: 'vector', argumentFallbacks: components })
+            }
+            continue
+        }
         if (control === 'Midi' && !key.startsWith('_')) {
             const ast = ownRecord(ownProp(value, '_ast'))
             if (ownProp(ast, 'type') === 'Midi' && (arg?.type === 'Midi' || arg?.type === 'Ident')) {
@@ -3041,8 +3063,11 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const stepOverrides = ownProp(overrides, idx) || {}
         if (filterAlias) filterAlias.override = stepOverrides
         const changed = new Map()
-        const boundVec4 = key => !step.letCall && (ownProp(schemaSpecs, key) ?? ownProp(specs, key))?.type === 'vec4'
-            && (ownProp(sourceCall.kwargs, key) ?? positionalSourceArg(step, key))?.type === 'Ident'
+        const boundVec4 = key => {
+            if (step.letCall || (ownProp(schemaSpecs, key) ?? ownProp(specs, key))?.type !== 'vec4') return false
+            const arg = ownProp(sourceCall.kwargs, key) ?? positionalSourceArg(step, key)
+            return arg?.type === 'Ident' || safeMapGet(argumentFallbacks, arg)?.kind === 'vector'
+        }
 
         // In-place host edits/deletions on let-call steps (e.g. deleting _skip).
         if (step.letCall && isRecord(step.letCallArgs)) {

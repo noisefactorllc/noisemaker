@@ -285,6 +285,62 @@ for (const [form, args] of [
     }
 }
 
+for (const [form, args] of [
+    ['named', 'v2: vec2(/* x */ x, 0.5), v3: vec3(1, y, x), v4: vec4(x, 0, x, y)'],
+    ['positional', 'vec2(/* x */ x, 0.5), vec3(1, y, x), vec4(x, 0, x, y)']
+]) {
+    const filter = `.diagVec(${args} /* end */)`
+    const part = `part layer { read(o1)${filter}.write(o0) }\nuse(layer, _id: "first")`
+    for (const [scope, body] of [
+        ['part', part],
+        ['shared', part + '\nuse(layer, _id: "second")'],
+        ['maybe', `maybe(1) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(1) { ${filter} }.write(o0)`]
+    ]) {
+        test(`${scope} restores detached ${form} vector components in direct filters`, () => {
+            const compiled = program(`search synth
+let x = 0.25
+let y = 0.123456
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const expected = value => scope === 'shared' ? [value, value] : [value]
+            const components = (x, y) => ({ v2: [x, 0.5], v3: [1, y, x], v4: [x, 0, x, y] })
+            const initial = components(0.25, 0.123456)
+            const live = unparse(compiled)
+            for (const drop of ['all', 'x', 'y', 'none']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars })
+                assert.deepEqual(vectors(saved), expected(initial))
+                for (const mark of ['/* x */', '/* end */']) assert.equal(saved.split(mark).length, 2)
+                const edited = saved.replace('x = 0.25', 'x = 2').replace('y = 0.123456', 'y = 3')
+                assert.deepEqual(vectors(edited), expected(components(
+                    drop === 'all' || drop === 'x' ? 0.25 : 2,
+                    drop === 'all' || drop === 'y' ? 0.123456 : 3)))
+                assert.equal(unparse(program(saved)), saved)
+            }
+            const v2 = [0.6, 0.7]
+            const overridden = unparse({ ...compiled, vars: [] }, { 3: { v2 } })
+            assert.deepEqual(vectors(overridden), expected(scope === 'shared' ? initial : { ...initial, v2 }))
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('a detached vec4 component keeps an override within the same hex color', () => {
+    const compiled = program(`search synth
+let x = 0.1229
+scene(mesh("box")).write(o1)
+part layer { read(o1).diagVec(v4: vec4(x, 0.45, 0.7, 0.8)).write(o0) }
+use(layer)
+render(o0)`)
+    for (const v4 of [[0.123, 0.45, 0.7, 0.8], [0.123456, 0.5, 0.123, 1]]) {
+        const saved = unparse({ ...compiled, vars: [] }, { 3: { v4 } })
+        assert.deepEqual(vectors(saved)[0].v4, v4)
+        assert.equal(unparse(program(saved)), saved)
+    }
+})
+
 test('a structured vec4 edit survives even within the same hex color', () => {
     const declarations = vectorLets.replace('vec4(1, 2, 3, 4)', 'vec4(0.1229, 0.45, 0.7, 0.8)')
     const compiled = program(`${declarations}
