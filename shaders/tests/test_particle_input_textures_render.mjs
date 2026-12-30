@@ -565,25 +565,37 @@ render(o0)`)
             const deltas = []
             const physical = '.physical(energy: 0, gravity: 0, wander: 0, wind: 0, drag: 0)'
             const flow = 'flow(stride: 5, strideDeviation: 0)'
-            for (const [writer, neutral] of [
+            const flock = '.flock(maxSpeed: 10, alignment: 0, separation: 0, cohesion: 0, noiseWeight: 0)'
+            const hydraulic = '.hydraulic(inputWeight: 0)'
+            const active = '.physical(wind: 0.04, drag: 0.2)'
+            const mapped = 'physical(wind: 0.04, drag: 0.2, diffuseTex: read(o2))'
+            const comparisons = [
                 ['flow(stride: 81)', physical], ['flock()', physical],
                 ['heightGrid(gridScale: 80)', physical], ['attractor()', physical],
-                [flow, '.flock(maxSpeed: 10, alignment: 0, separation: 0, cohesion: 0, noiseWeight: 0)'],
+                [flow, flock],
                 [flow, '.life(maxSpeed: 0.01, attractionScale: 0, repulsionScale: 0, friction: 0)'],
-                [flow, '.hydraulic(inputWeight: 0)']
-            ]) {
-                const source = 'noise(seed: 3).pointsEmit(stateSize: x64, depth: 0.25, seed: 41, resetState: true).'
+                [flow, hydraulic],
+                ['attractor()', physical + flock],
+                ['attractor()', flock + hydraulic],
+                ['attractor()' + active, hydraulic],
+                ['flow(stride: 10).pointsRender()', physical + hydraulic]
+            ].map(([writer, neutral]) => [writer, writer + neutral])
+            comparisons.push(['flow(stride: 30).' + mapped, mapped + '.flow(stride: 30)', true])
+            for (const [left, right, pigment] of comparisons) {
+                const source = 'noise(seed: 3).pointsEmit(stateSize: x64, depth: 0.25, seed: 41, resetState: false).'
                 await r.compile([
                     'search synth, render, points',
-                    source + writer + '.pointsRender().write(o1)',
-                    source + writer + neutral + '.pointsRender().write(o0)',
+                    'noise(seed: 9).write(o2)',
+                    source + left + '.pointsRender().write(o1)',
+                    source + right + '.pointsRender().write(o0)',
                     'render(o0)'
                 ].join('\n'))
                 r.stop()
-                await r.render(0)
                 const p = r.pipeline
+                p.resetSimulation()
+                for (let tick = 0; tick < 8; tick++) await r.render(tick / 600)
                 const emitters = p.graph.passes.filter(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
-                for (const key of ['outXYZ', 'outVel']) {
+                for (const key of pigment ? ['outXYZ', 'outVel', 'outRGBA'] : ['outXYZ', 'outVel']) {
                     const states = []
                     for (const emitter of emitters) {
                         const id = p.surfaces.get(emitter.outputs[key].slice(7)).read
@@ -593,12 +605,12 @@ render(o0)`)
                     for (let i = 0; i < states[0].length; i++) {
                         maxDelta = Math.max(maxDelta, Math.abs(states[1][i] - states[0][i]))
                     }
-                    if (maxDelta !== 0) deltas.push({ writer, neutral, key, maxDelta })
+                    if (maxDelta !== 0) deltas.push({ left, right, key, maxDelta })
                 }
             }
             return deltas
         }, baseUrl)
-        assert.deepEqual(differences, [], backend + ': neutral force modifiers must preserve integrated state')
+        assert.deepEqual(differences, [], backend + ': motion groups must preserve prior displacement and sample the same diffuse coordinates')
 
         // Isolate force balance from texture sampling. With these controls
         // the terminal wind and the flow field have perpendicular headings.

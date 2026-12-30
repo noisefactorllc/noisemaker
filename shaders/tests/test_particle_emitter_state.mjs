@@ -28,6 +28,7 @@ test('motion composition follows the emitter through image filters and ends at a
     assert.equal(combines.length, 1)
     const [merge] = combines
     assert.equal(merge.uniforms.particleDepth, 0.8)
+    assert.equal(merge.uniforms.alreadyAdvanced, 0)
     for (const [input, output] of [['xyzTex', 'outXYZ'], ['velTex', 'outVel']]) {
         assert.equal(first.inputs[input], second.inputs[input])
         assert.equal(merge.outputs[output], first.inputs[input])
@@ -43,6 +44,20 @@ test('motion composition follows the emitter through image filters and ends at a
     const deposit = passes.find(p => p.effectFunc === 'physarum' && p.drawMode === 'points')
     assert.ok(passes.indexOf(merge) < passes.indexOf(deposit))
     assert.equal(deposit.inputs.xyzTex, merge.outputs.outXYZ)
+})
+
+test('all motion candidates share the displacement consumed before their group', () => {
+    const { passes } = compileGraph([
+        'search synth, points, render',
+        'noise().pointsEmit().heightGrid().physical().life().flow().pointsRender().write(o0)',
+        'render(o0)'
+    ].join('\n'))
+    const reducers = passes.filter(p => p.program === 'pointMotion')
+    assert.equal(reducers.length, 2)
+    for (const pass of reducers) assert.equal(pass.uniforms.alreadyAdvanced, 1)
+    const candidates = passes.filter(p => p.motionWeight)
+    assert.equal(candidates.length, 3)
+    for (const pass of candidates) assert.equal(pass.uniforms.particleAdvanced, 1)
 })
 
 for (const [args, key] of [['_id: "emit"', 'id_emit@render.pointsEmit'], ['', 'node_1']]) {

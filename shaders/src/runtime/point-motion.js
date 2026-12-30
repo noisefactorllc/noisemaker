@@ -52,7 +52,7 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D xyzTex, velTex, positionA, positionB, velocityA, velocityB;
 uniform float weightA, weightB, particleDepth;
-uniform int accumulated, finalStep, boundaryA, boundaryB;
+uniform int accumulated, finalStep, boundaryA, boundaryB, alreadyAdvanced;
 layout(location = 0) out vec4 outXYZ;
 layout(location = 1) out vec4 outVel;
 
@@ -79,13 +79,16 @@ void main() {
     int modeA = accumulated != 0 ? int(pa.w) : boundaryA;
     int mode = total == 0.0 ? max(modeA, boundaryB) : max(wa > 0.0 ? modeA : 0, wb > 0.0 ? boundaryB : 0);
     outXYZ = vec4(xyz.xyz, finalStep != 0 ? xyz.w : float(mode));
-    if (xyz.w < 0.5) return;
+    if (xyz.w < 0.5 || (alreadyAdvanced != 0 && total == 0.0)) return;
     if (wa > 0.0 && wb == 0.0 && mode != 2) {
         outXYZ.xyz = pa.xyz;
     } else if (wb > 0.0 && wa == 0.0 && mode != 2) {
         outXYZ.xyz = texelFetch(positionB, at, 0).xyz;
     } else {
-        vec3 next = xyz.xyz + v / ${STEPS_PER_SECOND}.0;
+        vec3 consumed = alreadyAdvanced != 0 ? vel.xyz : vec3(0.0);
+        vec3 next = xyz.xyz + (v - consumed) / ${STEPS_PER_SECOND}.0;
+        if (wa > 0.0 && wb == 0.0) next = pa.xyz;
+        if (wb > 0.0 && wa == 0.0) next = texelFetch(positionB, at, 0).xyz;
         float depth = particleDepth;
         if (depth <= 0.0) next.z = 0.0;
         if (mode == 2) {
@@ -110,6 +113,7 @@ struct Uniforms {
     finalStep: i32,
     boundaryA: i32,
     boundaryB: i32,
+    alreadyAdvanced: i32,
 }
 struct Outputs {
     @location(0) xyz: vec4f,
@@ -148,10 +152,13 @@ fn main(@builtin(position) pixel: vec4f) -> Outputs {
     let activeMode = max(select(0, modeA, wa > 0.0), select(0, u.boundaryB, wb > 0.0));
     let mode = select(activeMode, max(modeA, u.boundaryB), total == 0.0);
     let w = select(f32(mode), xyz.w, u.finalStep != 0);
-    if (xyz.w < 0.5) { return Outputs(vec4f(xyz.xyz, w), result); }
+    if (xyz.w < 0.5 || (u.alreadyAdvanced != 0 && total == 0.0)) { return Outputs(vec4f(xyz.xyz, w), result); }
     if (wa > 0.0 && wb == 0.0 && mode != 2) { return Outputs(vec4f(pa.xyz, w), result); }
     if (wb > 0.0 && wa == 0.0 && mode != 2) { return Outputs(vec4f(textureLoad(positionB, at, 0).xyz, w), result); }
-    var next = xyz.xyz + v / ${STEPS_PER_SECOND}.0;
+    let consumed = select(vec3f(0.0), vel.xyz, u.alreadyAdvanced != 0);
+    var next = xyz.xyz + (v - consumed) / ${STEPS_PER_SECOND}.0;
+    if (wa > 0.0 && wb == 0.0) { next = pa.xyz; }
+    if (wb > 0.0 && wa == 0.0) { next = textureLoad(positionB, at, 0).xyz; }
     let depth = u.particleDepth;
     if (depth <= 0.0) { next.z = 0.0; }
     if (mode == 2) {
@@ -175,6 +182,9 @@ function combine(agents, programs, specs) {
     const first = agents[0]
     const { outXYZ, outVel } = first.outputs
     const depth = first.scopedParams.particleDepth
+    // Each candidate starts after the same preceding writer. Only the
+    // change in velocity can contribute displacement after that point.
+    const alreadyAdvanced = first.uniforms.particleAdvanced
     programs.pointMotion ??= { ...program }
     const pair = (name) => {
         const position = name + '_motionXYZ'
@@ -185,9 +195,7 @@ function combine(agents, programs, specs) {
     }
     for (const agent of agents) {
         Object.assign(agent.outputs, pair(agent.nodeId))
-        // Physical always publishes its complete velocity. Steering and
-        // sensor solvers also need identical birth and boundary conditions.
-        if (agent.effectKey !== 'points.physical') agent.uniforms.particleAdvanced = 0
+        agent.uniforms.particleAdvanced = alreadyAdvanced
     }
     agents.sort((a, b) => a.effectKey < b.effectKey ? -1 : a.effectKey > b.effectKey ? 1 : 0)
     let left = agents[0].outputs
@@ -197,7 +205,7 @@ function combine(agents, programs, specs) {
         const last = i === agents.length - 1
         const uniforms = {
             weightA: 1, weightB: 1, accumulated: Number(i > 1), finalStep: Number(last),
-            boundaryA: 0, boundaryB: 0, particleDepth: first.uniforms.particleDepth, [depth]: first.uniforms[depth]
+            alreadyAdvanced, boundaryA: 0, boundaryB: 0, particleDepth: first.uniforms.particleDepth, [depth]: first.uniforms[depth]
         }
         // The strongest active boundary rule wins: wrap, wall, then exit.
         // Intermediate positions carry that rule in their unused age channel.
