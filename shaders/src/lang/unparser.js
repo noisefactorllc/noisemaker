@@ -2160,7 +2160,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 continue
             }
             const args = inlineReturnArguments(node, visibleLets,
-                isReturnMathCall(node, count, MATH_ARITY) || isReturnVectorCall(node, count) || isReturnColorCall(node, count))
+                isNumericReturnSignal(node, count, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, count) || isReturnColorCall(node, count))
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2229,7 +2229,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     if (!argRef && arg?.type === 'Call' && entry?.type === 'Call' && !ownProp(entry, '_varRef')
                         && arg.name === entry.name && count === safeArrayLength(entry.args)
                         && ((ownProp(node, 'name') === 'map' && j > 0 && count === 2 && isReturnVectorCall(arg, count))
-                            || ((isReturnMathCall(node, nodeArgs.length, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
+                            || ((isNumericReturnSignal(node, nodeArgs.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnVectorCall(node, nodeArgs.length)
                                 || isReturnColorCall(node, nodeArgs.length))
                                 && isReturnMathCall(arg, count, MATH_ARITY)))) {
                         const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false, false)

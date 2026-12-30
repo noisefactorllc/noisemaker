@@ -169,7 +169,7 @@ render(o0)`)
         const cases = [
             ['named snoise arg', 'search synth\nlet v = 0.4\nreturn snoise(x: sin(v))\nrender(o0)', /x: sin\(v\)/],
             ['mixed snoise kwargs', 'search synth\nlet v = 0.4\nreturn snoise(sin(v), speed: 1)\nrender(o0)', /sin\(v\)/],
-            ['object property snoise math', 'search synth\nlet v = 0.4\nreturn {c: snoise(sin(v))}\nrender(o0)', /snoise\(sin\(v\)\)/],
+            ['object property snoise math', 'search synth\nlet v = 0.4\nreturn {c: snoise(sin(v))}\nrender(o0)', /snoise\(sin\(0\.4\)\)/],
             ['deeper nested math inside snoise', 'search synth\nlet v = 0.4\nreturn snoise(abs(sin(v)))\nrender(o0)', /sin\(v\)/],
             ['snoise inside snoise', 'search synth\nlet v = 0.4\nreturn snoise(snoise(v))\nrender(o0)', /snoise\(snoise\(v\)\)/],
             ['named control inside math in snoise', 'search synth\nlet v = 0.4\nreturn snoise(sin(x: v))\nrender(o0)', /x: v/],
