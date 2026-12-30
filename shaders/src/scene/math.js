@@ -171,9 +171,9 @@ export function decomposeTransform(source) {
     if (det < 0) scale[0] = -scale[0]
   }
   return {
-    position: Array.from(position),
-    rotation: Array.from(quatToEuler(rotation)),
-    scale: Array.from(scale)
+    position: [position[0], position[1], position[2]],
+    rotation: quatToEuler(rotation),
+    scale: [scale[0], scale[1], scale[2]]
   }
 }
 
@@ -236,9 +236,9 @@ export function lookAtMatrix(out, eye, center, up) {
   const e = snapshotVec(eye, 3, 'lookAtMatrix eye')
   const c = snapshotVec(center, 3, 'lookAtMatrix center')
   const u = snapshotVec(up, 3, 'lookAtMatrix up')
-  const lookEye = new Float32Array(e)
-  const lookCenter = new Float32Array(c)
-  const lookUp = new Float32Array(u)
+  const lookEye = vec3.fromValues(e[0], e[1], e[2])
+  const lookCenter = vec3.fromValues(c[0], c[1], c[2])
+  const lookUp = vec3.fromValues(u[0], u[1], u[2])
   prepareOutBuffer(out, 16)
   mat4.lookAt(out, lookEye, lookCenter, lookUp)
   return out
@@ -318,13 +318,15 @@ function assertTileRect(tile) {
 
 function assertProjectionEntries(out, nonZeroEntries, finiteEntries, label) {
   const isF32 = isFloat32View(out)
-  for (const value of nonZeroEntries) {
+  for (let i = 0; i < nonZeroEntries.length; i++) {
+    const value = nonZeroEntries[i]
     const stored = isF32 ? Math.fround(value) : value
     if (!Number.isFinite(stored) || stored === 0) {
       throw new RangeError(`${label} produces non-finite or zero-scale projection entry`)
     }
   }
-  for (const value of finiteEntries) {
+  for (let i = 0; i < finiteEntries.length; i++) {
+    const value = finiteEntries[i]
     const stored = isF32 ? Math.fround(value) : value
     if (!Number.isFinite(stored)) {
       throw new RangeError(`${label} produces non-finite projection entry`)

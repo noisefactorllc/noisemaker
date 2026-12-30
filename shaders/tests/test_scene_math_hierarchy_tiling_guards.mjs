@@ -242,3 +242,53 @@ test('scatterStream composes particle transforms without invoking an inherited f
         scatterStream({ space: 'world', owner: 'stream', boundary: 'open', source }))
     assert.deepEqual(Array.from(result.instances[0].worldMatrix.slice(12)), [1, 2, 0, 1])
 })
+
+test('camera traversal unwinds groups without a list hook and bounds malformed child counts', () => {
+    const camera = { type: 'Call', name: 'camera' }
+    const scene = { args: [{ type: 'Call', name: 'group', args: [camera] }] }
+    const original = Array.prototype.pop
+    let cameras
+    try {
+        Array.prototype.pop = () => { throw new Error('inherited pop') }
+        cameras = Array.from(sceneCameras(scene))
+    } finally {
+        Array.prototype.pop = original
+    }
+    assert.deepEqual(cameras, [camera])
+    const args = new Proxy([camera], { get(target, key) { return key === 'length' ? 1.5 : target[key] } })
+    assert.deepEqual([...sceneCameras({ args })], [])
+})
+
+test('look-at and perspective matrices ignore inherited array iterators', () => {
+    const view = new Float32Array(16)
+    const projection = new Float32Array(16)
+    const original = Array.prototype[Symbol.iterator]
+    try {
+        Array.prototype[Symbol.iterator] = () => { throw new Error('inherited vector iterator') }
+        lookAtMatrix(view, [0, 0, 3], [0, 0, 0], [0, 1, 0])
+        perspectiveMatrix(projection, 90, 1, 1, 10)
+    } finally {
+        Array.prototype[Symbol.iterator] = original
+    }
+    assert.equal(view[14], -3)
+    assert.equal(projection[0], 1)
+    assert.equal(projection[11], -1)
+})
+
+test('decomposition returns new vectors without consulting typed or ordinary array iterators', () => {
+    const matrix = composeTransform([4, 5, 6], [0, 0, 0], [1, 2, 3])
+    const arrayIterator = Array.prototype[Symbol.iterator]
+    const proto = Object.getPrototypeOf(Float32Array.prototype)
+    const typedIterator = proto[Symbol.iterator]
+    let result
+    try {
+        Array.prototype[Symbol.iterator] = proto[Symbol.iterator] = () => { throw new Error('inherited matrix iterator') }
+        result = decomposeTransform(matrix)
+    } finally {
+        proto[Symbol.iterator] = typedIterator
+        Array.prototype[Symbol.iterator] = arrayIterator
+    }
+    assert.deepEqual(result.position, [4, 5, 6])
+    assert.deepEqual(result.scale, [1, 2, 3])
+    assert.deepEqual(result.rotation, [0, 0, 0])
+})

@@ -45,12 +45,12 @@ export const ops = new Proxy(defaultOps, {
 
 export function registerOp(name, spec) {
     if (typeof name !== 'string' || !name) return
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec) || ArrayBuffer.isView(spec)) return
     ops[name] = spec
 }
 
 export function withOpsMap(nextOps, fn) {
-    if (!nextOps || typeof nextOps !== 'object' || Array.isArray(nextOps)) {
+    if (!nextOps || typeof nextOps !== 'object' || Array.isArray(nextOps) || ArrayBuffer.isView(nextOps)) {
         throw new TypeError('withOpsMap requires a non-null object map')
     }
     if (typeof fn !== 'function') {

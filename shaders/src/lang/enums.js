@@ -7,6 +7,16 @@ function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
+function setEnumValue(target, key, value) {
+  if (Object.hasOwn(target, key)) {
+    target[key] = value
+  } else {
+    Object.defineProperty(target, key, {
+      value, enumerable: true, configurable: true, writable: true
+    })
+  }
+}
+
 function isUnsafeKey(key) {
   return key === '__proto__' || key === 'constructor' || key === 'prototype'
 }
@@ -21,7 +31,9 @@ function deepMerge(target, source, seen = new WeakSet()) {
   seen.add(source)
 
   try {
-    for (const key of Object.keys(source)) {
+    const keys = Object.keys(source)
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]
       // Never walk or assign through the prototype chain
       if (isUnsafeKey(key) || !Object.prototype.propertyIsEnumerable.call(source, key)) continue
       const sourceVal = source[key]
@@ -40,7 +52,7 @@ function deepMerge(target, source, seen = new WeakSet()) {
         }
       } else {
         // Independently clone each inserted namespace even when the input shares objects.
-        target[key] = deepClone(sourceVal)
+        setEnumValue(target, key, deepClone(sourceVal))
       }
     }
   } finally {
@@ -72,10 +84,12 @@ function deepClone(obj, seen = new WeakMap()) {
 
   const clone = {}
   seen.set(obj, clone)
-  for (const key of Object.keys(obj)) {
+  const keys = Object.keys(obj)
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
     if (isUnsafeKey(key) || !Object.prototype.propertyIsEnumerable.call(obj, key)) continue
     const value = obj[key]
-    if (!ArrayBuffer.isView(value)) clone[key] = deepClone(value, seen)
+    if (!ArrayBuffer.isView(value)) setEnumValue(clone, key, deepClone(value, seen))
   }
   return clone
 }
@@ -90,7 +104,9 @@ function cloneEnumTree(source, mergeEnumsFn) {
 function deepFreezeEnumTree(node) {
   if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || Object.isFrozen(node)) { return node }
   Object.freeze(node)
-  for (const key of Object.keys(node)) {
+  const keys = Object.keys(node)
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
     const desc = Object.getOwnPropertyDescriptor(node, key)
     if (desc && 'value' in desc && desc.value && typeof desc.value === 'object') {
       deepFreezeEnumTree(desc.value)
@@ -114,11 +130,15 @@ export async function mergeIntoEnums(source, mergeEnumsFn) {
       const staged = deepClone(mutableEnums)
       mergeEnumsFn(staged, source)
       const nextFrozen = deepFreezeEnumTree(cloneEnumTree(staged, mergeEnumsFn))
-      for (const key of Object.keys(mutableEnums)) {
+      const mutableEnumsKeys = Object.keys(mutableEnums)
+      for (let i = 0; i < mutableEnumsKeys.length; i++) {
+          const key = mutableEnumsKeys[i]
           if (!Object.hasOwn(staged, key)) delete mutableEnums[key]
       }
-      for (const key of Object.keys(staged)) {
-          if (!isUnsafeKey(key) && Object.prototype.propertyIsEnumerable.call(staged, key)) mutableEnums[key] = staged[key]
+      const stagedKeys = Object.keys(staged)
+      for (let i = 0; i < stagedKeys.length; i++) {
+          const key = stagedKeys[i]
+          if (!isUnsafeKey(key) && Object.prototype.propertyIsEnumerable.call(staged, key)) setEnumValue(mutableEnums, key, staged[key])
       }
       frozenEnums = nextFrozen
       if (activeStore) activeStore.frozen = frozenEnums

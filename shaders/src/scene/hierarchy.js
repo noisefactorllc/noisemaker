@@ -72,14 +72,17 @@ export function* sceneCameras(scene) {
         if (!isNodeRecord(group) || seen.has(group)) return
         seen.add(group)
         const args = Object.hasOwn(group, 'args') ? group.args : null
-        if (Array.isArray(args)) defineOwnProperty(stack, stack.length, { args, index: 0, length: args.length })
+        if (!Array.isArray(args)) return
+        const length = args.length
+        if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) return
+        defineOwnProperty(stack, stack.length, { args, index: 0, length })
     }
     enter(scene)
     while (stack.length) {
         const frame = stack[stack.length - 1]
         const args = frame.args
         if (frame.index >= frame.length) {
-            stack.pop()
+            stack.length--
             continue
         }
         const i = frame.index++

@@ -586,3 +586,32 @@ test('parameter alias warnings use own slots and keep the new argument', () => {
     assert.deepEqual(args, { current: 7 })
     assert.match(warnings[0], /'old' is deprecated, use 'current'/)
 })
+
+test('isolated enum merges avoid inherited key iterators and numeric setters', () => {
+    const original = Array.prototype[Symbol.iterator]
+    const saved = Object.getOwnPropertyDescriptor(Object.prototype, '7')
+    let result
+    try {
+        Array.prototype[Symbol.iterator] = () => { throw new Error('inherited key iterator') }
+        Object.defineProperty(Object.prototype, '7', {
+            configurable: true, set() { throw new Error('inherited enum slot') },
+        })
+        const store = createIsolatedEnumStore({ modes: { base: 1 } })
+        result = mergeIntoIsolatedEnumStore(store, { modes: { 7: [2] } })
+    } finally {
+        Array.prototype[Symbol.iterator] = original
+        if (saved) Object.defineProperty(Object.prototype, '7', saved)
+        else delete Object.prototype[7]
+    }
+    assert.deepEqual(result.modes, { base: 1, 7: [2] })
+    assert.equal(Object.isFrozen(result.modes[7]), true)
+})
+
+test('op maps and specifications reject cross-realm views just like arrays', () => {
+    const view = runInNewContext('new Uint8Array(2)')
+    assert.throws(() => withOpsMap(view, () => {}), TypeError)
+    withOpsMap({}, () => {
+        registerOp('synth.invalid', view)
+        assert.equal(ops['synth.invalid'], undefined)
+    })
+})
