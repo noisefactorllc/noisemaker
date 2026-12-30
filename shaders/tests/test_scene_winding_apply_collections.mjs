@@ -205,3 +205,62 @@ test('_applyWinding skips already-ready modes, merges extend updates, and preser
     assert.equal(noopBatch.extend.length, 0)
     assert.equal(noopBatch.accept.length, 0)
 })
+
+for (const phase of ['plan', 'accept']) {
+    test(`_applyWinding retains compiled mesh extensions after Map.get changes during ${phase}`, () => {
+        const { renderer, backend } = makeRenderer()
+        const program = { id: 'scene_mesh_gbuf' }
+        backend.programs.set(program.id, program)
+        renderer._winding.set(program, new Set(['back']))
+        const { batch } = makeBatch(program.id, false)
+        const mutations = [[Map.prototype, 'get', () => undefined]]
+        withMutations(phase === 'plan' ? mutations : [], () => {
+            renderer._applyWinding(batch, new Set(['front']), new Set(), null)
+        })
+        assert.equal(batch.extend.length, 1)
+        assert.equal(batch.extend[0][1], program)
+        assert.deepEqual(batch.extend[0][2].map(target => target.cullMode), ['front'])
+        assert.equal(batch.accept.length, 1)
+        withMutations(phase === 'accept' ? mutations : [], batch.accept[0])
+        assert.deepEqual([...renderer._winding.get(program)], ['back', 'front'])
+    })
+}
+
+test('_applyWinding honors program table overrides and rechecks identity at acceptance', () => {
+    class Programs extends Map {
+        get(id) { return this.current.id === id ? this.current : undefined }
+    }
+    for (const programs of [new Programs(), new Map()]) {
+        if (!(programs instanceof Programs)) programs.get = Programs.prototype.get
+        const { renderer, backend } = makeRenderer()
+        const program = { id: 'scene_mesh_gbuf' }
+        programs.current = program
+        backend.programs = programs
+        const { batch } = makeBatch(program.id, false)
+        withMutations([[Map.prototype, 'get', () => undefined]], () => {
+            renderer._applyWinding(batch, new Set(['front']), new Set(), null)
+            programs.current = { id: program.id }
+            batch.accept[0]()
+        })
+        assert.equal(batch.extend[0][1], program)
+        assert.equal(renderer._winding.has(program), false)
+        assert.equal(renderer._winding.has(programs.current), false)
+    }
+})
+
+test('_applyWinding uses the receiver provided by a wrapped program table', () => {
+    const { renderer, backend } = makeRenderer()
+    const program = { id: 'scene_mesh_gbuf' }
+    backend.programs.set(program.id, program)
+    const get = backend.programs.get.bind(backend.programs)
+    backend.programs = new Proxy(backend.programs, {
+        get(table, key) { return key === 'get' ? get : table[key] }
+    })
+    const { batch } = makeBatch(program.id, false)
+    withMutations([[Map.prototype, 'get', () => undefined]], () => {
+        renderer._applyWinding(batch, new Set(['front']), new Set(), null)
+        batch.accept[0]()
+    })
+    assert.equal(batch.extend[0][1], program)
+    assert.deepEqual([...renderer._winding.get(program)], ['front'])
+})

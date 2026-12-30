@@ -179,6 +179,17 @@ function someItem(list, predicate) {
   return false
 }
 
+function windingProgram(programs, id) {
+  if (!Object.hasOwn(programs, 'get') && Object.getPrototypeOf(programs) === Map.prototype) {
+    try {
+      return MAP_GET.call(programs, id)
+    } catch {
+      // A proxy around a Map must supply its own receiver.
+    }
+  }
+  return programs.get(id)
+}
+
 function windingTargets(shadowed, modes) {
   const result = []
   for (const target of ownItems(geometryTargets(shadowed))) {
@@ -2184,7 +2195,7 @@ export class SceneRenderer {
       let entry = plans ? MAP_GET.call(plans, id) : undefined
       if (!entry) {
         const spec = MAP_GET.call(batch.specs, id)
-        const program = this.backend.programs.get(id)
+        const program = windingProgram(this.backend.programs, id)
         if (!spec && !program) continue
         const ready = spec ? undefined : WEAK_MAP_GET.call(this._winding, program)
         const planned = new Set()
@@ -2208,7 +2219,7 @@ export class SceneRenderer {
         entry = { shadowed, spec, program, ready, modes: planned, extendEntry }
         MAP_SET.call(plans, id, entry)
         appendOwnArrayItem(batch.accept, () => {
-          const target = this.backend.programs.get(id)
+          const target = windingProgram(this.backend.programs, id)
           if (target && (spec || target === program)) {
             const current = WEAK_MAP_GET.call(this._winding, target) || ready
             const merged = new Set()
