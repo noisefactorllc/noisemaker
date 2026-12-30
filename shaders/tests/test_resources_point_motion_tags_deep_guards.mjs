@@ -183,3 +183,37 @@ test('texture snapshot skips a key deleted by an earlier getter', () => {
     assert.equal(live.has('not_ours'), false)
     assert.equal(live.has('removed'), false)
 })
+
+function unexpectedCollectionAccess() {
+    throw new Error('unexpected collection method')
+}
+
+test('texture lifetime includes the last read even when map lookups change', () => {
+    const passes = [{ outputs: { out: 'A' } }, { inputs: { src: 'A' } }]
+    const life = withPrototypePollutionSync(Map.prototype, { has: unexpectedCollectionAccess },
+        () => analyzeLiveness(passes))
+    assert.deepEqual(life.get('A'), { start: 0, end: 1 })
+})
+
+test('aliased reads release only one texture slot after the final use without inherited map hooks', () => {
+    const passes = [
+        { nodeId: 'node_0', outputs: { out: 'node_0_out' } },
+        { nodeId: 'node_1', inputs: { a: 'node_1_inputColor', b: 'node_1_inputColor' }, outputs: { out: 'B' } },
+        { inputs: { src: 'B' }, outputs: { out: 'C' }, storageTextures: { other: 'D' } },
+        { inputs: { src: 'C', other: 'D' }, outputs: { out: 'global_o0' } }
+    ]
+    const fail = unexpectedCollectionAccess
+    const exercise = () => ({ life: analyzeLiveness(passes), slots: allocateResources(passes) })
+    for (const { life, slots } of [
+        withPrototypePollutionSync(Map.prototype, { get: fail, set: fail, has: fail }, exercise),
+        withPrototypePollutionSync(Set.prototype, { has: fail, add: fail, forEach: fail }, exercise)
+    ]) {
+        assert.deepEqual(life.get('node_0_out'), { start: 0, end: 1 })
+        assert.equal(life.has('node_1_inputColor'), false)
+        assert.equal(slots.has('global_o0'), false)
+        assert.notEqual(slots.get('node_0_out'), slots.get('B'))
+        assert.equal(slots.get('node_0_out'), slots.get('C'))
+        assert.ok(slots.has('D'))
+        assert.equal(new Set([slots.get('B'), slots.get('C'), slots.get('D')]).size, 3)
+    }
+})

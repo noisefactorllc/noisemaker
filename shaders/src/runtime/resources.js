@@ -13,6 +13,9 @@ const PIPELINE_COLOR_INPUTS = ['inputTex', 'inputColor']
 /** A node's main 2D output, as the expander names it: `node_<step>_out`. */
 const NODE_OUTPUT_PATTERN = /^node_\d+_out$/
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_FOR_EACH = Set.prototype.forEach
@@ -176,10 +179,11 @@ function buildInputAliases(passes, written) {
         const ownId = ownProp(pass.source, 'stateId') ?? nodeId
         if (typeof ownId !== 'string' || !ownId) continue
 
+        let localMap
         for (let j = 0; j < pass.inputs.length; j++) {
             const texId = pass.inputs[j]
             if (typeof texId !== 'string') continue
-            if (SET_HAS.call(written, texId) || aliases.get(i)?.has(texId)) continue
+            if (SET_HAS.call(written, texId) || (localMap && MAP_HAS.call(localMap, texId))) continue
             let matchesPipelineInput = false
             for (let p = 0; p < PIPELINE_COLOR_INPUTS.length; p++) {
                 if (texId === `${ownId}_${PIPELINE_COLOR_INPUTS[p]}`) {
@@ -191,12 +195,11 @@ function buildInputAliases(passes, written) {
 
             const upstream = findUpstreamChainTexture(passes, i, nodeId)
             if (upstream) {
-                let localMap = aliases.get(i)
                 if (!localMap) {
                     localMap = new Map()
-                    aliases.set(i, localMap)
+                    MAP_SET.call(aliases, i, localMap)
                 }
-                localMap.set(texId, upstream)
+                MAP_SET.call(localMap, texId, upstream)
             }
         }
     }
@@ -221,10 +224,10 @@ function analyzeSnapshot({ passes, aliases }) {
         // Ignore globals for liveness analysis (they are infinite)
         if (texId.startsWith('global_')) return
 
-        if (!lifetime.has(texId)) {
-            lifetime.set(texId, { start: index, end: index })
+        if (!MAP_HAS.call(lifetime, texId)) {
+            MAP_SET.call(lifetime, texId, { start: index, end: index })
         } else {
-            const l = lifetime.get(texId)
+            const l = MAP_GET.call(lifetime, texId)
             l.start = Math.min(l.start, index)
             l.end = Math.max(l.end, index)
         }
@@ -234,10 +237,10 @@ function analyzeSnapshot({ passes, aliases }) {
         if (!Object.hasOwn(passes, index)) continue
         const pass = passes[index]
         // Inputs are read at this index, through the texture they actually name
-        const local = aliases.get(index)
+        const local = MAP_GET.call(aliases, index)
         for (let j = 0; j < pass.inputs.length; j++) {
             const tex = pass.inputs[j]
-            touch(local?.get(tex) ?? tex, index)
+            touch(local ? (MAP_GET.call(local, tex) ?? tex) : tex, index)
         }
         // Outputs (render targets and compute storage targets) are written at this index
         for (let j = 0; j < pass.outputs.length; j++) {
@@ -272,7 +275,7 @@ export function allocateResources(source) {
         for (let j = 0; j < pass.outputs.length; j++) {
             const texId = pass.outputs[j]
             if (texId.startsWith('global_')) continue // Globals are pre-allocated
-            if (allocations.has(texId)) continue
+            if (MAP_HAS.call(allocations, texId)) continue
 
             // Try to find a free slot
             // A slot is free if it was released in a strictly previous pass (availableAfter < i)
@@ -293,11 +296,11 @@ export function allocateResources(source) {
                     defineOwnIndex(freeList, f, freeList[f + 1])
                 }
                 freeList.length = lastIdx
-                allocations.set(texId, item.id)
+                MAP_SET.call(allocations, texId, item.id)
             } else {
                 // Allocate new
                 const id = `phys_${physicalCount++}`
-                allocations.set(texId, id)
+                MAP_SET.call(allocations, texId, id)
             }
         }
 
@@ -307,10 +310,10 @@ export function allocateResources(source) {
         // and output); release it at most once so its slot is never handed to
         // two textures that are live together.
         const touched = new Set()
-        const local = aliases.get(i)
+        const local = MAP_GET.call(aliases, i)
         for (let j = 0; j < pass.inputs.length; j++) {
             const inputId = pass.inputs[j]
-            const texId = local?.get(inputId) ?? inputId
+            const texId = local ? (MAP_GET.call(local, inputId) ?? inputId) : inputId
             if (typeof texId === 'string') SET_ADD.call(touched, texId)
         }
         for (let j = 0; j < pass.outputs.length; j++) {
@@ -319,10 +322,10 @@ export function allocateResources(source) {
         SET_FOR_EACH.call(touched, (texId) => {
             if (texId.startsWith('global_')) return
 
-            const l = lifetime.get(texId)
+            const l = MAP_GET.call(lifetime, texId)
             // If this pass is the END of the texture's life, release it.
             if (l && l.end === i) {
-                const physId = allocations.get(texId)
+                const physId = MAP_GET.call(allocations, texId)
                 if (physId) {
                     // It becomes available AFTER this pass is done.
                     appendOwnArrayItem(freeList, { id: physId, availableAfter: i })
