@@ -251,6 +251,9 @@ export const MIGRATION_ENTRIES = Object.freeze([
 /** The current migration revision: the highest revision among the entries. */
 export const MIGRATION_REVISION = revisionOf(MIGRATION_ENTRIES)
 
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
@@ -379,22 +382,23 @@ export function drawKeyEffectName(op, entries = MIGRATION_ENTRIES) {
 function drawKeyParamNameFromList(op, param, list) {
     const chain = opChainFromList(op, list)
     const ops = new Set()
-    for (let i = 0; i < chain.length; i++) ops.add(chain[i])
+    for (let i = 0; i < chain.length; i++) SET_ADD.call(ops, chain[i])
     let name = param
-    const seen = new Set().add(name)
+    const seen = new Set()
+    SET_ADD.call(seen, name)
     for (;;) {
-        const entry = onlyFromList(list, e => e.kind === 'renameParam' && ops.has(e.op) && e.to === name)
+        const entry = onlyFromList(list, e => e.kind === 'renameParam' && SET_HAS.call(ops, e.op) && e.to === name)
         // A unit conversion cannot be a parameter alias. It still draws
         // under the saved input's name when its rule is present.
         let from = entry ? entry.from : undefined
         if (typeof from !== 'string' || !from) from = undefined
-        if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && firstMatch(TILE_TURN_OPS, tileOp => ops.has(tileOp)) &&
+        if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && firstMatch(TILE_TURN_OPS, tileOp => SET_HAS.call(ops, tileOp)) &&
             onlyFromList(list, e => e.kind === 'rule' && e.revision === 12 && e.name === 'collectionInputs')) {
             from = TILE_TURN_INPUTS[name]
         }
-        if (!from || seen.has(from)) return name
+        if (!from || SET_HAS.call(seen, from)) return name
         name = from
-        seen.add(name)
+        SET_ADD.call(seen, name)
     }
 }
 
@@ -424,7 +428,8 @@ function opChainFromList(op, list) {
 
 function isMergeOrRenameOriginFromList(originOp, op, list) {
     if (typeof originOp !== 'string' || !originOp || typeof op !== 'string' || !op) return false
-    const visited = new Set().add(originOp)
+    const visited = new Set()
+    SET_ADD.call(visited, originOp)
     const queue = [originOp]
     for (let head = 0; head < queue.length; head++) {
         const current = queue[head]
@@ -434,8 +439,8 @@ function isMergeOrRenameOriginFromList(originOp, op, list) {
             const to = entry.to
             if (typeof to !== 'string' || !to) continue
             if (to === op) return true
-            if (!visited.has(to)) {
-                visited.add(to)
+            if (!SET_HAS.call(visited, to)) {
+                SET_ADD.call(visited, to)
                 appendOwnArrayItem(queue, to)
             }
         }
