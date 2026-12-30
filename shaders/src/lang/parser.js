@@ -1432,6 +1432,18 @@ export function parse(tokens, options = {}) {
         return calls
     }
 
+    function parseChainCall(allComments = []) {
+        const parsed = parseCall()
+        const call = parsed.type === 'Call' && parsed.name === 'use' ? toUse(parsed) : parsed
+        const before = ownProp(call, 'commentsBefore')
+        const leading = before?.length ? copyItems(allComments, before) : allComments
+        if (before?.length) delete call.commentsBefore
+        if (leading.length > 0) {
+            call.leadingComments = copyItems(leading, call.leadingComments)
+        }
+        return call
+    }
+
     function parseChainElement(context) {
         const nextType = peek().type
         if (nextType === 'WRITE' || nextType === 'WRITE3D') {
@@ -1443,8 +1455,7 @@ export function parse(tokens, options = {}) {
         }
         if (nextType === 'SUBCHAIN') return parseSubchainCall()
         if (isMaybeStart(current)) return parseMaybeTail(context)
-        const call = parseCall()
-        return call.type === 'Call' && call.name === 'use' ? toUse(call) : call
+        return parseChainCall()
     }
 
     function parsePartBody(header = []) {
@@ -1542,12 +1553,7 @@ export function parse(tokens, options = {}) {
                 appendOwnArrayItem(calls, tail)
                 continue
             }
-            const parsed = parseCall()
-            const call = parsed.type === 'Call' && parsed.name === 'use' ? toUse(parsed) : parsed
-            if (allComments.length > 0) {
-                call.leadingComments = allComments
-            }
-            appendOwnArrayItem(calls, call)
+            appendOwnArrayItem(calls, parseChainCall(allComments))
         }
         return calls
     }
@@ -1786,12 +1792,7 @@ export function parse(tokens, options = {}) {
             const allComments = copyItems(leadingComments, postDotComments)
 
             // Parse the call
-            const parsed = parseCall()
-            const call = parsed.type === 'Call' && parsed.name === 'use' ? toUse(parsed) : parsed
-            if (allComments.length > 0) {
-                call.leadingComments = allComments
-            }
-            appendOwnArrayItem(body, call)
+            appendOwnArrayItem(body, parseChainCall(allComments))
         }
 
         expect('RBRACE', "Expect '}' to end subchain body")
