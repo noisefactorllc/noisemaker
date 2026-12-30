@@ -2246,7 +2246,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             || (resArgs[0]?.type === 'Call'
                                 && isNumericReturnSignal(resArgs[0], safeArrayLength(ownProp(resArgs[0], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)))
                         const components = numericReturnComponents(hasSource ? arg : entry, entry, count, undefined, false,
-                            mixColor ? 'mixColor' : mapNestedRange ? 'mapRange' : mapInput && 'signalAlias')
+                            mixColor ? 'mixColor' : mapNestedRange ? 'mapRange'
+                                : (mapInput || (ownProp(node, 'name') === 'colorMix' && j === 2)) && 'signalAlias')
                         const nested = applyReturnComponents(arg, components, visibleLets, options)
                         if (nested !== arg) {
                             nodeArgs[j] = { ...nested, commentsBefore: commentsBefore(arg) }
@@ -2393,7 +2394,7 @@ function resolvedReturnColorMix(resolved, inline = false, visibleLets = null, lo
     if (alias) {
         args[2] = alias
     } else if (signal) {
-        args[2] = { type: 'Call', name: args[2].name, args: inlineReturnArguments(args[2], null, false) }
+        args[2] = { type: 'Call', name: args[2].name, args: inlineReturnArguments(args[2], null, 'alias') }
     } else if (args[2] !== null) {
         args[2] = inline && typeof ref === 'string'
             ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
@@ -2686,7 +2687,7 @@ function colorMixReturnOperands(call, resolved, prior) {
         } else if (positionalMix
             && arg?.type === 'Call' && !ownProp(arg, '_varRef') && !ownProp(component, '_varRef')
             && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY) && (!prior || Array.isArray(previous))) {
-            appendOwnArrayItem(positional, numericReturnComponents(arg, component, safeArrayLength(arg.args), previous, false, false))
+            appendOwnArrayItem(positional, numericReturnComponents(arg, component, safeArrayLength(arg.args), previous, false, 'signalAlias'))
         } else if (amount !== undefined && (!prior || (previous?.type === 'Number' && Object.is(previous.value, amount)))) {
             appendOwnArrayItem(positional, { type: 'Number', value: amount })
         } else {
@@ -4246,7 +4247,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
                             && (ownProp(field, 'name') !== 'colorMix' || field.args[0]?.type === 'Call' || field.args[1]?.type === 'Call'
-                                || (field.args[2]?.type === 'Call' && ownProp(field.args[2], '_varRef')))
+                                || (field.args[2]?.type === 'Call' && (ownProp(field.args[2], '_varRef')
+                                    || arraySome(field.args[2].args, item => item?.type === 'Call' && ownProp(item, '_varRef')))))
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {
                             const args = denseArray(ownProp(field, 'args'))
                             const prevArgs = denseArray(ownProp(previous, 'args'))

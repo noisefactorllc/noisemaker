@@ -337,6 +337,91 @@ for (const inline of [false, true]) {
         return compiled
     }
 
+    describe('signal aliases inside ' + (inline ? 'inline' : 'direct') + ' colorMix amounts', () => {
+        const statement = expr => 'return ' + wrap('colorMix(#000000, #ffffff, ' + expr + ')')
+        for (const [name, init] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            const build = body => program('let w = ' + init + '\n' + body)
+            for (const [amount, slot] of [['cos(w)', 0], ['pow(u, w)', 1], ['snoise(w, u)', 0], ['snoise(u, v, 0, w)', 3]]) {
+                it('restores ' + init + ' inside ' + amount, () => {
+                    const stmt = statement(amount.replace(/\bw\b/, '/* binding */ w'))
+                    const value = text => {
+                        const outer = read(text).args[2]
+                        assert.equal(outer.name, amount.split('(')[0])
+                        const child = outer.args[slot]
+                        assert.equal(child.type, 'Call')
+                        assert.equal(child.name, name)
+                        return child.args.at(-1).value
+                    }
+                    for (const body of [stmt, 'if (true) { ' + stmt + ' }', 'maybe(0) { ' + stmt + ' }',
+                        'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                        const compiled = build(body)
+                        const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                        assert.equal(value(unparse(compiled).replace('v = 0.4', 'v = 0.6')), 0.6)
+                        const saved = save()
+                        assert.equal(value(saved), 0.4)
+                        assert.equal(saved.split('/* binding */').length, 2)
+                        assert.equal(value(save('v').replace('v = 0.4', 'v = 0.7')), 0.7)
+                        assert.match(save('v', 'w'), /\/\* binding \*\/\s*w\b/)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        if (body === stmt) {
+                            const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+                            const detached = { ...compiled, vars: [], plans, ast: undefined }
+                            assert.equal(value(unparse(detached)), 0.4)
+                            assert.match(unparse(detached, {}, { visibleLets: ['w'] }), /\bw\b/)
+                        }
+                    }
+                })
+            }
+            it('separates local and shared ' + name + ' aliases from sibling inputs', () => {
+                const stmt = statement('snoise(w, u)')
+                const local = build('if (true) { let v = 0.8\n' + stmt + ' }')
+                const saved = unparse({ ...local, vars: local.vars.filter(item => item.name === 'v') })
+                const child = read(saved).args[2].args[0]
+                assert.equal(child.type, 'Call')
+                assert.equal(child.args.at(-1).value, 0.4)
+                const shadow = build('if (true) { let w = cos(v)\n' + stmt + ' }')
+                assert.match(unparse({ ...shadow, vars: [] }), /snoise\(w, 2\)/)
+                const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = decl => unparse({ ...build(part + decl + '\nuse(p, _id: "last")'), vars: [] })
+                assert.equal(read(shared('let w = ' + init)).args[2].args[0].name, name)
+                assert.match(shared('let w = cos(v)'), /snoise\(w, 2\)/)
+                assert.match(shared('let w = ' + init.replace('v', '0.9')), /snoise\(w, 2\)/)
+                assert.match(shared('let u = 4'), /snoise\((sin|snoise)\(.*\), u\)/)
+            })
+        }
+        it('keeps repeated aliases inside amount arguments independent of the endpoints', () => {
+            const compiled = program('let w = pow(v, u)\nlet b = #ffffff\nreturn '
+                + wrap('colorMix(rgb(v, 0, 1), b, snoise(w, w))'))
+            const saved = unparse({ ...compiled, vars: [] })
+            const amount = read(saved).args[2]
+            assert.equal(amount.name, 'snoise')
+            assert.equal(amount.args.length, 2)
+            for (const signal of amount.args) {
+                assert.equal(signal.type, 'Call')
+                assert.equal(signal.name, 'pow')
+                assert.deepEqual(signal.args.map(arg => arg.value), [0.4, 2])
+            }
+            assert.match(saved, /colorMix\(rgb\(0\.4, 0, 1\), #ffffff,/)
+            assert.equal(unparse(compile(saved)), saved)
+        })
+        it('preserves excluded alias shapes inside amount signals', () => {
+            const save = (signal, expr) => unparse({ ...program('let w = ' + signal + '\n' + statement(expr)), vars: [] })
+            for (const init of ['sin(x: v)', 'sin(v, 1)', 'sin(cos(v))', 'snoise(x: v)', 'sin(1 / 0)']) {
+                assert.match(save(init, 'cos(w)'), /cos\(w\)/)
+            }
+            for (const amount of ['cos(x: w)', 'cos(w, u)', 'snoise(w, 1, 2, 3, 4)', 'sin(cos(w))']) {
+                assert.match(save('sin(v)', amount), /\bw\b/)
+            }
+            for (const expr of ['colorMix(#000000, #ffffff, cos(w), "hsl")',
+                'colorMix(#000000, #ffffff, cos(w), space: "hsl")', 'colorMix(a: #000000, b: #ffffff, amount: cos(w))']) {
+                const compiled = program('let w = sin(v)\nreturn ' + wrap(expr))
+                assert.match(unparse({ ...compiled, vars: [] }), /cos\(w\)/)
+            }
+        })
+    })
+
     describe('detached snoise inputs in ' + (inline ? 'inline' : 'direct') + ' colorMix amounts', () => {
         for (const [name, body] of [
             ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
