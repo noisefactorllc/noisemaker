@@ -24,6 +24,20 @@ const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
+const MAP_HAS = Map.prototype.has
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const WEAK_SET_HAS = WeakSet.prototype.has
+const WEAK_SET_ADD = WeakSet.prototype.add
+
+function isNativeMap(value) {
+  if (value === null || typeof value !== 'object') return false
+  try {
+    MAP_SIZE.call(value)
+    return true
+  } catch {
+    return false
+  }
+}
 
 function isObjectPrototype(proto) {
   return proto !== null &&
@@ -463,14 +477,15 @@ export class GiRenderer {
       const version = entry[1]
       const source = entry[2]
       const targets = entry[3]
-      if (batch.specs.has(id) || this._programs.has(id, version)) continue
+      const hasSpec = isNativeMap(batch.specs) ? MAP_HAS.call(batch.specs, id) : batch.specs.has(id)
+      if (hasSpec || this._programs.has(id, version)) continue
       if (!mean && id === this._names.mean) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets }, version)
     }
     if (this.world) this.world.plan(config, lightCount, cube, shadowed, this._names.mean, batch)
     // The lighting plan already requires one shadow layout throughout the batch.
-    if (this.shadowed !== shadowed && !this._shadowPlans.has(batch)) {
-      this._shadowPlans.add(batch)
+    if (this.shadowed !== shadowed && !WEAK_SET_HAS.call(this._shadowPlans, batch)) {
+      WEAK_SET_ADD.call(this._shadowPlans, batch)
       appendOwnArrayItem(batch.accept, () => { this.shadowed = shadowed })
     }
   }
