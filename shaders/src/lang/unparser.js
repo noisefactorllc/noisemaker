@@ -2619,6 +2619,10 @@ function formatSourceStatement(node, options = {}, indent = '') {
             const fallback = safeMapGet(ownProp(options, 'sourceCallEdits'), node)?.returnValue
             const value = fallback && !safeSetHas(ownProp(options, 'visibleLets'), node.value.name)
                 ? fallback : node.value
+            if (fallback?.type === 'Call' && value === fallback) {
+                const text = formatSceneAst(value, null, ownProp(options, 'searchNamespaces'), new Set(), new WeakMap(), ownProp(options, 'visibleLets'))
+                return `${comments}${indent}return ${text}`
+            }
             return `${comments}${indent}return ${formatLetBinding(value, options, indent, expr)}`
         }
         case 'ChainTail':
@@ -2978,6 +2982,17 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const scalar = type === 'Number' || type === 'Boolean' || type === 'String'
         // A shared part has only one return expression for all its uses.
         const prior = MAP_GET.call(editsByCall, source)
+        if (type === 'Call' && !ownProp(resolved, 'kwargs')) {
+            const name = ownProp(resolved, 'name')
+            const args = denseArray(ownProp(resolved, 'args'))
+            if (args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
+                && arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) {
+                const vector = { type, name, args }
+                const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(vector))
+                MAP_SET.call(editsByCall, source, { returnValue: common ? vector : undefined })
+                return
+            }
+        }
         const common = !prior || (prior.returnValue && prior.returnValue.type === type && Object.is(prior.returnValue.value, value))
         MAP_SET.call(editsByCall, source, { returnValue: scalar && common ? { type, value } : undefined })
     }

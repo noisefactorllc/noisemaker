@@ -210,3 +210,65 @@ render(o0)`)
         assert.match(unparse(detached), /return v\b/)
     })
 })
+
+describe('detached vector returns in structured scenes', () => {
+    for (const [scope, body] of [
+        ['maybe', 'maybe(1) { return /* value */ v }'],
+        ['part', 'part p { if (true) { return /* value */ v } }\nuse(p)'],
+        ['nested', 'maybe(1) { if (false) { break } elif (true) { return /* value */ v } }']
+    ]) {
+        it(`restores a finite ${scope} vector without losing editable declarations`, () => {
+            for (const numbers of [[0.25, 0.8], [0, -2, 1], [0.123456, 0.25, 0.8, 1]]) {
+                const name = `vec${numbers.length}`
+                const literal = `${name}(${numbers.join(', ')})`
+                const compiled = compile(`search synth\nlet v = ${literal}\n${body}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const live = unparse(compiled)
+                assert.match(live, /return v\b/)
+                const edited = compile(live.replace(`= ${literal}`, '= vec2(1, 2)'))
+                assert.deepEqual(edited.diagnostics, [])
+                assert.deepEqual(findReturnPlan(edited).value.args.map(arg => arg.value), [1, 2])
+                const detached = { ...compiled, vars: [] }
+                const saved = unparse(detached)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                const { value } = findReturnPlan(reopened)
+                assert.equal(value.type, 'Call')
+                assert.equal(value.name, name)
+                assert.deepEqual(value.args.map(arg => arg.value), numbers)
+                assert.equal(saved.split('/* value */').length, 2)
+                assert.equal(unparse(reopened), saved)
+                assert.match(unparse(detached, {}, { visibleLets: ['v'] }), /return v\b/)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('keeps a visible component editable when the vector is detached', () => {
+        const compiled = compile('search synth\nlet x = 0.2\nlet v = vec2(x, 0.8)\nmaybe(1) { return v }\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: compiled.vars.filter(v => v.name !== 'v') })
+        const edited = compile(saved.replace('x = 0.2', 'x = 0.6'))
+        assert.deepEqual(edited.diagnostics, [])
+        assert.equal(findReturnPlan(edited).value.type, 'Call')
+        assert.equal(findReturnPlan(edited).value.args[0].value, 0.6)
+        const detached = compile(unparse({ ...compiled, vars: [] }))
+        assert.deepEqual(detached.diagnostics, [])
+        assert.equal(findReturnPlan(detached).value.args[0].value, 0.2)
+    })
+
+    it('expands a shared vector only when all uses agree', () => {
+        const compiled = compile(`search synth
+let v = vec2(0.25, 0.8)
+part p { if (true) { return v } }
+use(p, _id: "one")
+use(p, _id: "two")
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const detached = { ...compiled, vars: [] }
+        assert.match(unparse(detached), /return vec2\(0\.25, 0\.8\)/)
+        const second = findReturnPlan({ plans: [compiled.plans[1]] })
+        second.value = { ...second.value, args: [{ type: 'Number', value: 2 }, second.value.args[1]] }
+        assert.match(unparse(detached), /return v\b/)
+    })
+})
