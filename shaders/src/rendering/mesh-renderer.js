@@ -203,8 +203,9 @@ export function invertOrIdentity(out, modelMatrix, node, kind) {
   const hasNodeObj = node !== null && typeof node === 'object'
   if (!hasNodeObj || !SINGULAR_WARNED.has(node)) {
     if (hasNodeObj) SINGULAR_WARNED.add(node)
-    const scale = hasNodeObj && Array.isArray(node._scale)
-      ? node._scale.map(formatDiagnosticText).join(', ')
+    const rawScale = hasNodeObj ? node._scale : null
+    const scale = Array.isArray(rawScale)
+      ? rawScale.map(formatDiagnosticText).join(', ')
       : 'unknown'
     const id = hasNodeObj ? formatDiagnosticText(node.id) : 'unknown'
     const kindText = formatDiagnosticText(kind)
@@ -224,15 +225,22 @@ function serializeMeshParams(value, seen = new WeakSet()) {
   seen.add(value)
   try {
     if (Array.isArray(value)) {
-      const items = new Array(value.length)
-      for (let i = 0; i < value.length; i++) {
+      const length = value.length
+      const items = new Array(length)
+      for (let i = 0; i < length; i++) {
         items[i] = Object.hasOwn(value, i) ? serializeMeshParams(value[i], seen) : 'null'
       }
       return '[' + items.join(',') + ']'
     }
-    const entries = Object.keys(value)
-      .filter(k => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
-      .map(k => `${JSON.stringify(k)}:${serializeMeshParams(value[k], seen)}`)
+    const keys = Object.keys(value)
+    const entries = []
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]
+      if (!Object.prototype.propertyIsEnumerable.call(value, k)) continue
+      const prop = value[k]
+      if (prop === undefined || typeof prop === 'function' || typeof prop === 'symbol') continue
+      entries.push(`${JSON.stringify(k)}:${serializeMeshParams(prop, seen)}`)
+    }
     return '{' + entries.join(',') + '}'
   } finally {
     seen.delete(value)
@@ -241,10 +249,14 @@ function serializeMeshParams(value, seen = new WeakSet()) {
 
 export function finiteVector(value, length, fallback) {
   if (!Array.isArray(value) || value.length !== length) return fallback
+  const snapshot = new Array(length)
   for (let i = 0; i < length; i++) {
-    if (!Object.hasOwn(value, i) || typeof value[i] !== 'number' || !Number.isFinite(Math.fround(value[i]))) return fallback
+    if (!Object.hasOwn(value, i)) return fallback
+    const component = value[i]
+    if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return fallback
+    snapshot[i] = component
   }
-  return value
+  return snapshot
 }
 
 export function boundedNumber(value, fallback, min, max) {
@@ -511,14 +523,17 @@ export class MeshRenderer {
     if (typeof meshType !== 'string') return null
     const params = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) ? meshParams : EMPTY_MESH_PARAMS
     if (meshType === 'loaded') {
+      const meshId = params.meshId
+      const generation = params.generation
+      const vertexCount = params.vertexCount
       if (typeof params.toPackedTextures !== 'function' ||
-          typeof params.meshId !== 'string' || params.meshId.length === 0 ||
-          typeof params.generation !== 'number' || !Number.isSafeInteger(params.generation) || params.generation < 1 ||
-          typeof params.vertexCount !== 'number' || !Number.isSafeInteger(params.vertexCount) || params.vertexCount < 1) {
+          typeof meshId !== 'string' || meshId.length === 0 ||
+          typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1 ||
+          typeof vertexCount !== 'number' || !Number.isSafeInteger(vertexCount) || vertexCount < 1) {
         throw new Error('Loaded mesh requires a resolved generation')
       }
-      const wire = Object.hasOwn(params, 'wireframe') ? `\0wire:${params.wireframe}` : ''
-      return { key: `loaded\0${params.meshId}\0${params.generation}${wire}`, params }
+      const wire = Object.hasOwn(params, 'wireframe') ? `\0wire:${formatDiagnosticText(params.wireframe)}` : ''
+      return { key: `loaded\0${meshId}\0${generation}${wire}`, params }
     }
     let paramsKey = this._geometryKeys.get(params)
     if (paramsKey === undefined) {
@@ -566,12 +581,16 @@ export class MeshRenderer {
   countInstancedVertices(meshNodes) {
     if (!Array.isArray(meshNodes)) return 0
     let count = 0
-    for (let i = 0; i < meshNodes.length; i++) {
+    const nodeCount = meshNodes.length
+    for (let i = 0; i < nodeCount; i++) {
       if (!Object.hasOwn(meshNodes, i)) continue
       const node = meshNodes[i]
-      if (!node || !Array.isArray(node.instances) || node.instances.length === 0) continue
+      if (!node) continue
+      const instances = node.instances
+      if (!Array.isArray(instances) || instances.length === 0) continue
+      const instanceCount = instances.length
       const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
-      if (prepared) count += node.instances.length * prepared.handle.vertexCount
+      if (prepared) count += instanceCount * prepared.handle.vertexCount
     }
     return count
   }
@@ -638,10 +657,11 @@ export class MeshRenderer {
 
   /** The material of a mesh with every field in its range, and the defaults for what it leaves out. */
   resolveMaterial(node, materials) {
-    const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
-      (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
-    const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
-      ? materials[node.materialId]
+    const materialId = node.materialId
+    const hasValidMatId = (typeof materialId === 'string' && materialId.length > 0) ||
+      (typeof materialId === 'number' && Number.isFinite(materialId))
+    const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, materialId))
+      ? materials[materialId]
       : undefined
     const mat = (rawMaterial && typeof rawMaterial === 'object' && !Array.isArray(rawMaterial)) ? rawMaterial : EMPTY_MATERIAL
     const rawPbr = ownProp(mat, 'pbr')
@@ -686,7 +706,8 @@ export class MeshRenderer {
     // frame's own loop — so refilling it in place is safe.
     const variant = this._variantState(passId)
     const passes = variant.passes
-    if (!Array.isArray(meshNodes) || meshNodes.length === 0) {
+    const nodeCount = Array.isArray(meshNodes) ? meshNodes.length : 0
+    if (nodeCount === 0) {
       passes.length = 0
       this.lastInstancingStats = null
       return passes
@@ -725,23 +746,32 @@ export class MeshRenderer {
     const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
     const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
 
-    // Fast path for non-instanced scenes: zero per-frame scratch allocations.
+    // Snapshot meshNodes and node.instances once so getter mutations cannot extend loops or desync passes.
+    const nodes = new Array(nodeCount)
+    const nodeInstances = new Array(nodeCount)
     let hasInstanced = false
-    for (let i = 0; i < meshNodes.length; i++) {
-      if (!Object.hasOwn(meshNodes, i)) continue
+    for (let i = 0; i < nodeCount; i++) {
+      if (!Object.hasOwn(meshNodes, i)) {
+        nodes[i] = null
+        nodeInstances[i] = null
+        continue
+      }
       const node = meshNodes[i]
-      if (node && node !== excludeNode && Array.isArray(node.instances)) {
+      nodes[i] = node
+      const instances = node && node !== excludeNode ? node.instances : null
+      if (Array.isArray(instances)) {
+        nodeInstances[i] = instances
         hasInstanced = true
-        break
+      } else {
+        nodeInstances[i] = null
       }
     }
 
     if (!hasInstanced) {
       passes.length = 0
       this.lastInstancingStats = null
-      for (let i = 0; i < meshNodes.length; i++) {
-        if (!Object.hasOwn(meshNodes, i)) continue
-        const node = meshNodes[i]
+      for (let i = 0; i < nodeCount; i++) {
+        const node = nodes[i]
         if (!node || node === excludeNode || leaveOut?.has(node)) continue
         const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
         if (!handle) continue
@@ -812,7 +842,14 @@ export class MeshRenderer {
     const stream = forward
       ? (this._forwardStream ??= initializeStream({}, this._instanceTextureId + '_forward'))
       : this
-    const order = forward ? new Map(meshNodes.map((node, i) => [node, i])) : null
+    let order = null
+    if (forward) {
+      order = new Map()
+      for (let i = 0; i < nodeCount; i++) {
+        const node = nodes[i]
+        if (node) order.set(node, i)
+      }
+    }
     const last = this._framePlan
     const cacheable = frame !== undefined && !Array.isArray(excludeNode?.instances)
     const planned = cacheable && last !== null && last.frame === frame &&
@@ -821,12 +858,12 @@ export class MeshRenderer {
     const instancedEntries = []
     const preparedByKey = planned ? last.preparedByKey : new Map()
 
-    for (let i = 0; i < meshNodes.length; i++) {
-      if (!Object.hasOwn(meshNodes, i)) continue
-      const node = meshNodes[i]
+    for (let i = 0; i < nodeCount; i++) {
+      const node = nodes[i]
       if (!node || node === excludeNode) continue
-      if (Array.isArray(node.instances)) {
-        if (node.instances.length === 0 || planned) continue
+      const instances = nodeInstances[i]
+      if (instances !== null) {
+        if (instances.length === 0 || planned) continue
         const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
         if (!prepared) continue
         if (!preparedByKey.has(prepared.key)) preparedByKey.set(prepared.key, prepared)
@@ -838,7 +875,7 @@ export class MeshRenderer {
           material: this.resolveMaterial(node, materials),
           twoSided: isTwoSidedMesh(node),
           billboardView: node.meshType === 'billboard' ? this.billboardView ?? viewMatrix : null,
-          instances: node.instances,
+          instances,
           areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
       } else if (!leaveOut?.has(node)) {
