@@ -91,3 +91,73 @@ test('recompile keys preserve sorted fields and stop at the first true arm', () 
     Object.defineProperty(branch.else, 0, { get() { throw new Error('unreachable arm') } })
     for (const hook of ['sort', Symbol.iterator, '1']) assert.equal(without(hook, key), expected)
 })
+
+function withoutCollectionMethods(type, keys, run) {
+    const proto = type.prototype
+    const saved = keys.map(key => Object.getOwnPropertyDescriptor(proto, key))
+    try {
+        for (const key of keys) {
+            Object.defineProperty(proto, key, {
+                configurable: true,
+                value() { throw new Error('unexpected ' + type.name + ' hook ' + String(key)) }
+            })
+        }
+        return run()
+    } finally {
+        for (let i = 0; i < keys.length; i++) Object.defineProperty(proto, keys[i], saved[i])
+    }
+}
+
+const mapHooks = ['get', 'has', 'set', 'entries', Symbol.iterator]
+const setHooks = ['add', 'has', 'delete', 'values', Symbol.iterator]
+
+test('typed keyword and positional enum arguments survive replaced map and set methods', () => {
+    const mode = { type: 'Ident', name: 'note' }
+    const extra = { type: 'Ident', name: 'sine' }
+    const spec = [{ name: 'mode', enum: 'midiMode' }, { name: 'wave', enum: 'oscKind' }]
+    const call = { type: 'Call', name: 'fixture', kwargs: { mode }, args: [extra] }
+    const slots = () => enumArguments(call, ['test'], { 'test.fixture': spec })
+    for (const result of [withoutCollectionMethods(Map, mapHooks, slots), withoutCollectionMethods(Set, setHooks, slots)]) {
+        assert.equal(result.get(mode), spec[0])
+        assert.equal(result.get(extra), spec[1])
+    }
+})
+
+test('part counts include nested uses without map and set iterators or lookups', () => {
+    const use = name => ({ type: 'Use', target: { type: 'Ident', name } })
+    const parts = [{ name: 'a' }, { name: 'b', body: [use('a'), use('a')] }]
+    const plans = [{ source: [use('b'), use('a')] }]
+    const count = () => partInstanceCount({ parts, plans }, 'a')
+    assert.equal(withoutCollectionMethods(Map, mapHooks, count), 3)
+    assert.equal(withoutCollectionMethods(Set, setHooks, count), 3)
+})
+
+test('scene recompile keys still terminate cyclic input without set methods', () => {
+    const cameraStatement = { zoom: 2 }
+    cameraStatement.ref = cameraStatement
+    const key = () => compiledRecompileKey({ cameraStatement })
+    const expected = key()
+    assert.match(expected, /Circular/)
+    assert.equal(withoutCollectionMethods(Set, setHooks, key), expected)
+})
+
+test('unpin preserves shared seeds and updates each source once without collection hooks', () => {
+    const source = { type: 'Random', kwargs: { seed: 7, other: 42 } }
+    const step = { randomSources: { x: source, y: source }, args: { x: 5, y: 5 } }
+    const program = { plans: [{ chain: [step] }] }
+    const keep = new Set([[0, 'y']])
+    assert.equal(withoutCollectionMethods(Set, setHooks, () => unpinParameter(program, 0, 'x', keep)), false)
+    assert.equal(source.kwargs.seed, 7)
+    assert.equal(withoutCollectionMethods(Map, mapHooks, () => unpinParameter(program, 0, 'x')), true)
+    assert.deepEqual(source.kwargs, { other: 42 })
+})
+
+test('pinning writes the same seed to the compiled call and its source without set iteration', () => {
+    const origin = { type: 'Random' }
+    const written = { type: 'Random', _draw: 123 }
+    Object.defineProperty(written, '_origin', { value: origin })
+    const program = { plans: [{ chain: [{ randomSources: { x: written }, args: { x: 5 } }] }] }
+    assert.equal(withoutCollectionMethods(Set, setHooks, () => pinParameter(program, 0, 'x')), true)
+    assert.equal(written.kwargs.seed.type, 'Number')
+    assert.deepEqual(origin.kwargs, written.kwargs)
+})

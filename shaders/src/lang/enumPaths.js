@@ -4,6 +4,12 @@ import { descriptorEnumFields, isBareName } from './descriptorEnums.js'
 import { ops } from './ops.js'
 import { getParamAliases } from './paramAliases.js'
 
+const MAP_HAS = Map.prototype.has
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+
 function* ownArrayItems(array) {
     const count = arrayLength(array)
     for (let i = 0; i < count; i++) {
@@ -204,8 +210,8 @@ export function enumArguments(call, searchOrder, fallback) {
         }
         const { type, pick } = kinds.get(value)
         if (pick) {
-            if (slots.has(value)) return
-            slots.set(value, spec)
+            if (MAP_HAS.call(slots, value)) return
+            MAP_SET.call(slots, value, spec)
             const pickArgs = ownProp(value, 'args')
             if (Array.isArray(pickArgs)) {
                 const length = arrayLength(pickArgs)
@@ -214,7 +220,7 @@ export function enumArguments(call, searchOrder, fallback) {
                 }
             }
         } else if (type === 'Member' || type === 'Ident') {
-            slots.set(value, spec)
+            MAP_SET.call(slots, value, spec)
         }
     }
     const callType = ownProp(call, 'type')
@@ -242,11 +248,11 @@ export function enumArguments(call, searchOrder, fallback) {
             const specCount = arrayLength(args)
             const specs = new Map()
             function specAt(index) {
-                if (!specs.has(index)) {
+                if (!MAP_HAS.call(specs, index)) {
                     const spec = Object.hasOwn(args, index) ? args[index] : undefined
-                    specs.set(index, { spec, name: ownProp(spec, 'name') })
+                    MAP_SET.call(specs, index, { spec, name: ownProp(spec, 'name') })
                 }
-                return specs.get(index)
+                return MAP_GET.call(specs, index)
             }
             const aliases = getParamAliases(op)
             const filled = new Set()
@@ -254,7 +260,7 @@ export function enumArguments(call, searchOrder, fallback) {
             if (isPlainRecord(callKwargs)) {
                 for (const { 0: key, 1: value } of ownArrayItems(Object.entries(callKwargs))) {
                     const name = Object.hasOwn(aliases, key) ? aliases[key] : key
-                    filled.add(name)
+                    SET_ADD.call(filled, name)
                     let matchedSpec
                     for (let j = 0; j < specCount; j++) {
                         const candidate = specAt(j)
@@ -274,7 +280,7 @@ export function enumArguments(call, searchOrder, fallback) {
                 for (let j = 0; j < specCount && index < argCount; j++) {
                     const { spec, name } = specAt(j)
                     if (!isPlainRecord(spec)) continue
-                    if (filled.has(name) && !positionalsByIndex) continue
+                    if (SET_HAS.call(filled, name) && !positionalsByIndex) continue
                     const argVal = Object.hasOwn(callArgs, index) ? callArgs[index] : undefined
                     index++
                     add(argVal, spec)

@@ -9,6 +9,15 @@
 import { pinSeed } from './draws.js'
 
 const ARRAY_SORT = Array.prototype.sort
+const MAP_HAS = Map.prototype.has
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const MAP_ENTRIES = Map.prototype.entries
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+const SET_DELETE = Set.prototype.delete
+const SET_VALUES = Set.prototype.values
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 
 function formatValue(value) {
     if (typeof value === 'string') return value
@@ -136,17 +145,17 @@ function letFor(compiled, name, planIndex) {
         if (ownProp(v, 'name') === name && (ownProp(v, 'planIndex') ?? 0) <= planIndex) found = v
     }
     const letSources = ownProp(compiled, 'letSources')
-    if (!found || !(letSources instanceof Map) || !letSources.has(found)) return null
-    return { decl: found, written: ownProp(found, 'expr'), drawn: letSources.get(found), useKey: null, scope: null }
+    if (!found || !(letSources instanceof Map) || !MAP_HAS.call(letSources, found)) return null
+    return { decl: found, written: ownProp(found, 'expr'), drawn: MAP_GET.call(letSources, found), useKey: null, scope: null }
 }
 
 // The random `let` binding visible to `step` (or to an enclosing let's `scope`),
 // preserving part-local and block-local shadowing.
 function letBindingFor(compiled, step, name, planIndex, scope = null) {
-    if (scope instanceof Map) return scope.get(name) || null
+    if (scope instanceof Map) return MAP_GET.call(scope, name) || null
     if (step && Object.hasOwn(step, 'letBindings')) {
         const bindings = step.letBindings
-        return bindings instanceof Map ? (bindings.get(name) || null) : null
+        return bindings instanceof Map ? (MAP_GET.call(bindings, name) || null) : null
     }
     return letFor(compiled, name, planIndex)
 }
@@ -154,8 +163,8 @@ function letBindingFor(compiled, step, name, planIndex, scope = null) {
 // Pairs of (node to write, node that drew) for every random call a value
 // depends on: the calls written in it, and those of the random lets it reads.
 function randomCalls(compiled, read, step, written, drawn, planIndex, pairs, seenLets, scope = null, useKey = null, seenNodes = new Set()) {
-    if (!written || typeof written !== 'object' || ArrayBuffer.isView(written) || seenNodes.has(written)) return
-    seenNodes.add(written)
+    if (!written || typeof written !== 'object' || ArrayBuffer.isView(written) || SET_HAS.call(seenNodes, written)) return
+    SET_ADD.call(seenNodes, written)
     if (Array.isArray(written)) {
         for (let i = 0, count = safeArrayLength(written); i < count; i++) {
             if (!Object.hasOwn(written, i)) continue
@@ -170,8 +179,8 @@ function randomCalls(compiled, read, step, written, drawn, planIndex, pairs, see
     const letName = writtenType === 'Ident' ? read(written, 'name') : drawnVarRef
     if (letName && (writtenType === 'Ident' || drawnVarRef)) {
         const binding = letBindingFor(compiled, step, letName, planIndex, scope)
-        if (binding && !seenLets.has(binding)) {
-            seenLets.add(binding)
+        if (binding && !SET_HAS.call(seenLets, binding)) {
+            SET_ADD.call(seenLets, binding)
             randomCalls(compiled, read, step, binding.written, binding.drawn, planIndex, pairs, seenLets, binding.scope, binding.useKey, seenNodes)
         }
         if (writtenType === 'Ident') return
@@ -215,8 +224,8 @@ function callsOf(compiled, read, stepIndex, param) {
 function containsNode(root, target, seen = new Set()) {
     if (!root || typeof root !== 'object' || ArrayBuffer.isView(root)) return false
     if (root === target) return true
-    if (seen.has(root)) return false
-    seen.add(root)
+    if (SET_HAS.call(seen, root)) return false
+    SET_ADD.call(seen, root)
     if (Array.isArray(root)) {
         for (let i = 0, count = safeArrayLength(root); i < count; i++) {
             if (!Object.hasOwn(root, i)) continue
@@ -232,14 +241,14 @@ function containsNode(root, target, seen = new Set()) {
 }
 
 export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
-    if (!Array.isArray(plans) || seen.has(plans)) return
-    seen.add(plans)
+    if (!Array.isArray(plans) || SET_HAS.call(seen, plans)) return
+    SET_ADD.call(seen, plans)
     const planCount = safeArrayLength(plans)
     for (let i = 0; i < planCount; i++) {
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
-        if (!isRecord(plan) || seen.has(plan)) continue
-        seen.add(plan)
+        if (!isRecord(plan) || SET_HAS.call(seen, plan)) continue
+        SET_ADD.call(seen, plan)
         const idx = planIndex === null ? i : planIndex
         const chain = ownProp(plan, 'chain')
         if (Array.isArray(chain)) {
@@ -267,8 +276,8 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
 }
 
 function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
-    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || seen.has(node)) return
-    seen.add(node)
+    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || SET_HAS.call(seen, node)) return
+    SET_ADD.call(seen, node)
     if (Array.isArray(node)) {
         for (let i = 0, count = safeArrayLength(node); i < count; i++) {
             if (Object.hasOwn(node, i)) collectReferencedPartNames(node[i], partNames, out, seen)
@@ -277,8 +286,8 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
     }
     const nodeType = ownProp(node, 'type')
     const nodeName = nodeType === 'Ident' ? ownProp(node, 'name') : undefined
-    if (nodeType === 'Ident' && partNames.has(nodeName)) {
-        out.add(nodeName)
+    if (nodeType === 'Ident' && SET_HAS.call(partNames, nodeName)) {
+        SET_ADD.call(out, nodeName)
         return
     }
     for (const key of ownArrayItems(Object.keys(node))) {
@@ -289,8 +298,8 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
 }
 
 function collectUseCounts(node, partNames, counts, seen = new Set()) {
-    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || seen.has(node)) return
-    seen.add(node)
+    if (!node || typeof node !== 'object' || ArrayBuffer.isView(node) || SET_HAS.call(seen, node)) return
+    SET_ADD.call(seen, node)
     if (Array.isArray(node)) {
         for (let i = 0, count = safeArrayLength(node); i < count; i++) {
             if (Object.hasOwn(node, i)) collectUseCounts(node[i], partNames, counts, seen)
@@ -303,7 +312,7 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
     if (nodeType === 'Use') {
         const targets = new Set()
         collectReferencedPartNames(target, partNames, targets)
-        for (const name of targets) counts.set(name, (counts.get(name) || 0) + 1)
+        for (const name of SET_VALUES.call(targets)) MAP_SET.call(counts, name, (MAP_GET.call(counts, name) || 0) + 1)
     }
     for (const key of ownArrayItems(Object.keys(node))) {
         if (key === 'loc' || !Object.hasOwn(node, key)) continue
@@ -344,8 +353,8 @@ export function partInstanceCount(compiled, partName) {
     }
     if (!parts.length) return 0
     const partNames = new Set()
-    for (const part of ownArrayItems(parts)) partNames.add(part.name)
-    if (!partNames.has(partName)) return 0
+    for (const part of ownArrayItems(parts)) SET_ADD.call(partNames, part.name)
+    if (!SET_HAS.call(partNames, partName)) return 0
 
     const topCounts = new Map()
     const planOrder = ownProp(compiled, 'planOrder')
@@ -365,21 +374,21 @@ export function partInstanceCount(compiled, partName) {
     for (const { name, part } of ownArrayItems(parts)) {
         const counts = new Map()
         collectUseCounts(ownProp(part, 'body'), partNames, counts)
-        partCounts.set(name, counts)
+        MAP_SET.call(partCounts, name, counts)
     }
 
     const memo = new Map()
     const countOf = (name, visiting) => {
-        if (memo.has(name)) return memo.get(name)
-        if (visiting.has(name)) return 0
-        visiting.add(name)
-        let total = topCounts.get(name) || 0
-        for (const { 0: outerName, 1: innerCounts } of partCounts) {
-            const direct = innerCounts.get(name) || 0
+        if (MAP_HAS.call(memo, name)) return MAP_GET.call(memo, name)
+        if (SET_HAS.call(visiting, name)) return 0
+        SET_ADD.call(visiting, name)
+        let total = MAP_GET.call(topCounts, name) || 0
+        for (const { 0: outerName, 1: innerCounts } of MAP_ENTRIES.call(partCounts)) {
+            const direct = MAP_GET.call(innerCounts, name) || 0
             if (direct > 0) total += direct * countOf(outerName, visiting)
         }
-        visiting.delete(name)
-        memo.set(name, total)
+        SET_DELETE.call(visiting, name)
+        MAP_SET.call(memo, name, total)
         return total
     }
     return countOf(partName, new Set())
@@ -394,7 +403,7 @@ function sharedByUses(compiled, read, origin) {
     const uses = new Set()
     visitPlanSteps(read(compiled, 'plans'), null, (step, planIndex) => {
         const stepUseKey = read(step, 'partUseKey') ?? null
-        if (read(step, 'sourceCall') === origin) uses.add(stepUseKey ?? '')
+        if (read(step, 'sourceCall') === origin) SET_ADD.call(uses, stepUseKey ?? '')
         const randomSources = read(step, 'randomSources')
         const stepArgs = read(step, 'args')
         for (const param of ownArrayItems(Object.keys(isRecord(randomSources) ? randomSources : {}))) {
@@ -402,7 +411,7 @@ function sharedByUses(compiled, read, origin) {
             const found = []
             randomCalls(compiled, read, step, source, source, planIndex, found, new Set(), null, stepUseKey)
             for (const pair of ownArrayItems(found)) {
-                if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
+                if (pair.origin === origin) SET_ADD.call(uses, pair.useKey ?? stepUseKey ?? '')
             }
         }
         for (const param of ownArrayItems(Object.keys(isRecord(stepArgs) ? stepArgs : {}))) {
@@ -413,12 +422,17 @@ function sharedByUses(compiled, read, origin) {
                 const found = []
                 randomCalls(compiled, read, step, { type: 'Ident', name: varRef }, null, planIndex, found, new Set(), null, stepUseKey)
                 for (const pair of ownArrayItems(found)) {
-                    if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
+                    if (pair.origin === origin) SET_ADD.call(uses, pair.useKey ?? stepUseKey ?? '')
                 }
             }
         }
     })
-    return uses.size > 1
+    return SET_SIZE.call(uses) > 1
+}
+
+function* seedNodes(written, origin) {
+    yield written
+    if (origin !== written) yield origin
 }
 
 function copyKwargs(kwargs, read, omit) {
@@ -488,7 +502,7 @@ export function pinParameter(compiled, stepIndex, param) {
     for (const { written, origin, seed } of ownArrayItems(updates)) {
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
-        for (const node of new Set().add(written).add(origin)) {
+        for (const node of seedNodes(written, origin)) {
             if (!isRecord(node)) continue
             const rawKwargs = read(node, 'kwargs')
             const kwargs = copyKwargs(rawKwargs, read, 'seed')
@@ -514,7 +528,7 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
         const index = entry[0]
         if (!Object.hasOwn(entry, 1)) return
         const name = entry[1]
-        for (const { origin } of ownArrayItems(callsOf(compiled, read, index, name).pairs)) kept.add(origin)
+        for (const { origin } of ownArrayItems(callsOf(compiled, read, index, name).pairs)) SET_ADD.call(kept, origin)
     }
     if (Array.isArray(keep)) {
         for (let i = 0, count = safeArrayLength(keep); i < count; i++) {
@@ -522,7 +536,9 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
             recordKeepEntry(keep[i])
         }
     } else if (keep != null && typeof keep !== 'string') {
-        const iterator = keep[Symbol.iterator]
+        const prototype = Object.hasOwn(keep, Symbol.iterator) ? null : Object.getPrototypeOf(keep)
+        const iterator = prototype === Set.prototype ? SET_VALUES
+            : prototype === Map.prototype ? MAP_ENTRIES : keep[Symbol.iterator]
         if (typeof iterator === 'function') {
             const entries = { [Symbol.iterator]: () => Reflect.apply(iterator, keep, []) }
             for (const entry of entries) recordKeepEntry(entry)
@@ -530,8 +546,8 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     }
     let changed = false
     for (const { written, origin } of ownArrayItems(pairs)) {
-        if (kept.has(origin)) continue
-        for (const node of new Set().add(written).add(origin)) {
+        if (SET_HAS.call(kept, origin)) continue
+        for (const node of seedNodes(written, origin)) {
             const kwargs = read(node, 'kwargs')
             if (!isRecord(node) || read(kwargs, 'seed') === undefined) continue
             const rest = copyKwargs(kwargs, read, 'seed')
@@ -555,8 +571,8 @@ function stepReader(allowArrays = false) {
             fields = new Map()
             values.set(obj, fields)
         }
-        if (!fields.has(key)) fields.set(key, Object.hasOwn(obj, key) ? obj[key] : undefined)
-        return fields.get(key)
+        if (!MAP_HAS.call(fields, key)) MAP_SET.call(fields, key, Object.hasOwn(obj, key) ? obj[key] : undefined)
+        return MAP_GET.call(fields, key)
     }
 }
 
@@ -575,8 +591,8 @@ function hasOwnAutomation(arr, read) {
 
 function normalizeAstValue(node, active = new Set()) {
     if (!node || typeof node !== 'object') return node
-    if (active.has(node)) return '[Circular]'
-    active.add(node)
+    if (SET_HAS.call(active, node)) return '[Circular]'
+    SET_ADD.call(active, node)
     try {
         if (Array.isArray(node)) {
             const out = []
@@ -592,14 +608,14 @@ function normalizeAstValue(node, active = new Set()) {
         }
         return out
     } finally {
-        active.delete(node)
+        SET_DELETE.call(active, node)
     }
 }
 
 function normalizeAutomation(value, read, active = new Set()) {
     if (!value || typeof value !== 'object') return value
-    if (active.has(value)) return '[Circular]'
-    active.add(value)
+    if (SET_HAS.call(active, value)) return '[Circular]'
+    SET_ADD.call(active, value)
     try {
         if (Array.isArray(value)) {
             const out = []
@@ -619,20 +635,20 @@ function normalizeAutomation(value, read, active = new Set()) {
         }
         return out
     } finally {
-        active.delete(value)
+        SET_DELETE.call(active, value)
     }
 }
 
 function summarizeSteps(steps, getEffect, active = new Set()) {
-    if (!Array.isArray(steps) || active.has(steps)) return []
-    active.add(steps)
+    if (!Array.isArray(steps) || SET_HAS.call(active, steps)) return []
+    SET_ADD.call(active, steps)
     const out = []
     try {
         for (let stepIdx = 0, count = safeArrayLength(steps); stepIdx < count; stepIdx++) {
             if (!Object.hasOwn(steps, stepIdx)) continue
             const step = steps[stepIdx]
-            if (!isRecord(step) || active.has(step)) continue
-            active.add(step)
+            if (!isRecord(step) || SET_HAS.call(active, step)) continue
+            SET_ADD.call(active, step)
             try {
                 const rawArgs = ownProp(step, 'args')
                 const args = isRecord(rawArgs) ? rawArgs : {}
@@ -689,25 +705,25 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                 }
                 appendOwnArrayItem(out, entry)
             } finally {
-                active.delete(step)
+                SET_DELETE.call(active, step)
             }
         }
         return out
     } finally {
-        active.delete(steps)
+        SET_DELETE.call(active, steps)
     }
 }
 
 function summarizeActivePlans(plans, getEffect, active = new Set()) {
-    if (!Array.isArray(plans) || active.has(plans)) return []
-    active.add(plans)
+    if (!Array.isArray(plans) || SET_HAS.call(active, plans)) return []
+    SET_ADD.call(active, plans)
     const out = []
     try {
         for (let planIdx = 0, count = safeArrayLength(plans); planIdx < count; planIdx++) {
             if (!Object.hasOwn(plans, planIdx)) continue
             const plan = plans[planIdx]
-            if (!isRecord(plan) || active.has(plan)) continue
-            active.add(plan)
+            if (!isRecord(plan) || SET_HAS.call(active, plan)) continue
+            SET_ADD.call(active, plan)
             try {
                 if (ownProp(plan, 'type') === 'Branch') {
                     const reachable = []
@@ -744,12 +760,12 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                     })
                 }
             } finally {
-                active.delete(plan)
+                SET_DELETE.call(active, plan)
             }
         }
         return out
     } finally {
-        active.delete(plans)
+        SET_DELETE.call(active, plans)
     }
 }
 
@@ -758,8 +774,8 @@ const MAX_TO_JSON_DEPTH = 32
 function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
     if (typeof value === 'bigint') return { $bigint: value.toString() }
     if (!value || typeof value !== 'object') return value
-    if (active.has(value)) return '[Circular]'
-    active.add(value)
+    if (SET_HAS.call(active, value)) return '[Circular]'
+    SET_ADD.call(active, value)
     try {
         let target = value
         let toJSON
@@ -800,7 +816,7 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
         }
         return out
     } finally {
-        active.delete(value)
+        SET_DELETE.call(active, value)
     }
 }
 
