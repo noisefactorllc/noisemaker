@@ -347,6 +347,82 @@ function snapshotOwnArray(arr) {
     return out
 }
 
+function memberPathName(path) {
+    return Array.isArray(path) ? joinOwnArray(path, '.') : undefined
+}
+
+function* ownArrayItems(array) {
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) yield array[i]
+    }
+}
+
+function mapOwnArray(array, transform) {
+    const count = safeArrayLength(array)
+    const out = new Array(count)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i)) defineOwnProp(out, i, transform(array[i], i))
+    }
+    return out
+}
+
+function filterOwnArray(array, test) {
+    const out = []
+    for (const item of ownArrayItems(array)) {
+        if (test(item)) appendOwnArrayItem(out, item)
+    }
+    return out
+}
+
+function someOwnArray(array, test) {
+    for (const item of ownArrayItems(array)) {
+        if (test(item)) return true
+    }
+    return false
+}
+
+function findOwnItem(array, test) {
+    for (const item of ownArrayItems(array)) {
+        if (test(item)) return item
+    }
+}
+
+function ownIndexOf(array, value) {
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (Object.hasOwn(array, i) && array[i] === value) return i
+    }
+    return -1
+}
+
+function joinOwnArray(array, separator) {
+    let text = ''
+    const count = safeArrayLength(array)
+    for (let i = 0; i < count; i++) {
+        if (i > 0) text += separator
+        const value = Object.hasOwn(array, i) ? array[i] : undefined
+        if (value != null) text += String(value)
+    }
+    return text
+}
+
+function copyArrayRange(array, start = 0, end = Infinity) {
+    const limit = Math.min(safeArrayLength(array), end)
+    const out = []
+    for (let i = start; i < limit; i++) {
+        appendOwnArrayItem(out, Object.hasOwn(array, i) ? array[i] : undefined)
+    }
+    return out
+}
+
+function argumentValues(args, kwargs) {
+    const values = copyArrayRange(args)
+    const named = Object.values(kwargs || {})
+    for (let i = 0; i < named.length; i++) appendOwnArrayItem(values, named[i])
+    return values
+}
+
 function isStandaloneUseStmt(node) {
     const chain = ownProp(node, 'chain')
     if (!Array.isArray(chain) || chain.length !== 1 || !Object.hasOwn(chain, 0)) return false
@@ -431,8 +507,8 @@ export function analyzeSceneDependencies(plans, isFeedback) {
     }
     if (connected.size < 2) return { order: indices, diagnostics: [] }
 
-    const incoming = indices.map(() => new Map())
-    const outgoing = indices.map(() => new Set())
+    const incoming = mapOwnArray(indices, () => new Map())
+    const outgoing = mapOwnArray(indices, () => new Set())
     function precede(before, after, read) {
         if (read || !incoming[after].has(before)) incoming[after].set(before, read)
         outgoing[before].add(after)
@@ -498,7 +574,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
             // A forward reference selects the first producer. Otherwise keep
             // the last preceding write visible until its reader has run.
             precede(writers[read.version], read.index, read)
-            const next = writers[read.version + 1]
+            const next = read.version + 1 < writers.length ? writers[read.version + 1] : undefined
             if (next !== undefined && next !== read.index) precede(read.index, next, read)
         }
     }
@@ -509,7 +585,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         for (const before of incoming[index].keys()) connected.add(before)
         for (const after of outgoing[index]) connected.add(after)
     }
-    const pending = new Set(indices)
+    const pending = new Set(ownArrayItems(indices))
     const order = []
     while (pending.size) {
         let next
@@ -622,19 +698,19 @@ export function validate(ast, options = {}) {
      */
     function reportScenePreviousFrameReads(plans) {
         const active = isLegacy1x ? plans : resolveActivePlans(plans)
-        const activeScenes = active.filter(plan =>
-            plan?.chain?.some(step => step.op === '_scene.scene' && step.args?._skip !== true)).length
+        const activeScenes = filterOwnArray(active, plan =>
+            someOwnArray(plan?.chain, step => step?.op === '_scene.scene' && step.args?._skip !== true)).length
         if (!isLegacy1x && activeScenes >= 2) {
             const deps = analyzeSceneDependencies(active)
             if (deps.diagnostics.length > 0) return
-            plans = deps.order.map(index => active[index])
+            plans = mapOwnArray(deps.order, index => active[index])
         }
         const leaves = []
         const walk = (nodes) => {
-            for (const node of nodes ?? []) {
+            for (const node of ownArrayItems(nodes)) {
                 if (node?.type === 'Branch') {
                     walk(node.then)
-                    for (const branch of node.elif ?? []) walk(branch.then)
+                    for (const branch of ownArrayItems(node.elif)) walk(branch.then)
                     walk(node.else)
                 } else if (node) {
                     appendOwnArrayItem(leaves, node)
@@ -643,12 +719,12 @@ export function validate(ast, options = {}) {
         }
         walk(plans)
         plans = leaves
-        if (!plans.some(plan => plan?.chain?.some(step => step.op === '_scene.scene' && step.args?._skip !== true))) return
+        if (!someOwnArray(plans, plan => someOwnArray(plan?.chain, step => step?.op === '_scene.scene' && step.args?._skip !== true))) return
         const writes = (plan) => {
             const names = []
             if (plan?.write?.name) appendOwnArrayItem(names, plan.write.name)
             if (plan?.write3d?.tex3d?.name) appendOwnArrayItem(names, plan.write3d.tex3d.name)
-            for (const step of plan?.chain ?? []) {
+            for (const step of ownArrayItems(plan?.chain)) {
                 if (step.op === '_write' && step.args?.tex?.name) appendOwnArrayItem(names, step.args.tex.name)
                 if (step.op === '_write3d' && step.args?.tex3d?.name) appendOwnArrayItem(names, step.args.tex3d.name)
             }
@@ -661,7 +737,7 @@ export function validate(ast, options = {}) {
         const state = new Set()
         const written = new Set()
         for (const plan of plans) {
-            for (const step of plan?.chain ?? []) {
+            for (const step of ownArrayItems(plan?.chain)) {
                 if (step.op === '_write' || step.op === '_write3d') {
                     const name = step.args?.tex?.name ?? step.args?.tex3d?.name
                     if (name) written.add(name)
@@ -685,7 +761,7 @@ export function validate(ast, options = {}) {
             }
         }
         for (const plan of plans) {
-            for (const step of plan.chain ?? []) {
+            for (const step of ownArrayItems(plan.chain)) {
                 if (step.op === '_scene.scene' && step.args?._skip !== true) visitSceneReads(step.args?._ast, visit)
             }
             for (const name of writes(plan)) earlier.add(name)
@@ -709,7 +785,10 @@ export function validate(ast, options = {}) {
     function extractIdentifierName(node) {
         if (!node || typeof node !== 'object') return null
         if (node.type === 'Ident') return node.name !== undefined && node.name !== null ? formatIdentValue(node.name) : null
-        if (node.type === 'Member' && Array.isArray(node.path)) return node.path.map(formatIdentValue).join('.')
+        if (node.type === 'Member') {
+            const path = node.path
+            if (Array.isArray(path)) return joinOwnArray(mapOwnArray(path, formatIdentValue), '.')
+        }
         if (node.type === 'Call') return node.name !== undefined && node.name !== null ? formatIdentValue(node.name) : null
         if (node.type === 'Func' && typeof node.src === 'string' && node.src) return `{${node.src.slice(0, 30)}${node.src.length > 30 ? '...' : ''}}`
         // Fallback: try to extract any name-like property
@@ -790,9 +869,12 @@ export function validate(ast, options = {}) {
         const steps = []
         const visit = (node) => {
             if (!node || typeof node !== 'object') return
-            if (Array.isArray(node)) { node.forEach(visit); return }
+            if (Array.isArray(node)) {
+                for (const item of ownArrayItems(node)) visit(item)
+                return
+            }
             if (Array.isArray(node.chain)) {
-                for (const step of node.chain) {
+                for (const step of ownArrayItems(node.chain)) {
                     if (step?.args && elementIdRecords.has(step.args)) appendOwnArrayItem(steps, step)
                     for (const signal of sceneIdSteps.get(step) ?? []) appendOwnArrayItem(steps, signal)
                 }
@@ -815,7 +897,7 @@ export function validate(ast, options = {}) {
         for (const records of byId.values()) {
             const id = records[0].id
             records.sort((a, b) => a.step.temp - b.step.temp)
-            for (const record of records.slice(1)) {
+            for (const record of ownArrayItems(copyArrayRange(records, 1))) {
                 record.step.idDuplicate = true
                 pushDiag('S010', record.at, `Duplicate _id: "${id}": another element, compiled before this one, keeps it`)
             }
@@ -866,9 +948,9 @@ export function validate(ast, options = {}) {
     const rawAstParts = ownProp(ast, 'parts')
     const astPartsSnap = snapshotOwnArray(rawAstParts)
     const rawAstVars = ownProp(ast, 'vars')
-    const topLevelVars = snapshotOwnArray(rawAstVars).filter(v => v && typeof v === 'object')
+    const topLevelVars = filterOwnArray(snapshotOwnArray(rawAstVars), v => v && typeof v === 'object')
     const rawCameraStatements = ownProp(ast, 'cameraStatements')
-    const programCameraStatements = snapshotOwnArray(rawCameraStatements).filter(s => s && typeof s === 'object')
+    const programCameraStatements = filterOwnArray(snapshotOwnArray(rawCameraStatements), s => s && typeof s === 'object')
 
     const symbols = new Map()
 
@@ -888,7 +970,7 @@ export function validate(ast, options = {}) {
     // The key names of the enclosing uses, outermost first, and whether each
     // has an `_id:`.
     const usePath = []
-    const idScope = () => usePath.map(u => u.name).join('/')
+    const idScope = () => joinOwnArray(mapOwnArray(usePath, u => u.name), '/')
 
     function authoredIds(nodes) {
         const ids = new Set()
@@ -1012,32 +1094,33 @@ export function validate(ast, options = {}) {
 
     function choicesFor(effect, param) {
         let candidates = []
-        if (effect.type === 'Member' && effect.path?.length === 2) {
-            candidates = [`${effect.path[0]}.${effect.path[1]}`]
+        const path = effect.type === 'Member' ? effect.path : null
+        if (safeArrayLength(path) === 2 && Object.hasOwn(path, 0) && Object.hasOwn(path, 1)) {
+            candidates = [`${path[0]}.${path[1]}`]
         } else if (effect.type === 'Ident') {
-            candidates = (programSearchOrder || []).map(ns => `${ns}.${effect.name}`)
-                .filter(name => ops[name])
+            const names = mapOwnArray(programSearchOrder, ns => `${ns}.${effect.name}`)
+            candidates = filterOwnArray(names, name => ops[name])
             if (candidates.length > 1) {
-                throw new RandomCallError(effect, `choices(): effect name '${effect.name}' is ambiguous: ${candidates.join(', ')}`)
+                throw new RandomCallError(effect, `choices(): effect name '${effect.name}' is ambiguous: ${joinOwnArray(candidates, ', ')}`)
             }
         } else {
             throw new RandomCallError(effect, 'choices() requires an effect name')
         }
         const spec = candidates.length ? ops[candidates[0]] : null
-        const effectName = effect.type === 'Member' ? effect.path.join('.') : effect.name
+        const effectName = effect.type === 'Member' ? candidates[0] : effect.name
         if (!spec) {
             throw new RandomCallError(effect, `choices(): unknown effect '${effectName}'`)
         }
         if (param.type !== 'Ident') {
             throw new RandomCallError(param, 'choices() requires a parameter name')
         }
-        const def = (spec.args || []).find(d => d.name === param.name)
+        const def = findOwnItem(spec.args, d => d?.name === param.name)
         if (!def) {
             throw new RandomCallError(param, `choices(): effect '${effectName}' has no parameter named '${param.name}'`)
         }
         const table = parameterChoices(def)
         const names = table && typeof table === 'object'
-            ? Object.keys(table).filter(name => !name.endsWith(':'))
+            ? filterOwnArray(Object.keys(table), name => !name.endsWith(':'))
             : []
         if (names.length === 0) {
             throw new RandomCallError(param, `choices(): parameter '${param.name}' of '${effectName}' has no choices`)
@@ -1106,17 +1189,21 @@ export function validate(ast, options = {}) {
 
     function topLevelLetNames(decl) {
         const body = Array.isArray(decl?.body) ? decl.body : []
-        return new Set(body.filter(item => item && item.type === 'VarAssign').map(item => item.name))
+        const names = new Set()
+        for (const item of ownArrayItems(body)) {
+            if (item?.type === 'VarAssign') names.add(item.name)
+        }
+        return names
     }
 
     // The part a `use` names: by name, or drawn by pick() at the use's key.
     // Every candidate of a pick is checked against the use's arguments.
     function resolvePartTarget(use, useKey) {
-        const argNames = Object.keys(use.kwargs || {}).filter(k => !k.startsWith('_'))
+        const argNames = filterOwnArray(Object.keys(use.kwargs || {}), k => !k.startsWith('_'))
         const lookUp = (ident) => {
             const decl = partDecls.get(ident.name)
             if (!decl) {
-                pushDiag('S012', use, `No part named '${ident.name}'. Parts: ${[...partDecls.keys()].join(', ') || 'none'}`)
+                pushDiag('S012', use, `No part named '${ident.name}'. Parts: ${joinOwnArray(Array.from(partDecls.keys()), ', ') || 'none'}`)
                 return null
             }
             if ((decl.planIndex ?? 0) > statementIndex) {
@@ -1135,7 +1222,7 @@ export function validate(ast, options = {}) {
                 pushDiag('S012', use, 'use() takes a part name, or pick() of part names')
                 return null
             }
-            for (const arg of target.args || []) {
+            for (const arg of ownArrayItems(target.args)) {
                 if (arg.type !== 'Ident') {
                     pushDiag('S012', use, 'use(pick(...)) takes part names')
                     return null
@@ -1150,7 +1237,7 @@ export function validate(ast, options = {}) {
         }
         const decl = lookUp(target)
         if (decl && partStack.includes(decl.name)) {
-            pushDiag('S012', use, `part nesting is circular: ${[...partStack, decl.name].join(' -> ')}`)
+            pushDiag('S012', use, `part nesting is circular: ${joinOwnArray(partStack, ' -> ')} -> ${decl.name}`)
             return null
         }
         return decl
@@ -1180,7 +1267,7 @@ export function validate(ast, options = {}) {
         }
         const overrides = new Map()
         const overrideBindings = new Map()
-        const outerUseKey = partUseIds.length ? partUseIds.join('/') : null
+        const outerUseKey = partUseIds.length ? joinOwnArray(partUseIds, '/') : null
         const outerScope = new Map(symbolLets)
         for (const [name, value] of Object.entries(use.kwargs || {})) {
             if (name.startsWith('_')) continue
@@ -1200,7 +1287,8 @@ export function validate(ast, options = {}) {
                 overrideBindings.set(name, binding)
             }
         }
-        const savedScope = keyScope.splice(0)
+        const savedScope = snapshotOwnArray(keyScope)
+        keyScope.length = 0
         if (ownSeed !== null) appendOwnArrayItem(keyScope, `part:${decl.name}`)
         else {
             for (const key of savedScope) appendOwnArrayItem(keyScope, key)
@@ -1210,7 +1298,7 @@ export function validate(ast, options = {}) {
             appendOwnArrayItem(seedScopes, ownSeed)
             appendOwnArrayItem(seedScopeOwn, true)
         }
-        appendOwnArrayItem(partScopes, keyScope.join('/'))
+        appendOwnArrayItem(partScopes, joinOwnArray(keyScope, '/'))
         const savedCounts = occurrenceCounts
         occurrenceCounts = new Map()
         // Each instance of the part counts its lets' declarations afresh, so
@@ -1225,7 +1313,7 @@ export function validate(ast, options = {}) {
         namingBody = newNamingBody(decl.body)
         appendOwnArrayItem(usePath, { name: useKey.slice('use@'.length), hasId: use.kwargs?._id !== undefined })
         const shadowed = new Map()
-        for (const item of decl.body) {
+        for (const item of ownArrayItems(decl.body)) {
             if (item.type === 'VarAssign' && !shadowed.has(item.name)) {
                 shadowed.set(item.name, {
                     hasSymbol: symbols.has(item.name),
@@ -1255,7 +1343,7 @@ export function validate(ast, options = {}) {
                     // the body.
                     // A let that held no effect gets a key of its own here.
                     if (!letKeys.has(item) && value && (value.type === 'Chain' || value.type === 'Call')) {
-                        letKeys.set(item, { _letKey: letKeyOf(item, 'effect'), _letScope: keyScope.join('/'), _letBody: partScope() })
+                        letKeys.set(item, { _letKey: letKeyOf(item, 'effect'), _letScope: joinOwnArray(keyScope, '/'), _letBody: partScope() })
                     }
                     if (letKeys.has(item) && value && (value.type === 'Chain' || value.type === 'Call')) {
                         const counts = new Map()
@@ -1296,7 +1384,8 @@ export function validate(ast, options = {}) {
                 seedScopes.pop()
                 seedScopeOwn.pop()
             }
-            keyScope.splice(0, keyScope.length, ...savedScope)
+            keyScope.length = 0
+            for (const key of ownArrayItems(savedScope)) appendOwnArrayItem(keyScope, key)
         }
     }
 
@@ -1324,7 +1413,7 @@ export function validate(ast, options = {}) {
     }
 
     function hasStructure(calls) {
-        return (calls || []).some(c => c && (
+        return someOwnArray((calls || []), c => c && (
             c.type === 'Use' ||
             c.type === 'MaybeTail' ||
             (c.type === 'Subchain' && hasStructure(c.body))
@@ -1335,10 +1424,9 @@ export function validate(ast, options = {}) {
     // its arguments.
     function callsHaveRandom(node) {
         if (!node || typeof node !== 'object') return false
-        if (node.type === 'Chain') return node.chain.some(callsHaveRandom)
+        if (node.type === 'Chain') return someOwnArray(node.chain, callsHaveRandom)
         if (node.type === 'Call') {
-            return [...(node.args || []), ...Object.values(node.kwargs || {})]
-                .some(arg => containsRandom(arg) || callsHaveRandom(arg))
+            return someOwnArray(argumentValues(node.args, node.kwargs), arg => containsRandom(arg) || callsHaveRandom(arg))
         }
         return false
     }
@@ -1346,11 +1434,11 @@ export function validate(ast, options = {}) {
     // A let used by name is already substituted here, including when used
     // positionally. A name that resolved to a literal carries its source tag.
     function hasEffectExpressionArgument(node) {
-        if (node?.type === 'Chain') return node.chain.some(hasEffectExpressionArgument)
+        if (node?.type === 'Chain') return someOwnArray(node.chain, hasEffectExpressionArgument)
         if (node?.type !== 'Call') return false
         const isExpression = value => value?._varRef ||
             value?.type === 'Call' || value?.type === 'Chain' || value?.type === 'Ident'
-        return node.args.some(isExpression) || Object.values(node.kwargs || {}).some(isExpression)
+        return someOwnArray(node.args, isExpression) || someOwnArray(Object.values(node.kwargs || {}), isExpression)
     }
 
     function resolveEnum(path) {
@@ -1499,11 +1587,10 @@ export function validate(ast, options = {}) {
 
     // Copies have new nodes but retain the source position of each call.
     function containsCallSite(node, call) {
-        if (node.type === 'Chain') return node.chain.some(link => containsCallSite(link, call))
+        if (node.type === 'Chain') return someOwnArray(node.chain, link => containsCallSite(link, call))
         if (node.type !== 'Call') return false
         if (node.name === call.name && sourcePosition(node.loc) === sourcePosition(call.loc)) return true
-        return [...(node.args || []), ...Object.values(node.kwargs || {})]
-            .some(arg => arg && containsCallSite(arg, call))
+        return someOwnArray(argumentValues(node.args, node.kwargs), arg => arg && containsCallSite(arg, call))
     }
 
     function isSceneNamedCall(name) {
@@ -1533,7 +1620,7 @@ export function validate(ast, options = {}) {
             }
             if (val.type === 'Call') {
                 chargeLiteralRead(val)
-                const mergedArgs = val.args ? val.args.slice() : []
+                const mergedArgs = val.args ? copyArrayRange(val.args) : []
                 // Merge positional args: call-site args override stored args by index?
                 // Actually, partial application usually appends?
                 // "Positional Arguments: Appended to the stored arguments." (LANGUAGE.md)
@@ -1566,7 +1653,7 @@ export function validate(ast, options = {}) {
                     // A stored colour still supplies r/g/b when later keywords
                     // override it. Positionals added after a parameter keyword
                     // bind only their indexed slot. Meta keywords bind no slot.
-                    const hasBoundKeyword = Object.keys(val.kwargs || {}).some(key => key !== '_skip' && key !== '_id' && key !== '_seed' && key !== '_drawOp')
+                    const hasBoundKeyword = someOwnArray(Object.keys(val.kwargs || {}), key => key !== '_skip' && key !== '_id' && key !== '_seed' && key !== '_drawOp')
                     merged.positionalsByIndex = {
                         colorSplatLimit: hasBoundKeyword
                             ? val.positionalsByIndex?.colorSplatLimit ?? val.args.length
@@ -1578,7 +1665,7 @@ export function validate(ast, options = {}) {
                 // The let's name, so a save can write the call as written.
                 Object.defineProperty(merged, 'letCallName', { value: call.name })
                 // The arguments written where the let is called.
-                Object.defineProperty(merged, 'letCallSite', { value: [...callArgs, ...Object.values(call.kwargs || {})] })
+                Object.defineProperty(merged, 'letCallSite', { value: argumentValues(callArgs, call.kwargs) })
                 // Whether the let itself skips its element, before the call's
                 // own `_skip:`, so a save can tell a call that un-skips it.
                 if (val.kwargs?._skip?.type === 'Boolean' && val.kwargs._skip.value === true) {
@@ -1608,7 +1695,7 @@ export function validate(ast, options = {}) {
                 // this reference. A keyword can replace a positional surface,
                 // while an override of another parameter leaves it recursive.
                 if (!sceneProgram && !storedCall && expanding.length &&
-                    effectValuesOf(merged).some(value => containsCallSite(value, call))) return call
+                    someOwnArray(effectValuesOf(merged), value => containsCallSite(value, call))) return call
                 return merged
             }
         }
@@ -1726,10 +1813,11 @@ export function validate(ast, options = {}) {
             }
             return
         }
-        if ((node.type === 'Member' && Array.isArray(node.path) && blockedNames.has(node.path[0])) ||
+        if ((node.type === 'Member' && Array.isArray(node.path) && Object.hasOwn(node.path, 0) && blockedNames.has(node.path[0])) ||
             (node.type === 'Ident' && blockedNames.has(node.name))) {
             const existing = node._outerBinderNames
-            const merged = existing ? new Set([...existing, ...blockedNames]) : new Set(blockedNames)
+            const merged = new Set(existing)
+            for (const name of blockedNames) merged.add(name)
             Object.defineProperty(node, '_outerBinderNames', { value: merged, enumerable: false, configurable: true, writable: true })
         }
         for (const value of Object.values(node)) markOuterBinders(value, blockedNames, seen)
@@ -1832,9 +1920,10 @@ export function validate(ast, options = {}) {
             // literal, and the stable language reports nothing for a name
             // there. The name stays a name.
             if (literalDepth > 0 && !inScene) return node
-            const cycleStart = resolving.path.indexOf(node.name)
-            const cycle = [...resolving.path.slice(cycleStart), node.name]
-            const cycleKey = cycle.join(' -> ')
+            const cycleStart = ownIndexOf(resolving.path, node.name)
+            const cycle = copyArrayRange(resolving.path, cycleStart)
+            appendOwnArrayItem(cycle, node.name)
+            const cycleKey = joinOwnArray(cycle, ' -> ')
             if (!reportedAutomationCycles.has(cycleKey)) {
                 reportedAutomationCycles.add(cycleKey)
                 const loc = !isLegacy1x && !node.loc && literalSource(node)
@@ -1877,8 +1966,8 @@ export function validate(ast, options = {}) {
             const mapped = {
                 ...node,
                 args: isChoicesCall
-                    ? [...(node.args || [])]
-                    : (node.args || []).map(a => substitute(a, resolving))
+                    ? copyArrayRange(node.args)
+                    : mapOwnArray(node.args, a => substitute(a, resolving))
             }
             // The call as written in the source, for pinning. Not enumerable.
             Object.defineProperty(mapped, '_origin', { value: node._origin || node })
@@ -1930,12 +2019,12 @@ export function validate(ast, options = {}) {
                 const alreadyBound = binderName !== null && sceneBinders.has(binderName)
                 if (binderName !== null && !alreadyBound) sceneBinders.add(binderName)
                 try {
-                    mappedArgs = call.args.map(a => substitute(a, resolving))
+                    mappedArgs = mapOwnArray(call.args, a => substitute(a, resolving))
                 } finally {
                     if (binderName !== null && !alreadyBound) sceneBinders.delete(binderName)
                 }
             } else {
-                mappedArgs = call.args.map(a => substitute(a, resolving))
+                mappedArgs = mapOwnArray(call.args, a => substitute(a, resolving))
                 if (call.kwargs) {
                     kw = {}
                     for (const [k, v] of Object.entries(call.kwargs)) defineOwnProp(kw, k, substitute(v, resolving))
@@ -1962,7 +2051,7 @@ export function validate(ast, options = {}) {
             return withLiteralSource(call, resolvedCall)
         }
         if (node.type === 'Chain') {
-            const mapped = node.chain.map(c => {
+            const mapped = mapOwnArray(node.chain, c => {
                 if (c.type !== 'Call') return substitute(c, resolving)
                 markChoices(c)
                 const link = substituteCallNode(c, resolving)
@@ -2020,7 +2109,7 @@ export function validate(ast, options = {}) {
                     try {
                         return withLiteralSource(node, {
                             ...node,
-                            _resolvedElements: (node._resolvedElements ?? node.elements).map(resolveElement)
+                            _resolvedElements: mapOwnArray(node._resolvedElements ?? node.elements, resolveElement)
                         })
                     } catch (error) {
                         if (error !== literalLimitReached || !enclosingEagerObject) throw error
@@ -2108,7 +2197,7 @@ export function validate(ast, options = {}) {
     function useResolvedElements(node, source) {
         if (!node || typeof node !== 'object') return node
         source ??= literalSources.get(node)
-        if (Array.isArray(node)) return carrySourceInfo(node, node.map(value => useResolvedElements(value, source)))
+        if (Array.isArray(node)) return carrySourceInfo(node, mapOwnArray(node, value => useResolvedElements(value, source)))
         const mapped = {}
         for (const key of Object.keys(node)) {
             if (node.type === 'ArrayLiteral' && key === '_resolvedElements') continue
@@ -2151,8 +2240,8 @@ export function validate(ast, options = {}) {
         const candidates = []
         if (call.namespace?.resolved) appendOwnArrayItem(candidates, `${call.namespace.resolved}.${call.name}`)
         const searchOrder = (call.namespace || { searchOrder: programSearchOrder }).searchOrder
-        if (Array.isArray(searchOrder)) for (const ns of searchOrder) appendOwnArrayItem(candidates, `${ns}.${call.name}`)
-        return candidates.find(name => ops[name]) ?? null
+        if (Array.isArray(searchOrder)) for (const ns of ownArrayItems(searchOrder)) appendOwnArrayItem(candidates, `${ns}.${call.name}`)
+        return findOwnItem(candidates, name => ops[name]) ?? null
     }
     // Bind a call's arguments to its op's parameters, as the compiler does:
     // each parameter's keyword or positional node, unsubstituted, or the
@@ -2181,6 +2270,7 @@ export function validate(ast, options = {}) {
         let splatSource
         const bound = []
         for (let i = 0; i < specCount; i++) {
+            if (!Object.hasOwn(specArgs, i)) continue
             const def = specArgs[i]
             if (byIndex) posCursor = i
             const fromKeyword = Boolean(kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined)
@@ -2196,17 +2286,18 @@ export function validate(ast, options = {}) {
             // of r, g and b, so the next slot takes the fourth
             // positional.
             if (posCursor < colorSplatLimit && def.type !== 'color' && def.name === 'r' &&
+                i + 2 < specCount && Object.hasOwn(specArgs, i + 1) && Object.hasOwn(specArgs, i + 2) &&
                 specArgs[i + 1]?.name === 'g' && specArgs[i + 2]?.name === 'b') {
                 const source = Object.hasOwn(positionals, posCursor) ? positionals[posCursor] : undefined
                 const positional = substitute(source)
                 if (positional && positional.type === 'Color') {
                     splatSource = source
                     posCursor++
-                    const [r, g, b] = positional.value
+                    const rgb = positional.value
                     splatValues = Object.assign(Object.create(null), {
-                        [def.name]: r,
-                        [specArgs[i + 1].name]: g,
-                        [specArgs[i + 2].name]: b
+                        [def.name]: Object.hasOwn(rgb, 0) ? rgb[0] : undefined,
+                        [specArgs[i + 1].name]: Object.hasOwn(rgb, 1) ? rgb[1] : undefined,
+                        [specArgs[i + 2].name]: Object.hasOwn(rgb, 2) ? rgb[2] : undefined
                     })
                 }
             }
@@ -2237,9 +2328,12 @@ export function validate(ast, options = {}) {
         const specArgs = opName ? ops[opName].args || [] : []
         const kw = call.kwargs ? {...call.kwargs} : null
         if (kw && opName) resolveParamAliases(opName, kw)
-        return bindArguments(call, specArgs, kw)
-            .filter(({ def, node }) => def.type === 'surface' && isEffectValue(node))
-            .map(({ node }) => node)
+        const bindings = bindArguments(call, specArgs, kw)
+        const values = []
+        for (const { def, node } of ownArrayItems(bindings)) {
+            if (def.type === 'surface' && isEffectValue(node)) appendOwnArrayItem(values, node)
+        }
+        return values
     }
     function isEffectValue(value) {
         if (!value || (value.type !== 'Chain' && value.type !== 'Call')) return false
@@ -2252,7 +2346,7 @@ export function validate(ast, options = {}) {
         const head = value?.type === 'Chain' ? value.chain[0] : value
         return !!(head && (head.heldByLet || letCallPositions.has(sourcePosition(head.loc))))
     }
-    const chainCalls = node => (node.type === 'Chain' ? node.chain : [node]).filter(c => c && c.type === 'Call' && c.name)
+    const chainCalls = node => filterOwnArray((node.type === 'Chain' ? node.chain : [node]), c => c && c.type === 'Call' && c.name)
     // Count and mark the elements written in a let, in source order, on its
     // substituted expression: the calls of its chain, keyed by the let, and
     // the effects passed as values to them, at any depth. An element that
@@ -2362,7 +2456,7 @@ export function validate(ast, options = {}) {
     // The key of each let that holds effects, by its declaration.
     const letKeys = new Map()
     function letKeyOf(v, kind) {
-        const scopeKey = `${keyScope.join('/')}|${v.name}|${kind}`
+        const scopeKey = `${joinOwnArray(keyScope, '/')}|${v.name}|${kind}`
         const k = (letDeclarations.get(scopeKey) || 0) + 1
         letDeclarations.set(scopeKey, k)
         return k === 1 ? `let:${v.name}` : `let:${v.name}#${k}`
@@ -2389,7 +2483,7 @@ export function validate(ast, options = {}) {
             // where the let is used. They draw under the let's key.
             // The key carries the scope the let is written in, so every use
             // of the let in its body draws alike, wherever it is.
-            const marks = { _letKey: letKeyOf(v, 'effect'), _letScope: keyScope.join('/'), _letBody: partScope() }
+            const marks = { _letKey: letKeyOf(v, 'effect'), _letScope: joinOwnArray(keyScope, '/'), _letBody: partScope() }
             letKeys.set(v, marks)
             markLetElements(expr, marks)
         } else if (containsRandom(expr)) {
@@ -2401,7 +2495,7 @@ export function validate(ast, options = {}) {
                 decl: v,
                 written: v.expr,
                 drawn: expr,
-                useKey: partUseIds.length ? partUseIds.join('/') : null,
+                useKey: partUseIds.length ? joinOwnArray(partUseIds, '/') : null,
                 scope: outerScope
             }
             expr = resolved
@@ -2441,20 +2535,25 @@ export function validate(ast, options = {}) {
     // statement.
     function readsRandomLet(node) {
         if (!node || typeof node !== 'object') return false
-        if (Array.isArray(node)) return node.some(readsRandomLet)
+        if (Array.isArray(node)) return someOwnArray(node, readsRandomLet)
         if (node.type === 'Random' && node.fn === 'choices') {
             return node.kwargs ? readsRandomLet(node.kwargs) : false
         }
         if (node.type === 'Ident' && symbolLets.has(node.name)) return true
-        return Object.entries(node).some(([key, value]) => key !== 'loc' && readsRandomLet(value))
+        return someOwnArray(Object.entries(node), ([key, value]) => key !== 'loc' && readsRandomLet(value))
     }
     let nextVar = 0
     let pendingLets = new Set()
+    function remainingLetNames() {
+        const names = new Set()
+        for (let i = nextVar; i < topLevelVars.length; i++) names.add(topLevelVars[i].name)
+        return names
+    }
     function declareVarsBefore(planIndex) {
         while (nextVar < topLevelVars.length && (topLevelVars[nextVar].planIndex ?? 0) <= planIndex) {
             declareVar(topLevelVars[nextVar++])
         }
-        pendingLets = new Set(topLevelVars.slice(nextVar).map(v => v.name))
+        pendingLets = remainingLetNames()
     }
     // Declare the first `count` top-level lets, in order: those written
     // before a statement that the parser keeps beside the plans.
@@ -2462,7 +2561,7 @@ export function validate(ast, options = {}) {
         while (nextVar < topLevelVars.length && nextVar < count) {
             declareVar(topLevelVars[nextVar++])
         }
-        pendingLets = new Set(topLevelVars.slice(nextVar).map(v => v.name))
+        pendingLets = remainingLetNames()
     }
 
     // A statement that reads a variable before any let assigns it gets
@@ -2471,7 +2570,7 @@ export function validate(ast, options = {}) {
     function reportReadsBeforeLet(node) {
         if (pendingLets.size === 0 || !node || typeof node !== 'object') return
         if (Array.isArray(node)) {
-            for (const item of node) reportReadsBeforeLet(item)
+            for (const item of ownArrayItems(node)) reportReadsBeforeLet(item)
             return
         }
         if (literals.has(node)) return
@@ -2776,7 +2875,7 @@ export function validate(ast, options = {}) {
             const cur = resolveEnum(expr.path)
             if (typeof cur === 'number') return toBoolean(cur)
             if (cur !== undefined) return toBoolean(cur)
-            pushDiag('S001', expr, `Unknown enum path: '${expr.path?.join('.') || 'unknown'}'`)
+            pushDiag('S001', expr, `Unknown enum path: '${memberPathName(expr.path) || 'unknown'}'`)
             return false
         }
         return false
@@ -2793,7 +2892,7 @@ export function validate(ast, options = {}) {
                 }
             }
             if (Array.isArray(callNamespace.searchOrder)) {
-                snapshot.call.searchOrder = Object.freeze(callNamespace.searchOrder.slice())
+                snapshot.call.searchOrder = Object.freeze(copyArrayRange(callNamespace.searchOrder))
             }
             if (callNamespace.fromOverride) {
                 snapshot.call.fromOverride = true
@@ -2871,7 +2970,7 @@ export function validate(ast, options = {}) {
                     appendOwnArrayItem(compileDecisions, ['use', joinKey(...keyScope, useKey), decl?.name ?? null])
                     if (!decl) continue
                     withPart(decl, original, useKey, declare => {
-                        for (const item of decl.body) {
+                        for (const item of ownArrayItems(decl.body)) {
                             if (item.type === 'VarAssign') {
                                 declare(item)
                             } else if (item.type === 'ChainTail' || (item.chain && !item.write && !item.write3d)) {
@@ -3123,7 +3222,7 @@ export function validate(ast, options = {}) {
                 }
                 const searchOrder = effectiveNamespace.searchOrder
                 if (Array.isArray(searchOrder)) {
-                    for (const ns of searchOrder) {
+                    for (const ns of ownArrayItems(searchOrder)) {
                         appendOwnArrayItem(candidateNames, `${ns}.${call.name}`)
                     }
                 }
@@ -3258,7 +3357,7 @@ export function validate(ast, options = {}) {
                     keyName = !heldByLet
                         ? keyNameFor(occurrence, call.kwargs?._id, original)
                         : letKey !== undefined ? letKeyName(call, call.kwargs?._id, original) : occurrence
-                    if (call.kwargs?._id !== undefined && usePath.some(u => !u.hasId)) {
+                    if (call.kwargs?._id !== undefined && someOwnArray(usePath, u => !u.hasId)) {
                         pushDiag('S001', original, "an _id: inside a part needs an _id: on every use of that part")
                     }
                     // `_seed:` gives the element a scope of its own: its draws
@@ -3340,7 +3439,7 @@ export function validate(ast, options = {}) {
                 const specArgs = spec.args || []
                 markChoices(call)
                 const bindings = bindArguments(call, specArgs, kw)
-                for (const binding of bindings) {
+                for (const binding of ownArrayItems(bindings)) {
                     const def = binding.def
                     // A splatted colour supplies this slot.
                     if (binding.splat !== undefined) {
@@ -3354,7 +3453,7 @@ export function validate(ast, options = {}) {
                         appendOwnArrayItem(authoredInputs, def.name)
                     }
                     if (kw && Object.hasOwn(kw, def.name) && kw[def.name] !== undefined) seen.add(def.name)
-                    if (node?.type === 'Chain' && node.chain.some(entry => entry.type !== 'Call')) {
+                    if (node?.type === 'Chain' && someOwnArray(node.chain, entry => entry.type !== 'Call')) {
                         pushDiag('S001', node.chain[0], `Chain for argument '${def.name}' in ${call.name}() may contain only effect calls`)
                         defineOwnProp(args, argKey, null)
                         continue
@@ -3397,7 +3496,7 @@ export function validate(ast, options = {}) {
                     if (node && node.type === 'ArrayLiteral') {
                         let hasNonFinite = false
                         const value = []
-                        for (const element of node.elements) {
+                        for (const element of ownArrayItems(node.elements)) {
                             // Other array elements stay as authored. A zero
                             // divisor gets the same diagnostic as a vector component.
                             const el = hasZeroDivisor(element) ? substitute(element) : element
@@ -3415,7 +3514,7 @@ export function validate(ast, options = {}) {
                         }
                         if (hasNonFinite) {
                             defineOwnProp(args, argKey, Array.isArray(def.default)
-                                ? def.default.slice()
+                                ? copyArrayRange(def.default)
                                 : (def.type === 'vec3' ? [0, 0, 0] : def.type === 'vec4' ? [0, 0, 0, 1] : def.default))
                             continue
                         }
@@ -3522,7 +3621,7 @@ export function validate(ast, options = {}) {
                                 } else if (node.type === 'Ident' && !symbols.has(node.name)) {
                                     pushDiag('S003', node, `Undefined variable '${node.name}' for '${def.name}' in ${call.name}()`)
                                 } else {
-                                    const nodeName = node.name ?? node.path?.join('.') ?? node.value ?? node.type ?? 'invalid'
+                                    const nodeName = node.name ?? memberPathName(node.path) ?? node.value ?? node.type ?? 'invalid'
                                     pushDiag('S001', node, `Invalid surface reference '${nodeName}' for '${def.name}' in ${call.name}()`)
                                 }
                             }
@@ -3545,7 +3644,7 @@ export function validate(ast, options = {}) {
                         // independently of the parameter's default length.
                         // Invalid constructor arity takes the branches below.
                         let hasNonFinite = false
-                        const components = node.args.map(arg => {
+                        const components = mapOwnArray(node.args, arg => {
                             if (arg.type === 'Number') {
                                 if (!Number.isFinite(arg.value)) {
                                     pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
@@ -3558,7 +3657,7 @@ export function validate(ast, options = {}) {
                             return 0
                         })
                         defineOwnProp(args, argKey, hasNonFinite
-                            ? (Array.isArray(def.default) ? def.default.slice() : def.default)
+                            ? (Array.isArray(def.default) ? copyArrayRange(def.default) : def.default)
                             : components)
                     } else if (def.type === 'color') {
                         if (node && node.type === 'String') {
@@ -3582,14 +3681,14 @@ export function validate(ast, options = {}) {
                     } else if (def.type === 'vec2') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for vec2 parameter '${def.name}'`)
-                            defineOwnProp(args, argKey, Array.isArray(def.default) ? def.default.slice() : [0, 0])
+                            defineOwnProp(args, argKey, Array.isArray(def.default) ? copyArrayRange(def.default) : [0, 0])
                             continue
                         }
                         let value
                         if (node && node.type === 'Call' && node.name === 'vec2' && !node.kwargs && node.args && node.args.length === 2) {
                             let hasNonFinite = false
                             value = []
-                            for (const arg of node.args) {
+                            for (const arg of ownArrayItems(node.args)) {
                                 if (arg.type === 'Number') {
                                     if (!Number.isFinite(arg.value)) {
                                         pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
@@ -3603,7 +3702,7 @@ export function validate(ast, options = {}) {
                                 }
                             }
                             if (hasNonFinite) {
-                                value = Array.isArray(def.default) ? def.default.slice() : [0, 0]
+                                value = Array.isArray(def.default) ? copyArrayRange(def.default) : [0, 0]
                             }
                         } else {
                             if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
@@ -3611,13 +3710,13 @@ export function validate(ast, options = {}) {
                             } else if (node && node.type) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
-                            value = Array.isArray(def.default) ? def.default.slice() : [0, 0]
+                            value = Array.isArray(def.default) ? copyArrayRange(def.default) : [0, 0]
                         }
                         defineOwnProp(args, argKey, value)
                     } else if (def.type === 'vec3') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for vec3 parameter '${def.name}'`)
-                            defineOwnProp(args, argKey, def.default ? def.default.slice() : [0,0,0])
+                            defineOwnProp(args, argKey, def.default ? copyArrayRange(def.default) : [0,0,0])
                             continue
                         }
                         let value
@@ -3630,7 +3729,7 @@ export function validate(ast, options = {}) {
                             // that component, at run time.
                             let hasNonFinite = false
                             value = []
-                            for (const arg of node.args) {
+                            for (const arg of ownArrayItems(node.args)) {
                                 if (arg.type === 'Number') {
                                     if (!Number.isFinite(arg.value)) {
                                         pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
@@ -3646,30 +3745,30 @@ export function validate(ast, options = {}) {
                                 }
                             }
                             if (hasNonFinite) {
-                                value = Array.isArray(def.default) ? def.default.slice() : [0,0,0]
+                                value = Array.isArray(def.default) ? copyArrayRange(def.default) : [0,0,0]
                             }
                         } else if (node && node.type === 'Color') {
-                            value = node.value.slice(0, 3)
+                            value = copyArrayRange(node.value, 0, 3)
                         } else {
                             if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
                                 pushDiag('S003', node)
                             } else if (node && node.type) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
-                            value = def.default ? def.default.slice() : [0,0,0]
+                            value = def.default ? copyArrayRange(def.default) : [0,0,0]
                         }
                         defineOwnProp(args, argKey, value)
                     } else if (def.type === 'vec4') {
                         if (node && node.type === 'String') {
                             pushDiag('S001', node, `String literal not allowed for vec4 parameter '${def.name}'`)
-                            defineOwnProp(args, argKey, def.default ? def.default.slice() : [0,0,0,1])
+                            defineOwnProp(args, argKey, def.default ? copyArrayRange(def.default) : [0,0,0,1])
                             continue
                         }
                         let value
                         if (node && node.type === 'Call' && node.name === 'vec4' && !node.kwargs && node.args && node.args.length === 4) {
                             let hasNonFinite = false
                             value = []
-                            for (const arg of node.args) {
+                            for (const arg of ownArrayItems(node.args)) {
                                 if (arg.type === 'Number') {
                                     if (!Number.isFinite(arg.value)) {
                                         pushDiag('S002', arg, `Argument out of range for '${def.name}' in ${call.name}() (got ${arg.value}, requires a finite number)`)
@@ -3683,18 +3782,18 @@ export function validate(ast, options = {}) {
                                 }
                             }
                             if (hasNonFinite) {
-                                value = Array.isArray(def.default) ? def.default.slice() : [0,0,0,1]
+                                value = Array.isArray(def.default) ? copyArrayRange(def.default) : [0,0,0,1]
                             }
                         } else if (node && node.type === 'Color') {
                             // Color nodes already have 4 components [r, g, b, a]
-                            value = node.value.slice()
+                            value = copyArrayRange(node.value)
                         } else {
                             if (node && node.type === 'Ident' && !stateValues.has(node.name)) {
                                 pushDiag('S003', node)
                             } else if (node && node.type) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}()`)
                             }
-                            value = def.default ? def.default.slice() : [0,0,0,1]
+                            value = def.default ? copyArrayRange(def.default) : [0,0,0,1]
                         }
                         defineOwnProp(args, argKey, value)
                     } else if (def.type === 'boolean') {
@@ -3746,7 +3845,7 @@ export function validate(ast, options = {}) {
                                 continue
                             }
                             path = normalizeMemberPath(node.path)
-                            rawMemberPath = path ? path.slice() : null
+                            rawMemberPath = path ? copyArrayRange(path) : null
                         } else if (node && node.type === 'Number') {
                             if (typeof node.value !== 'number' || !Number.isFinite(node.value)) {
                                 pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${node.value}, requires a finite number)`)
@@ -3790,9 +3889,9 @@ export function validate(ast, options = {}) {
                                     unknownChoice(node, def)
                                 } else if (node.type === 'Member') {
                                     if (prefix && rawMemberPath && !pathStartsWith(rawMemberPath, prefix)) {
-                                        pushDiag('S001', node, `Invalid enum value for '${def.name}': expected path starting with '${prefix.join('.')}'`)
+                                        pushDiag('S001', node, `Invalid enum value for '${def.name}': expected path starting with '${joinOwnArray(prefix, '.')}'`)
                                     } else {
-                                        pushDiag('S001', node, `Invalid enum value '${rawMemberPath?.join('.') || ''}' for '${def.name}' in ${call.name}()`)
+                                        pushDiag('S001', node, `Invalid enum value '${memberPathName(rawMemberPath) || ''}' for '${def.name}' in ${call.name}()`)
                                     }
                                 }
                             }
@@ -3812,7 +3911,7 @@ export function validate(ast, options = {}) {
                         }
                         defineOwnProp(args, argKey, resolved)
                         if (node && node.type === 'Member' && resolvedFromInput && path) {
-                            node.path = path.slice()
+                            node.path = copyArrayRange(path)
                         }
                     } else if (def.type === 'volume') {
                         // Volume reference parameter (vol0-vol7 or "none")
@@ -3854,7 +3953,7 @@ export function validate(ast, options = {}) {
                                 value = def.default ? { kind: 'vol', name: def.default } : null
                             }
                         } else if (node) {
-                            const nodeName = node.name ?? node.path?.join('.') ?? node.value ?? node.type ?? 'invalid'
+                            const nodeName = node.name ?? memberPathName(node.path) ?? node.value ?? node.type ?? 'invalid'
                             pushDiag('S001', node, `Invalid volume reference '${nodeName}' for '${def.name}' - expected vol0-vol7 or none`)
                             value = def.default ? { kind: 'vol', name: def.default } : null
                         } else if (def.default) {
@@ -3901,7 +4000,7 @@ export function validate(ast, options = {}) {
                                 value = def.default ? { kind: 'geo', name: def.default } : null
                             }
                         } else if (node) {
-                            const nodeName = node.name ?? node.path?.join('.') ?? node.value ?? node.type ?? 'invalid'
+                            const nodeName = node.name ?? memberPathName(node.path) ?? node.value ?? node.type ?? 'invalid'
                             pushDiag('S001', node, `Invalid geometry reference '${nodeName}' for '${def.name}' - expected geo0-geo7 or none`)
                             value = def.default ? { kind: 'geo', name: def.default } : null
                         } else if (def.default) {
@@ -4026,7 +4125,7 @@ export function validate(ast, options = {}) {
                             if (typeof cur === 'number' || typeof cur === 'boolean') {
                                 value = coerceChoice(Number(cur))
                             } else {
-                                pushDiag('S001', node, `Cannot resolve enum value for '${def.name}': '${node?.path?.join('.') || node?.name || 'unknown'}'`)
+                                pushDiag('S001', node, `Cannot resolve enum value for '${def.name}': '${memberPathName(node?.path) || node?.name || 'unknown'}'`)
                                 value = def.default
                             }
                         } else if (node && node.type === 'Ident' && stateValues.has(node.name) && !isOwnChoice(def, node.name)) {
@@ -4124,8 +4223,8 @@ export function validate(ast, options = {}) {
                 // Positionals left over after every slot is filled correspond to
                 // no parameter, so they would bind to nothing. On 2.x that is an
                 // error: a program that passes them does not compile.
-                if (bindings.consumed < call.args.length) {
-                    const extra = call.args[bindings.consumed]
+                if (bindings.consumed < safeArrayLength(call.args)) {
+                    const extra = Object.hasOwn(call.args, bindings.consumed) ? call.args[bindings.consumed] : undefined
                     pushDiag('S009', extra || call, `Too many positional arguments for ${call.name}(): '${call.name}' takes ${specArgs.length}`)
                 }
                 const hook = typeof call.name === 'string' && Object.hasOwn(validatorHooks, call.name)
@@ -4176,7 +4275,8 @@ export function validate(ast, options = {}) {
                     // The parameters written where the let is called; the let
                     // supplies the others.
                     const site = new Set(call.letCallSite ?? original.letCallSite ?? [])
-                    Object.defineProperty(step, 'letCallKeys', { value: bindings.filter(b => b.node !== undefined && site.has(b.node)).map(b => b.def.name) })
+                    const supplied = filterOwnArray(bindings, b => b.node !== undefined && site.has(b.node))
+                    Object.defineProperty(step, 'letCallKeys', { value: mapOwnArray(supplied, b => b.def.name) })
                     if (call.kwargs?._id?._letIdOrigin !== undefined) Object.defineProperty(step, 'letCallIdFromLet', { value: true })
                     if (call.letDrawOpFromLet ?? original.letDrawOpFromLet) Object.defineProperty(step, 'letCallDrawOpFromLet', { value: true })
                     if (call.letSkips ?? original.letSkips) Object.defineProperty(step, 'letSkips', { value: true })
@@ -4184,7 +4284,7 @@ export function validate(ast, options = {}) {
                 if (!heldByLet) {
                     step.occurrence = occurrence
                     step.keyName = keyName
-                    if (usePath.length > 0) step.usePath = usePath.map(u => u.name)
+                    if (usePath.length > 0) step.usePath = mapOwnArray(usePath, u => u.name)
                 }
                 if (namespaceSnapshot) { step.namespace = namespaceSnapshot }
                 if (original.leadingComments) { step.leadingComments = original.leadingComments }
@@ -4206,19 +4306,22 @@ export function validate(ast, options = {}) {
                 // The values a let call compiled to, so a save can tell which
                 // a host has changed in place since. Not enumerable.
                 if (step.letCall) {
-                    Object.defineProperty(step, 'letCallArgs', { value: Object.fromEntries(Object.entries(args).map(([key, value]) => [key, argValueKey(value)])) })
+                    Object.defineProperty(step, 'letCallArgs', { value: Object.fromEntries(mapOwnArray(Object.entries(args), ([key, value]) => [key, argValueKey(value)])) })
                 }
                 if (symbolLets.size > 0 || letSources.size > 0) {
                     Object.defineProperty(step, 'letBindings', { value: new Map(symbolLets) })
                 }
                 if (partUseIds.length > 0) {
-                    Object.defineProperty(step, 'partUseKey', { value: partUseIds.join('/') })
+                    Object.defineProperty(step, 'partUseKey', { value: joinOwnArray(partUseIds, '/') })
                 }
                 if (original) {
                     Object.defineProperty(step, 'sourceCall', { value: original })
-                    const sourceArgValues = Object.fromEntries(Object.entries(original.kwargs || {})
-                        .filter(([key, value]) => value?.type === 'Ident' && Object.hasOwn(args, key))
-                        .map(([key]) => [key, argValueKey(args[key])]))
+                    const sourceArgValues = {}
+                    for (const [key, value] of Object.entries(original.kwargs || {})) {
+                        if (value?.type === 'Ident' && Object.hasOwn(args, key)) {
+                            defineOwnProp(sourceArgValues, key, argValueKey(args[key]))
+                        }
+                    }
                     if (Object.keys(sourceArgValues).length > 0) {
                         // A resolved value can lose its let name (notably a
                         // colour becomes an array). Keep its original value so
@@ -4226,11 +4329,12 @@ export function validate(ast, options = {}) {
                         // while still writing a host edit as a literal.
                         Object.defineProperty(step, 'sourceArgValues', { value: sourceArgValues })
                     }
-                    if (original.args?.length > 0) {
+                    const sourceArgs = original.args
+                    if (safeArrayLength(sourceArgs) > 0) {
                         const positionalMap = new Map()
-                        for (const b of bindings) {
+                        for (const b of ownArrayItems(bindings)) {
                             if (b.node !== undefined) {
-                                const posIdx = original.args.indexOf(b.node)
+                                const posIdx = ownIndexOf(sourceArgs, b.node)
                                 if (posIdx !== -1) {
                                     if (!positionalMap.has(posIdx)) positionalMap.set(posIdx, [])
                                     appendOwnArrayItem(positionalMap.get(posIdx), b.def.name)
@@ -4497,7 +4601,7 @@ export function validate(ast, options = {}) {
     if (cameraDeclarations.length > 1) {
         const first = cameraDeclarations[0].node
         const where = first.loc ? ` (line ${first.loc.line}, column ${first.loc.col ?? first.loc.column})` : ''
-        for (const { node } of cameraDeclarations.slice(1)) {
+        for (const { node } of ownArrayItems(copyArrayRange(cameraDeclarations, 1))) {
             pushDiag('S001', node, `A program has one camera: this camera() is a second declaration; the first is earlier${where}`)
         }
     } else if (cameraStatement && programHasScene) {
@@ -4539,6 +4643,6 @@ export function validate(ast, options = {}) {
     if (ast.render?.leadingComments?.length) Object.defineProperty(result, 'renderComments', { value: ast.render.leadingComments, enumerable: false })
     // The plans in source order. A let's `planIndex` points into this list,
     // so the unparser can keep statement order after hosts remove plans.
-    Object.defineProperty(result, 'planOrder', { value: plans.slice(), enumerable: false })
+    Object.defineProperty(result, 'planOrder', { value: copyArrayRange(plans), enumerable: false })
     return result
 }
