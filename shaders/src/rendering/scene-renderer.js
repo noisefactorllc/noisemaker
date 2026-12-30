@@ -3391,7 +3391,7 @@ export class SceneRenderer {
     if (this._hasLightingProgram(count)) return
     const id = `scene_lighting@${++generations}`
     const fragment = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
-    batch.specs.set(id, { fragment, perBindingUniforms: true })
+    MAP_SET.call(batch.specs, id, { fragment, perBindingUniforms: true })
     appendOwnArrayItem(batch.accept, () => { this._registerLightingProgram(count, id) })
   }
 
@@ -3412,7 +3412,7 @@ export class SceneRenderer {
 
   _planInstances(batch) {
     if (this._instancedMeshProgramCompiled) return
-    batch.specs.set(this._instancedMeshProgram, this._instancedMeshSpec())
+    MAP_SET.call(batch.specs, this._instancedMeshProgram, this._instancedMeshSpec())
     appendOwnArrayItem(batch.accept, () => { this._instancedMeshProgramCompiled = true })
   }
 
