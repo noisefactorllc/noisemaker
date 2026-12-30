@@ -3465,6 +3465,12 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         if (call?.type !== 'Call') return recordAliasReturn(plan)
+        if (call.name === 'hsl' && call.kwargs) {
+            const prior = MAP_GET.call(editsByCall, source)?.returnKeywords
+            const returnKeywords = numericReturnKeywords(call, ownProp(plan, 'value'), prior)
+            if (returnKeywords) MAP_SET.call(editsByCall, source, { returnKeywords })
+            return
+        }
         const count = safeArrayLength(call.args)
         const vector = !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
         if (!vector && !isReturnColorCall(call, count)) return

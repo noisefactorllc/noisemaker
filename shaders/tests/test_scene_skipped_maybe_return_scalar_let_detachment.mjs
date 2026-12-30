@@ -293,3 +293,66 @@ render(o0)`)
         assert.match(unparse({ ...program, vars: [] }), /return rgb\(r, 0\.2, 0\)/)
     })
 })
+
+describe('named HSL arguments in structured returns', () => {
+    for (const [scope, wrap] of [
+        ['active', expr => `maybe(1) { return /* value */ ${expr} }`],
+        ['skipped', expr => `maybe(0) { if (true) { return /* value */ ${expr} } }`],
+        ['part', expr => `part p { if (true) { return /* value */ ${expr} } }\nuse(p)`],
+        ['skipped part', expr => `part p { if (true) { return /* value */ ${expr} } }\nmaybe(0) { use(p) }`]
+    ]) {
+        it(`retains detached, visible and edited arguments in the ${scope} return`, () => {
+            const expr = 'hsl(l: /* light */ level, h: hue, s: level /* last */)'
+            const source = `search synth\nlet hue = 0.5\nlet level = 0\n${wrap(expr)}\nrender(o0)`
+            const program = compile(source)
+            assert.deepEqual(program.diagnostics, [])
+            const read = text => {
+                const compiled = compile(text.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(compiled.diagnostics, [])
+                const call = findReturnPlan(compiled).value
+                assert.equal(call.name, 'hsl')
+                return ['h', 's', 'l'].map(key => call.kwargs[key].value)
+            }
+            const live = unparse(program)
+            assert.deepEqual(read(live.replace('level = 0', 'level = 0.3')), [0.5, 0.3, 0.3])
+            const partial = unparse({ ...program, vars: program.vars.filter(v => v.name === 'hue') })
+            assert.deepEqual(read(partial.replace('hue = 0.5', 'hue = 0.1')), [0.1, 0, 0])
+            const saved = unparse({ ...program, vars: [] })
+            const reopened = compile(saved)
+            assert.deepEqual(read(saved), [0.5, 0, 0])
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+            for (const comment of ['/* value */', '/* light */', '/* last */']) {
+                assert.equal(saved.split(comment).length, 2)
+            }
+            assert.equal(unparse(reopened), saved)
+            assert.equal(unparse(program), live)
+        })
+    }
+
+    it('retains local and unknown names beside a detached argument', () => {
+        const compiled = compile('search synth\nlet v = 0.5\nmaybe(0) { let u = 1\nreturn hsl(h: missing, s: u, l: v) }\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /h: missing/)
+        assert.match(saved, /s: u/)
+        assert.match(saved, /l: 0\.5/)
+        const other = compile('search synth\nlet v = 0.5\nmaybe(1) { return other(h: v) }\nrender(o0)')
+        assert.match(unparse({ ...other, vars: [] }), /h: v/)
+    })
+
+    it('substitutes only matching arguments across shared part uses', () => {
+        const program = compile(`search synth
+let r = 0.1
+let u = 0.2
+part p { if (true) { return hsl(h: r, s: u, l: 0) } }
+maybe(0) { use(p, _id: "skipped") }
+let r = 0.3
+use(p, _id: "live")
+render(o0)`)
+        assert.deepEqual(program.diagnostics, [])
+        const saved = unparse({ ...program, vars: [] })
+        assert.match(saved, /h: r/)
+        assert.match(saved, /s: 0\.2/)
+    })
+})

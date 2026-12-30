@@ -9,7 +9,7 @@ import { checkEffectAlias } from './effectAliases.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { sceneCameras } from '../scene/hierarchy.js'
-import { isStatefulSignalCall } from '../scene/signal-specs.js'
+import { isStatefulSignalCall, SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey, isReturnColorCall } from './argValues.js'
@@ -4869,6 +4869,10 @@ export function validate(ast, options = {}) {
                 }
             } else if (skippingMaybe && stmt.value?.type === 'Object'
                 && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident')) {
+                appendOwnArrayItem(skippedAliases ??= [], compiled)
+            } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'hsl'
+                && safeArrayLength(stmt.value.args) === 0 && stmt.value.kwargs
+                && someOwnArray(SIGNAL_PARAMETERS.hsl, key => ownProp(stmt.value.kwargs, key)?.type === 'Ident')) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const { name, args } = stmt.value
