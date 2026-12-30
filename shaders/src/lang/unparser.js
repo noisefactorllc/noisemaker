@@ -2061,7 +2061,12 @@ function callHasLetAstExpression(call, snapped) {
     return false
 }
 
-function resolvedReturnObject(resolved, visibleLets) {
+function returnColorComponents(value) {
+    const components = Array.isArray(value) && safeArrayLength(value) === 4 ? ownArrayEntries(value) : null
+    return components && arrayEvery(components, Number.isFinite) ? components : null
+}
+
+function resolvedReturnObject(resolved, visibleLets, direct = false) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
     if (!isRecord(raw)) return null
@@ -2070,8 +2075,10 @@ function resolvedReturnObject(resolved, visibleLets) {
     for (let i = 0; i < entries.length; i++) {
         const [key, node] = entries[i]
         const type = ownProp(node, 'type')
-        const value = ownProp(node, 'value')
-        if (!(type === 'Number' && Number.isFinite(value))
+        const rawValue = ownProp(node, 'value')
+        const color = direct && type === 'Color' && returnColorComponents(rawValue)
+        const value = color || rawValue
+        if (!color && !(type === 'Number' && Number.isFinite(value))
             && !(type === 'String' && typeof value === 'string')
             && !(type === 'Boolean' && typeof value === 'boolean')) return null
         const ref = ownProp(node, '_varRef')
@@ -2083,7 +2090,7 @@ function resolvedReturnObject(resolved, visibleLets) {
 }
 
 function returnObjectExpression(expression, resolved, visibleLets) {
-    const normalized = resolvedReturnObject(resolved, visibleLets)
+    const normalized = resolvedReturnObject(resolved, visibleLets, true)
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
@@ -3207,8 +3214,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const prior = MAP_GET.call(editsByCall, source)
         if (type === 'Color') {
             const value = ownProp(resolved, 'value')
-            const components = Array.isArray(value) && safeArrayLength(value) === 4 ? ownArrayEntries(value) : null
-            if (components && arrayEvery(components, Number.isFinite)) {
+            const components = returnColorComponents(value)
+            if (components) {
                 const color = { type, value: components }
                 const common = !prior || (prior.returnValue && argValueKey(prior.returnValue) === argValueKey(color))
                 MAP_SET.call(editsByCall, source, { returnValue: common ? color : undefined })
@@ -3283,7 +3290,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const source = ownProp(plan, 'source')
         const call = source?.value
         if (call?.type === 'Object') {
-            const object = resolvedReturnObject(ownProp(plan, 'value'), null)
+            const object = resolvedReturnObject(ownProp(plan, 'value'), null, true)
             const prior = MAP_GET.call(editsByCall, source)
             if (object && prior) {
                 // A shared part may agree on only some of its returned properties.
