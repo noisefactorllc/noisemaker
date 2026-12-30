@@ -2089,7 +2089,7 @@ function inlineReturnArguments(node, visibleLets, allowMath, localLets = null, c
             && isNestedReturnSignal(node, count, component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
             appendOwnArrayItem(args, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, componentSignals && 'alias') })
         } else if (allowMath === 'component' || allowMath === 'alias') {
-            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets))
+            appendOwnArrayItem(args, resolvedSignalAlias(component, visibleLets, localLets, componentSignals === 'positional'))
         } else {
             appendOwnArrayItem(args, null)
         }
@@ -2162,7 +2162,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
                 properties[key] = call
                 continue
             }
-            const args = inlineReturnArguments(node, visibleLets, 'component', localLets, true)
+            const args = inlineReturnArguments(node, visibleLets, 'component', localLets, 'positional')
             properties[key] = { type: 'Call', name, args }
             continue
         }
@@ -2272,7 +2272,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                             nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
                         } else {
                             nodeArgs[j] = range || mixCall || componentAlias
-                                ? { ...entry, args: mixCall && j < 2 ? visibleReturnArguments(entry, visibleLets, options) : entry.args,
+                                ? { ...entry, args: componentAlias || (mixCall && j < 2) ? visibleReturnArguments(entry, visibleLets, options) : entry.args,
                                     _varRef: undefined, commentsBefore: commentsBefore(arg) }
                                 : { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         }
@@ -2361,12 +2361,12 @@ function resolvedMixColorCall(node) {
         ? { ...call, _varRef: ref } : null
 }
 
-function resolvedSignalAlias(node, visibleLets, localLets) {
+function resolvedSignalAlias(node, visibleLets, localLets, allowSignalInput = false) {
     const ref = ownProp(node, '_varRef')
     if (typeof ref !== 'string' || ownProp(node, 'type') !== 'Call'
         || !isNumericReturnSignal(node, safeArrayLength(ownProp(node, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-        || !hasNumericMapArguments(node, false)) return null
-    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, visibleLets, false, localLets), _varRef: ref }
+        || !hasNumericMapArguments(node, false, allowSignalInput)) return null
+    return { type: 'Call', name: node.name, args: inlineReturnArguments(node, visibleLets, allowSignalInput && 'alias', localLets), _varRef: ref }
 }
 
 function resolvedReturnColorMix(resolved, inline = false, visibleLets = null, localLets = null) {
@@ -2596,7 +2596,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         }
         const allowSignalAlias = (sameCall && (allowNestedMath === 'mapRange' || allowNestedMath === 'mixColor' || allowNestedMath === 'signalAlias'))
             || (allowNestedMath === true && nestedMath)
-        const signalAlias = allowSignalAlias && resolvedSignalAlias(component, null, null)
+        const signalAlias = allowSignalAlias && resolvedSignalAlias(component, null, null, allowNestedMath === true && !allowKwargs)
         if (signalAlias) {
             const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
             const signal = { type: 'Call', name: signalAlias.name, args: signalAlias.args }

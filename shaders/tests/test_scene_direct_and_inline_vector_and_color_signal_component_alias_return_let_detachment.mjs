@@ -457,3 +457,83 @@ describe('detached signal aliases inside positional vector and color signals', (
         }
     }
 })
+
+describe('aliased inputs of positional return signal aliases', () => {
+    for (const inline of [false, true]) {
+        const label = inline ? 'inline' : 'direct'
+        const statement = expr => 'return ' + (inline ? '{c: ' + expr + '}' : expr)
+        const program = (body, w, u = 'cos(w)') => {
+            const compiled = compile('search synth\nlet v = 0.4\nlet x = 0.8\nlet w = ' + w + '\nlet u = ' + u + '\n' + body + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return compiled
+        }
+        for (const [name, signal] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            for (const [expr, callee, count, slot] of [
+                ['vec3(u, 0, 1)', 'vec3', 3, 0], ['rgb(0, u, 1)', 'rgb', 3, 1],
+                ['max(u, x)', 'max', 2, 0], ['snoise(u, 1)', 'snoise', 2, 0]
+            ]) {
+                const stmt = statement(expr.replace(/\bu\b/, '/* signal */ u'))
+                const read = text => {
+                    const call = readReturnCall(text, callee, count, inline).args[slot]
+                    assert.equal(call.type, 'Call')
+                    assert.equal(call.name, 'cos')
+                    assert.equal(call.args[0].type, 'Call')
+                    assert.equal(call.args[0].name, name)
+                    return call.args[0].args.at(-1).value
+                }
+                it('saves ' + label + ' ' + expr + ' with ' + signal + ' as an input', () => {
+                    for (const body of [stmt, 'if (true) { ' + stmt + ' }', 'maybe(0) { ' + stmt + ' }',
+                        'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                        const source = program(body, signal)
+                        const save = (...names) => unparse({ ...source, vars: source.vars.filter(item => names.includes(item.name)) })
+                        const saved = save()
+                        assert.equal(read(saved), 0.4)
+                        assert.equal(saved.split('/* signal */').length, 2)
+                        assert.match(unparse(source), /\/\* signal \*\/\s*u\b/)
+                        assert.equal(read(unparse(source).replace('v = 0.4', 'v = 0.6')), 0.6)
+                        assert.equal(read(save('v').replace('v = 0.4', 'v = 0.7')), 0.7)
+                        assert.match(save('v', 'w'), /cos\(w\)/)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, source.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        if (body === stmt) {
+                            const stripped = { ...stripSources(source), vars: [] }
+                            assert.equal(read(unparse(stripped)), 0.4)
+                            assert.match(unparse(stripped, {}, { visibleLets: ['w'] }), /cos\(w\)/)
+                            assert.match(unparse(stripped, {}, { visibleLets: ['u'] }), /\bu\b/)
+                        }
+                    }
+                })
+                it('preserves ' + label + ' ' + expr + ' through local shadows and shared ' + signal + ' uses', () => {
+                    for (const shadow of ['let v = 0.9', 'let w = sin(0.9)']) {
+                        const local = program('if (true) { ' + shadow + '\n' + stmt + ' }', signal)
+                        const saved = unparse({ ...local, vars: local.vars.filter(item => item.name !== 'u') })
+                        assert.equal(read(saved), 0.4)
+                    }
+                    const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                    const shared = expr => unparse({ ...program(part + 'let u = ' + expr + '\nuse(p, _id: "last")', signal), vars: [] })
+                    assert.equal(read(shared('cos(w)')), 0.4)
+                    assert.match(shared('sin(w)'), /\/\* signal \*\/\s*u\b/)
+                    assert.match(shared('cos(x)'), /\/\* signal \*\/\s*u\b/)
+                })
+            }
+        }
+        it('limits ' + label + ' expansion to a single layer of aliased inputs', () => {
+            const stmt = statement('max(u, x)')
+            const save = (body, value) => unparse({ ...program(body, 'sin(v)', value), vars: [] })
+            assert.match(save(stmt, 'snoise(1, w)'), /max\(snoise\(1, sin\(0\.4\)\), 0\.8\)/)
+            assert.match(save(stmt, 'pow(w, w)'), /max\(pow\(sin\(0\.4\), sin\(0\.4\)\), 0\.8\)/)
+            const deeper = save('let t = abs(u)\n' + statement('max(t, x)'), 'cos(w)')
+            assert.match(deeper, /max\(t, 0\.8\)/)
+        })
+        it('retains unsupported or deeper ' + label + ' aliases', () => {
+            const save = (expr, u, w = 'sin(v)') => unparse({ ...program(statement(expr), w, u), vars: [] })
+            for (const input of ['cos(sin(v))', 'cos(x: w)', 'cos(w, 1)', 'snoise(x: w)']) {
+                assert.match(save('vec3(u, 0, 1)', input), /vec3\(u, 0, 1\)/)
+            }
+            for (const inner of ['sin(x: v)', 'sin(cos(v))', 'sin(1 / 0)', 'snoise(1, 2, 3, 4, 5)']) {
+                assert.match(save('max(u, x)', 'cos(w)', inner), /max\(u, 0\.8\)/)
+            }
+        })
+    }
+})
