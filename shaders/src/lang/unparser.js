@@ -2358,7 +2358,7 @@ function resolvedMixColorCall(node) {
     const raw = ownProp(node, 'args')
     if (ownProp(node, 'type') !== 'Call' || !isReturnColorCall(node, safeArrayLength(raw))) return null
     const ref = ownProp(node, '_varRef')
-    const args = inlineReturnArguments(node, null, 'component', null, ref ? 'alias' : 'positional')
+    const args = inlineReturnArguments(node, null, 'component', null, ref ? 'alias' : 'component')
     const call = { type: 'Call', name: node.name, args }
     if (!ref) return call
     const hasAlias = arraySome(args, arg => arg?.type === 'Call' && ownProp(arg, '_varRef'))
@@ -2474,9 +2474,9 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
                 } else if ((inlineRanges || ((scalarInput || signalInput || aliasInput) && singleWholeRange)) && (!componentRef || typeof componentRef === 'string') && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                    if ((!inlineRanges || aliasInput || componentRef) && !hasNumericMapArguments(component, allowMissing && !componentRef, true)) return null
+                    if ((!inlineRanges || aliasInput || componentRef) && !hasNumericMapArguments(component, allowMissing && !componentRef, componentRef ? true : 'positional')) return null
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, _varRef: componentRef,
-                        args: inlineReturnArguments(component, null, 'alias', localLets) })
+                        args: inlineReturnArguments(component, null, 'alias', localLets, !componentRef && 'positional') })
                 } else {
                     return null
                 }
@@ -2595,7 +2595,8 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 : isNestedReturnSignal(call, count, arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
             if (innerAllowed && (!prior || Array.isArray(priorVal))) {
                 const aliases = (mapInputMath && i === 0) || (allowNestedMath === true && nestedMath) || allowNestedMath === 'mapRange' || allowNestedMath === 'mixColor'
-                const componentSignal = allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))
+                const componentSignal = allowNestedMath === 'mapRange' || allowNestedMath === 'mixColor'
+                    || (allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count)))
                 appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false,
                     aliases && 'signalAlias', componentSignal || (mapInputMath && i === 0)))
                 continue
