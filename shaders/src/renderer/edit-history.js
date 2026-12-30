@@ -75,7 +75,7 @@ export class EditHistory {
         const size = encoder.encode(JSON.stringify(entry)).byteLength
         // An unrelated program opened directly on the renderer starts a new
         // chain. Discard redo only once a new edit has succeeded.
-        const keep = this.#records[this.#cursor - 1]?.entry.after === before ? this.#cursor : 0
+        const keep = this.#cursor > 0 && this.#records[this.#cursor - 1].entry.after === before ? this.#cursor : 0
         for (const record of this.#records.splice(keep)) this.#bytes -= record.size
         this.#records.push({ entry, size })
         this.#bytes += size
@@ -143,8 +143,10 @@ export class EditHistory {
     #move(direction) {
         return this.#run(async () => {
             const undo = direction < 0
-            const entry = this.#records[undo ? this.#cursor - 1 : this.#cursor]?.entry
-            if (!entry || this.#renderer.currentDsl !== (undo ? entry.after : entry.before)) return null
+            const index = undo ? this.#cursor - 1 : this.#cursor
+            if (!Object.hasOwn(this.#records, index)) return null
+            const { entry } = this.#records[index]
+            if (this.#renderer.currentDsl !== (undo ? entry.after : entry.before)) return null
             if (!await this.#apply(undo ? entry.before : entry.after)) return null
             this.#cursor += direction
             return entry

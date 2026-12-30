@@ -66,6 +66,75 @@ test('crossLayout accepts cross-realm Uint8Array faces, rejects detached/shrunk 
     assert.equal(spoofOut.data[16], 9)
 })
 
+test('EditHistory ignores inherited records outside undo and redo boundaries', async () => {
+    const renderer = {
+        currentDsl: 'a',
+        async compile(dsl) {
+            this.currentDsl = dsl
+            return {}
+        },
+    }
+    const history = new EditHistory(renderer)
+    Object.defineProperty(Array.prototype, '-1', {
+        configurable: true,
+        value: { entry: { before: 'injected', after: 'a' } },
+    })
+    try {
+        assert.equal(await history.undo(), null)
+        assert.equal(history.cursor, 0)
+        assert.equal(renderer.currentDsl, 'a')
+        await history.commit('b', 'dsl')
+    } finally {
+        delete Array.prototype[-1]
+    }
+    const originalLength = Array.prototype.length
+    Object.defineProperty(Array.prototype, 1, {
+        configurable: true, writable: true,
+        value: { entry: { before: 'b', after: 'injected' } },
+    })
+    try {
+        assert.equal(await history.redo(), null)
+        assert.equal(history.cursor, 1)
+        assert.equal(renderer.currentDsl, 'b')
+    } finally {
+        delete Array.prototype[1]
+        Array.prototype.length = originalLength
+    }
+})
+
+test('unchargedBytes calls the checked budget method with its original receiver', () => {
+    const handle = Symbol('texture')
+    const pipeline = { backend: { textures: new Map([['t', { width: 4, height: 4, format: 'rgba8unorm', handle }]]) } }
+    let reads = 0
+    const budget = {
+        get entries() {
+            if (++reads > 1) return () => []
+            return function () {
+                assert.equal(this, budget)
+                return [{ handle }]
+            }
+        },
+    }
+    assert.equal(unchargedBytes(pipeline, budget), 0)
+    assert.equal(reads, 1)
+})
+
+test('createPointView checks attachment through the original point resource method', () => {
+    const resource = { id: 'a', consumers: [] }
+    let reads = 0
+    const pipeline = {
+        get getPointResource() {
+            if (++reads > 1) return () => null
+            return function (id) {
+                assert.equal(this, pipeline)
+                return id === resource.id ? resource : null
+            }
+        },
+    }
+    assert.throws(() => createPointView(pipeline, resource), /Select one pointsBillboardRender consumer step/)
+    assert.equal(reads, 1)
+})
+
 test('EditHistory.replay captures initial entries.length before validation loop', async () => {
     const renderer = {
         currentDsl: 'a',

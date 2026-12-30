@@ -15,12 +15,13 @@ function ownProp(obj, key) {
 // Only the read-only billboard consumer may run against committed particles.
 // The step is required when the emitter has more than one such consumer.
 function billboardStep(pipeline, resource, step) {
-    if (!isPlainOptionsObject(pipeline) || typeof pipeline.getPointResource !== 'function' ||
+    const getPointResource = isPlainOptionsObject(pipeline) ? pipeline.getPointResource : undefined
+    if (typeof getPointResource !== 'function' ||
         !isPlainOptionsObject(resource) || resource.disposed) {
         throw new TypeError('Expected an attached point resource from this renderer')
     }
     const consumers = resource.consumers
-    if (!Array.isArray(consumers) || pipeline.getPointResource(resource.id) !== resource) {
+    if (!Array.isArray(consumers) || Reflect.apply(getPointResource, pipeline, [resource.id]) !== resource) {
         throw new TypeError('Expected an attached point resource from this renderer')
     }
     if (step !== undefined && (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0)) {
@@ -117,11 +118,12 @@ function planTargets(frame, resource, step, width, height, owner) {
 // Count primary textures and other consumers which the resource's budget
 // does not own. Texture aliases share a physical handle.
 export function unchargedBytes(pipeline, budget) {
-    if (!isPlainOptionsObject(budget) || typeof budget.entries !== 'function') {
+    const entries = isPlainOptionsObject(budget) ? budget.entries : undefined
+    if (typeof entries !== 'function') {
         throw new TypeError('unchargedBytes requires a budget with entries()')
     }
     const { textures, handleMap } = measurePipelineBytes(pipeline)
-    const rawEntries = budget.entries()
+    const rawEntries = Reflect.apply(entries, budget, [])
     const charged = new Set()
     if (Array.isArray(rawEntries)) {
         const entryCount = rawEntries.length
