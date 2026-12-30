@@ -2192,12 +2192,12 @@ function resolvedReturnArray(resolved, visibleLets) {
     return { type: 'ArrayLiteral', elements }
 }
 
-function resolvedReturnNumericCall(resolved, allowSignal = false) {
+function resolvedReturnNumericCall(resolved, allowDirectCall = false) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
     const args = denseArray(ownProp(resolved, 'args'))
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
-    if (!vector && !(allowSignal && isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY))) return null
+    if (!vector && !(allowDirectCall && (isNumericReturnSignal({ name }, args.length, SIGNAL_PARAMETERS, MATH_ARITY) || isReturnColorCall({ name }, args.length)))) return null
     if (!arrayEvery(args, arg => ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')))) return null
     return { type: 'Call', name, args }
 }
