@@ -1,7 +1,39 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import vm from 'node:vm'
 
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
+
+test('effect-validator.js ignores foreign Object.prototype fields but allows declaration getters', () => {
+  let reads = 0
+  const foreign = vm.runInNewContext(`
+    Object.defineProperty(Object.prototype, 'passes', {
+      get() { read(); return [{ program: 'inherited' }] }
+    })
+    ;({ name: 'Foreign' })
+  `, { read: () => { reads++ } })
+  assert.ok(validateEffectDefinition(foreign).includes('Missing or empty "passes" array'))
+  assert.equal(reads, 0)
+
+  class Definition {
+    get passes() { reads++; return [{ program: 'local' }] }
+  }
+  assert.deepEqual(validateEffectDefinition(Object.assign(new Definition(), { name: 'Local' })), [])
+  assert.equal(reads, 1)
+  const plain = Object.assign(Object.create(null), { name: 'Plain', passes: [{ program: 'p0' }] })
+  assert.deepEqual(validateEffectDefinition(plain), [])
+})
+
+test('effect-validator.js rejects buffer views posing as declaration records', () => {
+  const base = { name: 'Valid', passes: [{ program: 'p0' }] }
+  for (const view of [new Uint8Array(), vm.runInNewContext('new DataView(new ArrayBuffer(4))')]) {
+    assert.ok(validateEffectDefinition({ ...base, globals: view }).includes('"globals" must be an object'))
+    const pass = Object.assign(view, { program: 'p0' })
+    assert.ok(validateEffectDefinition({ ...base, passes: [pass] }).includes('Pass 0: must be an object'))
+    delete pass.program
+    assert.match(validateEffectDefinition(Object.assign(view, base))[0], /plain object or Effect instance/)
+  }
+})
 
 test('effect-validator.js reads global, layout, and source properties once and avoids O(N^2) layout getter re-reads', () => {
   let globalEntryReads = 0

@@ -56,7 +56,7 @@ const PIPELINE_OUTPUTS = new Set(PIPELINE_OUTPUT_LIST)
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
 function isObj(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -65,8 +65,13 @@ function ownProp(obj, key) {
 
 function nonObjectProtoProp(obj, key) {
     if (!isObj(obj)) return undefined
-    for (let proto = obj; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
-        if (Object.hasOwn(proto, key)) return obj[key]
+    let current = obj
+    while (current !== null && current !== Object.prototype) {
+        const next = Object.getPrototypeOf(current)
+        // A declaration may have a null prototype, but never inherit a realm's root fields.
+        if (current !== obj && next === null) break
+        if (Object.hasOwn(current, key)) return obj[key]
+        current = next
     }
     return undefined
 }
@@ -1416,8 +1421,9 @@ export function validateEffectDefinition(def) {
         return ['Effect definition is null or undefined']
     }
 
-    if (Array.isArray(def)) {
-        errors.push('Effect definition must be a plain object or Effect instance, not an array')
+    if (Array.isArray(def) || ArrayBuffer.isView(def)) {
+        const kind = Array.isArray(def) ? 'an array' : 'a buffer view'
+        errors.push(`Effect definition must be a plain object or Effect instance, not ${kind}`)
         return errors
     }
 
