@@ -167,7 +167,7 @@ render(o0)`)
             ['audio min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: audio(band: low, min: v)}\nrender(o0)', /min: v\b/],
             ['osc max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(max: v)}\nrender(o0)', /max: audio\(band: mid\)/],
             ['midi max audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, max: v)}\nrender(o0)', /max: audio\(band: mid\)/],
-            ['osc speed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
+            ['osc speed audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: audio\(band: mid\)/],
             ['midi sensitivity audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: midi(channel: 1, sensitivity: v)}\nrender(o0)', /sensitivity: v\b/],
             ['deeper nested automation inside audio alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = audio(band: mid, min: inner)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
             ['non-literal numeric control inside audio alias', 'search synth\nlet lo = 0.2\nlet v = audio(band: mid, min: lo)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],

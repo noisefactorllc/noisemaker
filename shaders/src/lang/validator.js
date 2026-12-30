@@ -4902,8 +4902,11 @@ export function validate(ast, options = {}) {
                             if (srcControl?.type !== 'Ident' || ownProp(resControl, '_varRef') !== srcControl.name) return false
                             const type = ownProp(resControl, 'type')
                             if (type === 'Number') return Number.isFinite(ownProp(resControl, 'value'))
-                            return (control === 'min' || control === 'max') && type !== field.type
-                                && (type === 'Midi' || type === 'Oscillator' || type === 'Audio')
+                            if ((control === 'min' || control === 'max') && type !== field.type
+                                && (type === 'Midi' || type === 'Oscillator' || type === 'Audio')) {
+                                return true
+                            }
+                            return field.type === 'Oscillator' && control === 'speed' && (type === 'Midi' || type === 'Audio')
                         })) return true
                         const enumFields = field.type === 'Audio'
                             ? ['band']

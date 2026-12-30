@@ -160,7 +160,7 @@ render(o0)`)
         const cases = [
             ['osc max midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(max: v)}\nrender(o0)', /max: midi\(channel: 3\)/],
             ['audio max midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: audio(band: mid, max: v)}\nrender(o0)', /max: midi\(channel: 3\)/],
-            ['osc speed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
+            ['osc speed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: midi\(channel: 3\)/],
             ['midi min midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: midi(channel: 1, min: v)}\nrender(o0)', /min: v\b/],
             ['osc min osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
             ['osc min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(min: v)}\nrender(o0)', /min: audio\(band: mid\)/],
