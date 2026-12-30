@@ -105,7 +105,7 @@ test('Gaussian GL clears both outputs once at the first row and preserves overla
     runner.run(draw => {
         let reads = 0
         const firstRow = Object.defineProperty(new Array(1), 0, { get() { return reads++ } })
-        draw('project', inputs, outputs, { firstRow, capacity: [4] })
+        draw('project', singleReadTextures(inputs), singleReadTextures(outputs), { firstRow, capacity: [4] })
         assert.equal(reads, 1)
         draw('project', inputs, outputs, { firstRow: new Uint32Array([1]), capacity: [4] })
         const overlay = [texture()]
@@ -208,6 +208,34 @@ test('createGaussianGPU rejects malformed backend, non-function render, prototyp
         /outputs/i
     )
     runner.dispose()
+})
+
+function singleReadTextures(textures) {
+    const list = []
+    textures.forEach((texture, index) => {
+        let read = false
+        Object.defineProperty(list, index, {
+            get() {
+                assert.equal(read, false, 'texture slot read again after validation')
+                read = true
+                return texture
+            },
+        })
+    })
+    return list
+}
+
+test('Gaussian GPU draws with the same textures that passed validation', () => {
+    const runner = createGaussianGPU(makeMockGPUBackend())
+    const texture = () => ({ width: 2, height: 2, renderView: {} })
+    const inputs = singleReadTextures(gaussianPasses.project.inputs.map(texture))
+    const outputs = singleReadTextures([texture(), texture()])
+    const camera = { firstRow: [0], capacity: [4], offset: 0, bytes: new Uint8Array(16) }
+    try {
+        runner.run(draw => draw('project', inputs, outputs, camera, {}))
+    } finally {
+        runner.dispose()
+    }
 })
 
 test('Gaussian camera rows cannot come from sparse array prototypes', () => {

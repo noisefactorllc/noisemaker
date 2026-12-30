@@ -58,13 +58,26 @@ function loadsPreviousRows(name, row) {
     return name === 'over' || row > 0
 }
 
-function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
+function passTextures(list, length, name, kind) {
+    const textures = []
+    for (let i = 0; i < length; i++) {
+        const texture = Object.hasOwn(list, i) ? list[i] : null
+        if (!texture || typeof texture !== 'object' || Array.isArray(texture)) {
+            throw new TypeError(`Gaussian pass '${name}' ${kind}[${i}] must be a texture object`)
+        }
+        textures.push(texture)
+    }
+    return textures
+}
+
+function readPassIO(table, name, inputs, outputs, camera, maxOutputs) {
     if (typeof name !== 'string' || !Object.hasOwn(table, name)) {
         throw new RangeError(`Unknown Gaussian pass: ${formatValue(name)}`)
     }
     if (!Array.isArray(inputs)) {
         throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
     }
+    const inputCount = inputs.length
     let row = 0
     if (camera) {
         const firstRow = typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'firstRow')
@@ -76,24 +89,16 @@ function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
         if (!Number.isFinite(row)) {
             throw new TypeError(`Gaussian pass '${name}' requires camera.firstRow with a finite numeric first element`)
         }
-        if (inputs.length === 0) {
+        if (inputCount === 0) {
             throw new RangeError(`Gaussian pass '${name}' requires a non-empty inputs array for the camera viewport`)
         }
     }
-    for (let i = 0; i < inputs.length; i++) {
-        if (!Object.hasOwn(inputs, i) || !inputs[i] || typeof inputs[i] !== 'object' || Array.isArray(inputs[i])) {
-            throw new TypeError(`Gaussian pass '${name}' input[${i}] must be a texture object`)
-        }
-    }
-    if (!Array.isArray(outputs) || outputs.length === 0 || (maxOutputs !== undefined && outputs.length > maxOutputs)) {
+    const sources = passTextures(inputs, inputCount, name, 'input')
+    const outputCount = Array.isArray(outputs) ? outputs.length : 0
+    if (outputCount === 0 || (maxOutputs !== undefined && outputCount > maxOutputs)) {
         throw new RangeError(`Gaussian pass '${name}' requires a non-empty outputs array`)
     }
-    for (let i = 0; i < outputs.length; i++) {
-        if (!Object.hasOwn(outputs, i) || !outputs[i] || typeof outputs[i] !== 'object' || Array.isArray(outputs[i])) {
-            throw new TypeError(`Gaussian pass '${name}' output[${i}] must be a texture object`)
-        }
-    }
-    return row
+    return { row, inputs: sources, outputs: passTextures(outputs, outputCount, name, 'output') }
 }
 
 // Keep projection and accumulation independent of the caller's GL state.
@@ -126,8 +131,8 @@ export function createGaussianGL(backend) {
         dispose()
         throw error
     }
-    function draw(name, inputs, outputs, camera) {
-        const row = assertPassIO(programs, name, inputs, outputs, camera, 2)
+    function draw(name, sources, targets, camera) {
+        const { row, inputs, outputs } = readPassIO(programs, name, sources, targets, camera, 2)
         const pass = programs[name]
         gl.useProgram(pass.program)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo)
@@ -260,8 +265,8 @@ export function createGaussianGPU(backend) {
         }
         // Scene lighting and depth are still in the open frame's command encoder.
         const encoder = backend.commandEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
-        const output = render((name, inputs, outputs, camera, buffer) => {
-            const row = assertPassIO(pipelines, name, inputs, outputs, camera)
+        const output = render((name, sources, targets, camera, buffer) => {
+            const { row, inputs, outputs } = readPassIO(pipelines, name, sources, targets, camera)
             const { pipeline, layout } = pipelines[name]
             const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
             if (camera) {
