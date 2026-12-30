@@ -56,6 +56,19 @@ function prepareOutBuffer(out, minLen) {
   if (Array.isArray(out) && out.length < minLen) out.length = minLen
 }
 
+function writeOutAt(out, isArr, index, value) {
+  if (isArr && !Object.hasOwn(out, index)) {
+    Object.defineProperty(out, index, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    })
+  } else {
+    out[index] = value
+  }
+}
+
 export function degToRad(deg) {
   const product = deg * Math.PI
   return Number.isFinite(product) ? product / 180 : deg / 180 * Math.PI
@@ -520,16 +533,17 @@ function reflectAcrossPlane(out, value, origin, normal) {
   const nx = normal[0], ny = normal[1], nz = normal[2]
   let twice = 2 * ((vx - x) * nx + (vy - y) * ny + (vz - z) * nz)
   prepareOutBuffer(out, 3)
+  const isArrOut = Array.isArray(out)
   if (Number.isFinite(twice)) {
-    out[0] = vx - twice * nx
-    out[1] = vy - twice * ny
-    out[2] = vz - twice * nz
+    writeOutAt(out, isArrOut, 0, vx - twice * nx)
+    writeOutAt(out, isArrOut, 1, vy - twice * ny)
+    writeOutAt(out, isArrOut, 2, vz - twice * nz)
   } else {
     // Scale before subtracting: even a tangent offset can overflow before the dot product.
     twice = 2 * ((vx / 16 - x / 16) * nx + (vy / 16 - y / 16) * ny + (vz / 16 - z / 16) * nz)
-    out[0] = nx === 0 ? vx : (vx / 16 - twice * nx) * 16
-    out[1] = ny === 0 ? vy : (vy / 16 - twice * ny) * 16
-    out[2] = nz === 0 ? vz : (vz / 16 - twice * nz) * 16
+    writeOutAt(out, isArrOut, 0, nx === 0 ? vx : (vx / 16 - twice * nx) * 16)
+    writeOutAt(out, isArrOut, 1, ny === 0 ? vy : (vy / 16 - twice * ny) * 16)
+    writeOutAt(out, isArrOut, 2, nz === 0 ? vz : (vz / 16 - twice * nz) * 16)
   }
   return out
 }
@@ -604,12 +618,14 @@ export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
   const length = Math.hypot(nx, ny, nz) || 1
   prepareOutBuffer(pointOut, 3)
   prepareOutBuffer(normalOut, 3)
-  pointOut[0] = vals[0]
-  pointOut[1] = vals[1]
-  pointOut[2] = vals[2]
-  normalOut[0] = nx / length
-  normalOut[1] = ny / length
-  normalOut[2] = nz / length
+  const isArrPt = Array.isArray(pointOut)
+  const isArrNorm = Array.isArray(normalOut)
+  writeOutAt(pointOut, isArrPt, 0, vals[0])
+  writeOutAt(pointOut, isArrPt, 1, vals[1])
+  writeOutAt(pointOut, isArrPt, 2, vals[2])
+  writeOutAt(normalOut, isArrNorm, 0, nx / length)
+  writeOutAt(normalOut, isArrNorm, 1, ny / length)
+  writeOutAt(normalOut, isArrNorm, 2, nz / length)
   return normalOut
 }
 

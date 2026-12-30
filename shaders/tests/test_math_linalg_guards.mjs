@@ -153,4 +153,42 @@ test('linalg.js stays re-entrant in mat4.lookAt, guards getRotation TOCTOU, and 
   const outScale = new Float32Array([7, 8, 9])
   assert.throws(() => mat4.getScaling(outScale, throwing16), /boom/)
   assert.deepEqual(Array.from(outScale), [7, 8, 9])
+
+  // 4. Deferred writes define own data slots instead of triggering inherited setters when a source getter deletes out[0],
+  //    while empty-slot output arrays still populate normally.
+  let inheritedSetCalls = 0
+  class GuardedOut extends Array {
+    set 0(_) {
+      inheritedSetCalls += 1
+    }
+  }
+  const guardedCopyOut = new GuardedOut(...Array(16).fill(0))
+  const deletingSrc = Array(16).fill(1)
+  Object.defineProperty(deletingSrc, 15, {
+    enumerable: true,
+    get() {
+      delete guardedCopyOut[0]
+      return 1
+    }
+  })
+  mat4.copy(guardedCopyOut, deletingSrc)
+  assert.equal(inheritedSetCalls, 0)
+  assert.equal(guardedCopyOut[0], 1)
+
+  const guardedTransOut = new GuardedOut(0, 0, 0)
+  const deletingTransSrc = Array.from(mat4.create())
+  Object.defineProperty(deletingTransSrc, 14, {
+    enumerable: true,
+    get() {
+      delete guardedTransOut[0]
+      return 5
+    }
+  })
+  mat4.getTranslation(guardedTransOut, deletingTransSrc)
+  assert.equal(inheritedSetCalls, 0)
+  assert.equal(guardedTransOut[2], 5)
+
+  const emptyOut = new Array(16)
+  mat4.copy(emptyOut, mat4.create())
+  assert.deepEqual(emptyOut, Array.from(mat4.create()))
 })

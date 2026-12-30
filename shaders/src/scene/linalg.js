@@ -13,6 +13,19 @@ function readAt(buffer, isArr, isView, index) {
   return buffer[index]
 }
 
+function writeOutAt(out, isView, index, value) {
+  if (!isView && !Object.hasOwn(out, index)) {
+    Object.defineProperty(out, index, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    })
+  } else {
+    out[index] = value
+  }
+}
+
 export function resolveViewUp(out, eye, center, up) {
   assertNumericBuffer(out, 3, 'resolveViewUp', 'out')
   assertNumericBuffer(eye, 3, 'resolveViewUp', 'eye')
@@ -161,9 +174,10 @@ export const mat4 = {
     assertNumericBuffer(a, 16, 'mat4.copy', 'a')
     const isArrA = Array.isArray(a)
     const isViewA = !isArrA && ArrayBuffer.isView(a)
+    const isViewOut = ArrayBuffer.isView(out)
     const snap = new Array(16)
     for (let i = 0; i < 16; i++) snap[i] = readAt(a, isArrA, isViewA, i)
-    for (let i = 0; i < 16; i++) out[i] = snap[i]
+    for (let i = 0; i < 16; i++) writeOutAt(out, isViewOut, i, snap[i])
     return out
   },
   multiply(out, a, b) {
@@ -278,22 +292,26 @@ export const mat4 = {
     assertNumericBuffer(out, 3, 'mat4.getTranslation', 'out')
     assertNumericBuffer(m, 16, 'mat4.getTranslation', 'm')
     const isArrM = Array.isArray(m), isViewM = !isArrM && ArrayBuffer.isView(m)
+    const isViewOut = ArrayBuffer.isView(out)
     const tx = readAt(m, isArrM, isViewM, 12)
     const ty = readAt(m, isArrM, isViewM, 13)
     const tz = readAt(m, isArrM, isViewM, 14)
-    out[0] = tx; out[1] = ty; out[2] = tz
+    writeOutAt(out, isViewOut, 0, tx)
+    writeOutAt(out, isViewOut, 1, ty)
+    writeOutAt(out, isViewOut, 2, tz)
     return out
   },
   getScaling(out, m) {
     assertNumericBuffer(out, 3, 'mat4.getScaling', 'out')
     assertNumericBuffer(m, 16, 'mat4.getScaling', 'm')
     const isArrM = Array.isArray(m), isViewM = !isArrM && ArrayBuffer.isView(m)
+    const isViewOut = ArrayBuffer.isView(out)
     const m0 = readAt(m, isArrM, isViewM, 0), m1 = readAt(m, isArrM, isViewM, 1), m2 = readAt(m, isArrM, isViewM, 2)
     const m4 = readAt(m, isArrM, isViewM, 4), m5 = readAt(m, isArrM, isViewM, 5), m6 = readAt(m, isArrM, isViewM, 6)
     const m8 = readAt(m, isArrM, isViewM, 8), m9 = readAt(m, isArrM, isViewM, 9), m10 = readAt(m, isArrM, isViewM, 10)
-    out[0] = Math.hypot(m0, m1, m2)
-    out[1] = Math.hypot(m4, m5, m6)
-    out[2] = Math.hypot(m8, m9, m10)
+    writeOutAt(out, isViewOut, 0, Math.hypot(m0, m1, m2))
+    writeOutAt(out, isViewOut, 1, Math.hypot(m4, m5, m6))
+    writeOutAt(out, isViewOut, 2, Math.hypot(m8, m9, m10))
     return out
   },
   getRotation(out, m) {
