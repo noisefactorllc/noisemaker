@@ -2299,7 +2299,7 @@ export function parse(tokens, options = {}) {
             case 'LPAREN': {
                 advance()
                 collectComments(comments)
-                const expr = parseArg(comments)
+                const expr = sceneExprDepth > 0 ? parseArg(comments) : parseAdditive(comments)
                 collectComments(comments)
                 expect('RPAREN', "Expect ')'")
                 return expr
