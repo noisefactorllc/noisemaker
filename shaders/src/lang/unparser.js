@@ -2151,6 +2151,10 @@ function resolvedReturnVector(resolved) {
     return { type: 'Call', name, args }
 }
 
+function isReturnVectorCall(call, count) {
+    return !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
+}
+
 function numericReturnValue(arg, component, fromPlan) {
     const ref = arg?.type === 'Ident' ? arg.name : fromPlan && ownProp(arg, '_varRef')
     const value = ownProp(component, 'value')
@@ -2158,18 +2162,33 @@ function numericReturnValue(arg, component, fromPlan) {
         && ownProp(component, 'type') === 'Number' && Number.isFinite(value) ? value : undefined
 }
 
-function numericReturnComponents(call, resolved, count, prior) {
+function numericReturnComponents(call, resolved, count, prior, allowAutomation = false) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
         && !ownProp(resolved, 'kwargs') && safeArrayLength(args) === count
     const components = []
-    // Only detach an identifier whose numeric value agrees across part uses.
+    // Only detach an identifier whose value agrees across part uses.
     for (let i = 0; i < count; i++) {
         const arg = ownArrayItem(call.args, i)
         const component = ownArrayItem(args, i)
         const value = numericReturnValue(arg, component, call === resolved)
-        const matches = sameCall && (!prior || Object.is(ownArrayItem(prior, i), value))
-        appendOwnArrayItem(components, matches ? value : undefined)
+        const priorVal = prior ? ownArrayItem(prior, i) : undefined
+        if (sameCall && value !== undefined) {
+            const matches = !prior || Object.is(priorVal, value)
+            appendOwnArrayItem(components, matches ? value : undefined)
+        } else if (sameCall && allowAutomation) {
+            const componentType = ownProp(component, 'type')
+            const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
+            if (typeof ref === 'string' && ownProp(component, '_varRef') === ref && isAutomationNodeType(componentType)) {
+                const key = automationReturnKey(component, componentType)
+                const matches = key !== null && (!prior || (priorVal && priorVal.kind === 'automation' && priorVal.key === key))
+                appendOwnArrayItem(components, matches ? { kind: 'automation', node: component, key } : undefined)
+            } else {
+                appendOwnArrayItem(components, undefined)
+            }
+        } else {
+            appendOwnArrayItem(components, undefined)
+        }
     }
     return components
 }
@@ -2196,7 +2215,8 @@ function returnExpression(source, options, resolved) {
     let keywords = edit?.returnKeywords
     if (!components && resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
         const count = safeArrayLength(expression.args)
-        if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
+        if (isReturnVectorCall(expression, count)) components = numericReturnComponents(expression, resolved, count, undefined, true)
+        else if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
         else if (!keywords) keywords = numericReturnKeywords(expression, resolved)
     }
     const visible = ownProp(options, 'visibleLets')
@@ -2215,13 +2235,27 @@ function returnExpression(source, options, resolved) {
     if (!components) return expression
     const args = denseArray(expression.args)
     if (args.length !== components.length) return expression
+    const sceneFormat = hasSceneComments(expression)
     let changed = false
     for (let i = 0; i < args.length; i++) {
-        const value = ownArrayItem(components, i)
+        const entry = ownArrayItem(components, i)
         const arg = args[i]
-        if (value === undefined || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
-        args[i] = { type: 'Number', value, commentsBefore: commentsBefore(arg) }
-        changed = true
+        if (entry === undefined || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
+        if (typeof entry === 'number') {
+            args[i] = { type: 'Number', value: entry, commentsBefore: commentsBefore(arg) }
+            changed = true
+        } else if (entry && entry.kind === 'automation') {
+            if (sceneFormat) {
+                const stripped = { ...entry.node, _varRef: undefined, commentsBefore: commentsBefore(arg) }
+                args[i] = directAutomationReturnExpression(stripped, entry.node, visible, false, options, true)
+                changed = true
+            } else {
+                const text = formatResolvedAutomation(entry.node, options)
+                if (typeof text !== 'string') continue
+                args[i] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(arg) }
+                changed = true
+            }
+        }
     }
     return changed ? { ...expression, args, commentsAtEnd: commentsAtEnd(expression) } : expression
 }
@@ -2253,6 +2287,14 @@ function formatResolvedAutomation(resolved, options) {
     if (resolvedType === 'Audio') return formatAudioAst(resolved, options, true)
     if (resolvedType === 'Oscillator') return formatOscillatorAst(resolved, options, true)
     if (resolvedType === 'Midi') return formatStructuredMidi(null, resolved, options, new WeakMap())
+    return null
+}
+
+function automationReturnKey(node, type) {
+    const keyOptions = { visibleLets: new Set() }
+    if (type === 'Audio') return formatAudioAst(node, keyOptions, false)
+    if (type === 'Oscillator') return formatOscillatorAst(node, keyOptions, false)
+    if (type === 'Midi') return formatStructuredMidi(null, node, keyOptions, new WeakMap())
     return null
 }
 
@@ -2649,7 +2691,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             if ((name === 'vec2' || name === 'vec3' || name === 'vec4') && !kwargs &&
                 arraySome(denseArgs, arg => {
                     const argType = ownProp(arg, 'type')
-                    return argType === 'Oscillator' || argType === 'Midi' || argType === 'Audio'
+                    return argType === 'Oscillator' || argType === 'Midi' || argType === 'Audio' || trustedRawDslText(arg) !== null
                 })) {
                 const formattedArgs = []
                 for (let i = 0; i < denseArgs.length; i++) appendOwnArrayItem(formattedArgs, formatLetExpr(denseArgs[i], options))
@@ -2698,6 +2740,8 @@ function formatSourceStatement(node, options = {}, indent = '') {
     }
     const expr = (value, spec) => {
         if (value?.type === '_RawDsl') return value.text
+        const rawDsl = trustedRawDslText(value)
+        if (typeof rawDsl === 'string') return rawDsl
         if (value?.type === 'Call' && value.name === 'scene' && !value._varRef) return formatSceneAst(value, indent, ownProp(options, 'searchNamespaces'))
         if (value?.type === 'Call' && !value._varRef) return wrapFrom(value, callText(value))
         if (value?.type === 'Chain' && !value._varRef) {
@@ -3336,13 +3380,6 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             recordArm(ownArrayItem(arms, i), ownArrayItem(branches, i))
         }
     }
-    const automationReturnKey = (node, type) => {
-        const keyOptions = { visibleLets: new Set() }
-        if (type === 'Audio') return formatAudioAst(node, keyOptions, false)
-        if (type === 'Oscillator') return formatOscillatorAst(node, keyOptions, false)
-        if (type === 'Midi') return formatStructuredMidi(null, node, keyOptions, new WeakMap())
-        return null
-    }
     const recordAliasReturn = plan => {
         const source = ownProp(plan, 'source')
         if (source?.value?.type !== 'Ident') return
@@ -3472,10 +3509,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             return
         }
         const count = safeArrayLength(call.args)
-        const vector = !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
+        const vector = isReturnVectorCall(call, count)
         if (!vector && !isReturnColorCall(call, count)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
-        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
+        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior, vector)
         MAP_SET.call(editsByCall, source, { returnComponents: components })
     }
     for (let i = 0; i < plans.length; i++) {
