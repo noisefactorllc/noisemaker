@@ -6,11 +6,12 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { CanvasRenderer, getEffect } from '../src/index.js'
 import * as grammar from '../src/portable/grammar.js'
 import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
-import { validateDeclaredIncludes } from '../src/portable/includes.js'
+import { resolvePackageIncludes as resolveIncludes, validateDeclaredIncludes } from '../src/portable/includes.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
 import { fileMapFromZip, loadPortablePackage, normalizePackagePath, overlappingZipEntry, packageFiles, readFileMap } from '../src/portable/package.js'
 import { packWorkspace, readPortable, serializeWorkspace, unpackWorkspace } from '../src/portable/workspace.js'
@@ -118,6 +119,27 @@ async function zip(entries, options = {}) {
     for (const part of all) { out.set(part, at); at += part.length }
     return out
 }
+
+test('file map and package loading ignore buffer views as option records', () => {
+    const bytes = new Uint8Array([1, 2, 3])
+    const input = new Map([['sample.bin', bytes]])
+    const options = runInNewContext('new Uint8Array(3)')
+    for (const key of ['copy', 'backend']) {
+        Object.defineProperty(options, key, { get() { throw new Error('view ' + key) } })
+    }
+    const copy = readFileMap(input, options).files.get('sample.bin')
+    assert.deepEqual(copy, bytes)
+    assert.notEqual(copy, bytes)
+    assert.deepEqual(loadPortablePackage(input, options), loadPortablePackage(input))
+})
+
+test('shader include resolution ignores option getters on DataView', () => {
+    const options = new DataView(new ArrayBuffer(4))
+    for (const key of ['stageEntries', 'declaredIncludes', 'fileMap']) {
+        Object.defineProperty(options, key, { get() { throw new Error('view ' + key) } })
+    }
+    assert.deepEqual(resolveIncludes(options), resolveIncludes())
+})
 
 test('failed package loads return a null include digest map', () => {
     const result = loadPortablePackage({}, { backend: 'unknown' })

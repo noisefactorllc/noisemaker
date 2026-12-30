@@ -26,7 +26,7 @@ function diagnostic(code, path, message) {
 }
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
