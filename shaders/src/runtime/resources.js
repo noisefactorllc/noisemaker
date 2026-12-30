@@ -12,13 +12,41 @@ const PIPELINE_COLOR_INPUTS = ['inputTex', 'inputColor']
 
 /** A node's main 2D output, as the expander names it: `node_<step>_out`. */
 const NODE_OUTPUT_PATTERN = /^node_\d+_out$/
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const SET_FOR_EACH = Set.prototype.forEach
 
 function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function defineOwnIndex(array, index, value) {
+    Object.defineProperty(array, index, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
 }
 
 function ownProp(obj, key) {
-    return Object.hasOwn(obj, key) ? obj[key] : undefined
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 /**
@@ -31,14 +59,18 @@ function passOutputTextures(pass) {
     const written = []
     const outputs = ownProp(pass, 'outputs')
     if (isRecord(outputs)) {
-        for (const texId of Object.values(outputs)) {
-            if (typeof texId === 'string' && texId) written.push(texId)
+        const keys = Object.keys(outputs)
+        for (let i = 0; i < keys.length; i++) {
+            const texId = outputs[keys[i]]
+            if (typeof texId === 'string' && texId) appendOwnArrayItem(written, texId)
         }
     }
     const storageTextures = ownProp(pass, 'storageTextures')
     if (isRecord(storageTextures)) {
-        for (const texId of Object.values(storageTextures)) {
-            if (typeof texId === 'string' && texId) written.push(texId)
+        const keys = Object.keys(storageTextures)
+        for (let i = 0; i < keys.length; i++) {
+            const texId = storageTextures[keys[i]]
+            if (typeof texId === 'string' && texId) appendOwnArrayItem(written, texId)
         }
     }
     return written
@@ -49,19 +81,26 @@ function passOutputTextures(pass) {
 function snapshotPasses(source) {
     const passes = []
     const written = new Set()
-    const count = Array.isArray(source) ? source.length : 0
-    for (let i = 0; i < count; i++) {
-        if (!Object.hasOwn(source, i)) continue
-        const pass = source[i]
-        if (!isRecord(pass)) continue
-        const outputs = passOutputTextures(pass)
-        for (const texId of outputs) written.add(texId)
-        const inputs = ownProp(pass, 'inputs')
-        passes[i] = {
-            __proto__: null,
-            source: pass,
-            outputs,
-            inputs: isRecord(inputs) ? Object.values(inputs) : [],
+    const count = safeArrayLength(source)
+    if (count > 0) {
+        for (let i = 0; i < count; i++) {
+            if (!Object.hasOwn(source, i)) continue
+            const pass = source[i]
+            if (!isRecord(pass)) continue
+            const outputs = passOutputTextures(pass)
+            for (let j = 0; j < outputs.length; j++) SET_ADD.call(written, outputs[j])
+            const inputs = ownProp(pass, 'inputs')
+            const inputValues = []
+            if (isRecord(inputs)) {
+                const keys = Object.keys(inputs)
+                for (let k = 0; k < keys.length; k++) appendOwnArrayItem(inputValues, inputs[keys[k]])
+            }
+            defineOwnIndex(passes, i, {
+                __proto__: null,
+                source: pass,
+                outputs,
+                inputs: inputValues,
+            })
         }
     }
     return { passes, aliases: buildInputAliases(passes, written) }
@@ -87,9 +126,17 @@ function findUpstreamChainTexture(passes, index, nodeId) {
         if (!Object.hasOwn(pass, 'id')) pass.id = ownProp(pass.source, 'id')
         const id = pass.id
         if (typeof id === 'string' && id.startsWith('final_blit_')) return null
-        if (!(typeof id === 'string' && id.endsWith('_write_blit')) &&
-            outputs.some(tex => /^global_o[0-7]$/.test(tex) || tex.startsWith('feedback_'))) return null
-        for (const texId of outputs) {
+        let writesGlobalOutput = false
+        for (let j = 0; j < outputs.length; j++) {
+            const tex = outputs[j]
+            if (/^global_o[0-7]$/.test(tex) || tex.startsWith('feedback_')) {
+                writesGlobalOutput = true
+                break
+            }
+        }
+        if (!(typeof id === 'string' && id.endsWith('_write_blit')) && writesGlobalOutput) return null
+        for (let j = 0; j < outputs.length; j++) {
+            const texId = outputs[j]
             if (texId === ownOutput) continue
             if (NODE_OUTPUT_PATTERN.test(texId)) return texId
         }
@@ -127,15 +174,27 @@ function buildInputAliases(passes, written) {
         const ownId = ownProp(pass.source, 'stateId') ?? nodeId
         if (typeof ownId !== 'string' || !ownId) continue
 
-        for (const texId of pass.inputs) {
+        for (let j = 0; j < pass.inputs.length; j++) {
+            const texId = pass.inputs[j]
             if (typeof texId !== 'string') continue
-            if (written.has(texId) || aliases.get(i)?.has(texId)) continue
-            if (!PIPELINE_COLOR_INPUTS.some(name => texId === `${ownId}_${name}`)) continue
+            if (SET_HAS.call(written, texId) || aliases.get(i)?.has(texId)) continue
+            let matchesPipelineInput = false
+            for (let p = 0; p < PIPELINE_COLOR_INPUTS.length; p++) {
+                if (texId === `${ownId}_${PIPELINE_COLOR_INPUTS[p]}`) {
+                    matchesPipelineInput = true
+                    break
+                }
+            }
+            if (!matchesPipelineInput) continue
 
             const upstream = findUpstreamChainTexture(passes, i, nodeId)
             if (upstream) {
-                if (!aliases.has(i)) aliases.set(i, new Map())
-                aliases.get(i).set(texId, upstream)
+                let localMap = aliases.get(i)
+                if (!localMap) {
+                    localMap = new Map()
+                    aliases.set(i, localMap)
+                }
+                localMap.set(texId, upstream)
             }
         }
     }
@@ -174,10 +233,13 @@ function analyzeSnapshot({ passes, aliases }) {
         const pass = passes[index]
         // Inputs are read at this index, through the texture they actually name
         const local = aliases.get(index)
-        for (const tex of pass.inputs) touch(local?.get(tex) ?? tex, index)
+        for (let j = 0; j < pass.inputs.length; j++) {
+            const tex = pass.inputs[j]
+            touch(local?.get(tex) ?? tex, index)
+        }
         // Outputs (render targets and compute storage targets) are written at this index
-        for (const tex of pass.outputs) {
-            touch(tex, index)
+        for (let j = 0; j < pass.outputs.length; j++) {
+            touch(pass.outputs[j], index)
         }
     }
 
@@ -205,18 +267,30 @@ export function allocateResources(source) {
         const pass = passes[i]
 
         // 1. Allocate Outputs (Definitions)
-        for (const texId of pass.outputs) {
+        for (let j = 0; j < pass.outputs.length; j++) {
+            const texId = pass.outputs[j]
             if (texId.startsWith('global_')) continue // Globals are pre-allocated
             if (allocations.has(texId)) continue
 
             // Try to find a free slot
             // A slot is free if it was released in a strictly previous pass (availableAfter < i)
             // Because we are currently AT step i, we can reuse anything that finished BEFORE i.
-            const freeIdx = freeList.findIndex(item => item.availableAfter < i)
+            let freeIdx = -1
+            for (let f = 0; f < freeList.length; f++) {
+                if (freeList[f].availableAfter < i) {
+                    freeIdx = f
+                    break
+                }
+            }
 
             if (freeIdx !== -1) {
                 // Reuse
-                const item = freeList.splice(freeIdx, 1)[0]
+                const item = freeList[freeIdx]
+                const lastIdx = freeList.length - 1
+                for (let f = freeIdx; f < lastIdx; f++) {
+                    defineOwnIndex(freeList, f, freeList[f + 1])
+                }
+                freeList.length = lastIdx
                 allocations.set(texId, item.id)
             } else {
                 // Allocate new
@@ -232,15 +306,16 @@ export function allocateResources(source) {
         // two textures that are live together.
         const touched = new Set()
         const local = aliases.get(i)
-        for (const inputId of pass.inputs) {
+        for (let j = 0; j < pass.inputs.length; j++) {
+            const inputId = pass.inputs[j]
             const texId = local?.get(inputId) ?? inputId
-            if (typeof texId === 'string') touched.add(texId)
+            if (typeof texId === 'string') SET_ADD.call(touched, texId)
         }
-        for (const texId of pass.outputs) {
-            touched.add(texId)
+        for (let j = 0; j < pass.outputs.length; j++) {
+            SET_ADD.call(touched, pass.outputs[j])
         }
-        for (const texId of touched) {
-            if (texId.startsWith('global_')) continue
+        SET_FOR_EACH.call(touched, (texId) => {
+            if (texId.startsWith('global_')) return
 
             const l = lifetime.get(texId)
             // If this pass is the END of the texture's life, release it.
@@ -248,10 +323,10 @@ export function allocateResources(source) {
                 const physId = allocations.get(texId)
                 if (physId) {
                     // It becomes available AFTER this pass is done.
-                    freeList.push({ id: physId, availableAfter: i })
+                    appendOwnArrayItem(freeList, { id: physId, availableAfter: i })
                 }
             }
-        }
+        })
     }
 
     return allocations

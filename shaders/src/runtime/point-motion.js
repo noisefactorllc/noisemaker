@@ -8,8 +8,50 @@ const solvers = new Set([
     'points.hydraulic', 'points.physarum', 'points.lenia'
 ])
 
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const SET_HAS = Set.prototype.has
+
 function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function defineOwnIndex(array, index, value) {
+    Object.defineProperty(array, index, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function sortOwnArray(items, compare) {
+    const out = []
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+        let pos = out.length
+        appendOwnArrayItem(out, item)
+        while (pos > 0 && compare(out[pos - 1], item) > 0) {
+            defineOwnIndex(out, pos, out[pos - 1])
+            pos -= 1
+        }
+        defineOwnIndex(out, pos, item)
+    }
+    return out
 }
 
 function ownProp(obj, key) {
@@ -17,13 +59,13 @@ function ownProp(obj, key) {
 }
 
 function snapshotEntries(list) {
-    if (!Array.isArray(list)) throw new TypeError('Expected a motion list')
-    const count = list.length
+    const count = safeArrayLength(list)
+    if (count < 0) throw new TypeError('Expected a motion list')
     const entries = []
     for (let i = 0; i < count; i++) {
         const entry = Object.hasOwn(list, i) ? list[i] : undefined
         if (!isRecord(entry)) throw new TypeError('Expected dense motion records')
-        entries.push(entry)
+        appendOwnArrayItem(entries, entry)
     }
     return entries
 }
@@ -57,7 +99,10 @@ function pointMotionWeight(effect, u, boundaryMode) {
 export function bindPointMotion(pass, controls) {
     const motion = ownProp(pass, 'motionWeight')
     if (!isRecord(motion)) return
-    const { uniforms, weight, boundary } = motion
+    const uniforms = ownProp(motion, 'uniforms')
+    if (!isRecord(uniforms)) return
+    const weight = ownProp(motion, 'weight')
+    const boundary = ownProp(motion, 'boundary')
     const effect = ownProp(pass, 'effectKey')
     const usesBoundary = effect === 'points.flock' || effect === 'points.life'
     const mode = usesBoundary ? ownProp(controls, 'boundaryMode') ?? 0 : 0
@@ -235,20 +280,21 @@ function combine(agents, programs, specs) {
         specs[velocity] = { ...specs[outVel] }
         return { outXYZ: position, outVel: velocity }
     }
-    for (const agent of agents) {
+    for (let i = 0; i < agents.length; i++) {
+        const agent = agents[i]
         agent.targets = pair(agent.nodeId)
         Object.assign(agent.outputs, agent.targets)
         agent.uniforms.particleAdvanced = alreadyAdvanced
     }
-    agents.sort((a, b) => a.effectKey < b.effectKey ? -1 : a.effectKey > b.effectKey ? 1 : 0)
+    const orderedAgents = sortOwnArray(agents, (a, b) => a.effectKey < b.effectKey ? -1 : a.effectKey > b.effectKey ? 1 : 0)
     const reducers = []
     // Lenia supplies a density-gradient displacement independent of advection.
     // Keep the mean for momentum, but normalize the two displacement weights
     // by their Euclidean norm so independent steps retain their combined energy.
     // Fold each family first so repeated fields never compound this correction.
     const merge = (left, right, densityStep = 0) => {
-        const agent = agents[reducers.length + 1]
-        const last = reducers.length === agents.length - 2
+        const agent = orderedAgents[reducers.length + 1]
+        const last = reducers.length === orderedAgents.length - 2
         const uniforms = {
             weightA: 1, weightB: 1, finalStep: Number(last), densityStep,
             accumulated: Number(!Object.hasOwn(left, 'pass')), accumulatedB: Number(!Object.hasOwn(right, 'pass')),
@@ -263,7 +309,7 @@ function combine(agents, programs, specs) {
         if (!uniforms.accumulated) bind(left, 'weightA', 'boundaryA')
         if (!uniforms.accumulatedB) bind(right, 'weightB', 'boundaryB')
         const outputs = last ? { outXYZ, outVel } : pair(agent.nodeId + '_partial')
-        reducers.push({
+        appendOwnArrayItem(reducers, {
             id: ownProp(agent.pass, 'id') + '_motion', program: 'pointMotion', type: 'render', drawBuffers: 2,
             inputs: {
                 xyzTex: outXYZ, velTex: outVel,
@@ -274,11 +320,20 @@ function combine(agents, programs, specs) {
         })
         return { targets: outputs }
     }
-    const density = agents.filter(agent => agent.effectKey === 'points.lenia')
-    const motion = agents.filter(agent => agent.effectKey !== 'points.lenia')
-    const fold = group => group.reduce((left, right) => merge(left, right))
+    const density = []
+    const motion = []
+    for (let i = 0; i < orderedAgents.length; i++) {
+        const agent = orderedAgents[i]
+        if (agent.effectKey === 'points.lenia') appendOwnArrayItem(density, agent)
+        else appendOwnArrayItem(motion, agent)
+    }
+    const fold = (group) => {
+        let acc = group[0]
+        for (let i = 1; i < group.length; i++) acc = merge(acc, group[i])
+        return acc
+    }
     if (density.length && motion.length) merge(fold(motion), fold(density), 1)
-    else fold(agents)
+    else fold(orderedAgents)
     return reducers
 }
 
@@ -286,7 +341,7 @@ function combine(agents, programs, specs) {
 // Read its target once so both decisions refer to the same emitter.
 function motionEntry(pass) {
     const effectKey = ownProp(pass, 'effectKey')
-    if (!solvers.has(effectKey)) return { effectKey }
+    if (!SET_HAS.call(solvers, effectKey)) return { effectKey }
     const outputs = ownProp(pass, 'outputs')
     const outXYZ = ownProp(outputs, 'outXYZ')
     const outVel = ownProp(outputs, 'outVel')
@@ -304,8 +359,10 @@ function motionEntry(pass) {
 export function composePointMotion(passes, programs, specs, sceneDraws) {
     const steps = snapshotEntries(passes)
     const draws = snapshotEntries(sceneDraws ?? [])
-    const entries = steps.map(motionEntry)
-    const indices = draws.map(item => ownProp(item, 'passIndex'))
+    const entries = []
+    for (let i = 0; i < steps.length; i++) appendOwnArrayItem(entries, motionEntry(steps[i]))
+    const indices = []
+    for (let i = 0; i < draws.length; i++) appendOwnArrayItem(indices, ownProp(draws[i], 'passIndex'))
     let expanded
     let draw = 0
     let added = 0
@@ -317,8 +374,8 @@ export function composePointMotion(passes, programs, specs, sceneDraws) {
     }
     for (let i = 0; i < steps.length;) {
         const start = i
-        if (!solvers.has(entries[i].effectKey)) {
-            if (expanded) expanded.push(steps[i])
+        if (!SET_HAS.call(solvers, entries[i].effectKey)) {
+            if (expanded) appendOwnArrayItem(expanded, steps[i])
             i++
             continue
         }
@@ -326,36 +383,39 @@ export function composePointMotion(passes, programs, specs, sceneDraws) {
         while (i < steps.length) {
             const pass = steps[i]
             const entry = entries[i]
-            if (!solvers.has(entry.effectKey)) {
+            if (!SET_HAS.call(solvers, entry.effectKey)) {
                 if (!entry.effectKey || ownProp(ownProp(pass, 'outputs'), 'outXYZ') ||
                     ownProp(ownProp(pass, 'scopedParams'), 'particleDepth')) break
                 const inputs = ownProp(pass, 'inputs')
                 if (ownProp(inputs, 'xyzTex') || ownProp(inputs, 'velTex')) break
             } else if (Object.hasOwn(entry, 'pass')) {
                 if (agents.length && entry.outXYZ !== agents[0].outXYZ) break
-                agents.push(entry)
+                appendOwnArrayItem(agents, entry)
             }
             i++
         }
         if (agents.length < 2) {
-            if (expanded) for (let j = start; j < i; j++) expanded.push(steps[j])
+            if (expanded) for (let j = start; j < i; j++) appendOwnArrayItem(expanded, steps[j])
             continue
         }
-        expanded ??= steps.slice(0, start)
+        if (!expanded) {
+            expanded = []
+            for (let j = 0; j < start; j++) appendOwnArrayItem(expanded, steps[j])
+        }
         const deposits = []
         for (let j = start; j < i; j++) {
             const pass = steps[j]
-            if (entries[j].effectKey === 'points.physarum' && ownProp(pass, 'drawMode') === 'points') deposits.push(pass)
-            else expanded.push(pass)
+            if (entries[j].effectKey === 'points.physarum' && ownProp(pass, 'drawMode') === 'points') appendOwnArrayItem(deposits, pass)
+            else appendOwnArrayItem(expanded, pass)
         }
         const reducers = combine(agents, programs, specs)
-        for (const pass of reducers) expanded.push(pass)
-        for (const pass of deposits) expanded.push(pass)
+        for (let r = 0; r < reducers.length; r++) appendOwnArrayItem(expanded, reducers[r])
+        for (let d = 0; d < deposits.length; d++) appendOwnArrayItem(expanded, deposits[d])
         shiftDrawsBefore(i)
         added += reducers.length
     }
     if (!expanded) return
     shiftDrawsBefore(Infinity)
     passes.length = expanded.length
-    for (let i = 0; i < expanded.length; i++) passes[i] = expanded[i]
+    for (let i = 0; i < expanded.length; i++) defineOwnIndex(passes, i, expanded[i])
 }

@@ -181,6 +181,42 @@ const _builtinIds = new Set(_namespaces.keys())
  *   undefined   — literal handled by validator's bare-name diagnostic
  */
 const _RESERVED_FUNCTION_NAMES = ['from', 'osc', 'midi', 'audio', 'null', 'undefined']
+const _RESERVED_FUNCTION_SET = new Set(_RESERVED_FUNCTION_NAMES)
+const MAX_ARRAY_LENGTH = 0xFFFFFFFF
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_DELETE = Map.prototype.delete
+const MAP_FOR_EACH = Map.prototype.forEach
+const SET_HAS = Set.prototype.has
+
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function safeArrayLength(value) {
+    if (!Array.isArray(value)) return -1
+    const len = value.length
+    return typeof len === 'number' && Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function appendOwnArrayItem(array, value) {
+    Object.defineProperty(array, array.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
+
+function defineOwnIndex(array, index, value) {
+    Object.defineProperty(array, index, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+}
 
 const _ID_PATTERN = /^[a-z][a-zA-Z0-9]*$/
 
@@ -206,21 +242,23 @@ function _lexesAsIdentifier(id) {
  */
 export const NAMESPACE_DESCRIPTIONS = new Proxy({}, {
     get(_, key) {
-        if (typeof key === 'string' && _namespaces.has(key)) {
-            return _namespaces.get(key)
+        if (typeof key === 'string' && MAP_HAS.call(_namespaces, key)) {
+            return MAP_GET.call(_namespaces, key)
         }
         if (key === 'toString' || key === 'valueOf') return Object.prototype[key]
         return undefined
     },
     has(_, key) {
-        return _namespaces.has(key)
+        return MAP_HAS.call(_namespaces, key)
     },
     ownKeys() {
-        return [..._namespaces.keys()]
+        const keys = []
+        MAP_FOR_EACH.call(_namespaces, (_v, k) => appendOwnArrayItem(keys, k))
+        return keys
     },
     getOwnPropertyDescriptor(_, key) {
-        if (typeof key === 'string' && _namespaces.has(key)) {
-            return { enumerable: true, configurable: true, value: _namespaces.get(key) }
+        if (typeof key === 'string' && MAP_HAS.call(_namespaces, key)) {
+            return { enumerable: true, configurable: true, value: MAP_GET.call(_namespaces, key) }
         }
         return undefined
     },
@@ -231,7 +269,7 @@ export const NAMESPACE_DESCRIPTIONS = new Proxy({}, {
         throw new TypeError(`Cannot mutate NAMESPACE_DESCRIPTIONS directly; use registerNamespace() to add namespace '${String(key)}'`)
     },
     deleteProperty(_, key) {
-        if (typeof key === 'string' && _namespaces.has(key)) {
+        if (typeof key === 'string' && MAP_HAS.call(_namespaces, key)) {
             throw new TypeError(`Cannot delete from NAMESPACE_DESCRIPTIONS directly; use unregisterNamespace() to remove namespace '${key}'`)
         }
         return true
@@ -257,6 +295,8 @@ export const IO_FUNCTIONS = Object.freeze([
     'render3d'   // Render 3D volume to 2D
 ])
 
+const _IO_FUNCTION_SET = new Set(IO_FUNCTIONS)
+
 /**
  * Live array of valid namespace IDs. Mutated in place by
  * registerNamespace() / unregisterNamespace().
@@ -269,7 +309,7 @@ export const VALID_NAMESPACES = [..._namespaces.keys()]
  * @returns {boolean} True if valid
  */
 export function isValidTag(tagId) {
-    return VALID_TAGS.includes(tagId)
+    return typeof tagId === 'string' && Object.hasOwn(TAG_DEFINITIONS, tagId)
 }
 
 /**
@@ -278,7 +318,7 @@ export function isValidTag(tagId) {
  * @returns {boolean} True if valid
  */
 export function isValidNamespace(namespaceId) {
-    return _namespaces.has(namespaceId)
+    return typeof namespaceId === 'string' && MAP_HAS.call(_namespaces, namespaceId)
 }
 
 /**
@@ -296,7 +336,7 @@ export function getTagDefinition(tagId) {
  * @returns {object|null} Namespace description or null if not found
  */
 export function getNamespaceDescription(namespaceId) {
-    return _namespaces.get(namespaceId) ?? null
+    return typeof namespaceId === 'string' ? (MAP_GET.call(_namespaces, namespaceId) ?? null) : null
 }
 
 const _RESERVED_OBJECT_KEYS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype'])
@@ -331,26 +371,26 @@ export function registerNamespace(id, descriptor) {
     if (!_lexesAsIdentifier(id)) {
         throw new Error(`Cannot register namespace '${id}': the DSL reads it as a surface reference`)
     }
-    if (IO_FUNCTIONS.includes(id)) {
+    if (SET_HAS.call(_IO_FUNCTION_SET, id)) {
         throw new Error(`Cannot register namespace '${id}': reserved IO function name`)
     }
-    if (_RESERVED_FUNCTION_NAMES.includes(id)) {
+    if (SET_HAS.call(_RESERVED_FUNCTION_SET, id)) {
         throw new Error(`Cannot register namespace '${id}': reserved function name`)
     }
-    if (_RESERVED_OBJECT_KEYS.has(id)) {
+    if (SET_HAS.call(_RESERVED_OBJECT_KEYS, id)) {
         throw new Error(`Cannot register namespace '${id}': reserved Object.prototype key`)
     }
-    if (_builtinIds.has(id)) {
+    if (SET_HAS.call(_builtinIds, id)) {
         throw new Error(`Cannot register namespace '${id}': built-in namespace`)
     }
-    if (descriptor === null || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
+    if (!isRecord(descriptor)) {
         throw new Error(`Invalid descriptor for namespace '${id}': must be an object`)
     }
     const description = Object.hasOwn(descriptor, 'description') ? descriptor.description : undefined
     if (typeof description !== 'string' || description.length === 0) {
         throw new Error(`Invalid descriptor for namespace '${id}': 'description' must be a non-empty string`)
     }
-    const existing = _namespaces.get(id)
+    const existing = MAP_GET.call(_namespaces, id)
     if (existing) {
         if (existing.description !== description) {
             throw new Error(`Cannot re-register namespace '${id}' with a different description`)
@@ -358,8 +398,8 @@ export function registerNamespace(id, descriptor) {
         return existing
     }
     const frozen = Object.freeze({ id, description })
-    _namespaces.set(id, frozen)
-    VALID_NAMESPACES.push(id)
+    MAP_SET.call(_namespaces, id, frozen)
+    appendOwnArrayItem(VALID_NAMESPACES, id)
     return frozen
 }
 
@@ -373,13 +413,25 @@ export function registerNamespace(id, descriptor) {
  * @throws {Error} on built-in id.
  */
 export function unregisterNamespace(id) {
-    if (_builtinIds.has(id)) {
+    if (SET_HAS.call(_builtinIds, id)) {
         throw new Error(`Cannot unregister namespace '${id}': built-in namespace`)
     }
-    if (!_namespaces.has(id)) return false
-    _namespaces.delete(id)
-    const i = VALID_NAMESPACES.indexOf(id)
-    if (i >= 0) VALID_NAMESPACES.splice(i, 1)
+    if (!MAP_HAS.call(_namespaces, id)) return false
+    MAP_DELETE.call(_namespaces, id)
+    let foundIdx = -1
+    for (let i = 0; i < VALID_NAMESPACES.length; i++) {
+        if (Object.hasOwn(VALID_NAMESPACES, i) && VALID_NAMESPACES[i] === id) {
+            foundIdx = i
+            break
+        }
+    }
+    if (foundIdx >= 0) {
+        const lastIdx = VALID_NAMESPACES.length - 1
+        for (let i = foundIdx; i < lastIdx; i++) {
+            defineOwnIndex(VALID_NAMESPACES, i, VALID_NAMESPACES[i + 1])
+        }
+        VALID_NAMESPACES.length = lastIdx
+    }
     return true
 }
 
@@ -389,14 +441,15 @@ export function unregisterNamespace(id) {
  * @returns {{ valid: boolean, invalidTags: string[] }} Validation result
  */
 export function validateTags(tags) {
-    if (!Array.isArray(tags)) {
+    const count = safeArrayLength(tags)
+    if (count < 0) {
         return { valid: false, invalidTags: [] }
     }
     const invalidTags = []
-    for (let i = 0, count = tags.length; i < count; i++) {
+    for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(tags, i)) continue
         const tag = tags[i]
-        if (!isValidTag(tag)) invalidTags.push(tag)
+        if (!isValidTag(tag)) appendOwnArrayItem(invalidTags, tag)
     }
     return {
         valid: invalidTags.length === 0,
@@ -410,5 +463,5 @@ export function validateTags(tags) {
  * @returns {boolean} True if the function is a built-in IO function
  */
 export function isIOFunction(funcName) {
-    return IO_FUNCTIONS.includes(funcName)
+    return typeof funcName === 'string' && SET_HAS.call(_IO_FUNCTION_SET, funcName)
 }
