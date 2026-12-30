@@ -2682,6 +2682,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
     }
     const rawPlans = snappedPlans ?? ownProp(compiled, 'plans')
     const plans = Array.isArray(rawPlans) ? (snappedPlans ?? ownArrayEntries(rawPlans)) : []
+    for (let i = 0; i < plans.length; i++) {
+        const skipped = ownProp(plans[i], 'skippedAliases')
+        if (!Array.isArray(skipped)) continue
+        const aliases = ownArrayEntries(skipped)
+        for (let j = 0; j < aliases.length; j++) {
+            if (isRecord(aliases[j])) recordStep(aliases[j], null, true)
+        }
+    }
     let visitPlans = plans
     if (planChains) {
         visitPlans = []
@@ -2741,7 +2749,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         else if (skipFallback !== undefined || argumentFallbacks || filterAlias) {
             MAP_SET.call(editsByCall, sourceCall, { skipFallback, argumentFallbacks, filterAlias })
         }
-        if (entries.length !== 1) return
+        if (entries.length !== 1 || entries[0].stepIndex === null) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
         if (!inStructured && !part) return

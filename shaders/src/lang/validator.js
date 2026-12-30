@@ -1276,6 +1276,19 @@ export function validate(ast, options = {}) {
     const cameraDeclarations = []
     let cameraStatement = null
     let programHasScene = false
+    // Untaken maybe bodies are validated but have no executable steps.
+    // Preserve only their alias calls for saving the enclosing statement.
+    let skippingMaybe = false
+    let skippedAliases
+    function validateSkipped(compile) {
+        const outer = skippingMaybe
+        skippingMaybe = true
+        try {
+            return compile()
+        } finally {
+            skippingMaybe = outer
+        }
+    }
     let partUseCounter = 0
     const partUseIds = []
     // The seeds of the enclosing `_seed:` scopes, innermost last.
@@ -3172,7 +3185,7 @@ export function validate(ast, options = {}) {
                         } else {
                             // Validated, then dropped.
                             const saved = {chain: chain.length, states: states.length, temp: tempIndex, decisions: compileDecisions.length}
-                            processChain(original.body, current, subOptions)
+                            validateSkipped(() => processChain(original.body, current, subOptions))
                             chain.length = saved.chain
                             states.length = saved.states
                             tempIndex = saved.temp
@@ -3500,6 +3513,7 @@ export function validate(ast, options = {}) {
                         }
                         if (call.letCallName) {
                             Object.defineProperty(step, 'sourceCall', { __proto__: null, value: original })
+                            if (skippingMaybe) appendOwnArrayItem(skippedAliases ??= [], step)
                         }
                         registerSceneIds(step)
                         if (original.leadingComments) { step.leadingComments = original.leadingComments }
@@ -4608,6 +4622,7 @@ export function validate(ast, options = {}) {
                         Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
                     }
                 }
+                if (skippingMaybe && step.letCall && step.from != null) appendOwnArrayItem(skippedAliases ??= [], step)
                 appendOwnArrayItem(chain, step)
                 current = idx
             }
@@ -4796,7 +4811,7 @@ export function validate(ast, options = {}) {
             appendOwnArrayItem(keyScope, maybeKey)
             let body
             try {
-                body = compileBlock(stmt.body)
+                body = taken ? compileBlock(stmt.body) : validateSkipped(() => compileBlock(stmt.body))
             } finally {
                 popOwnItem(keyScope)
             }
@@ -4865,6 +4880,7 @@ export function validate(ast, options = {}) {
         declareVarsBefore(index)
         const stmt = statements[index]
         if (!stmt || typeof stmt !== 'object') continue
+        skippedAliases = undefined
         const stmtMaybeProbabilities = []
         activeMaybeProbabilities = stmtMaybeProbabilities
         let compiled
@@ -4878,6 +4894,9 @@ export function validate(ast, options = {}) {
             activeMaybeProbabilities = null
         }
         if (compiled) {
+            if (skippedAliases) {
+                Object.defineProperty(compiled, 'skippedAliases', { __proto__: null, value: skippedAliases })
+            }
             if (stmtMaybeProbabilities.length > 0) {
                 Object.defineProperty(compiled, 'maybeProbabilities', { __proto__: null, value: stmtMaybeProbabilities })
             }

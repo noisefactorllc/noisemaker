@@ -150,3 +150,53 @@ render(o0)`)
     for (const mark of ['// head', '/* call */', '/* end */']) assert.equal(saved.split(mark).length, 2)
     assert.equal(unparse(program(saved)), saved)
 })
+
+test('skipped scene alias expands on save without adding executable steps', () => {
+    const compiled = program(`search synth
+let s = scene(mesh("box", size: [2, 2, 2]))
+maybe(0) { s().write(o0) }
+render(o0)`)
+    const live = unparse(compiled)
+    assert.match(live, /\bs\(\)/)
+    const saved = unparse({ ...compiled, vars: [] })
+    const reopened = program(saved)
+    assert.deepEqual(reopened.plans[0].then, [])
+    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+    assert.match(saved, /mesh\("box", size: \[2, 2, 2\]\)/)
+    assert.equal(unparse(reopened), saved)
+    assert.equal(unparse(compiled), live)
+})
+
+for (const [form, args] of [
+    ['named', 'amount: n, enabled: flag, tint: shade'],
+    ['positional', 'n, flag, shade']
+]) {
+    for (const [kind, body] of [
+        ['statement', 'maybe(0) { scene(mesh("box")).fx().write(o0) }'],
+        ['tail', 'scene(mesh("box")) maybe(0) { .fx() }.write(o0)']
+    ]) {
+        test(`skipped ${kind} preserves the detached ${form} filter without consuming overrides`, () => {
+            const compiled = program(`${declarations}\nlet fx = diagFilter(${args})\n${body}\nrender(o0)`)
+            const live = unparse(compiled)
+            assert.match(live, /\.fx\(/)
+            for (const vars of [[], compiled.vars.filter(v => v.name !== 'fx')]) {
+                const saved = unparse({ ...compiled, vars }, { 1: edited })
+                assert.deepEqual(values(saved), [])
+                assert.deepEqual(values(saved.replace('maybe(0)', 'maybe(1)')), [original])
+                assert.equal(unparse(program(saved)), saved)
+            }
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+test('a skipped filter alias leaves the following live override at its original index', () => {
+    const compiled = program(`${declarations}
+let fx = diagFilter(n, flag, shade)
+scene(mesh("box")) maybe(0) { .fx() }.diagFilter(0.4, false, #0000ff).write(o0)
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: [] }, { 1: { amount: 0.2 } })
+    const live = { amount: 0.2, enabled: false, tint: [0, 0, 1, 1] }
+    assert.deepEqual(values(saved), [live])
+    assert.deepEqual(values(saved.replace('maybe(0)', 'maybe(1)')), [original, live])
+    assert.equal(unparse(program(saved)), saved)
+})
