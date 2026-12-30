@@ -35,6 +35,10 @@ import { alignBytes } from './gpu-memory-budget.js'
 
 const GLSL_VERSION_DIRECTIVE = /^[ \t]*#[ \t]*version\b/m
 const GLSL_MAIN_SIGNATURE = /\bvoid\s+main\s*\(/
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_FOR_EACH = Map.prototype.forEach
 
 /**
  * Strip `//` line comments and `/* ... *\/` block comments (supporting WGSL
@@ -225,42 +229,45 @@ function definitionPasses(definition) {
     return []
 }
 
-function toTextureMap(value) {
-    if (value instanceof Map) return value
-    if (!isPlainRecord(value)) return null
-    if (!(value instanceof Object)) {
-        try {
-            // A Map from another realm has a different prototype.
-            Map.prototype.has.call(value, undefined)
-            return value
-        } catch {
-            // A foreign or null-prototype record still contributes its own entries.
-        }
+function isNativeMap(value) {
+    try {
+        MAP_HAS.call(value, undefined)
+        return true
+    } catch {
+        return false
     }
-    return new Map(Object.entries(value))
+}
+
+function copyTextureEntries(value, target) {
+    if (!isPlainRecord(value)) return
+    if (isNativeMap(value)) {
+        if (Object.hasOwn(value, Symbol.iterator)) {
+            try {
+                for (const [texId, spec] of value) MAP_SET.call(target, texId, spec)
+            } catch {
+                // Malformed iterable Map
+            }
+        } else {
+            MAP_FOR_EACH.call(value, (spec, texId) => {
+                MAP_SET.call(target, texId, spec)
+            })
+        }
+        return
+    }
+    for (const [texId, spec] of Object.entries(value)) {
+        MAP_SET.call(target, texId, spec)
+    }
 }
 
 function definitionTextures(definition) {
     if (!isPlainRecord(definition)) return null
-    const textures2d = toTextureMap(ownProp(definition, 'textures'))
-    const textures3d = toTextureMap(ownProp(definition, 'textures3d'))
-    if (!textures2d && !textures3d) return null
+    const raw2d = ownProp(definition, 'textures')
+    const raw3d = ownProp(definition, 'textures3d')
+    if (!isPlainRecord(raw2d) && !isPlainRecord(raw3d)) return null
     const combined = new Map()
-    if (textures2d) {
-        try {
-            for (const [texId, spec] of textures2d) combined.set(texId, spec)
-        } catch {
-            // Malformed iterable Map
-        }
-    }
-    if (textures3d) {
-        // The expander registers textures3d last, overriding a matching 2D id.
-        try {
-            for (const [texId, spec] of textures3d) combined.set(texId, spec)
-        } catch {
-            // Malformed iterable Map
-        }
-    }
+    copyTextureEntries(raw2d, combined)
+    // The expander registers textures3d last, overriding a matching 2D id.
+    copyTextureEntries(raw3d, combined)
     return combined
 }
 
@@ -299,7 +306,7 @@ export function preflightEffect(definition, capabilities, shaders, backend) {
     const maxTextureSize = isPositiveFinite(rawMaxTextureSize) ? rawMaxTextureSize : null
     const effectiveFormats = new Map()
     const formatOf = (texId, spec) => (
-        effectiveFormats.has(texId) ? effectiveFormats.get(texId) : ownProp(spec, 'format')
+        MAP_HAS.call(effectiveFormats, texId) ? MAP_GET.call(effectiveFormats, texId) : ownProp(spec, 'format')
     )
 
     for (const pass of passes) {
@@ -338,7 +345,7 @@ export function preflightEffect(definition, capabilities, shaders, backend) {
         if (budget !== null && outputCount > 1) {
             const entries = Object.values(outputs).map((texId) => ({
                 texId,
-                spec: textures ? textures.get(texId) : undefined
+                spec: textures ? MAP_GET.call(textures, texId) : undefined
             }))
             const sampleBytes = () => mrtAttachmentBytes(entries.map(entry => formatOf(entry.texId, entry.spec)), backend)
             let total = sampleBytes()
@@ -355,7 +362,7 @@ export function preflightEffect(definition, capabilities, shaders, backend) {
                             to: 'rgba16f',
                             budget
                         })
-                        effectiveFormats.set(entries[i].texId, 'rgba16f')
+                        MAP_SET.call(effectiveFormats, entries[i].texId, 'rgba16f')
                         total = sampleBytes()
                     }
                 }
@@ -370,15 +377,15 @@ export function preflightEffect(definition, capabilities, shaders, backend) {
 
     // Predict maxTextureSize clamps for explicit texture dimensions.
     if (textures && maxTextureSize !== null) {
-        for (const [texId, spec] of textures) {
-            if (!isPlainRecord(spec)) continue
+        MAP_FOR_EACH.call(textures, (spec, texId) => {
+            if (!isPlainRecord(spec)) return
             for (const field of ['width', 'height', 'depth']) {
                 const value = ownProp(spec, field)
                 if (typeof value === 'number' && Number.isFinite(value) && value > maxTextureSize) {
                     clamps.push({ texture: texId, field, requested: value, limit: maxTextureSize })
                 }
             }
-        }
+        })
     }
 
     return {
