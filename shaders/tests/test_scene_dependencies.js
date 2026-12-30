@@ -466,6 +466,10 @@ test('unparse preserves MaybeTail, Subchain, Read, Read3D, Func, and from() insi
             expect: [/maybe\(0\.5\)/, /\/\/ before maybe/, /\/\/ inside maybe/, /\/\/ end maybe/]
         },
         {
+            src: 'search synth\nscene(mesh("box").maybe(sin(// phase\n time /* seconds */)) {\n  .material(solid())\n}).write(o0)\nrender(o0)',
+            expect: [/\.maybe\(sin\(\s*\/\/ phase\s+time\s*\/\* seconds \*\/\s*\)\)/]
+        },
+        {
             src: 'search synth\nscene(mesh("box").subchain(name: "s", id: "sub1") {\n  // inside subchain\n  .material(solid())\n}).write(o0)\nrender(o0)',
             expect: [/subchain\(name: "s", id: "sub1"\)/, /\/\/ inside subchain/]
         },

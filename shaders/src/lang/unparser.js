@@ -671,7 +671,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set(), sn
                 return `${name}(${joinOwnStrings(texts, ', ')})`
             }
             case 'MaybeTail': {
-                const prob = formatSceneAst(ownProp(node, 'probability'), null, searchOrder, active, snapped)
+                const prob = formatSceneAst(ownProp(node, 'probability'), indent, searchOrder, active, snapped)
                 const { items: body, trailing } = getSnappedBody(node, snapped, indent !== null)
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
