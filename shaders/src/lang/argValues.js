@@ -332,11 +332,7 @@ export function isReturnAutomationMath(type, field, call, count, parameters, mat
         || (type === 'Audio' && (field === 'min' || field === 'max' || field === 'channel'))
         || (type === 'Midi' && (field === 'min' || field === 'max' || field === 'channel'
             || field === 'sensitivity' || field === 'cc' || field === 'nrpn' || field === 'members'))
-    return allowed && call?.type === 'Call' && (type === 'Oscillator'
-        || (type === 'Audio' && (field === 'min' || field === 'max'))
-        || (type === 'Midi' && (field === 'min' || field === 'max' || field === 'cc' || field === 'nrpn' || field === 'members'))
-        ? isNumericReturnSignal(call, count, parameters, mathArity)
-        : isReturnMathCall(call, count, mathArity))
+    return allowed && call?.type === 'Call' && isNumericReturnSignal(call, count, parameters, mathArity)
 }
 
 export function isNestedReturnSignal(outer, outerCount, inner, innerCount, parameters, mathArity) {

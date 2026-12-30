@@ -296,10 +296,10 @@ describe('detached numeric inputs in snoise calls on direct and inline audio and
 
     it('excludes other controls, nested objects, nested automations, named/malformed/deeper calls, and aliases', () => {
         const excluded = [
-            ['audio channel snoise direct', 'let v = 2\nreturn audio(band: mid, channel: snoise(v))', /channel: snoise\(v\)/],
-            ['audio channel snoise inline', 'let v = 2\nreturn { c: audio(band: mid, channel: snoise(v)) }', /channel: snoise\(v\)/],
-            ['midi channel snoise direct', 'let v = 2\nreturn midi(channel: snoise(v))', /channel: snoise\(v\)/],
-            ['midi sensitivity snoise direct', 'let v = 0.5\nreturn midi(channel: 2, sensitivity: snoise(v))', /sensitivity: snoise\(v\)/],
+            ['non-finite audio channel snoise direct', 'let v = 1 / 0\nreturn audio(band: mid, channel: snoise(v))', /channel: snoise\(v\)/],
+            ['non-finite audio channel snoise inline', 'let v = 1 / 0\nreturn { c: audio(band: mid, channel: snoise(v)) }', /channel: snoise\(v\)/],
+            ['non-finite midi channel snoise direct', 'let v = 1 / 0\nreturn midi(channel: snoise(v))', /channel: snoise\(v\)/],
+            ['non-finite midi sensitivity snoise direct', 'let v = 1 / 0\nreturn midi(channel: 2, sensitivity: snoise(v))', /sensitivity: snoise\(v\)/],
             ['nested object audio min', 'let v = 0.4\nreturn { outer: { c: audio(band: mid, min: snoise(v)) } }', /min: snoise\(v\)/],
             ['nested object midi max', 'let v = 0.4\nreturn { outer: { c: midi(channel: 2, max: snoise(v)) } }', /max: snoise\(v\)/],
             ['nested object skipped', 'let v = 0.4\nmaybe(0) { return { outer: { c: audio(band: mid, min: snoise(v)) } } }', /min: snoise\(v\)/],

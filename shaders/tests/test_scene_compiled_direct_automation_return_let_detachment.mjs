@@ -399,3 +399,77 @@ for (const inline of [false, true]) {
         })
     })
 }
+
+for (const inline of [false, true]) {
+    const shape = inline ? 'inline' : 'direct'
+    const wrap = expr => inline ? '{ /* prop */ c: ' + expr + ' }' : expr
+    const read = text => {
+        const value = findReturn(program(text.replace('maybe(0)', 'maybe(1)'))).value
+        return inline ? value.properties.c : value
+    }
+
+    for (const [prefix, field] of [
+        ['midi(channel: 2, ', 'sensitivity'], ['midi(', 'channel'], ['audio(band: mid, ', 'channel']
+    ]) {
+        const control = signal => wrap(prefix + field + ': ' + signal + ')')
+        describe('detached snoise inputs on ' + shape + ' ' + prefix.split('(')[0] + ' ' + field, () => {
+            for (const [name, body] of [
+                ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+                ['skipped', 'maybe(0) { RETURN }'], ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+                ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+            ]) {
+                it('restores snoise arguments in ' + name + ' returns', () => {
+                    const statement = 'return /* root */ ' + control('/* call */ snoise(/* base */ v, u)')
+                    const compiled = program('search synth\nlet v = 0.4\nlet u = 2\n' +
+                        body.replace('RETURN', statement) + '\nrender(o0)')
+                    const live = unparse(compiled)
+                    assert.equal(read(live.replace('v = 0.4', 'v = 0.7'))[field].args[0].value, 0.7)
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'u') })
+                    assert.deepEqual(read(partial.replace('u = 2', 'u = 3'))[field].args.map(arg => arg.value), [0.4, 3])
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved)[field].args.map(arg => arg.value), [0.4, 2])
+                    assert.equal(read(saved)[field].name, 'snoise')
+                    for (const marker of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(marker).length, 2)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                })
+            }
+
+            it('restores agreed arguments across skipped and active uses and retains conflicts', () => {
+                const save = value => {
+                    const compiled = program('search synth\nlet v = 0.4\nlet u = 2\n' +
+                        'part p { if (true) { return ' + control('snoise(v, u)') + ' } }\n' +
+                        'maybe(0) { use(p, _id: "first") }\nlet u = ' + value + '\nuse(p, _id: "last")\nrender(o0)')
+                    return unparse({ ...compiled, vars: [] })
+                }
+                assert.match(save(2), /snoise\(0\.4, 2\)/)
+                assert.match(save(3), /snoise\(0\.4, u\)/)
+            })
+
+            it('retains the input in source-free plans and respects visible bindings', () => {
+                const compiled = program('search synth\nlet v = 0.5\nreturn ' +
+                    control('snoise(v)') + '\nrender(o0)')
+                const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+                const saved = unparse({ ...compiled, plans, vars: [], ast: undefined })
+                assert.match(saved, /snoise\(0\.5\)/)
+                assert.equal(read(saved)[field].args[0].value, 0.5)
+                assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /snoise\(v\)/)
+            })
+
+            it('preserves local bindings, unsupported calls and deeper expressions', () => {
+                for (const body of [
+                    'if (true) { let v = 0.7\nreturn ' + control('snoise(v)') + ' }',
+                    'return ' + control('abs(snoise(v))'),
+                    'return ' + control('snoise(x: v)'),
+                    'return ' + control('unknown(v)'),
+                    'return ' + control('snoise(v, 2, 3, 4, 5)')
+                ]) {
+                    const compiled = program('search synth\nlet v = 0.4\n' + body + '\nrender(o0)')
+                    assert.match(unparse({ ...compiled, vars: [] }), /(?:snoise|unknown)\((?:x: )?v\b/)
+                }
+            })
+        })
+    }
+}
