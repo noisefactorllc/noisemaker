@@ -162,7 +162,7 @@ render(o0)`)
         const cases = [
             ['nested object inline midi', 'search synth\nlet v = 2\nreturn {outer: {c: midi(channel: v)}}\nrender(o0)', /channel: v\b/],
             ['nested object inline osc', 'search synth\nlet v = 2\nreturn {outer: {c: osc(speed: v)}}\nrender(o0)', /speed: v\b/],
-            ['nested automation alias in osc', 'search synth\nlet m = midi(channel: 3)\nreturn {c: osc(min: m)}\nrender(o0)', /min: m\b/],
+            ['midi min alias in osc', 'search synth\nlet m = midi(channel: 3)\nreturn {c: osc(min: m)}\nrender(o0)', /min: midi\(channel: 3\)/],
             ['nested inline automation in osc', 'search synth\nlet v = 2\nreturn {c: osc(min: osc(speed: v))}\nrender(o0)', /speed: v\b/],
             ['audio band enum control', 'search synth\nlet b = audioBand.mid\nreturn {c: audio(band: b)}\nrender(o0)', /band: mid\b/],
             ['osc type enum control', 'search synth\nlet t = oscKind.saw\nreturn {c: osc(type: t)}\nrender(o0)', /type: saw\b/],

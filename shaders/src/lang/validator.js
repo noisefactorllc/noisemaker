@@ -4897,6 +4897,12 @@ export function validate(ast, options = {}) {
                                 && ownProp(resControl, 'type') === 'Number'
                                 && Number.isFinite(ownProp(resControl, 'value'))
                         })) return true
+                        if ((field.type === 'Oscillator' || field.type === 'Audio')
+                            && ownProp(field, 'min')?.type === 'Ident'
+                            && ownProp(ownProp(resField, 'min'), 'type') === 'Midi'
+                            && ownProp(ownProp(resField, 'min'), '_varRef') === ownProp(field, 'min').name) {
+                            return true
+                        }
                         const enumFields = field.type === 'Audio'
                             ? ['band']
                             : field.type === 'Oscillator'

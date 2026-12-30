@@ -2636,6 +2636,28 @@ function resolvedAutomationEnumNode(resField, names, srcField) {
     return base ? { ...base, commentsBefore: commentsBefore(srcField) } : null
 }
 
+function isLiteralMidiNode(node) {
+    if (ownProp(node, 'type') !== 'Midi') return false
+    const numericFields = AUTOMATION_NUMERIC_CONTROL_FIELDS.Midi
+    for (let i = 0; i < numericFields.length; i++) {
+        const val = ownProp(node, numericFields[i])
+        if (val === undefined) continue
+        if (ownProp(val, '_varRef') || ownProp(val, 'type') !== 'Number' || !Number.isFinite(ownProp(val, 'value'))) return false
+    }
+    const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS.Midi
+    const enumFields = Object.keys(enumSpecs)
+    for (let i = 0; i < enumFields.length; i++) {
+        const val = ownProp(node, enumFields[i])
+        if (val === undefined) continue
+        if (ownProp(val, '_varRef') || !resolvedAutomationEnumValue(val, enumSpecs[enumFields[i]])) return false
+    }
+    for (let i = 0; i < DEVICE_IDENTITY_KEYS.length; i++) {
+        const val = ownProp(node, DEVICE_IDENTITY_KEYS[i])
+        if (val !== undefined && ownProp(val, '_varRef')) return false
+    }
+    return true
+}
+
 function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true) {
     const resolvedType = ownProp(resolved, 'type')
     if (typeof resolvedType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, resolvedType)) return expression
@@ -2658,19 +2680,23 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
             if (!Number.isFinite(num) || !detached) continue
             if (next === expression) next = { ...expression }
             next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
-        } else if (allowNested && isAutomationNodeType(resFieldType)) {
+        } else if (isAutomationNodeType(resFieldType) && (allowNested
+            || (field === 'min' && (resolvedType === 'Oscillator' || resolvedType === 'Audio')
+                && detached && isLiteralMidiNode(resField)))) {
             if (detached) {
                 if (sceneFormat) {
                     const stripped = { ...resField, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
                     if (next === expression) next = { ...expression }
-                    next[field] = directAutomationReturnExpression(stripped, resField, visibleLets, false, options, true)
+                    next[field] = allowNested
+                        ? directAutomationReturnExpression(stripped, resField, visibleLets, false, options, true)
+                        : stripped
                 } else {
                     const text = formatResolvedAutomation(resField, options)
                     if (typeof text !== 'string') continue
                     if (next === expression) next = { ...expression }
                     next[field] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(srcField) }
                 }
-            } else if (hasSource ? ownProp(srcField, 'type') === resFieldType : typeof ownProp(srcField, '_varRef') !== 'string') {
+            } else if (allowNested && (hasSource ? ownProp(srcField, 'type') === resFieldType : typeof ownProp(srcField, '_varRef') !== 'string')) {
                 const updated = directAutomationReturnExpression(srcField, resField, visibleLets, hasSource, options, sceneFormat)
                 if (updated !== srcField) {
                     if (next === expression) next = { ...expression }
@@ -3826,6 +3852,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 const control = fields[j]
                                 const fVal = ownProp(field, control)
                                 const pVal = ownProp(previous, control)
+                                if (control === 'min' && (fieldType === 'Oscillator' || fieldType === 'Audio')
+                                    && isLiteralMidiNode(fVal) && isLiteralMidiNode(pVal)) {
+                                    if (automationReturnKey(fVal, 'Midi') !== automationReturnKey(pVal, 'Midi')
+                                        || ownProp(fVal, '_varRef') !== ownProp(pVal, '_varRef')) {
+                                        merged[control] = undefined
+                                    }
+                                    continue
+                                }
                                 const fNum = ownProp(fVal, 'value')
                                 const pNum = ownProp(pVal, 'value')
                                 if (ownProp(fVal, 'type') !== 'Number' || !Number.isFinite(fNum)

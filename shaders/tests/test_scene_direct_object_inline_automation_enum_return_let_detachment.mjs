@@ -166,7 +166,7 @@ render(o0)`)
             ['nested object inline audio band', 'search synth\nlet b = audioBand.mid\nreturn {outer: {c: audio(band: b)}}\nrender(o0)', /band: b\b/],
             ['nested object inline osc type', 'search synth\nlet t = oscKind.saw\nreturn {outer: {c: osc(type: t)}}\nrender(o0)', /type: t\b/],
             ['nested object inline midi mode', 'search synth\nlet m = midiMode.velocity\nreturn {outer: {c: midi(channel: 1, mode: m)}}\nrender(o0)', /mode: m\b/],
-            ['nested automation alias in osc', 'search synth\nlet m = midi(channel: 3)\nreturn {c: osc(min: m)}\nrender(o0)', /min: m\b/],
+            ['midi min alias in osc', 'search synth\nlet m = midi(channel: 3)\nreturn {c: osc(min: m)}\nrender(o0)', /min: midi\(channel: 3\)/],
             ['nested inline automation enum in osc', 'search synth\nlet t = oscKind.saw\nreturn {c: osc(min: osc(type: t))}\nrender(o0)', /type: t\b/],
             ['out-of-range numeric audio band', 'search synth\nlet b = 99\nreturn {c: audio(band: b)}\nrender(o0)', /band: b\b/],
             ['out-of-range numeric osc type', 'search synth\nlet t = 99\nreturn {c: osc(type: t)}\nrender(o0)', /type: t\b/],
