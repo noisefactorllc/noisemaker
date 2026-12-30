@@ -40,6 +40,7 @@ const MAX_PROTO_DEPTH = 64
 const MAP_CLEAR = Map.prototype.clear
 const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
 const MAP_DELETE = Map.prototype.delete
 const MAP_KEYS = Map.prototype.keys
@@ -788,11 +789,11 @@ function specsEqual(a, b, seen = null) {
 }
 
 function mergeBatchSpec(specs, id, spec) {
-  if (!specs.has(id)) {
-    specs.set(id, spec)
+  if (!MAP_HAS.call(specs, id)) {
+    MAP_SET.call(specs, id, spec)
     return true
   }
-  if (!specsEqual(specs.get(id), spec)) {
+  if (!specsEqual(MAP_GET.call(specs, id), spec)) {
     throw new Error(`Incompatible scene program spec for '${id}'`)
   }
   return false
@@ -2519,15 +2520,15 @@ export class SceneRenderer {
         fragment: this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count),
         perBindingUniforms: true
       }
-      if (plannedLighting.has(count)) {
-        if (!specsEqual(plannedLighting.get(count).spec, spec)) {
+      if (MAP_HAS.call(plannedLighting, count)) {
+        if (!specsEqual(MAP_GET.call(plannedLighting, count).spec, spec)) {
           throw new Error(`Incompatible scene lighting spec for ${count} lights`)
         }
         continue
       }
       const id = `scene_lighting@${++generations}`
       mergeBatchSpec(batch.specs, id, spec)
-      plannedLighting.set(count, { id, spec })
+      MAP_SET.call(plannedLighting, count, { id, spec })
     }
 
     if (MAP_SIZE.call(plannedLighting) > 0) {

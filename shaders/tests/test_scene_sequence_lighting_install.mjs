@@ -36,6 +36,33 @@ function lightingCount(batch) {
     return [...batch.specs.keys()].filter(id => id.startsWith('scene_lighting@')).length
 }
 
+function planWithReplacedMethod(renderer, method, replacement) {
+    const original = Map.prototype[method]
+    try {
+        Map.prototype[method] = replacement
+        return plan(renderer, [1, 1])
+    } finally {
+        Map.prototype[method] = original
+    }
+}
+
+test('sequence planning rejects conflicting shared shaders even when Map.has hides duplicates', () => {
+    const renderer = makeRenderer()
+    let variant = 0
+    renderer.gbufferConfig.getSSAOShader = () => `// variant ${++variant}`
+    assert.throws(() => planWithReplacedMethod(renderer, 'has', () => false),
+        /Incompatible scene program spec for 'scene_ssao'/)
+})
+
+test('sequence planning keeps one direct shader per light count when Map methods change', () => {
+    const renderer = makeRenderer()
+    renderer._basePrograms = new Set(['scene_tonemap_present', 'scene_ssao', 'scene_ssr'])
+    for (const method of ['has', 'get', 'set']) {
+        const batch = planWithReplacedMethod(renderer, method, () => undefined)
+        assert.equal(lightingCount(batch), 1, method)
+    }
+})
+
 test('sequence installation retains distinct direct lighting counts when Map.size reports zero during planning', async () => {
     const renderer = makeRenderer()
     const counts = [1, 2, 2]
