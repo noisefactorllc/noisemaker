@@ -2987,7 +2987,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
  * @param {object} options - Unparse options
  * @returns {string|null} DSL source, or null for an unknown plan type
  */
-function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) {
+function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, topLevel) {
     const source = plan.source
     // `body` is the parser block, which keeps the comments before its '}'
     const block = (plans, body) => {
@@ -2997,12 +2997,18 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) 
     }
     let text
     if (plan.type === 'Branch') {
-        const condition = node => node ? formatLetBinding(node, options) : formatValue(plan.cond, null, options)
-        text = `if (${condition(source?.condition)}) {\n${block(plan.then || [], source?.then)}}`
+        const condition = (node, value) => {
+            if (topLevel && node?.type === 'Ident' && typeof value === 'boolean'
+                && !safeSetHas(ownProp(options, 'visibleLets'), node.name)) {
+                return formatValue(value, null, options)
+            }
+            return node ? formatLetBinding(node, options) : formatValue(value, null, options)
+        }
+        text = `if (${condition(source?.condition, plan.cond)}) {\n${block(plan.then || [], source?.then)}}`
         const elif = denseArray(ownProp(plan, 'elif'))
         for (let index = 0; index < elif.length; index++) {
             const elifSource = ownArrayItem(source?.elif, index)
-            const elifCondition = elifSource ? formatLetBinding(elifSource.condition, options) : formatValue(elif[index].cond, null, options)
+            const elifCondition = condition(elifSource?.condition, elif[index].cond)
             text += ` elif (${elifCondition}) {\n${block(elif[index].then || [], elifSource?.then)}}`
         }
         if (source ? source.else : safeArrayLength(plan.else) > 0) {
@@ -3039,7 +3045,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) 
  * @returns {string} Complete DSL source
  */
 export function unparse(compiled, overrides = {}, options = {}) {
-    return unparsePlans(compiled, overrides, options, { index: 0 })
+    return unparsePlans(compiled, overrides, options, { index: 0 }, true)
 }
 
 const SPECIAL_OVERRIDE_KEYS = ['_skip', '_id']
@@ -3092,7 +3098,7 @@ function buildMaybeProbabilities(plans, inherited) {
 }
 
 // Branch arms share one step sequence. Standalone and inline programs start at zero.
-function unparsePlans(compiled, overrides, options, cursor) {
+function unparsePlans(compiled, overrides, options, cursor, topLevel = false) {
     if (!isRecord(compiled)) return ''
     const safeOverrides = isRecord(overrides) ? overrides : {}
     const rawOptions = isRecord(options) ? options : {}
@@ -3278,7 +3284,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
         }
         if (!MAP_HAS.call(planChains, plan)) {
             if (plan.type === 'VarAssign') SET_ADD.call(visibleLets, plan.name)
-            const statement = unparseControlFlow(plan, searchNamespaces, options, overrides, cursor)
+            const statement = unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, topLevel)
             if (statement !== null) {
                 appendOwnArrayItem(lines, statement)
                 if (planIndex < plans.length - 1) appendOwnArrayItem(lines, '')

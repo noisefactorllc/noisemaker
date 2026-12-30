@@ -93,3 +93,37 @@ render(o0)`
         assert.equal(unparse(round), text)
     })
 }
+
+for (const [first, second] of [[true, false], [false, true], [false, false]]) {
+    test(`compiled scene conditions preserve detached if ${first} and elif ${second}`, () => {
+        const original = compile(`search synth
+let f1 = ${first}
+let f2 = ${second}
+if (/* first */ f1) {
+    read(o1).write(o0)
+} elif (/* second */ f2) {
+    scene(mesh("box")).write(o0)
+} else {
+    read(o2).write(o0)
+}
+render(o0)`)
+        assert.deepEqual(original.diagnostics, [])
+        const live = unparse(original)
+        for (const missing of ['f1', 'f2', 'both']) {
+            const vars = original.vars.filter(v => missing !== 'both' && v.name !== missing)
+            const saved = unparse({ ...original, vars })
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.equal(reopened.plans[0].cond, first)
+            assert.equal(reopened.plans[0].elif[0].cond, second)
+            assert.equal(unparse(reopened), saved)
+            for (const label of ['first', 'second']) assert.equal(saved.split(`/* ${label} */`).length, 2)
+            const edited = compile(saved.replace(`let f1 = ${first}`, `let f1 = ${!first}`)
+                .replace(`let f2 = ${second}`, `let f2 = ${!second}`))
+            assert.deepEqual(edited.diagnostics, [])
+            assert.equal(edited.plans[0].cond, missing === 'f2' ? !first : first)
+            assert.equal(edited.plans[0].elif[0].cond, missing === 'f1' ? !second : second)
+        }
+        assert.equal(unparse(original), live)
+    })
+}
