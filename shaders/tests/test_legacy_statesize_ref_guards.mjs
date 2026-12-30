@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { composePointMotion } from '../src/runtime/point-motion.js'
 import {
     applyLegacy1xReferenceStateSize,
     auditInheritedParticleStateSize,
@@ -362,4 +363,54 @@ test('legacy-statesize-ref rejects non-boolean requireChange and requireInherits
         auditedPasses: 0,
         auditedTextures: 0,
     })
+})
+
+test('composed point motion audits each candidate and partial against its own emitter', () => {
+    function graph(names) {
+        const uniforms = { stateSize: 64, stateSize_emit: 64 }
+        const outputs = { outXYZ: 'global_xyz_emit', outVel: 'global_vel_emit' }
+        const passes = [{ id: 'emit_init', nodeId: 'emit', effectFunc: 'pointsEmit', uniforms, outputs }]
+        const activeDefs = { pointsEmit: { textures: {} } }
+        const textures = {}
+        for (const key of ['global_xyz', 'global_vel']) {
+            activeDefs.pointsEmit.textures[key] = { width: { param: 'stateSize' }, height: { param: 'stateSize' } }
+            textures[key + '_emit'] = { width: { param: 'stateSize_emit' }, height: { param: 'stateSize_emit' } }
+        }
+        for (const name of names) {
+            const nodeId = 'node_' + passes.length
+            activeDefs[name] = { textures: {} }
+            passes.push({
+                id: nodeId + '_agent', nodeId, stateId: 'explicit_' + nodeId,
+                effectKey: 'points.' + name, effectFunc: name, uniforms: { ...uniforms },
+                inheritsStateSize: true, scopedParams: { particleDepth: 'particleDepth_emit' },
+                inputs: { xyzTex: outputs.outXYZ, velTex: outputs.outVel }, outputs: { ...outputs },
+            })
+        }
+        composePointMotion(passes, {}, textures, [])
+        const backendTextures = Object.fromEntries(Object.keys(textures).map(k => [k, { width: 64, height: 64 }]))
+        return { passes, textures, activeDefs, backendTextures, expectedEmitters: [{ stateSize: 64 }] }
+    }
+    for (const names of [['life', 'lenia'], ['flow', 'physical', 'lenia', 'lenia']]) {
+        const input = graph(names)
+        const result = auditInheritedParticleStateSize(input)
+        assert.equal(result.ok, true, result.problems.join('; '))
+        assert.equal(result.auditedTextures, Object.keys(input.textures).length)
+    }
+    function reject(change, message) {
+        const input = graph(['flow', 'life', 'lenia'])
+        change(input)
+        const result = auditInheritedParticleStateSize(input)
+        assert.equal(result.ok, false)
+        assert.match(result.problems.join('; '), message)
+    }
+    reject(({ backendTextures, passes }) => {
+        backendTextures[passes.at(-2).outputs.outXYZ].height = 128
+    }, /partial_motionXYZ: GPU allocation 64x128/)
+    reject(({ textures }) => { textures.node_1_motionVel.width = { param: 'stateSize_other' } }, /node_1_motionVel: width.param/)
+    reject(({ textures }) => { delete textures.node_2_motionXYZ }, /node_2_motionXYZ missing/)
+    reject(({ textures }) => { textures.node_99_motionXYZ = textures.global_xyz_emit }, /unexpected stateSize texture 'node_99_motionXYZ'/)
+    reject(({ passes }) => { passes.at(-1).inputs.velocityA = 'node_99_motionVel' }, /unmatched inputs .*node_99_motionVel/)
+    reject(({ passes }) => { passes[1].inputs.xyzTex = 'global_xyz_other' }, /does not read emitter/)
+    reject(({ passes }) => { passes.at(-1).outputs.outVel = 'global_vel_other' }, /resolve its group back/)
+    reject(({ passes }) => { passes.pop() }, /has no reduction/)
 })

@@ -642,6 +642,7 @@ export function auditInheritedParticleStateSize(options = {}) {
                     emitterStateId: passStateId,
                     emitterPasses: [],
                     downstreamPasses: [],
+                    motion: [],
                     stepsByNode: new Map(),
                 }
                 segments.push(current)
@@ -663,6 +664,14 @@ export function auditInheritedParticleStateSize(options = {}) {
                 continue
             }
             current.downstreamPasses.push(pass)
+            if (typeof passEffectKey === 'string' && passEffectKey.startsWith('points.') &&
+                typeof passNodeId === 'string' && typeof passId === 'string') {
+                const outputs = ownProp(pass, 'outputs')
+                if (ownProp(outputs, 'outXYZ') === passNodeId + '_motionXYZ' ||
+                    ownProp(outputs, 'outVel') === passNodeId + '_motionVel') {
+                    current.motion.push({ pass, nodeId: passNodeId })
+                }
+            }
             if (!current.stepsByNode.has(passNodeId)) {
                 current.stepsByNode.set(passNodeId, {
                     nodeId: passNodeId,
@@ -673,6 +682,8 @@ export function auditInheritedParticleStateSize(options = {}) {
                 })
             }
             current.stepsByNode.get(passNodeId).passes.push(pass)
+        } else if (current && !func && typeof passId === 'string' && passId.endsWith('_motion')) {
+            current.motion.push({ pass, nodeId: null })
         }
     }
 
@@ -745,6 +756,86 @@ export function auditInheritedParticleStateSize(options = {}) {
             }
         }
 
+        function auditTexture(resolvedKey, spec) {
+            auditedTextureKeys.add(resolvedKey)
+            const specWidthParam = ownProp(ownProp(spec, 'width'), 'param')
+            const specHeightParam = ownProp(ownProp(spec, 'height'), 'param')
+            if (specWidthParam !== scopedParam) {
+                problems.push(`texture ${resolvedKey}: width.param=${formatDiagnosticJson(specWidthParam)}, expected '${scopedParam}'`)
+            }
+            if (specHeightParam !== scopedParam) {
+                problems.push(`texture ${resolvedKey}: height.param=${formatDiagnosticJson(specHeightParam)}, expected '${scopedParam}'`)
+            }
+            if (backendTextures) {
+                const { resolvedId, gpuTex } = resolveGpuTexture(resolvedKey, backendTextures, surfaces, frameReadTextures)
+                if (!gpuTex) {
+                    problems.push(`texture ${resolvedKey} (resolved ${formatDiagnosticValue(resolvedId)}): missing GPU backend allocation`)
+                } else if (ownProp(gpuTex, 'width') !== expectedSize || ownProp(gpuTex, 'height') !== expectedSize) {
+                    problems.push(
+                        `texture ${resolvedKey}: GPU allocation ${formatDiagnosticValue(ownProp(gpuTex, 'width'))}x${formatDiagnosticValue(ownProp(gpuTex, 'height'))}, expected ${formatDiagnosticValue(expectedSize)}x${formatDiagnosticValue(expectedSize)}`,
+                    )
+                }
+            }
+        }
+
+        // The compiler gives each composed solver its own position/velocity
+        // pair. Derive these and the intermediate pairs from the pass edges,
+        // independently of the texture table. Each pair feeds one reduction.
+        const owners = new Map()
+        const pending = new Map()
+        for (const { pass, nodeId } of seg.motion) {
+            const id = ownProp(pass, 'id')
+            const inputs = ownProp(pass, 'inputs')
+            const outputs = ownProp(pass, 'outputs')
+            const emitter = seg.emitterPasses.some(ep => {
+                const out = ownProp(ep, 'outputs')
+                const xyz = ownProp(out, 'outXYZ')
+                const vel = ownProp(out, 'outVel')
+                return typeof xyz === 'string' && typeof vel === 'string' &&
+                    ownProp(inputs, 'xyzTex') === xyz && ownProp(inputs, 'velTex') === vel
+            })
+            if (!emitter) problems.push(`motion pass ${id} does not read emitter ${emitterNodeLabel}`)
+            let prefix = nodeId
+            if (nodeId !== null) {
+                owners.set(id + '_motion', nodeId)
+            } else {
+                const owner = owners.get(id)
+                if (!owner) problems.push(`motion reduction ${id} has no matching solver`)
+                owners.delete(id)
+                for (const side of ['A', 'B']) {
+                    const xyz = ownProp(inputs, 'position' + side)
+                    const vel = ownProp(inputs, 'velocity' + side)
+                    if (!pending.has(xyz) || pending.get(xyz) !== vel) {
+                        problems.push(`motion reduction ${id} has unmatched inputs ${formatDiagnosticValue(xyz)}, ${formatDiagnosticValue(vel)}`)
+                    }
+                    pending.delete(xyz)
+                }
+                if (ownProp(ownProp(pass, 'uniforms'), 'finalStep') === 1) {
+                    if (ownProp(outputs, 'outXYZ') !== ownProp(inputs, 'xyzTex') ||
+                        ownProp(outputs, 'outVel') !== ownProp(inputs, 'velTex') || pending.size) {
+                        problems.push(`motion reduction ${id} must resolve its group back to the emitter`)
+                    }
+                    owners.clear()
+                    continue
+                }
+                if (!owner) continue
+                prefix = owner + '_partial'
+            }
+            const xyz = prefix + '_motionXYZ'
+            const vel = prefix + '_motionVel'
+            if (ownProp(outputs, 'outXYZ') !== xyz || ownProp(outputs, 'outVel') !== vel || pending.has(xyz)) {
+                problems.push(`motion pass ${id} must write a unique pair ${xyz}, ${vel}`)
+            }
+            pending.set(xyz, vel)
+            for (const key of [xyz, vel]) {
+                auditedTextures++
+                const spec = resolveTextureEntry(textures, key)
+                if (!spec) problems.push(`motion texture ${key} missing from graph.textures`)
+                else auditTexture(key, spec)
+            }
+        }
+        for (const key of pending.keys()) problems.push(`motion texture ${key} has no reduction`)
+
         // 3. Derive EVERY expected stateSize texture from the active edition's loaded definitions
         for (const step of seg.stepsByNode.values()) {
             const stepNodeLabel = formatDiagnosticValue(step.nodeId)
@@ -811,25 +902,7 @@ export function auditInheritedParticleStateSize(options = {}) {
                     problems.push(`${step.effectFunc} (${stepNodeLabel}) expected stateSize texture '${texName}' (${resolvedKey || `${stepStateLabel}_${texName}`}) missing from graph.textures`)
                     continue
                 }
-                auditedTextureKeys.add(resolvedKey)
-                const specWidthParam = ownProp(ownProp(spec, 'width'), 'param')
-                const specHeightParam = ownProp(ownProp(spec, 'height'), 'param')
-                if (specWidthParam !== scopedParam) {
-                    problems.push(`texture ${resolvedKey}: width.param=${formatDiagnosticJson(specWidthParam)}, expected '${scopedParam}'`)
-                }
-                if (specHeightParam !== scopedParam) {
-                    problems.push(`texture ${resolvedKey}: height.param=${formatDiagnosticJson(specHeightParam)}, expected '${scopedParam}'`)
-                }
-                if (backendTextures) {
-                    const { resolvedId, gpuTex } = resolveGpuTexture(resolvedKey, backendTextures, surfaces, frameReadTextures)
-                    if (!gpuTex) {
-                        problems.push(`texture ${resolvedKey} (resolved ${formatDiagnosticValue(resolvedId)}): missing GPU backend allocation`)
-                    } else if (ownProp(gpuTex, 'width') !== expectedSize || ownProp(gpuTex, 'height') !== expectedSize) {
-                        problems.push(
-                            `texture ${resolvedKey}: GPU allocation ${formatDiagnosticValue(ownProp(gpuTex, 'width'))}x${formatDiagnosticValue(ownProp(gpuTex, 'height'))}, expected ${formatDiagnosticValue(expectedSize)}x${formatDiagnosticValue(expectedSize)}`,
-                        )
-                    }
-                }
+                auditTexture(resolvedKey, spec)
             }
         }
     }
