@@ -512,3 +512,21 @@ test('scene-renderer: shared previous-frame inputs resolve once and a missing in
   assert.deepEqual(sr._surfaceNames, [])
   assert.deepEqual(Object.keys(sr._frameState.surfaces), [])
 })
+
+for (const method of ['has', 'add']) {
+  test(`scene-renderer: animated scale keeps both winding modes after Set.${method} changes`, () => {
+    const sr = new SceneRenderer(stubBackend())
+    const parent = {}
+    const mesh = new Set()
+    const copies = new Set()
+    const original = Set.prototype[method]
+    try {
+      Set.prototype[method] = () => { throw new Error(`late Set.${method}`) }
+      sr._collectWindingModes([{ parent }], [{ channel: 'scale', target: parent }], false, mesh, copies)
+    } finally {
+      Set.prototype[method] = original
+    }
+    assert.deepEqual([...mesh], ['front', 'back'])
+    assert.equal(copies.size, 0)
+  })
+}

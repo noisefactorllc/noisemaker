@@ -2112,13 +2112,13 @@ export class SceneRenderer {
       if (instanced) hasCopies = true
       else hasMesh = true
       if (isTwoSidedMesh(node)) {
-        modes.add('none')
+        SET_ADD.call(modes, 'none')
         continue
       }
       if (bindingLen > 0) {
         const seenParents = new Set()
-        for (let p = node; isPlainObject(p) && !seenParents.has(p); p = readObjectProperty(p, 'parent')) {
-          seenParents.add(p)
+        for (let p = node; isPlainObject(p) && !SET_HAS.call(seenParents, p); p = readObjectProperty(p, 'parent')) {
+          SET_ADD.call(seenParents, p)
           const replication = ownProp(p, 'replication')
           let scaleDriven = false
           for (let bi = 0; bi < bindingLen; bi++) {
@@ -2134,17 +2134,17 @@ export class SceneRenderer {
             }
           }
           if (scaleDriven) {
-            modes.add('front')
-            modes.add('back')
+            SET_ADD.call(modes, 'front')
+            SET_ADD.call(modes, 'back')
             break
           }
         }
       }
       if (!instanced) {
-        if (!modes.has('back') || !modes.has('front')) {
+        if (!SET_HAS.call(modes, 'back') || !SET_HAS.call(modes, 'front')) {
           const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
           const world = typeof getWorldMatrix === 'function' ? Reflect.apply(getWorldMatrix, node, []) : null
-          modes.add(world && determinant3x3(world) < 0 ? 'front' : 'back')
+          SET_ADD.call(modes, world && determinant3x3(world) < 0 ? 'front' : 'back')
         }
         continue
       }
@@ -2160,12 +2160,12 @@ export class SceneRenderer {
         const rawIndexPath = ownProp(instance, 'indexPath')
         const indexPath = Array.isArray(rawIndexPath) ? rawIndexPath : [i]
         composeWorldMatrix(instanceWorld, world, instance, nodeId, indexPath)
-        modes.add(effectiveCullMode(mode, instanceWorld))
+        SET_ADD.call(modes, effectiveCullMode(mode, instanceWorld))
       }
     }
     if (mirrored) {
-      if (hasMesh) mesh.add('none')
-      if (hasCopies) copies.add('none')
+      if (hasMesh) SET_ADD.call(mesh, 'none')
+      if (hasCopies) SET_ADD.call(copies, 'none')
     }
   }
 
