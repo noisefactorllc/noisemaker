@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 
 import { compile } from '../src/lang/index.js'
 import { lex } from '../src/lang/lexer.js'
-import { migrate, migrateMeshAndLitCamera, writeMigrationDirective } from '../src/lang/migration.js'
+import { migrate, migrateMeshAndLitCamera, rotationMatrix, writeMigrationDirective } from '../src/lang/migration.js'
 import {
     drawKeyEffectName,
     drawKeyParamName,
@@ -143,6 +143,74 @@ test('camera migration copies only indentation when a shared binding needs a dis
             assert.equal(migrate(result).source, result)
         }
     }
+})
+
+test('migration dispatches a rule once using the original priority and revision', () => {
+    const src = 'search synth\nnoise().write(o0)\n'
+    const applied = []
+    let revisions = 0, priorities = 0
+    const rule = {
+        kind: 'rule',
+        get revision() { revisions++; return 2 },
+        get pragmaFirst() { return ++priorities === 1 },
+        apply(source, { entries, revision }) {
+            assert.equal(this, rule)
+            assert.equal(entries[0], rule)
+            applied.push(revision)
+            return { source }
+        },
+    }
+    const other = { kind: 'rule', revision: 1, apply(source) { applied.push(1); return { source } } }
+    const result = migrate(src, { entries: [rule, other] })
+    assert.deepEqual(applied, [2, 1])
+    assert.deepEqual(result.revision, { from: 0, to: 2 })
+    assert.deepEqual([revisions, priorities], [1, 1])
+})
+
+test('built-in migration rules use the same own rename fields throughout', () => {
+    const src = 'search synth\nnoise().write(o0)\n'
+    const move = { kind: 'rule', name: 'moveEffects', revision: 1 }
+    let kinds = 0, revisions = 0, origins = 0, targets = 0
+    const rename = {
+        get kind() { kinds++; return 'renameEffect' },
+        get revision() { revisions++; return 1 },
+        get from() { origins++; return 'synth.noise' },
+        get to() { targets++; return 'synth.newNoise' },
+    }
+    const result = migrate(src, { entries: [rename, move] })
+    assert.ok(result.source.includes('newNoise()'))
+    assert.deepEqual([kinds, revisions, origins, targets], [1, 1, 1, 1])
+    const inherited = Object.create({ kind: 'renameEffect', from: 'synth.noise', to: 'synth.other' })
+    inherited.revision = 1
+    assert.equal(migrate(src, { entries: [inherited, move] }).source, writeMigrationDirective(src, 1))
+})
+
+test('migration bounds the entry list before reading custom rule slots', () => {
+    const entries = []
+    const extra = { kind: 'rule', revision: 2, apply(source) { return { source, report: ['extra'] } } }
+    Object.defineProperty(entries, 0, { get() {
+        entries.push(extra)
+        return { kind: 'rule', revision: 1, apply(source) { return { source } } }
+    } })
+    const result = migrate('search synth\nnoise().write(o0)\n', { entries })
+    assert.equal(result.revision.to, 1)
+    assert.deepEqual(result.report, [])
+})
+
+test('migration bounds the original report before invoking report getters', () => {
+    const report = []
+    Object.defineProperty(report, 0, { get() { report.push('extra'); return 'original' } })
+    const rule = { kind: 'rule', revision: 1, apply(source) { return { source, report } } }
+    const result = migrate('search synth\nnoise().write(o0)\n', { entries: [rule] })
+    assert.deepEqual(result.report, ['original'])
+})
+
+test('migration rotation vectors require own numeric components', () => {
+    const degrees = [0, 0]
+    degrees.length = 3
+    Object.setPrototypeOf(degrees, Object.assign(Object.create(Array.prototype), { 2: 40 }))
+    assert.throws(() => rotationMatrix(degrees), RangeError)
+    assert.deepEqual(rotationMatrix(new Float32Array([0, 0, 40])), rotationMatrix([0, 0, 40]))
 })
 
 test('migrate skips sparse/Array/inherited entries while supporting ES6 class-instance custom rules', () => {

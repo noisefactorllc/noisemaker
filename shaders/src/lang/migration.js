@@ -197,6 +197,22 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function programLists(program) {
+    const list = key => {
+        const value = ownProp(program, key)
+        return Array.isArray(value) ? value : []
+    }
+    const plans = list('plans')
+    const vars = list('vars')
+    const parts = list('parts')
+    const cameraStatements = list('cameraStatements')
+    return {
+        plans, vars, parts, cameraStatements,
+        planCount: plans.length, varCount: vars.length,
+        partCount: parts.length, cameraCount: cameraStatements.length,
+    }
+}
+
 function ownOrSubclassProp(obj, key) {
     if (!isRecord(obj)) return undefined
     let cur = obj
@@ -225,12 +241,16 @@ export function migrate(source, options = {}) {
     const rawEntries = Object.hasOwn(opts, 'entries') ? (opts.entries ?? MIGRATION_ENTRIES) : MIGRATION_ENTRIES
     if (!Array.isArray(rawEntries)) throw new TypeError('migrate() options.entries must be an array')
     const entries = []
-    for (let i = 0; i < rawEntries.length; i++) {
+    const entryCount = rawEntries.length
+    for (let i = 0; i < entryCount; i++) {
         if (!Object.hasOwn(rawEntries, i)) continue
         const entry = rawEntries[i]
         if (isRecord(entry)) entries.push(entry)
     }
-    const current = revisionOf(entries)
+    // Keep the original entries for custom rules, including their receivers.
+    // Revision selection and dispatch must agree even for accessor properties.
+    const candidates = entries.map(entry => ({ entry, revision: ownProp(entry, 'revision') }))
+    const current = revisionOf(candidates)
     const header = readHeader(source)
     const from = header.migration ? header.migration.value : 0
     const unchanged = (report) => ({ source, report, revision: { from, to: from }, changed: false })
@@ -248,17 +268,38 @@ export function migrate(source, options = {}) {
 
     let text = source
     const report = []
-    const applicable = entries.filter(e => {
-        const rev = ownProp(e, 'revision')
-        return ownProp(e, 'kind') === 'rule' && isValidMigrationRevision(rev) && rev > from
-    })
-    const rules = [
-        ...applicable.filter(e => ownProp(e, 'pragmaFirst') === true).sort((a, b) => ownProp(a, 'revision') - ownProp(b, 'revision')),
-        ...applicable.filter(e => ownProp(e, 'pragmaFirst') !== true).sort((a, b) => ownProp(a, 'revision') - ownProp(b, 'revision'))
-    ]
-    for (const rule of rules) {
+    const rules = []
+    const renames = []
+    for (const { entry, revision } of candidates) {
+        if (!isValidMigrationRevision(revision)) continue
+        const kind = ownProp(entry, 'kind')
+        if (kind === 'rule' && revision > from) {
+            rules.push({ entry, revision, pragmaFirst: ownProp(entry, 'pragmaFirst') === true })
+        } else if (kind === 'renameEffect' || kind === 'renameParam') {
+            // A later rule can consult a move from an earlier revision.
+            renames.push({ entry, kind, revision, fields: null })
+        }
+    }
+    const renamesFor = (kind, revision) => {
+        const matches = []
+        for (const row of renames) {
+            if (row.kind !== kind || row.revision !== revision) continue
+            // Resolve only the fields requested by a built-in rule.
+            row.fields ??= {
+                from: ownProp(row.entry, 'from'),
+                to: ownProp(row.entry, 'to'),
+                op: kind === 'renameParam' ? ownProp(row.entry, 'op') : undefined
+            }
+            const fields = row.fields
+            if (typeof fields.from !== 'string' || typeof fields.to !== 'string') continue
+            if (kind === 'renameParam' && typeof fields.op !== 'string') continue
+            matches.push(fields)
+        }
+        return matches
+    }
+    rules.sort((a, b) => Number(b.pragmaFirst) - Number(a.pragmaFirst) || a.revision - b.revision)
+    for (const { entry: rule, revision: ruleRevision } of rules) {
         const ruleName = ownProp(rule, 'name')
-        const ruleRevision = ownProp(rule, 'revision')
         const ruleApply = ownOrSubclassProp(rule, 'apply')
         if (ruleApply != null && typeof ruleApply !== 'function') {
             throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must be a function`)
@@ -269,14 +310,15 @@ export function migrate(source, options = {}) {
         }
         const result = typeof ruleApply === 'function'
             ? ruleApply.call(rule, text, { entries, revision: ruleRevision, from })
-            : builtinApply(text, { entries, revision: ruleRevision, from })
+            : builtinApply(text, { renamesFor, revision: ruleRevision, from })
         const resultSource = ownProp(result, 'source')
         const resultReport = ownProp(result, 'report')
         if (!isRecord(result) || typeof resultSource !== 'string' || (resultReport !== undefined && !Array.isArray(resultReport))) {
             throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must return an object with string source and optional array report`)
         }
         if (Array.isArray(resultReport)) {
-            for (let i = 0; i < resultReport.length; i++) {
+            const reportCount = resultReport.length
+            for (let i = 0; i < reportCount; i++) {
                 if (Object.hasOwn(resultReport, i)) report.push(resultReport[i])
             }
         }
@@ -509,7 +551,7 @@ class Source {
         const items = []
         let depth = 0
         let item = null
-        for (let j = open + 1; j < toks.length; j++) {
+        for (let j = open + 1, end = toks.length; j < end; j++) {
             const t = toks[j]
             if (t.type === 'EOF') return null
             if (depth === 0 && (t.type === 'COMMA' || t.type === 'RPAREN')) {
@@ -638,9 +680,9 @@ export function rotationMatrix(degrees) {
     ) {
         throw new TypeError(`rotationMatrix() requires a 3-element numeric vector, got ${formatDiagnosticValue(degrees)}`)
     }
-    const dx = degrees[0]
-    const dy = degrees[1]
-    const dz = degrees[2]
+    const dx = Object.hasOwn(degrees, 0) ? degrees[0] : undefined
+    const dy = Object.hasOwn(degrees, 1) ? degrees[1] : undefined
+    const dz = Object.hasOwn(degrees, 2) ? degrees[2] : undefined
     if (
         typeof dx !== 'number' || !Number.isFinite(dx)
         || typeof dy !== 'number' || !Number.isFinite(dy)
@@ -1371,10 +1413,7 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
     }
     if (node.type === 'Program') {
         const lets = new Set(outerLets)
-        const plans = Array.isArray(node.plans) ? node.plans : []
-        const vars = Array.isArray(node.vars) ? node.vars : []
-        const parts = Array.isArray(node.parts) ? node.parts : []
-        const cameraStatements = Array.isArray(node.cameraStatements) ? node.cameraStatements : []
+        const { plans, vars, parts, cameraStatements, planCount, varCount, partCount, cameraCount } = programLists(node)
         const partDeclLets = new Map()
         const partUseLets = new Map()
         let nextVar = 0
@@ -1413,22 +1452,22 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
             }
         }
         const walkVarsToCount = (count) => {
-            while (nextVar < vars.length && nextVar < count) {
+            while (nextVar < varCount && nextVar < count) {
                 walkVar(vars[nextVar++])
             }
         }
         const walkVarsBefore = (planIndex) => {
-            while (nextVar < vars.length && (vars[nextVar]?.planIndex ?? 0) <= planIndex) {
+            while (nextVar < varCount && (vars[nextVar]?.planIndex ?? 0) <= planIndex) {
                 walkVar(vars[nextVar++])
             }
         }
         const snapshotPartsBefore = (planIndex) => {
-            while (nextPart < parts.length && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
+            while (nextPart < partCount && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
                 partDeclLets.set(parts[nextPart++], new Set(lets))
             }
         }
         const walkCamerasBefore = (planIndex) => {
-            while (nextCamera < cameraStatements.length &&
+            while (nextCamera < cameraCount &&
                 (cameraStatements[nextCamera]?.planIndex ?? 0) <= planIndex) {
                 const stmt = cameraStatements[nextCamera++]
                 walkVarsToCount(stmt.varsBefore ?? 0)
@@ -1436,7 +1475,7 @@ function walkWithLets(node, visit, outerLets = new Set(), onUse = null) {
             }
         }
 
-        for (let index = 0; index < plans.length; index++) {
+        for (let index = 0; index < planCount; index++) {
             walkCamerasBefore(index)
             walkVarsBefore(index)
             snapshotPartsBefore(index)
@@ -1540,8 +1579,8 @@ function fromNamespaceSpan(tokens, callIndex) {
  *   is appended to `search` if absent so both custom and built-in calls keep
  *   their prior resolution.
  */
-function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}) {
-    const rawMoves = entries.filter(e => e.kind === 'renameEffect' && e.revision === revision)
+function migrateMoveEffects(text, { renamesFor, revision }) {
+    const rawMoves = renamesFor('renameEffect', revision)
     if (!rawMoves.length) return { source: text, report: [] }
 
     const movesByLeaf = new Map()
@@ -2053,16 +2092,18 @@ function migrateDiscreteInts(text) {
 function removeArgumentRuns(src, span, removed, edits) {
     // Delete a run of adjacent arguments together so its separators
     // cannot overlap. Keep untouched arguments and their comments.
-    for (let i = 0; i < span.items.length; i++) {
-        const first = span.items[i]
+    const items = span.items
+    const itemCount = items.length
+    for (let i = 0; i < itemCount; i++) {
+        const first = items[i]
         if (!removed.has(first)) continue
-        const prev = span.items[i - 1]
-        while (removed.has(span.items[i + 1])) i++
-        const next = span.items[i + 1]
+        const prev = items[i - 1]
+        while (i + 1 < itemCount && removed.has(items[i + 1])) i++
+        const next = items[i + 1]
         if (next) edits.push({ start: src.start(first.lead), end: src.start(next.lead), text: '' })
         else if (prev) {
             const start = src.start(previousSignificant(src.tokens, first.lead, true))
-            edits.push({ start, end: src.end(span.items[i].last), text: '' })
+            edits.push({ start, end: src.end(items[i].last), text: '' })
         } else edits.push({ start: src.end(span.open), end: src.start(span.close), text: '' })
     }
     return span.items.filter(item => !removed.has(item))
@@ -2073,8 +2114,8 @@ function removeArgumentRuns(src, span, removed, edits) {
  * this revision. Rewrites only keyword identifier tokens so all formatting,
  * comments, and other arguments stay byte-identical.
  */
-function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = {}) {
-    const rawRenames = entries.filter(e => e.kind === 'renameParam' && e.revision === revision)
+function migrateInputTextures(text, { renamesFor, revision }) {
+    const rawRenames = renamesFor('renameParam', revision)
     if (!rawRenames.length) return { source: text, report: [] }
 
     const renamesByLeaf = new Map()
@@ -2252,16 +2293,16 @@ function tileDegrees(src, item, node, target, resolveLet, report) {
 
 // Revision 12 converts Tiles' turn inputs to degrees and retires the
 // VJ band controls. Only backdrop is a direct input rename.
-function migrateCollectionInputs(text, { entries, revision }) {
+function migrateCollectionInputs(text, { renamesFor, revision }) {
     const tileInputs = new Map(Object.entries(TILE_TURN_INPUTS).map(([to, from]) => [from, to]))
-    const moved = new Map(entries.filter(e => e.kind === 'renameEffect' && e.revision === 11).map(e => [e.from, e.to]))
+    const moved = new Map(renamesFor('renameEffect', 11).map(e => [e.from, e.to]))
     const targets = new Map()
     for (const original of TILE_TURN_OPS) {
         const op = moved.get(original) ?? original
         targets.set(op, tileInputs)
     }
-    for (const e of entries) {
-        if (e.kind === 'renameParam' && e.revision === revision && e.op.startsWith('vj.')) {
+    for (const e of renamesFor('renameParam', revision)) {
+        if (e.op.startsWith('vj.')) {
             targets.set(e.op, new Map([[e.from, e.to]]))
         }
     }
@@ -3475,10 +3516,7 @@ function analyzeClassicLetBindings(ast, src) {
 
     if (ast?.type === 'Program') {
         const env = new Map()
-        const plans = Array.isArray(ast.plans) ? ast.plans : []
-        const vars = Array.isArray(ast.vars) ? ast.vars : []
-        const parts = Array.isArray(ast.parts) ? ast.parts : []
-        const cameraStatements = Array.isArray(ast.cameraStatements) ? ast.cameraStatements : []
+        const { plans, vars, parts, cameraStatements, planCount, varCount, partCount, cameraCount } = programLists(ast)
         const partDeclEnvs = new Map()
         const partStates = new Map()
         const partOverrides = new Map()
@@ -3498,18 +3536,18 @@ function analyzeClassicLetBindings(ast, src) {
             }
         }
         const walkVarsToCount = (count) => {
-            while (nextVar < vars.length && nextVar < count) walkVar(vars[nextVar++])
+            while (nextVar < varCount && nextVar < count) walkVar(vars[nextVar++])
         }
         const walkVarsBefore = (planIndex) => {
-            while (nextVar < vars.length && (vars[nextVar]?.planIndex ?? 0) <= planIndex) walkVar(vars[nextVar++])
+            while (nextVar < varCount && (vars[nextVar]?.planIndex ?? 0) <= planIndex) walkVar(vars[nextVar++])
         }
         const snapshotPartsBefore = (planIndex) => {
-            while (nextPart < parts.length && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
+            while (nextPart < partCount && (parts[nextPart]?.planIndex ?? 0) <= planIndex) {
                 partDeclEnvs.set(parts[nextPart++], new Map(env))
             }
         }
         const walkCamerasBefore = (planIndex) => {
-            while (nextCamera < cameraStatements.length &&
+            while (nextCamera < cameraCount &&
                 (cameraStatements[nextCamera]?.planIndex ?? 0) <= planIndex) {
                 const stmt = cameraStatements[nextCamera++]
                 walkVarsToCount(stmt.varsBefore ?? 0)
@@ -3517,7 +3555,7 @@ function analyzeClassicLetBindings(ast, src) {
             }
         }
 
-        for (let index = 0; index < plans.length; index++) {
+        for (let index = 0; index < planCount; index++) {
             walkCamerasBefore(index)
             walkVarsBefore(index)
             snapshotPartsBefore(index)
@@ -5053,7 +5091,7 @@ function operandLast(src, i, partBody) {
     if (!toks[i]) return i
     if (OPENERS.has(toks[i].type)) {
         let depth = 0
-        for (let j = i; j < toks.length; j++) {
+        for (let j = i, end = toks.length; j < end; j++) {
             if (OPENERS.has(toks[j].type)) depth++
             else if (CLOSERS.has(toks[j].type) && --depth === 0) return j
         }
