@@ -1180,7 +1180,7 @@ export class SceneRenderer {
         const specs = this._baseSpecs(nextConfig, {
           meshes: true, volumes: true, environment: true, ssao: true, reflections: true
         })
-        for (const { 0: id, 1: spec } of specs) {
+        for (const { 0: id, 1: spec } of MAP_ENTRIES.call(specs)) {
           await this.backend.compileProgram(id, spec)
           appendOwnArrayItem(compiledPrograms, id)
           SET_ADD.call(this._basePrograms, id)
