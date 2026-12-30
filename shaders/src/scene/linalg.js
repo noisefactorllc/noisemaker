@@ -1,4 +1,6 @@
 // Column-major linear algebra for scene transforms.
+const inverseScratch = new Float64Array(32)
+let inverseScratchInUse = false
 const normalizeScratch = new Float64Array(3)
 const viewUpScratch = new Float64Array(3)
 const lookAtEyeScratch = new Float64Array(3)
@@ -198,37 +200,43 @@ export const mat4 = {
   invert(out, a) {
     if (!isNumericBuffer(a, 16) || !isNumericBuffer(out, 16)) return null
     const isArrayA = Array.isArray(a)
-    const m = new Float64Array(32)
-    for (let i = 0; i < 16; i++) {
-      if (isArrayA && !Object.hasOwn(a, i)) return null
-      const v = a[i]
-      if (typeof v !== 'number' || !Number.isFinite(v)) return null
-      m[(i & 3) * 8 + (i >> 2)] = v
-    }
-    for (let row = 0; row < 4; row++) {
-      for (let col = 4; col < 8; col++) m[row * 8 + col] = Number(col - 4 === row)
-    }
-    for (let col = 0; col < 4; col++) {
-      let pivot = col
-      for (let row = col + 1; row < 4; row++) if (Math.abs(m[row * 8 + col]) > Math.abs(m[pivot * 8 + col])) pivot = row
-      if (!m[pivot * 8 + col] || !Number.isFinite(m[pivot * 8 + col])) return null
-      if (pivot !== col) for (let j = 0; j < 8; j++) { const v = m[pivot * 8 + j]; m[pivot * 8 + j] = m[col * 8 + j]; m[col * 8 + j] = v }
-      const factor = m[col * 8 + col]
-      for (let j = 0; j < 8; j++) m[col * 8 + j] /= factor
-      for (let row = 0; row < 4; row++) if (row !== col) {
-        const scale = m[row * 8 + col]
-        for (let j = 0; j < 8; j++) m[row * 8 + j] -= scale * m[col * 8 + j]
+    const usesScratch = !inverseScratchInUse
+    if (usesScratch) inverseScratchInUse = true
+    const m = usesScratch ? inverseScratch : new Float64Array(32)
+    try {
+      for (let i = 0; i < 16; i++) {
+        if (isArrayA && !Object.hasOwn(a, i)) return null
+        const v = a[i]
+        if (typeof v !== 'number' || !Number.isFinite(v)) return null
+        m[(i & 3) * 8 + (i >> 2)] = v
       }
-    }
-    const isF32 = out instanceof Float32Array
-    for (let row = 0; row < 4; row++) {
+      for (let row = 0; row < 4; row++) {
+        for (let col = 4; col < 8; col++) m[row * 8 + col] = Number(col - 4 === row)
+      }
       for (let col = 0; col < 4; col++) {
-        const val = m[row * 8 + col + 4]
-        if (!Number.isFinite(isF32 ? Math.fround(val) : val)) return null
+        let pivot = col
+        for (let row = col + 1; row < 4; row++) if (Math.abs(m[row * 8 + col]) > Math.abs(m[pivot * 8 + col])) pivot = row
+        if (!m[pivot * 8 + col] || !Number.isFinite(m[pivot * 8 + col])) return null
+        if (pivot !== col) for (let j = 0; j < 8; j++) { const v = m[pivot * 8 + j]; m[pivot * 8 + j] = m[col * 8 + j]; m[col * 8 + j] = v }
+        const factor = m[col * 8 + col]
+        for (let j = 0; j < 8; j++) m[col * 8 + j] /= factor
+        for (let row = 0; row < 4; row++) if (row !== col) {
+          const scale = m[row * 8 + col]
+          for (let j = 0; j < 8; j++) m[row * 8 + j] -= scale * m[col * 8 + j]
+        }
       }
+      const isF32 = out instanceof Float32Array
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 4; col++) {
+          const val = m[row * 8 + col + 4]
+          if (!Number.isFinite(isF32 ? Math.fround(val) : val)) return null
+        }
+      }
+      for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) out[col * 4 + row] = m[row * 8 + col + 4]
+      return out
+    } finally {
+      if (usesScratch) inverseScratchInUse = false
     }
-    for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) out[col * 4 + row] = m[row * 8 + col + 4]
-    return out
   },
   fromRotationTranslationScale(out, q, p, s) {
     assertNumericBuffer(out, 16, 'mat4.fromRotationTranslationScale', 'out')
