@@ -50,7 +50,7 @@ function readContextLines(options) {
 function errorLocation(error, source, message, parseMessage = parseLocation) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
-        const diag = error.diagnostic
+        const diag = Object.hasOwn(error, 'diagnostic') ? error.diagnostic : undefined
         const loc = diag && typeof diag === 'object' && !Array.isArray(diag) && Object.hasOwn(diag, 'location')
             ? diag.location
             : undefined

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { compile } from '../src/lang/index.js'
 import { lex } from '../src/lang/lexer.js'
@@ -242,6 +243,45 @@ test('encodeGaussianPly rejects sparse propertyOrder holes under Array.prototype
             (err) => err && err.code === 'invalid-property-order'
         )
     })
+})
+
+test('unparser rejects foreign non-numeric views like their local equivalents', () => {
+    for (const expr of ['new BigInt64Array([1n, 2n, 3n])', 'new BigUint64Array(0)', 'new DataView(new ArrayBuffer(8))']) {
+        assert.throws(() => formatValue(runInNewContext(expr), { type: 'vec3' }), TypeError)
+    }
+})
+
+test('unparser uses the actual numeric view regardless of shadowed metadata or iterator', () => {
+    const vector = runInNewContext('new Float32Array([0, 0.5, 1])')
+    vector[Symbol.iterator] = () => [3, 4, 5].values()
+    assert.equal(formatValue(vector, { type: 'vec3' }), 'vec3(0, 0.5, 1)')
+    Object.defineProperties(vector, {
+        length: { get() { throw new Error('shadow length') } },
+        buffer: { get() { throw new Error('shadow buffer') } },
+    })
+    assert.equal(formatValue(vector, { type: 'color' }), '#0080ff')
+    const buffer = new ArrayBuffer(8, { maxByteLength: 8 })
+    const fixed = new Uint8Array(buffer, 2, 3)
+    buffer.resize(1)
+    assert.throws(() => formatValue(fixed, { type: 'vec3' }), TypeError)
+})
+
+test('color formatting uses the original channels without a second read', () => {
+    let reads = 0
+    const rgb = [1, 0, 0]
+    Object.defineProperty(rgb, 0, { get() { return ++reads === 1 ? 1 : 4 } })
+    assert.equal(formatValue(rgb, { type: 'color' }), '#ff0000')
+    assert.equal(reads, 1)
+})
+
+test('array-like color inputs read an own extent once and skip inherited channels', () => {
+    const incomplete = { length: 2, 1: 4 }
+    const inherited = Object.assign(Object.create({ 0: 55 }), incomplete)
+    assert.equal(formatValue(inherited), formatValue(incomplete))
+    let reads = 0
+    const rgb = { 0: 1, 1: 0, 2: 0, get length() { reads++; return 3 } }
+    assert.equal(formatValue(rgb, { type: 'color' }), '#ff0000')
+    assert.equal(reads, 1)
 })
 
 test('formatValue only emits complete geometry and numeric vector values', () => {

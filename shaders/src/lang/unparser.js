@@ -552,16 +552,30 @@ function extendedColorLiteral(arr, preserveVector = false) {
     return `vec${arr.length}(${Array.from(arr, formatLosslessNumber).join(', ')})`
 }
 
-function isNumericTypedArray(value) {
-    return ArrayBuffer.isView(value)
-        && !(value instanceof DataView)
-        && !(value instanceof BigInt64Array)
-        && !(value instanceof BigUint64Array)
-        && !value.buffer?.detached
+const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag).get
+const typedArrayValues = typedArrayProto.values
+
+function numericViewEntries(value, fallback = null) {
+    if (!ArrayBuffer.isView(value)) return fallback
+    const tag = typedArrayTag.call(value)
+    if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') {
+        if (fallback) return fallback
+        const kind = tag ? 'BigInt typed array' : 'DataView'
+        throw new TypeError(`unparse: ${kind} is not a numeric vector`)
+    }
+    let values
+    try {
+        values = typedArrayValues.call(value)
+    } catch {
+        if (fallback) return fallback
+        throw new TypeError('unparse: detached typed array buffer or out-of-bounds view')
+    }
+    return Array.from(values)
 }
 
-function ownArrayEntries(arr) {
-    return Array.from({ length: arr.length }, (_, i) => (Object.hasOwn(arr, i) ? arr[i] : undefined))
+function ownArrayEntries(arr, length = arr.length) {
+    return Array.from({ length }, (_, i) => (Object.hasOwn(arr, i) ? arr[i] : undefined))
 }
 
 function formatColorLiteral(components) {
@@ -571,7 +585,7 @@ function formatColorLiteral(components) {
     }
     const arr = Array.isArray(components)
         ? ownArrayEntries(components)
-        : (isNumericTypedArray(components) ? Array.from(components) : [])
+        : numericViewEntries(components, [])
     const extended = extendedColorLiteral(arr)
     if (extended) return extended
     const r = arr[0] ?? 0
@@ -778,17 +792,9 @@ function formatValue(value, spec, options = {}, sourceForm) {
         return 'null'
     }
 
-    if (value instanceof DataView) throw new TypeError('unparse: DataView is not a numeric vector')
-    if (value instanceof BigInt64Array || value instanceof BigUint64Array) {
-        throw new TypeError('unparse: BigInt typed array is not a numeric vector')
-    }
-    if (ArrayBuffer.isView(value) && value.buffer?.detached) {
-        throw new TypeError('unparse: detached typed array buffer')
-    }
-
     const denseVector = Array.isArray(value)
         ? ownArrayEntries(value)
-        : (isNumericTypedArray(value) ? Array.from(value) : null)
+        : numericViewEntries(value)
 
     const isLosslessVector = spec?.type === 'vec4'
         && spec?.ui?.format === 'vector'
@@ -823,8 +829,8 @@ function formatValue(value, spec, options = {}, sourceForm) {
         return earlyAst.name
     }
 
-    if ((spec?.type === 'color' || sourceForm === 'colorVector') && value && typeof value === 'object' && typeof value.length === 'number') {
-        const extended = extendedColorLiteral(Array.from(value), sourceForm === 'colorVector')
+    if ((spec?.type === 'color' || sourceForm === 'colorVector') && denseVector !== null) {
+        const extended = extendedColorLiteral(denseVector, sourceForm === 'colorVector')
         if (extended) return extended
     }
 
@@ -1100,9 +1106,10 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
 
     // Array-like numeric inputs use the same formatting as typed vectors.
-    if (value && typeof value === 'object' && Number.isInteger(value.length) && value.length >= 2 && value.length <= 4) {
-        const arr = Array.from(value)
-        if (arr.length === value.length && arr.every(v => typeof v === 'number')) {
+    const length = ownProp(value, 'length')
+    if (Number.isInteger(length) && length >= 2 && length <= 4) {
+        const arr = ownArrayEntries(value, length)
+        if (arr.every(v => typeof v === 'number')) {
             return formatValue(arr, spec, { ...safeOptions, customFormatter: null }, sourceForm)
         }
     }

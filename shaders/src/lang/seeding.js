@@ -208,7 +208,8 @@ function containsNode(root, target, seen = new Set()) {
 export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
-    for (let i = 0; i < plans.length; i++) {
+    const planCount = plans.length
+    for (let i = 0; i < planCount; i++) {
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
         if (!plan || typeof plan !== 'object' || Array.isArray(plan) || seen.has(plan)) continue
@@ -216,7 +217,8 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
         const idx = planIndex === null ? i : planIndex
         const chain = ownProp(plan, 'chain')
         if (Array.isArray(chain)) {
-            for (let j = 0; j < chain.length; j++) {
+            const stepCount = chain.length
+            for (let j = 0; j < stepCount; j++) {
                 if (!Object.hasOwn(chain, j)) continue
                 const step = chain[j]
                 if (step && typeof step === 'object' && !Array.isArray(step)) visit(step, idx)
@@ -226,7 +228,8 @@ export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
         if (thenPlans) visitPlanSteps(thenPlans, idx, visit, seen)
         const elifPlans = ownProp(plan, 'elif')
         if (Array.isArray(elifPlans)) {
-            for (let j = 0; j < elifPlans.length; j++) {
+            const branchCount = elifPlans.length
+            for (let j = 0; j < branchCount; j++) {
                 if (!Object.hasOwn(elifPlans, j)) continue
                 const branch = elifPlans[j]
                 if (branch && typeof branch === 'object' && !Array.isArray(branch)) visitPlanSteps(ownProp(branch, 'then'), idx, visit, seen)
@@ -302,13 +305,15 @@ export function partInstanceCount(compiled, partName) {
     const maybeParts = ownProp(compiled, 'parts')
     const rawParts = Array.isArray(maybeParts) ? maybeParts : []
     const parts = []
-    for (let i = 0; i < rawParts.length; i++) {
+    const partCount = rawParts.length
+    for (let i = 0; i < partCount; i++) {
         if (!Object.hasOwn(rawParts, i)) continue
         const p = rawParts[i]
-        if (typeof ownProp(p, 'name') === 'string') parts.push(p)
+        const name = ownProp(p, 'name')
+        if (typeof name === 'string') parts.push({ name, part: p })
     }
     if (!parts.length) return 0
-    const partNames = new Set(parts.map(p => ownProp(p, 'name')))
+    const partNames = new Set(parts.map(p => p.name))
     if (!partNames.has(partName)) return 0
 
     const topCounts = new Map()
@@ -326,10 +331,10 @@ export function partInstanceCount(compiled, partName) {
     collectUseCounts(sources, partNames, topCounts)
 
     const partCounts = new Map()
-    for (const part of parts) {
+    for (const { name, part } of parts) {
         const counts = new Map()
         collectUseCounts(ownProp(part, 'body'), partNames, counts)
-        partCounts.set(ownProp(part, 'name'), counts)
+        partCounts.set(name, counts)
     }
 
     const memo = new Map()

@@ -12,6 +12,7 @@ import {
     pinParameter,
     setProgramSeed,
     stepAt,
+    visitPlanSteps,
 } from '../src/lang/seeding.js'
 import {
     RandomCallError,
@@ -46,6 +47,36 @@ function withArrayPrototypePollution(index, value, fn) {
         delete Array.prototype[index]
     }
 }
+
+test('an inherited diagnostic cannot supply DSL coordinates', () => {
+    class ParseError extends SyntaxError {}
+    ParseError.prototype.diagnostic = { location: { line: 1, column: 1 } }
+    const error = new ParseError('Invalid')
+    assert.equal(isDslSyntaxError(error), false)
+    assert.equal(formatDslError('source', error), 'SyntaxError: Invalid')
+})
+
+test('part counts retain the name read when validating a declaration', () => {
+    let reads = 0
+    const parts = [{ get name() { return ++reads === 1 ? 'a' : 'b' } }]
+    const plans = [{ source: { type: 'Use', target: { type: 'Ident', name: 'a' } } }]
+    assert.equal(partInstanceCount({ parts, plans }, 'a'), 1)
+    assert.equal(reads, 1)
+})
+
+test('seeding visits only entries present within the initial plan and chain extents', () => {
+    const chain = [{ op: 'first' }]
+    const plans = [{ chain }]
+    const visited = []
+    visitPlanSteps(plans, null, step => {
+        visited.push(step.op)
+        if (step.op === 'first') {
+            chain.push({ op: 'late' })
+            plans.push({ chain: [{ op: 'appended' }] })
+        }
+    })
+    assert.deepEqual(visited, ['first'])
+})
 
 test('error-formatter keeps formatDslError JSDoc attached and ignores array options', () => {
     const source = fs.readFileSync(
