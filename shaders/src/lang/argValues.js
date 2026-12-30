@@ -318,8 +318,9 @@ export function isReturnMathCall(call, count, mathArity) {
 }
 
 export function isReturnAutomationMath(type, field, call, count, mathArity) {
-    return type === 'Oscillator' && (field === 'speed' || field === 'offset')
-        && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
+    const allowed = (type === 'Oscillator' && (field === 'speed' || field === 'offset'))
+        || ((type === 'Audio' || type === 'Midi') && (field === 'min' || field === 'max'))
+    return allowed && call?.type === 'Call' && isReturnMathCall(call, count, mathArity)
 }
 
 export function isNumericReturnSignal(call, count, parameters, mathArity) {

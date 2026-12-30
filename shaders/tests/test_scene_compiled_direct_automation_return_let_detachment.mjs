@@ -260,7 +260,7 @@ describe('detached positional math in direct oscillator speed and offset', () =>
     it('excludes deeper expressions, indirect calls, other controls and nonnumeric arguments', () => {
         for (const expression of ['osc(speed: sin(cos(v)))', 'osc(offset: sin(x: v))', 'osc(speed: foo(v))',
             'osc(speed: sin(v, 2))', 'osc(seed: sin(v))', 'osc(min: sin(v))', 'osc(max: sin(v))',
-            'osc(speed: sin(m))', 'osc(offset: pow(z, 2))', 'audio(band: mid, min: sin(v))', 'midi(channel: 3, max: cos(v))',
+            'osc(speed: sin(m))', 'osc(offset: pow(z, 2))',
             'audio(band: mid, max: osc(speed: sin(v)))', '{c: osc(speed: sin(v))}', 'osc(offset: s)']) {
             const compiled = program('search synth\nlet v = 1\nlet s = sin(v)\nlet m = midi(channel: 2)\nlet z = 1 / 0\nreturn ' +
                 expression + '\nrender(o0)')
