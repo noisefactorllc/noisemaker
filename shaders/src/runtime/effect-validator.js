@@ -1023,7 +1023,7 @@ function validateGlobals(globals, errors, context, preReadEntries) {
     }
 }
 
-function validateTextureMap(textures, errors, containerName) {
+function validateTextureMap(textures, errors, containerName, entries = null) {
     if (textures === undefined) {
         return undefined
     }
@@ -1032,7 +1032,7 @@ function validateTextureMap(textures, errors, containerName) {
         return textures
     }
     const snapshot = Object.create(null)
-    for (const [name, spec] of Object.entries(textures)) {
+    for (const [name, spec] of (entries ?? Object.entries(textures))) {
         const label = `Texture '${name}'`
         if (!isObj(spec)) {
             errors.push(`${label}: must be an object`)
@@ -1462,8 +1462,6 @@ function validateEffectDefinitionBody(def, errors) {
     }
 
     const sourceGlobals = nonObjectProtoProp(source, 'globals')
-    const sourceTextures = nonObjectProtoProp(source, 'textures')
-    const sourceTextures3d = nonObjectProtoProp(source, 'textures3d')
     const sourceExternalTexture = nonObjectProtoProp(source, 'externalTexture')
     const globalEntries = []
     const globalsTypeSnapshot = isObj(sourceGlobals) ? Object.create(null) : sourceGlobals
@@ -1471,10 +1469,7 @@ function validateEffectDefinitionBody(def, errors) {
         globalKeys: new Set(),
         textureGlobalKeys: new Set(),
         globalUniformNames: new Set(),
-        declaredTextures: new Set([
-            ...(isObj(sourceTextures) ? Object.keys(sourceTextures) : []),
-            ...(isObj(sourceTextures3d) ? Object.keys(sourceTextures3d) : [])
-        ]),
+        declaredTextures: new Set(),
         externalTexture: sourceExternalTexture
     }
     if (isObj(sourceGlobals)) {
@@ -1599,6 +1594,19 @@ function validateEffectDefinitionBody(def, errors) {
     // --- globals ---
     validateGlobals(sourceGlobals, errors, context, globalEntries)
 
+    // Snapshot texture maps once after globals validation so declaredTextures,
+    // validateTextureMap, and tiling validation all observe the exact same entries.
+    const sourceTextures = nonObjectProtoProp(source, 'textures')
+    const sourceTextures3d = nonObjectProtoProp(source, 'textures3d')
+    const textureEntries = isObj(sourceTextures) ? Object.entries(sourceTextures) : null
+    const texture3dEntries = isObj(sourceTextures3d) ? Object.entries(sourceTextures3d) : null
+    if (textureEntries) {
+        for (const [name] of textureEntries) context.declaredTextures.add(name)
+    }
+    if (texture3dEntries) {
+        for (const [name] of texture3dEntries) context.declaredTextures.add(name)
+    }
+
     // --- passes ---
     const sourcePasses = nonObjectProtoProp(source, 'passes')
     const passCount = Array.isArray(sourcePasses) ? sourcePasses.length : 0
@@ -1614,8 +1622,8 @@ function validateEffectDefinitionBody(def, errors) {
     }
 
     // --- textures ---
-    const texturesSnap = validateTextureMap(sourceTextures, errors, 'textures')
-    const textures3dSnap = validateTextureMap(sourceTextures3d, errors, 'textures3d')
+    const texturesSnap = validateTextureMap(sourceTextures, errors, 'textures', textureEntries)
+    const textures3dSnap = validateTextureMap(sourceTextures3d, errors, 'textures3d', texture3dEntries)
 
     // --- cooperating groups ---
     const sourceCooperatingGroups = nonObjectProtoProp(source, 'cooperatingGroups')

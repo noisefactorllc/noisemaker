@@ -277,3 +277,60 @@ test('effect-validator.js reads passes.length once, does not retry failed defaul
   assert.equal(bogusReads, 0)
   assert.ok(vpErrors.some(msg => msg.includes("Pass 0.viewport: unknown field 'bogus'")))
 })
+
+test('effect-validator.js snapshots texture entries once across declaredTextures, validateTextureMap, and tiling', () => {
+  // 1. A globals getter deleting textures.gone must be reflected consistently on both the first and second call.
+  const textures = { gone: { format: 'rgba8unorm' } }
+  const def = {
+    name: 'DeletedTextureByGlobal',
+    textures,
+    globals: {
+      get g() {
+        delete textures.gone
+        return { type: 'float', default: 1 }
+      }
+    },
+    passes: [{ program: 'p0', outputs: { color: 'gone' } }]
+  }
+  const firstErrors = validateEffectDefinition(def)
+  const secondErrors = validateEffectDefinition(def)
+  assert.ok(firstErrors.some(msg => msg.includes("Pass 0: outputs['color'] references unsupported output 'gone'")))
+  assert.deepEqual(firstErrors, secondErrors)
+
+  // 2. A pass getter deleting textures.late after texture snapshotting must not desync declaredTextures,
+  //    validateTextureMap, or tiling validation, and texture entry getters are read once.
+  let lateEntryReads = 0
+  let latePersistentReads = 0
+  const lateTextures = {}
+  Object.defineProperty(lateTextures, 'late', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      lateEntryReads += 1
+      return {
+        format: 'rgba8unorm',
+        get persistent() {
+          latePersistentReads += 1
+          return true
+        }
+      }
+    }
+  })
+  const lateDef = {
+    name: 'DeletedTextureByPass',
+    tiling: 'exact',
+    textures: lateTextures,
+    passes: [{
+      program: 'p0',
+      get outputs() {
+        delete lateTextures.late
+        return { color: 'late' }
+      }
+    }]
+  }
+  const lateErrors = validateEffectDefinition(lateDef)
+  assert.equal(lateEntryReads, 1)
+  assert.equal(latePersistentReads, 1)
+  assert.ok(!lateErrors.some(msg => msg.includes("unsupported output 'late'")))
+  assert.ok(lateErrors.some(msg => msg.includes('persistent')))
+})
