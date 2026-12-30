@@ -17,23 +17,99 @@ import {
   surfaceBindingKey
 } from './mesh-instancing.js'
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAX_PROTO_DEPTH = 64
+const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
+const typedArrayAt = TypedArrayProto.at
+
+function isObjectPrototype(proto) {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object') return false
+  let parent
+  try {
+    parent = Object.getPrototypeOf(proto)
+  } catch {
+    return false
+  }
+  return parent === null &&
+    Object.hasOwn(proto, 'constructor') &&
+    Object.hasOwn(proto, 'hasOwnProperty') &&
+    Object.hasOwn(proto, 'toString')
+}
+
+function readObjectProperty(target, key) {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function') || Array.isArray(target)) {
+    return undefined
+  }
+  let current = target
+  let depth = 0
+  const seen = new Set()
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
+    seen.add(current)
+    if (Object.hasOwn(current, key)) return target[key]
+    try {
+      current = Object.getPrototypeOf(current)
+    } catch {
+      return undefined
+    }
+    depth += 1
+  }
+  return undefined
+}
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return 0
+  const length = value.length
+  return Number.isSafeInteger(length) && length >= 0 && length <= MAX_ARRAY_LENGTH ? length : 0
+}
+
+function appendOwnArrayItem(arr, item) {
+  Object.defineProperty(arr, arr.length, {
+    value: item,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
+function copyMatrix16(out, src) {
+  if (Array.isArray(src)) {
+    for (let i = 0; i < 16; i++) {
+      out[i] = Object.hasOwn(src, i) ? src[i] : 0
+    }
+    return out
+  }
+  if (numericViewLength(src) >= 16) {
+    for (let i = 0; i < 16; i++) {
+      out[i] = typedArrayAt.call(src, i)
+    }
+    return out
+  }
+  return mat4.copy(out, src)
+}
+
 // Instanced passes are reused by draw index, which can change between frames.
 function setDeformation(pass, deform) {
-  if (pass.deform === deform) return
+  const safeDeform = deform && typeof deform === 'object' && !Array.isArray(deform) ? deform : undefined
+  const prevDeform = ownProp(pass, 'deform')
+  if (prevDeform === safeDeform) return
   const { uniforms, inputs } = pass
-  if (pass.deform) {
+  if (prevDeform) {
     delete uniforms.u_deformStrength
     delete uniforms.u_deformFrequency
     delete uniforms.u_deformPhase
     delete inputs.u_deformHeight
     delete pass.deform
   }
-  if (!deform) return
-  pass.deform = deform
-  uniforms.u_deformStrength = deform.strength
-  if (deform.frequency !== undefined) uniforms.u_deformFrequency = deform.frequency
-  if (deform.phase !== undefined) uniforms.u_deformPhase = deform.phase
-  if (deform.heightMap) inputs.u_deformHeight = `global_${deform.heightMap}`
+  if (!safeDeform) return
+  pass.deform = safeDeform
+  uniforms.u_deformStrength = ownProp(safeDeform, 'strength')
+  const frequency = ownProp(safeDeform, 'frequency')
+  if (frequency !== undefined) uniforms.u_deformFrequency = frequency
+  const phase = ownProp(safeDeform, 'phase')
+  if (phase !== undefined) uniforms.u_deformPhase = phase
+  const heightMap = ownProp(safeDeform, 'heightMap')
+  if (heightMap) inputs.u_deformHeight = `global_${heightMap}`
 }
 
 /**
@@ -83,23 +159,25 @@ const SINGULAR_WARNED = new WeakSet()
 // endpoints can move the edge across sample centers far from the tile seam.
 // Apply the same edge rule to the full view and every tile, including
 // uncut planes. Hardware tie-breaking varies across rasterizers.
-function setPlaneCoverage(state, node, camera, width, height, enabled) {
+function setPlaneCoverage(state, camera, width, height, enabled, meshType, meshParams, deform) {
   const u = state.uniforms
   u.u_planeEdges = NO_PLANE_EDGES
   u.u_planeBounds = NO_PLANE_EDGES
-  if (!enabled || node.deform) return
-  const tile = camera.tile
-  if (camera.projection !== 'orthographic' || node.meshType !== 'plane' || isTwoSidedMesh(node)) return
+  if (!enabled || deform) return
+  const tile = ownProp(camera, 'tile')
+  const projection = ownProp(camera, 'projection')
+  if (projection !== 'orthographic' || meshType !== 'plane' || isTwoSidedMesh({ meshType, meshParams })) return
 
-  const fullWidth = tile?.fullWidth ?? width
-  const fullHeight = tile?.fullHeight ?? height
-  const tileX = tile?.x ?? 0
-  const tileY = tile?.y ?? 0
+  const fullWidth = ownProp(tile, 'fullWidth') ?? width
+  const fullHeight = ownProp(tile, 'fullHeight') ?? height
+  const tileX = ownProp(tile, 'x') ?? 0
+  const tileY = ownProp(tile, 'y') ?? 0
+  const orthoHeight = ownProp(camera, 'orthoHeight')
   if (typeof fullWidth !== 'number' || !Number.isFinite(fullWidth) || fullWidth <= 0 ||
       typeof fullHeight !== 'number' || !Number.isFinite(fullHeight) || fullHeight <= 0 ||
       typeof tileX !== 'number' || !Number.isFinite(tileX) ||
       typeof tileY !== 'number' || !Number.isFinite(tileY) ||
-      typeof camera.orthoHeight !== 'number' || !Number.isFinite(camera.orthoHeight) || camera.orthoHeight <= 0) {
+      typeof orthoHeight !== 'number' || !Number.isFinite(orthoHeight) || orthoHeight <= 0) {
     return
   }
 
@@ -108,9 +186,9 @@ function setPlaneCoverage(state, node, camera, width, height, enabled) {
     edges: [0, 0, 0, 0], bounds: [0, 0, 0, 0]
   }
   const m = mat4.multiply(plane.matrix, u.u_viewMatrix, u.u_modelMatrix)
-  const pixels = fullHeight / camera.orthoHeight
-  const halfX = (node.meshParams?.width ?? 1) * pixels * 0.5
-  const halfZ = (node.meshParams?.height ?? 1) * pixels * 0.5
+  const pixels = fullHeight / orthoHeight
+  const halfX = (ownProp(meshParams, 'width') ?? 1) * pixels * 0.5
+  const halfZ = (ownProp(meshParams, 'height') ?? 1) * pixels * 0.5
   // Use the same subpixel grid before subtracting any tile offset.
   const ax = subpixel(m[0] * halfX), ay = subpixel(m[1] * halfX)
   const bx = subpixel(m[8] * halfZ), by = subpixel(m[9] * halfZ)
@@ -141,7 +219,7 @@ function setPlaneCoverage(state, node, camera, width, height, enabled) {
   // the UVs with the geometry to preserve the original material mapping.
   const sx = 1 + 0.5 * Math.hypot(bx, by) / area
   const sz = 1 + 0.5 * Math.hypot(ax, ay) / area
-  mat4.copy(m, u.u_modelMatrix)
+  copyMatrix16(m, u.u_modelMatrix)
   for (let i = 0; i < 3; i++) {
     m[i] *= sx
     m[8 + i] *= sz
@@ -200,14 +278,21 @@ function ownProp(obj, key) {
 export function invertOrIdentity(out, modelMatrix, node, kind) {
   if (mat4.invert(out, modelMatrix)) return true
   mat4.identity(out)
-  const hasNodeObj = node !== null && typeof node === 'object'
+  const hasNodeObj = node !== null && typeof node === 'object' && !Array.isArray(node)
   if (!hasNodeObj || !SINGULAR_WARNED.has(node)) {
     if (hasNodeObj) SINGULAR_WARNED.add(node)
-    const rawScale = hasNodeObj ? node._scale : null
-    const scale = Array.isArray(rawScale)
-      ? rawScale.map(formatDiagnosticText).join(', ')
-      : 'unknown'
-    const id = hasNodeObj ? formatDiagnosticText(node.id) : 'unknown'
+    const rawScale = hasNodeObj ? ownProp(node, '_scale') : null
+    let scale = 'unknown'
+    if (Array.isArray(rawScale)) {
+      const scaleLen = safeArrayLength(rawScale)
+      const parts = []
+      for (let i = 0; i < scaleLen; i++) {
+        appendOwnArrayItem(parts, Object.hasOwn(rawScale, i) ? formatDiagnosticText(rawScale[i]) : '')
+      }
+      scale = parts.join(', ')
+    }
+    const rawId = hasNodeObj && Object.hasOwn(node, 'id') ? node.id : undefined
+    const id = rawId !== undefined ? formatDiagnosticText(rawId) : 'unknown'
     const kindText = formatDiagnosticText(kind)
     console.warn(
       `Scene ${kindText} '${id}' has a singular world transform (scale [${scale}]) ` +
@@ -225,10 +310,10 @@ function serializeMeshParams(value, seen = new WeakSet()) {
   seen.add(value)
   try {
     if (Array.isArray(value)) {
-      const length = value.length
-      const items = new Array(length)
+      const length = safeArrayLength(value)
+      const items = []
       for (let i = 0; i < length; i++) {
-        items[i] = Object.hasOwn(value, i) ? serializeMeshParams(value[i], seen) : 'null'
+        appendOwnArrayItem(items, Object.hasOwn(value, i) ? serializeMeshParams(value[i], seen) : 'null')
       }
       return '[' + items.join(',') + ']'
     }
@@ -239,7 +324,7 @@ function serializeMeshParams(value, seen = new WeakSet()) {
       if (!Object.prototype.propertyIsEnumerable.call(value, k)) continue
       const prop = value[k]
       if (prop === undefined || typeof prop === 'function' || typeof prop === 'symbol') continue
-      entries.push(`${JSON.stringify(k)}:${serializeMeshParams(prop, seen)}`)
+      appendOwnArrayItem(entries, `${JSON.stringify(k)}:${serializeMeshParams(prop, seen)}`)
     }
     return '{' + entries.join(',') + '}'
   } finally {
@@ -249,12 +334,15 @@ function serializeMeshParams(value, seen = new WeakSet()) {
 
 export function finiteVector(value, length, fallback) {
   if (!Array.isArray(value) || value.length !== length) return fallback
-  const snapshot = new Array(length)
+  for (let i = 0; i < length; i++) {
+    if (!Object.hasOwn(value, i)) return fallback
+  }
+  const snapshot = []
   for (let i = 0; i < length; i++) {
     if (!Object.hasOwn(value, i)) return fallback
     const component = value[i]
     if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return fallback
-    snapshot[i] = component
+    appendOwnArrayItem(snapshot, component)
   }
   return snapshot
 }
@@ -266,11 +354,27 @@ export function boundedNumber(value, fallback, min, max) {
 }
 
 export function isFiniteClipPlane(value) {
-  const isArr = Array.isArray(value)
-  if ((isArr ? value.length : numericViewLength(value)) !== 4) return false
+  if (Array.isArray(value)) {
+    if (value.length !== 4 ||
+        !Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) ||
+        !Object.hasOwn(value, 2) || !Object.hasOwn(value, 3)) {
+      return false
+    }
+    for (let i = 0; i < 4; i++) {
+      if (!Object.hasOwn(value, i)) return false
+      const component = value[i]
+      if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
+    }
+    return true
+  }
+  if (numericViewLength(value) !== 4) return false
   for (let i = 0; i < 4; i++) {
-    if (isArr && !Object.hasOwn(value, i)) return false
-    const component = value[i]
+    let component
+    try {
+      component = typedArrayAt.call(value, i)
+    } catch {
+      return false
+    }
     if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
   }
   return true
@@ -313,9 +417,9 @@ function destroyMeshTextures(backend, meshId) {
   destroySafe(backend, `global_${meshId}_uvs`)
 }
 
-function modelFor(node, state, view) {
-  const world = node.getWorldMatrix()
-  return node.meshType === 'billboard'
+function modelFor(node, state, view, meshType, getWorldMatrix) {
+  const world = Reflect.apply(getWorldMatrix, node, [])
+  return meshType === 'billboard'
     ? faceBillboard(state.facing ??= mat4.create(), world, view)
     : world
 }
@@ -523,10 +627,11 @@ export class MeshRenderer {
     if (typeof meshType !== 'string') return null
     const params = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) ? meshParams : EMPTY_MESH_PARAMS
     if (meshType === 'loaded') {
-      const meshId = params.meshId
-      const generation = params.generation
-      const vertexCount = params.vertexCount
-      if (typeof params.toPackedTextures !== 'function' ||
+      const meshId = ownProp(params, 'meshId')
+      const generation = ownProp(params, 'generation')
+      const vertexCount = ownProp(params, 'vertexCount')
+      const toPackedTextures = readObjectProperty(params, 'toPackedTextures')
+      if (typeof toPackedTextures !== 'function' ||
           typeof meshId !== 'string' || meshId.length === 0 ||
           typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1 ||
           typeof vertexCount !== 'number' || !Number.isSafeInteger(vertexCount) || vertexCount < 1) {
@@ -579,18 +684,17 @@ export class MeshRenderer {
 
   /** How many vertices the copies of these nodes have. Every view of a frame draws them. */
   countInstancedVertices(meshNodes) {
-    if (!Array.isArray(meshNodes)) return 0
+    const nodeCount = safeArrayLength(meshNodes)
+    if (nodeCount === 0) return 0
     let count = 0
-    const nodeCount = meshNodes.length
     for (let i = 0; i < nodeCount; i++) {
       if (!Object.hasOwn(meshNodes, i)) continue
       const node = meshNodes[i]
-      if (!node) continue
-      const instances = node.instances
-      if (!Array.isArray(instances)) continue
-      const instanceCount = instances.length
+      if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+      const instances = ownProp(node, 'instances')
+      const instanceCount = safeArrayLength(instances)
       if (instanceCount === 0) continue
-      const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+      const prepared = this._prepareGeometry(ownProp(node, 'meshType'), ownProp(node, 'meshParams') || EMPTY_MESH_PARAMS)
       if (prepared) count += instanceCount * prepared.handle.vertexCount
     }
     return count
@@ -658,10 +762,10 @@ export class MeshRenderer {
 
   /** The material of a mesh with every field in its range, and the defaults for what it leaves out. */
   resolveMaterial(node, materials) {
-    const materialId = node.materialId
+    const materialId = ownProp(node, 'materialId')
     const hasValidMatId = (typeof materialId === 'string' && materialId.length > 0) ||
       (typeof materialId === 'number' && Number.isFinite(materialId))
-    const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, materialId))
+    const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && !Array.isArray(materials) && Object.hasOwn(materials, materialId))
       ? materials[materialId]
       : undefined
     const mat = (rawMaterial && typeof rawMaterial === 'object' && !Array.isArray(rawMaterial)) ? rawMaterial : EMPTY_MATERIAL
@@ -707,14 +811,14 @@ export class MeshRenderer {
     // frame's own loop — so refilling it in place is safe.
     const variant = this._variantState(passId)
     const passes = variant.passes
-    const nodeCount = Array.isArray(meshNodes) ? meshNodes.length : 0
+    const nodeCount = safeArrayLength(meshNodes)
     if (nodeCount === 0) {
       passes.length = 0
       this.lastInstancingStats = null
       return passes
     }
-    const getView = camera && camera.getViewMatrix
-    const getProjection = typeof getView === 'function' ? camera.getProjectionMatrix : undefined
+    const getView = readObjectProperty(camera, 'getViewMatrix')
+    const getProjection = typeof getView === 'function' ? readObjectProperty(camera, 'getProjectionMatrix') : undefined
     if (typeof getProjection !== 'function') {
       throw new TypeError('MeshRenderer.buildMeshPasses requires a camera with getViewMatrix() and getProjectionMatrix()')
     }
@@ -746,27 +850,32 @@ export class MeshRenderer {
     const viewCount = ownProp(safeOpts, 'viewCount') ?? 1
     const emitters = ownProp(safeOpts, 'emitters') ?? null
     const maxSubmittedVertices = ownProp(safeOpts, 'maxSubmittedVertices')
-    const viewMatrix = mat4.copy(variant.viewMatrix, Reflect.apply(getView, camera, []))
-    const projMatrix = mat4.copy(variant.projMatrix, Reflect.apply(getProjection, camera, [aspect]))
+    const viewMatrix = copyMatrix16(variant.viewMatrix, Reflect.apply(getView, camera, []))
+    const projMatrix = copyMatrix16(variant.projMatrix, Reflect.apply(getProjection, camera, [aspect]))
 
     // Snapshot meshNodes and node.instances once so getter mutations cannot extend loops or desync passes.
-    const nodes = new Array(nodeCount)
-    const nodeInstances = new Array(nodeCount)
+    const nodes = []
+    const nodeInstances = []
     let hasInstanced = false
     for (let i = 0; i < nodeCount; i++) {
       if (!Object.hasOwn(meshNodes, i)) {
-        nodes[i] = null
-        nodeInstances[i] = null
+        appendOwnArrayItem(nodes, null)
+        appendOwnArrayItem(nodeInstances, null)
         continue
       }
       const node = meshNodes[i]
-      nodes[i] = node
-      const instances = node && node !== excludeNode ? node.instances : null
+      if (!node || typeof node !== 'object' || Array.isArray(node)) {
+        appendOwnArrayItem(nodes, null)
+        appendOwnArrayItem(nodeInstances, null)
+        continue
+      }
+      appendOwnArrayItem(nodes, node)
+      const instances = node !== excludeNode ? ownProp(node, 'instances') : null
       if (Array.isArray(instances)) {
-        nodeInstances[i] = instances
+        appendOwnArrayItem(nodeInstances, instances)
         hasInstanced = true
       } else {
-        nodeInstances[i] = null
+        appendOwnArrayItem(nodeInstances, null)
       }
     }
 
@@ -776,17 +885,21 @@ export class MeshRenderer {
       for (let i = 0; i < nodeCount; i++) {
         const node = nodes[i]
         if (!node || node === excludeNode || leaveOut?.has(node)) continue
-        const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+        const meshType = ownProp(node, 'meshType')
+        const meshParams = ownProp(node, 'meshParams') || EMPTY_MESH_PARAMS
+        const handle = this.getGeometry(meshType, meshParams)
         if (!handle) continue
 
-        if (typeof node.getWorldMatrix !== 'function') {
+        const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+        if (typeof getWorldMatrix !== 'function') {
           throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
         }
         const resolvedMat = this.resolveMaterial(node, materials)
         const { baseColor, uvScale, uvOffset, metallic, roughness, emission } = resolvedMat
+        const deform = ownProp(node, 'deform')
 
         const state = this._passState(passId, node, handle)
-        const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix)
+        const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix, meshType, getWorldMatrix)
         const { pass, uniforms, inputs, normalMatrix, baseColorRgba } = state
 
         invertOrIdentity(normalMatrix, modelMatrix, node, 'mesh')
@@ -808,7 +921,7 @@ export class MeshRenderer {
         baseColorRgba[2] = baseColor[2]
         baseColorRgba[3] = 1.0
 
-        pass.cullMode = isTwoSidedMesh(node) ? 'none' : (determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode)
+        pass.cullMode = isTwoSidedMesh({ meshType, meshParams }) ? 'none' : (determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode)
         pass.count = handle.vertexCount
         pass.outputs = outputs
         pass.clear = passes.length === 0
@@ -825,12 +938,12 @@ export class MeshRenderer {
         uniforms.u_clipPlane = clipPlane
         uniforms.u_clipEnabled = clipEnabled
         uniforms.u_meshTexWidth = handle.texWidth
-        setPlaneCoverage(state, node, camera, width, height, planeCoverage)
+        setPlaneCoverage(state, camera, width, height, planeCoverage, meshType, meshParams, deform)
 
         pass.program = 'scene_mesh_gbuf'
-        setDeformation(pass, node.deform)
+        setDeformation(pass, deform)
         if (forward) pass.forwardIndex = i
-        passes.push(pass)
+        appendOwnArrayItem(passes, pass)
       }
       return passes
     }
@@ -854,7 +967,7 @@ export class MeshRenderer {
       }
     }
     const last = this._framePlan
-    const cacheable = frame !== undefined && !Array.isArray(excludeNode?.instances)
+    const cacheable = frame !== undefined && !Array.isArray(ownProp(excludeNode, 'instances'))
     const planned = cacheable && last !== null && last.frame === frame &&
       last.meshNodes === meshNodes && last.materials === materials && last.emitters === emitters
     const ordinaryNodes = []
@@ -866,23 +979,25 @@ export class MeshRenderer {
       if (!node || node === excludeNode) continue
       const instances = nodeInstances[i]
       if (instances !== null) {
-        if (instances.length === 0 || planned) continue
-        const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+        if (safeArrayLength(instances) === 0 || planned) continue
+        const meshType = ownProp(node, 'meshType')
+        const meshParams = ownProp(node, 'meshParams') || EMPTY_MESH_PARAMS
+        const prepared = this._prepareGeometry(meshType, meshParams)
         if (!prepared) continue
         if (!preparedByKey.has(prepared.key)) preparedByKey.set(prepared.key, prepared)
         const canonicalPrepared = preparedByKey.get(prepared.key)
-        instancedEntries.push({
+        appendOwnArrayItem(instancedEntries, {
           node,
           handle: canonicalPrepared.handle,
           prepared: canonicalPrepared,
           material: this.resolveMaterial(node, materials),
-          twoSided: isTwoSidedMesh(node),
-          billboardView: node.meshType === 'billboard' ? this.billboardView ?? viewMatrix : null,
+          twoSided: isTwoSidedMesh({ meshType, meshParams }),
+          billboardView: meshType === 'billboard' ? this.billboardView ?? viewMatrix : null,
           instances,
           areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
       } else if (!leaveOut?.has(node)) {
-        ordinaryNodes.push(node)
+        appendOwnArrayItem(ordinaryNodes, node)
       }
     }
 
@@ -911,20 +1026,24 @@ export class MeshRenderer {
 
     for (let i = 0; i < ordinaryNodes.length; i++) {
       const node = ordinaryNodes[i]
-      const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+      const meshType = ownProp(node, 'meshType')
+      const meshParams = ownProp(node, 'meshParams') || EMPTY_MESH_PARAMS
+      const handle = this.getGeometry(meshType, meshParams)
       if (!handle) continue
 
-      if (typeof node.getWorldMatrix !== 'function') {
+      const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
+      if (typeof getWorldMatrix !== 'function') {
         throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
       }
       const resolvedMat = this.resolveMaterial(node, materials)
+      const deform = ownProp(node, 'deform')
 
       // The pass, its inputs and its uniform block are built once per node and
       // rewritten in place on later frames. Rebuilding them allocated a normal
       // matrix, four texture-name strings, a base-colour array and three object
       // literals per mesh per frame.
       const state = this._passState(passId, node, handle)
-      const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix)
+      const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix, meshType, getWorldMatrix)
       const { pass, uniforms, inputs, normalMatrix, baseColorRgba } = state
 
       invertOrIdentity(normalMatrix, modelMatrix, node, 'mesh')
@@ -949,7 +1068,7 @@ export class MeshRenderer {
       baseColorRgba[2] = resolvedMat.baseColor[2]
       baseColorRgba[3] = 1.0
 
-      pass.cullMode = isTwoSidedMesh(node) ? 'none' : (determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode)
+      pass.cullMode = isTwoSidedMesh({ meshType, meshParams }) ? 'none' : (determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode)
       pass.count = handle.vertexCount
       pass.outputs = outputs
       pass.clear = passes.length === 0  // only first included mesh clears G-buffer
@@ -966,12 +1085,12 @@ export class MeshRenderer {
       uniforms.u_clipPlane = clipPlane
       uniforms.u_clipEnabled = clipEnabled
       uniforms.u_meshTexWidth = handle.texWidth
-      setPlaneCoverage(state, node, camera, width, height, planeCoverage)
+      setPlaneCoverage(state, camera, width, height, planeCoverage, meshType, meshParams, deform)
 
       pass.program = 'scene_mesh_gbuf'
-      setDeformation(pass, node.deform)
+      setDeformation(pass, deform)
       if (forward) pass.forwardIndex = order.get(node)
-      passes.push(pass)
+      appendOwnArrayItem(passes, pass)
     }
 
     if (instancedPlan && instancedPlan.draws.length > 0) {
@@ -1041,7 +1160,7 @@ export class MeshRenderer {
         uniforms.u_clipPlane = clipPlane
         uniforms.u_clipEnabled = clipEnabled
 
-        passes.push(pass)
+        appendOwnArrayItem(passes, pass)
       }
 
       this.lastInstancingStats = {
