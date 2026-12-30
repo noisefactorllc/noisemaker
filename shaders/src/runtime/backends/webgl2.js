@@ -40,6 +40,21 @@ const OFF_FRAME_UPLOAD_DRAIN_BYTES = 64 * 1024 * 1024
 // graph.
 const MAX_CACHED_PROGRAMS = 32
 const MAX_ARRAY_LENGTH = 0xffffffff
+const MAP_CLEAR = Map.prototype.clear
+const MAP_DELETE = Map.prototype.delete
+const MAP_ENTRIES = Map.prototype.entries
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_KEYS = Map.prototype.keys
+const MAP_SET = Map.prototype.set
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const MAP_VALUES = Map.prototype.values
+const SET_ADD = Set.prototype.add
+const SET_CLEAR = Set.prototype.clear
+const SET_DELETE = Set.prototype.delete
+const SET_HAS = Set.prototype.has
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const SET_VALUES = Set.prototype.values
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayTag = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag).get
 const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length').get
@@ -81,6 +96,17 @@ function* ownItems(items) {
     for (let i = 0; i < length; i++) {
         if (Object.hasOwn(items, i)) yield items[i]
     }
+}
+
+function mapKeys(map) {
+    return Object.hasOwn(map, 'keys') ? map.keys() : MAP_KEYS.call(map)
+}
+
+function attachmentSet(ids) {
+    const result = new Set()
+    const items = ids instanceof Set ? SET_VALUES.call(ids) : ownItems(ids)
+    for (const id of items) SET_ADD.call(result, id)
+    return result
 }
 
 function firstOutput(outputs) {
@@ -313,14 +339,14 @@ const linkQueues = new WeakMap()
 function retireLinks(gl, status, queue) {
     const { links } = queue
     if (gl.isContextLost?.()) {
-        links.clear()
+        SET_CLEAR.call(links)
         queue.lose = null
         return
     }
-    for (const entry of links) {
+    for (const entry of SET_VALUES.call(links)) {
         const done = gl.getProgramParameter(entry.program, status)
         if (done === false) continue
-        links.delete(entry)
+        SET_DELETE.call(links, entry)
         if (done === null) {
             // Invalid handles after restoration. Never lose the new context.
             queue.lose = null
@@ -330,7 +356,7 @@ function retireLinks(gl, status, queue) {
         gl.deleteShader(entry.vertShader)
         gl.deleteProgram(entry.program)
     }
-    if (links.size) setTimeout(retireLinks, 100, gl, status, queue)
+    if (SET_SIZE.call(links)) setTimeout(retireLinks, 100, gl, status, queue)
     else if (queue.lose) {
         queue.lose.loseContext()
         queue.lose = null
@@ -599,11 +625,11 @@ export class WebGL2Backend extends Backend {
         this.emptyVAO = createdEmptyVAO
         this.presentProgram = createdPresentProgram
         this.defaultTexture = createdDefaultTexture
-        if (this._programCache.size > 0) {
-            for (const program of ownItems(Array.from(ownItems(this._programCache.keys())))) {
+        if (MAP_SIZE.call(this._programCache) > 0) {
+            for (const program of ownItems(Array.from(ownItems(mapKeys(this._programCache))))) {
                 this.releaseProgram(program)
             }
-            this._programCache.clear()
+            MAP_CLEAR.call(this._programCache)
         }
 
         return Promise.resolve()
@@ -1032,11 +1058,11 @@ ${DISPLAY_P3_GLSL}
             throw error
         }
 
-        if (this.textures.has(id) || this.fbos.has(id)) {
+        if (MAP_HAS.call(this.textures, id) || MAP_HAS.call(this.fbos, id)) {
             this.destroyTexture(id)
         }
 
-        this.textures.set(id, {
+        MAP_SET.call(this.textures, id, {
             handle: texture,
             width,
             height,
@@ -1048,7 +1074,7 @@ ${DISPLAY_P3_GLSL}
         })
 
         if (fbo) {
-            this.fbos.set(id, fbo)
+            MAP_SET.call(this.fbos, id, fbo)
         }
 
         // Fresh allocations (initial build, resize, graph changes) are the
@@ -1114,14 +1140,14 @@ ${DISPLAY_P3_GLSL}
 
     createFBO(id, texture) {
         const gl = this.gl
-        const tex = this.textures.get(id)
+        const tex = MAP_GET.call(this.textures, id)
         const fbo = this._buildFBO(id, texture, tex?.width, tex?.height)
-        const previousFbo = this.fbos.get(id)
+        const previousFbo = MAP_GET.call(this.fbos, id)
         if (previousFbo && previousFbo !== fbo) {
             this.releaseDepthBuffer(previousFbo)
             gl.deleteFramebuffer(previousFbo)
         }
-        this.fbos.set(id, fbo)
+        MAP_SET.call(this.fbos, id, fbo)
     }
 
     /**
@@ -1135,8 +1161,8 @@ ${DISPLAY_P3_GLSL}
         const gl = this.gl
 
         // Check if this FBO already has a depth buffer
-        if (this.depthBuffers.has(fbo)) {
-            const existing = this.depthBuffers.get(fbo)
+        if (MAP_HAS.call(this.depthBuffers, fbo)) {
+            const existing = MAP_GET.call(this.depthBuffers, fbo)
             // Resize if dimensions changed
             if (existing.width !== width || existing.height !== height) {
                 try {
@@ -1200,7 +1226,7 @@ ${DISPLAY_P3_GLSL}
             }
         }
 
-        this.depthBuffers.set(fbo, { buffer: depthBuffer, width, height })
+        MAP_SET.call(this.depthBuffers, fbo, { buffer: depthBuffer, width, height })
     }
 
     /**
@@ -1214,12 +1240,12 @@ ${DISPLAY_P3_GLSL}
         const gl = this.gl
 
         // Check if already cached
-        if (this.fbos.has(id)) {
-            if (attachmentIds && !this.mrtAttachments?.has(id)) {
+        if (MAP_HAS.call(this.fbos, id)) {
+            if (attachmentIds && (!this.mrtAttachments || !MAP_HAS.call(this.mrtAttachments, id))) {
                 if (!this.mrtAttachments) this.mrtAttachments = new Map()
-                this.mrtAttachments.set(id, new Set(ownItems(attachmentIds)))
+                MAP_SET.call(this.mrtAttachments, id, attachmentSet(attachmentIds))
             }
-            return this.fbos.get(id)
+            return MAP_GET.call(this.fbos, id)
         }
 
         const fbo = gl.createFramebuffer()
@@ -1269,15 +1295,15 @@ ${DISPLAY_P3_GLSL}
             }
         }
 
-        const previousFbo = this.fbos.get(id)
+        const previousFbo = MAP_GET.call(this.fbos, id)
         if (previousFbo && previousFbo !== fbo) {
             this.releaseDepthBuffer(previousFbo)
             gl.deleteFramebuffer(previousFbo)
         }
-        this.fbos.set(id, fbo)
+        MAP_SET.call(this.fbos, id, fbo)
         if (attachmentIds) {
             if (!this.mrtAttachments) this.mrtAttachments = new Map()
-            this.mrtAttachments.set(id, new Set(ownItems(attachmentIds)))
+            MAP_SET.call(this.mrtAttachments, id, attachmentSet(attachmentIds))
         }
         return fbo
     }
@@ -1344,11 +1370,11 @@ ${DISPLAY_P3_GLSL}
             }
         }
 
-        if (this.textures.has(id) || this.fbos.has(id)) {
+        if (MAP_HAS.call(this.textures, id) || MAP_HAS.call(this.fbos, id)) {
             this.destroyTexture(id)
         }
 
-        this.textures.set(id, {
+        MAP_SET.call(this.textures, id, {
             handle: texture,
             width,
             height,
@@ -1459,11 +1485,11 @@ ${DISPLAY_P3_GLSL}
             throw error
         }
 
-        if (this.textures.has(id) || this.fbos.has(id)) {
+        if (MAP_HAS.call(this.textures, id) || MAP_HAS.call(this.fbos, id)) {
             this.destroyTexture(id)
         }
 
-        this.textures.set(id, {
+        MAP_SET.call(this.textures, id, {
             handle,
             width: size,
             height: size,
@@ -1475,10 +1501,10 @@ ${DISPLAY_P3_GLSL}
         })
 
         if (fbo) {
-            this.fbos.set(id, fbo)
+            MAP_SET.call(this.fbos, id, fbo)
         }
 
-        return this.textures.get(id)
+        return MAP_GET.call(this.textures, id)
     }
 
     /**
@@ -1490,16 +1516,16 @@ ${DISPLAY_P3_GLSL}
      * @returns {boolean} False when no texture has `fromId`
      */
     moveTexture(fromId, toId) {
-        const tex = this.textures.get(fromId)
+        const tex = MAP_GET.call(this.textures, fromId)
         if (!tex || fromId === toId) return false
         this.destroyTexture(toId)
-        this.textures.set(toId, tex)
-        this.textures.delete(fromId)
+        MAP_SET.call(this.textures, toId, tex)
+        MAP_DELETE.call(this.textures, fromId)
         // A framebuffer attached to the texture moves with it.
-        const fbo = this.fbos.get(fromId)
+        const fbo = MAP_GET.call(this.fbos, fromId)
         if (fbo) {
-            this.fbos.delete(fromId)
-            this.fbos.set(toId, fbo)
+            MAP_DELETE.call(this.fbos, fromId)
+            MAP_SET.call(this.fbos, toId, fbo)
         }
         // MRT FBOs are keyed by pass and output texture IDs; invalidate any
         // MRT FBO referencing fromId so no stale FBO or depth buffer leaks.
@@ -1523,7 +1549,7 @@ ${DISPLAY_P3_GLSL}
     updateTextureFromSource(id, source, options = {}) {
         const gl = this.gl
         if (!gl) return { width: 0, height: 0 }
-        let tex = this.textures.get(id)
+        let tex = MAP_GET.call(this.textures, id)
 
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
         const flipY = !(opts && Object.hasOwn(opts, 'flipY') && opts.flipY === false)
@@ -1618,7 +1644,7 @@ ${DISPLAY_P3_GLSL}
 
         if (needsCreate) {
             if (existing) this.destroyTexture(id)
-            this.textures.set(id, targetTex)
+            MAP_SET.call(this.textures, id, targetTex)
         }
 
         if (!this._inFrame) {
@@ -1644,7 +1670,7 @@ ${DISPLAY_P3_GLSL}
      */
     _uploadDisplayP3(id, source, width, height, flipY, pixels) {
         const gl = this.gl
-        const existing = this.textures.get(id)
+        const existing = MAP_GET.call(this.textures, id)
         const needsCreate = !existing || existing.width !== width || existing.height !== height || !existing.displayP3
         let newHandle = null
         let newStaging = null
@@ -1724,7 +1750,7 @@ ${DISPLAY_P3_GLSL}
 
         if (needsCreate) {
             if (existing) this.destroyTexture(id)
-            this.textures.set(id, targetTex)
+            MAP_SET.call(this.textures, id, targetTex)
         }
 
         if (!this._inFrame) {
@@ -1809,11 +1835,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     _uploadMeshTexture(texId, data, width, height, internalFormat, formatName) {
         const gl = this.gl
-        const tex = this.textures.get(texId)
+        const tex = MAP_GET.call(this.textures, texId)
         if (!tex || tex.width !== width || tex.height !== height) {
             const next = this._createFloatTexture(data, width, height, internalFormat, formatName)
             if (tex) gl.deleteTexture(tex.handle)
-            this.textures.set(texId, next)
+            MAP_SET.call(this.textures, texId, next)
         } else {
             gl.bindTexture(gl.TEXTURE_2D, tex.handle)
             gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data)
@@ -1851,7 +1877,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const inPlace = []
         try {
             for (const { 0: texId, 1: data, 2: internalFormat, 3: formatName } of ownItems(specs)) {
-                const existing = this.textures.get(texId)
+                const existing = MAP_GET.call(this.textures, texId)
                 if (!existing || existing.width !== width || existing.height !== height || existing.format !== formatName) {
                     const entry = this._createFloatTexture(data, width, height, internalFormat, formatName)
                     appendOwnArrayItem(staged, { texId, existing, entry })
@@ -1874,7 +1900,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         for (const { texId, existing, entry } of ownItems(staged)) {
             if (existing) gl.deleteTexture(existing.handle)
-            this.textures.set(texId, entry)
+            MAP_SET.call(this.textures, texId, entry)
         }
 
         return { success: true, vertexCount }
@@ -1897,7 +1923,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     readPixels(textureId) {
         const gl = this.gl
-        const tex = this.textures.get(textureId)
+        const tex = MAP_GET.call(this.textures, textureId)
         if (!tex) throw new Error(`Texture ${safeFormatString(textureId)} not found`)
         const { handle, width, height, glFormat } = tex
 
@@ -1970,9 +1996,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     mrtAttachesTexture(fboId, texId) {
         if (!texId || fboId === texId) return false
-        const attached = this.mrtAttachments?.get(fboId)
+        const attached = this.mrtAttachments && MAP_GET.call(this.mrtAttachments, fboId)
         if (attached) {
-            return attached.has(texId)
+            return SET_HAS.call(attached, texId)
         }
         if (!fboId.startsWith('mrt_')) return false
         const suffix = fboId.slice(4)
@@ -1992,23 +2018,23 @@ ${MEDIA_DISPLAY_P3_GLSL}
     _invalidateMRTFBOs(textureId) {
         const gl = this.gl
         const mrtToDelete = []
-        for (const fboId of this.fbos.keys()) {
+        for (const fboId of MAP_KEYS.call(this.fbos)) {
             if (this.mrtAttachesTexture(fboId, textureId)) {
                 appendOwnArrayItem(mrtToDelete, fboId)
             }
         }
         for (const mrtId of ownItems(mrtToDelete)) {
-            const mrtFbo = this.fbos.get(mrtId)
+            const mrtFbo = MAP_GET.call(this.fbos, mrtId)
             this.releaseDepthBuffer(mrtFbo)
             gl.deleteFramebuffer(mrtFbo)
-            this.fbos.delete(mrtId)
-            this.mrtAttachments?.delete(mrtId)
+            MAP_DELETE.call(this.fbos, mrtId)
+            if (this.mrtAttachments) MAP_DELETE.call(this.mrtAttachments, mrtId)
         }
     }
 
     destroyTexture(id) {
         const gl = this.gl
-        const tex = this.textures.get(id)
+        const tex = MAP_GET.call(this.textures, id)
 
         if (tex) {
             gl.deleteTexture(tex.handle)
@@ -2016,16 +2042,16 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.deleteTexture(tex.displayP3.staging)
                 gl.deleteFramebuffer(tex.displayP3.framebuffer)
             }
-            this.textures.delete(id)
+            MAP_DELETE.call(this.textures, id)
         }
 
         // Delete single-texture FBO for this texture
-        const fbo = this.fbos.get(id)
+        const fbo = MAP_GET.call(this.fbos, id)
         if (fbo) {
             this.releaseDepthBuffer(fbo)
             gl.deleteFramebuffer(fbo)
-            this.fbos.delete(id)
-            this.mrtAttachments?.delete(id)
+            MAP_DELETE.call(this.fbos, id)
+            if (this.mrtAttachments) MAP_DELETE.call(this.mrtAttachments, id)
         }
 
         // Also invalidate any MRT FBOs that reference this texture
@@ -2044,10 +2070,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     releaseDepthBuffer(fbo) {
         if (!fbo) return
-        const depth = this.depthBuffers.get(fbo)
+        const depth = MAP_GET.call(this.depthBuffers, fbo)
         if (!depth) return
         this.gl.deleteRenderbuffer(depth.buffer)
-        this.depthBuffers.delete(fbo)
+        MAP_DELETE.call(this.depthBuffers, fbo)
     }
 
     /**
@@ -2057,14 +2083,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     clearTexture(id) {
         const gl = this.gl
-        const tex = this.textures.get(id)
+        const tex = MAP_GET.call(this.textures, id)
 
         if (!tex) {
             return
         }
 
         // Get or create FBO for this texture
-        let fbo = this.fbos.get(id)
+        let fbo = MAP_GET.call(this.fbos, id)
         let uncachedFbo = null
         try {
             if (!fbo) {
@@ -2075,7 +2101,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 uncachedFbo = fbo
                 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
                 gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
-                this.fbos.set(id, fbo)
+                MAP_SET.call(this.fbos, id, fbo)
                 uncachedFbo = null
             } else {
                 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -2112,8 +2138,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     copyTexture(srcId, dstId) {
         const gl = this.gl
-        const srcTex = this.textures.get(srcId)
-        const dstTex = this.textures.get(dstId)
+        const srcTex = MAP_GET.call(this.textures, srcId)
+        const dstTex = MAP_GET.call(this.textures, dstId)
 
         if (!srcTex || !dstTex) {
             console.warn(`[copyTexture] Missing texture: src=${srcId} (${!!srcTex}), dst=${dstId} (${!!dstTex})`)
@@ -2122,7 +2148,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // Use blitFramebuffer for efficient texture copy
         // Create temporary FBOs if needed
-        let readFbo = this.fbos.get(srcId)
+        let readFbo = MAP_GET.call(this.fbos, srcId)
         let temporaryReadFbo = false
         if (!readFbo) {
             readFbo = gl.createFramebuffer()
@@ -2139,7 +2165,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, srcTex.handle, 0)
             }
 
-            let drawFbo = this.fbos.get(dstId)
+            let drawFbo = MAP_GET.call(this.fbos, dstId)
             if (!drawFbo) {
                 drawFbo = gl.createFramebuffer()
                 if (drawFbo === null) {
@@ -2149,7 +2175,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
                 gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
                 // Store for future use
-                this.fbos.set(dstId, drawFbo)
+                MAP_SET.call(this.fbos, dstId, drawFbo)
                 uncachedDrawFbo = null
             } else {
                 gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, drawFbo)
@@ -2235,7 +2261,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
 
         const runForId = (id) => {
-            const tex = this.textures.get(id)
+            const tex = MAP_GET.call(this.textures, id)
             if (!tex || !tex.mipmaps || tex.is3D) return
 
             const { handle, width, height, mipLevels } = tex
@@ -2272,7 +2298,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (Object.hasOwn(ids, i)) runForId(ids[i])
             }
         } else if (ids instanceof Set) {
-            for (const id of Set.prototype.values.call(ids)) runForId(id)
+            for (const id of SET_VALUES.call(ids)) runForId(id)
         } else if (ids && typeof ids[Symbol.iterator] === 'function') {
             for (const id of ids) runForId(id)
         }
@@ -2281,7 +2307,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     /** Box-filter the scene's dedicated environment or probe mip chain. */
     generateSceneSpecularMipmaps(id, firstFace = 0, faceCount = 1) {
         const gl = this.gl
-        const tex = this.textures.get(id)
+        const tex = MAP_GET.call(this.textures, id)
         if (!tex?.mipmaps) return
         if (!this._sceneMipReadFbo || !this._sceneMipDrawFbo) {
             const createdRead = !this._sceneMipReadFbo
@@ -2388,9 +2414,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     _takeCachedProgram(cacheKey) {
-        for (const { 0: program, 1: key } of this._programCache) {
+        for (const { 0: program, 1: key } of MAP_ENTRIES.call(this._programCache)) {
             if (key !== cacheKey) continue
-            this._programCache.delete(program)
+            MAP_DELETE.call(this._programCache, program)
             if (program.handle) {
                 program._fromCache = true
                 return program
@@ -2410,20 +2436,20 @@ ${MEDIA_DISPLAY_P3_GLSL}
     recycleProgram(program) {
         const gl = this.gl
         if (!gl || !program) return
-        this._builtPrograms.delete(program)
-        if (this._programCache.has(program)) return
+        SET_DELETE.call(this._builtPrograms, program)
+        if (MAP_HAS.call(this._programCache, program)) return
         if (this.isContextLost || gl.isContextLost?.() || !program.handle || !program._cacheKey) {
             this.releaseProgram(program)
             return
         }
-        for (const active of this.programs.values()) {
+        for (const active of MAP_VALUES.call(this.programs)) {
             if (active === program) return
         }
-        this._programCache.set(program, program._cacheKey)
-        let evictBudget = this._programCache.size
-        while (this._programCache.size > MAX_CACHED_PROGRAMS && evictBudget-- > 0) {
-            const oldest = this._programCache.keys().next().value
-            this._programCache.delete(oldest)
+        MAP_SET.call(this._programCache, program, program._cacheKey)
+        let evictBudget = MAP_SIZE.call(this._programCache)
+        while (MAP_SIZE.call(this._programCache) > MAX_CACHED_PROGRAMS && evictBudget-- > 0) {
+            const oldest = MAP_KEYS.call(this._programCache).next().value
+            MAP_DELETE.call(this._programCache, oldest)
             this.releaseProgram(oldest)
         }
     }
@@ -2435,8 +2461,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
     releaseProgram(program) {
         const gl = this.gl
         if (!gl || !program) return
-        this._builtPrograms.delete(program)
-        this._programCache.delete(program)
+        SET_DELETE.call(this._builtPrograms, program)
+        MAP_DELETE.call(this._programCache, program)
         if (Array.isArray(program.uniformBlocks)) {
             for (const block of ownItems(program.uniformBlocks)) {
                 if (block?.buffer) {
@@ -2460,11 +2486,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     cancelBuilds(error) {
         this._buildLoss = error
-        for (const links of this._linkBatches) {
+        for (const links of SET_VALUES.call(this._linkBatches)) {
             clearTimeout(links.timer)
             links.reject(error)
         }
-        this._linkBatches.clear()
+        SET_CLEAR.call(this._linkBatches)
     }
 
     beginBuild() {
@@ -2479,16 +2505,16 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         const gl = this.gl
         const status = this._parallelCompile?.COMPLETION_STATUS_KHR
-        this._linkBatches.add(batch)
+        SET_ADD.call(this._linkBatches, batch)
         batch.ready = new Promise((resolve, reject) => {
             batch.reject = error => {
                 // Transfer ownership before destroy() can lose the context.
                 // Promise rejection handlers would run one turn too late.
-                if (batch.linking?.size) {
+                if (batch.linking && SET_SIZE.call(batch.linking)) {
                     const queue = this._retiring
-                    if (!queue.links.size) setTimeout(retireLinks, 100, gl, status, queue)
+                    if (!SET_SIZE.call(queue.links)) setTimeout(retireLinks, 100, gl, status, queue)
                     for (const { program, vertShader, fragShader } of ownItems(batch.jobs)) {
-                        if (batch.linking.has(program)) queue.links.add({ program, vertShader, fragShader })
+                        if (SET_HAS.call(batch.linking, program)) SET_ADD.call(queue.links, { program, vertShader, fragShader })
                     }
                 }
                 reject(error)
@@ -2496,7 +2522,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             let shaders = true
             let pending
             const poll = () => {
-                if (!this._linkBatches.has(batch)) return
+                if (!SET_HAS.call(this._linkBatches, batch)) return
                 try {
                     this.assertDeviceAlive()
                     if (batch.failure) throw batch.failure
@@ -2504,11 +2530,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
                         if (!pending) {
                             pending = new Set()
                             for (const j of ownItems(batch.jobs)) {
-                                pending.add(j.vertShader)
-                                pending.add(j.fragShader)
+                                SET_ADD.call(pending, j.vertShader)
+                                SET_ADD.call(pending, j.fragShader)
                             }
                         }
-                        for (const handle of pending) {
+                        for (const handle of SET_VALUES.call(pending)) {
                             const done = shaders
                                 ? gl.getShaderParameter(handle, status)
                                 : gl.getProgramParameter(handle, status)
@@ -2517,9 +2543,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
                             // Completion queries can cross the process boundary.
                             // One unfinished handle is enough to defer the batch.
                             if (!done) break
-                            pending.delete(handle)
+                            SET_DELETE.call(pending, handle)
                         }
-                        if (pending.size) {
+                        if (SET_SIZE.call(pending)) {
                             batch.timer = setTimeout(poll, shaders ? 4 : 10)
                             return
                         }
@@ -2533,17 +2559,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
                         if (status !== undefined) batch.linking = pending
                         for (const j of ownItems(batch.jobs)) {
                             gl.linkProgram(j.program)
-                            batch.linking?.add(j.program)
+                            if (batch.linking) SET_ADD.call(batch.linking, j.program)
                         }
                         if (status !== undefined) {
                             poll()
                             return
                         }
                     }
-                    this._linkBatches.delete(batch)
+                    SET_DELETE.call(this._linkBatches, batch)
                     resolve()
                 } catch (error) {
-                    this._linkBatches.delete(batch)
+                    SET_DELETE.call(this._linkBatches, batch)
                     batch.reject(error)
                 }
             }
@@ -2557,9 +2583,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
     async compileProgram(id, spec) {
         const program = await this.buildProgram(id, spec)
         this.assertDeviceAlive()
-        const previous = this.programs.get(id)
+        const previous = MAP_GET.call(this.programs, id)
         this.prepareProgram(program, spec)
-        this.programs.set(id, program)
+        MAP_SET.call(this.programs, id, program)
         if (previous && previous !== program) {
             this.releaseProgram(previous)
         }
@@ -2572,7 +2598,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     prepareProgram(program, spec) {
-        this._builtPrograms.delete(program)
+        SET_DELETE.call(this._builtPrograms, program)
         program._fromCache = false
         this._refreshProgramUniformLayouts(program, ownProp(spec, 'uniformLayout'))
         this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
@@ -2617,13 +2643,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const contextLive = !this.isContextLost && !gl.isContextLost?.()
 
         if (contextLive) {
-            const existing = this.programs.get(id)
+            const existing = MAP_GET.call(this.programs, id)
             if (existing && existing.handle && existing._cacheKey === cacheKey) {
                 return existing
             }
             const cached = this._takeCachedProgram(cacheKey)
             if (cached) {
-                this._builtPrograms.add(cached)
+                SET_ADD.call(this._builtPrograms, cached)
                 return cached
             }
         }
@@ -2692,7 +2718,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             program = null
             uniformBlocks = null
 
-            this._builtPrograms.add(compiledProgram)
+            SET_ADD.call(this._builtPrograms, compiledProgram)
             return compiledProgram
         } catch (error) {
             batch.failure ??= error
@@ -2704,7 +2730,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     // Preserve the build diagnostic and continue releasing the other handles.
                 }
             }
-            if (!batch.linking?.has(program)) {
+            if (!batch.linking || !SET_HAS.call(batch.linking, program)) {
                 release(gl.deleteShader, fragShader)
                 release(gl.deleteShader, vertShader)
                 release(gl.deleteProgram, program)
@@ -2812,8 +2838,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
     _recordMissingRenderTarget(kind, outputId, passId) {
         if (!this._warnedMissingRenderTargets) this._warnedMissingRenderTargets = new Set()
         const key = `${kind}|${outputId}|${passId}`
-        if (this._warnedMissingRenderTargets.has(key)) return
-        this._warnedMissingRenderTargets.add(key)
+        if (SET_HAS.call(this._warnedMissingRenderTargets, key)) return
+        SET_ADD.call(this._warnedMissingRenderTargets, key)
         this.diagnostics.add({
             code: DIAGNOSTIC_CODES.MISSING_RENDER_TARGET,
             backend: 'webgl2',
@@ -2996,7 +3022,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // The scene renderer marks the frame state of its own passes.
         const scenePass = state?.scenePasses === true
 
-        const program = this.programs.get(effectivePass.program)
+        const program = MAP_GET.call(this.programs, effectivePass.program)
 
         if (!program) {
             console.error(`Program ${effectivePass.program} not found for pass ${effectivePass.id}`)
@@ -3041,7 +3067,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (!outputId) outputId = currentOutputId
 
                 appendOwnArrayItem(resolvedOutputIds, currentOutputId)
-                const tex = this.textures.get(currentOutputId)
+                const tex = MAP_GET.call(this.textures, currentOutputId)
 
                 // Face selection below is guarded by !isMRT, so an MRT pass
                 // aimed at a cube map would render every attachment into
@@ -3083,14 +3109,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 }
             }
 
-            fbo = this.fbos.get(outputId)
+            fbo = MAP_GET.call(this.fbos, outputId)
             if (!fbo && outputId === 'screen') refuseScreenOutput(this.colorOutput, effectivePass.id)
             if (!fbo && outputId !== 'screen') {
                 console.warn(`[executePass] FBO not found for ${outputId} in pass ${effectivePass.id}`)
                 this._recordMissingRenderTarget('fbo', outputId, effectivePass.id)
             }
 
-            viewportTex = this.textures.get(outputId)
+            viewportTex = MAP_GET.call(this.textures, outputId)
         }
 
         const kept = Boolean(fbo) && fbo === this._keptFramebuffer
@@ -3189,12 +3215,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
                                 refTex = surfaceTex
                             }
                         } else {
-                            refTex = this.textures.get(stateInputId)
+                            refTex = MAP_GET.call(this.textures, stateInputId)
                         }
                     }
                 } else {
                     // Use output texture dimensions (auto) or screen
-                    const tex = this.textures.get(outputId)
+                    const tex = MAP_GET.call(this.textures, outputId)
                     refTex = tex
                 }
 
@@ -3225,11 +3251,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
                             refTex = surfaceTex
                         }
                     } else {
-                        refTex = this.textures.get(inputId)
+                        refTex = MAP_GET.call(this.textures, inputId)
                     }
                 } else {
                     // Use output texture dimensions (auto) or screen
-                    const tex = this.textures.get(outputId)
+                    const tex = MAP_GET.call(this.textures, outputId)
                     refTex = tex
                 }
 
@@ -3324,12 +3350,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (effectivePass.inputs) {
                     const meshInputId = effectivePass.inputs.meshPositions || effectivePass.inputs.inputTex
                     if (meshInputId) {
-                        refTex = this.textures.get(meshInputId)
+                        refTex = MAP_GET.call(this.textures, meshInputId)
                         if (!refTex) {
                             // Try unscoped name (strip chain or element-id scope suffix)
                             const unscopedId = meshInputId.replace(/(?:_chain_\d+|_id_.+)$/, '')
                             if (unscopedId !== meshInputId) {
-                                refTex = this.textures.get(unscopedId)
+                                refTex = MAP_GET.call(this.textures, unscopedId)
                             }
                         }
                         if (!refTex) {
@@ -3458,7 +3484,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             const globalName = this.parseGlobalName(texId)
             if (globalName) {
                 // Check scoped name first (e.g., "global_mesh0_positions_chain_0")
-                texInfo = this.textures.get(texId)
+                texInfo = MAP_GET.call(this.textures, texId)
                 texture = texInfo?.handle
 
                 // Fall back to unscoped name for externally uploaded textures (mesh data).
@@ -3467,7 +3493,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (!texture) {
                     const unscopedId = texId.replace(/(?:_chain_\d+|_id_.+)$/, '')
                     if (unscopedId !== texId) {
-                        texInfo = this.textures.get(unscopedId)
+                        texInfo = MAP_GET.call(this.textures, unscopedId)
                         texture = texInfo?.handle
                     }
                 }
@@ -3477,7 +3503,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     texture = state.surfaces?.[globalName]?.handle
                 }
             } else {
-                texInfo = this.textures.get(texId)
+                texInfo = MAP_GET.call(this.textures, texId)
                 texture = texInfo?.handle
             }
 
@@ -4000,7 +4026,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const rawGamut = Object.hasOwn(opts, 'gamut') ? opts.gamut : undefined
         const gamut = rawGamut === undefined ? null : rawGamut
         const gl = this.gl
-        const tex = this.textures.get(textureId)
+        const tex = MAP_GET.call(this.textures, textureId)
         if (!tex || !this.presentProgram || !this.fullscreenVAO) {
             console.warn('Present skipped: missing texture or program', { textureId, tex, prog: !!this.presentProgram })
             return
@@ -4076,23 +4102,23 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
         if (!skipTextures) {
             // Delete textures and associated framebuffers
-            for (const id of ownItems(Array.from(ownItems(this.textures.keys())))) {
+            for (const id of ownItems(Array.from(ownItems(mapKeys(this.textures))))) {
                 this.destroyTexture(id)
             }
 
-            this.textures.clear()
+            MAP_CLEAR.call(this.textures)
         }
 
         // Delete compiled programs and their uniform block buffers
-        for (const program of this.programs.values()) {
+        for (const program of MAP_VALUES.call(this.programs)) {
             this.releaseProgram(program)
         }
-        this.programs.clear()
-        for (const program of this._builtPrograms) this.releaseProgram(program)
-        for (const program of ownItems(Array.from(ownItems(this._programCache.keys())))) {
+        MAP_CLEAR.call(this.programs)
+        for (const program of SET_VALUES.call(this._builtPrograms)) this.releaseProgram(program)
+        for (const program of ownItems(Array.from(ownItems(mapKeys(this._programCache))))) {
             this.releaseProgram(program)
         }
-        this._programCache.clear()
+        MAP_CLEAR.call(this._programCache)
 
         if (this.presentProgram?.handle) {
             gl.deleteProgram(this.presentProgram.handle)
@@ -4137,14 +4163,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
             this._mipDrawFbo = null
         }
 
-        for (const fbo of this.fbos.values()) {
+        for (const fbo of MAP_VALUES.call(this.fbos)) {
             if (fbo) {
                 this.releaseDepthBuffer(fbo)
                 gl.deleteFramebuffer(fbo)
             }
         }
-        this.fbos.clear()
-        this.mrtAttachments?.clear()
+        MAP_CLEAR.call(this.fbos)
+        if (this.mrtAttachments) MAP_CLEAR.call(this.mrtAttachments)
 
         if (this._sceneMipReadFbo) {
             gl.deleteFramebuffer(this._sceneMipReadFbo)
@@ -4158,12 +4184,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // Depth renderbuffers live outside this.textures, so free any remaining
         // entries explicitly — destroyTexture only releases per-texture FBOs.
-        for (const entry of this.depthBuffers.values()) {
+        for (const entry of MAP_VALUES.call(this.depthBuffers)) {
             if (entry?.buffer) {
                 gl.deleteRenderbuffer(entry.buffer)
             }
         }
-        this.depthBuffers.clear()
+        MAP_CLEAR.call(this.depthBuffers)
 
         this._inFrame = false
         this._offFrameUploadBytes = 0
@@ -4172,7 +4198,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (loseContext) {
             const loseCtx = gl.getExtension('WEBGL_lose_context')
             if (loseCtx) {
-                if (this._retiring.links.size) this._retiring.lose = loseCtx
+                if (SET_SIZE.call(this._retiring.links)) this._retiring.lose = loseCtx
                 else loseCtx.loseContext()
             }
         }
@@ -4260,8 +4286,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // format is the default, not a fallback.
         if (format !== undefined && format !== null) {
             const key = safeFormatString(format)
-            if (!this._warnedFormatFallbacks.has(key)) {
-                this._warnedFormatFallbacks.add(key)
+            if (!SET_HAS.call(this._warnedFormatFallbacks, key)) {
+                SET_ADD.call(this._warnedFormatFallbacks, key)
                 console.warn(`[WebGL2] Unknown texture format '${key}'; falling back to rgba8`)
                 this.diagnostics.add({
                     code: DIAGNOSTIC_CODES.UNKNOWN_FORMAT_FALLBACK,

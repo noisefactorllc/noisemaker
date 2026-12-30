@@ -46,7 +46,9 @@ export const GAUSSIAN_PLY_PROPERTIES = Object.freeze([
     'rot_0', 'rot_1', 'rot_2', 'rot_3',
 ])
 
-const PROPERTY_SET = new Set(GAUSSIAN_PLY_PROPERTIES)
+const SET_ADD = Set.prototype.add
+const PROPERTY_SET = new Set()
+for (let i = 0; i < GAUSSIAN_PLY_PROPERTIES.length; i++) SET_ADD.call(PROPERTY_SET, GAUSSIAN_PLY_PROPERTIES[i])
 const SH_C0 = 1 / Math.sqrt(4 * Math.PI)
 const END_HEADER_BYTES = new TextEncoder().encode('end_header\n')
 const ELEMENT_VERTEX_RE = /^element vertex ([1-9][0-9]*)$/
@@ -107,8 +109,8 @@ function readObjectProperty(obj, key) {
     let current = obj
     const seen = new Set()
     for (let depth = 0; current !== null && depth < MAX_PROTO_DEPTH; depth++) {
-        if (seen.has(current)) return undefined
-        seen.add(current)
+        if (SET_HAS.call(seen, current)) return undefined
+        SET_ADD.call(seen, current)
         let next
         try {
             next = Object.getPrototypeOf(current)
@@ -117,6 +119,7 @@ function readObjectProperty(obj, key) {
         }
         if (current !== obj && (next === null || isObjectPrototype(current))) break
         if (key === Symbol.iterator && Array.isArray(current)) return undefined
+        if (key === Symbol.iterator && current === Set.prototype) return SET_VALUES
         if (Object.hasOwn(current, key)) return obj[key]
         current = next
     }
@@ -244,7 +247,7 @@ const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.protot
 const MAP_GET = Map.prototype.get
 const MAP_SET = Map.prototype.set
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
-const SET_ADD = Set.prototype.add
+const SET_VALUES = Set.prototype.values
 const SET_HAS = Set.prototype.has
 const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size')?.get
 
