@@ -2,6 +2,7 @@ import { getEffect } from './registry.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { resolveActivePlans } from '../lang/validator.js'
 import { expandPalette } from './palette-expansion.js'
+import { composePointMotion } from './point-motion.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 
 export { resolveActivePlans }
@@ -2422,6 +2423,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
         }
     }
+
+    if (!legacy1x && !errors.length) composePointMotion(passes, programs, textureSpecs, sceneDraws)
 
     // Follow volume handoffs after expansion so ordering and re-export do not
     // change atlas dimensions. Cycles without a producer retain their defaults.

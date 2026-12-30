@@ -16,6 +16,7 @@ import { preflightEffect, mrtAttachmentBytes, mrtFormatBytes } from './preflight
 import { DiagnosticCollector } from './backends/diagnostics.js'
 import { SRGB, configureWebGL2Canvas, configureWebGPUCanvas } from './color-output.js'
 import { SimulationClock, STEPS_PER_SECOND } from './simulation-clock.js'
+import { bindPointMotion } from './point-motion.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
@@ -4846,6 +4847,7 @@ export class Pipeline {
             this.resolvePassViewport(originalPass)
         }
         let pass = this.resolvePassUniforms(originalPass, time)
+        if (originalPass.motionWeight) bindPointMotion(originalPass, pass.uniforms)
         if (originalPass.viewport !== undefined) {
             this.resolvePassViewport(pass, originalPass)
         }

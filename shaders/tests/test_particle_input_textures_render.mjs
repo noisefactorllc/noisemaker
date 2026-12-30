@@ -600,6 +600,121 @@ render(o0)`)
         }, baseUrl)
         assert.deepEqual(differences, [], backend + ': neutral force modifiers must preserve integrated state')
 
+        // Isolate force balance from texture sampling. With these controls
+        // the terminal wind and the flow field have perpendicular headings.
+        const equilibrium = await page.evaluate(async baseUrl => {
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const r = window.renderer
+            const wind = strength => `physical(wind: ${strength}, gravity: 0, energy: 0.5, drag: 0.2, deviation: 0, wander: 0)`
+            const flow = 'flow(behavior: 0, kink: 0, stride: 1, strideDeviation: 0)'
+            const east = wind(0.04)
+            const west = wind(-0.04)
+            const chains = [[east, west], [west, east], [east, flow], [flow, east], [east, flow, west], [west, east, flow], [east, east]]
+            await r.compile([
+                'search synth, render, points',
+                ...chains.map((ops, i) => `solid(color: #ffffff).pointsEmit(_id: "balance${i}", stateSize: x64, layout: grid, seed: 47).` +
+                    ops.join('.') + '.pointsRender().write(o' + i + ')'),
+                'render(o0)'
+            ].join('\n'))
+            r.stop()
+            const p = r.pipeline
+            const emitters = p.graph.passes.filter(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
+            async function sample() {
+                const states = []
+                for (const emitter of emitters) {
+                    const data = []
+                    for (const key of ['outXYZ', 'outVel']) {
+                        const id = p.surfaces.get(emitter.outputs[key].slice(7)).read
+                        const { data: values } = await readRawRgbaTexture(p.backend, id)
+                        if (!values.every(Number.isFinite)) throw new Error('Non-finite shared particle state')
+                        const i = 4 * (32 * 64 + 32)
+                        data.push(...values.slice(i, i + 4))
+                    }
+                    states.push(data)
+                }
+                return states
+            }
+            await r.render(0)
+            const start = await sample()
+            for (let tick = 1; tick <= 48; tick++) await r.render(tick / 600)
+            const end = await sample()
+            const edits = {}
+            for (const pass of p.graph.passes) {
+                if (pass.effectFunc === 'physical') edits['step_' + pass.stepIndex] = { energy: 0, drag: 0 }
+            }
+            r.applyStepParameterValues(edits)
+            await r.render(49 / 600)
+            return { start, end, released: await sample() }
+        }, baseUrl)
+        for (const samples of [equilibrium.start, equilibrium.end]) {
+            assert.equal(samples.length, 7)
+            for (const i of [0, 2, 4]) {
+                for (const [j, value] of samples[i].entries()) {
+                    assert.ok(Math.abs(value - samples[i + 1][j]) < 1e-5,
+                        `${backend}: changing force order changed particle channel ${j} in pair ${i}`)
+                }
+            }
+            assert.ok(Math.abs(samples[0][4]) < 1e-6, backend + ': opposing winds cancel')
+            assert.ok(Math.abs(samples[4][4]) < 1e-6 && samples[4][5] > 0, backend + ': all contributors participate')
+        }
+        const [, , mixed] = equilibrium.end
+        assert.ok(Math.abs(mixed[4] - 0.024) < 0.001 && Math.abs(mixed[5] - 0.0234375) < 0.001,
+            backend + ': wind and flow each supply half their terminal velocity')
+        for (const released of equilibrium.released.slice(2, 6)) {
+            assert.ok(Math.abs(released[4]) < 1e-6 && Math.abs(released[5] - 0.046875) < 1e-6,
+                backend + ': disabling wind and drag restores the full field on the next step')
+        }
+        const before = equilibrium.end[6]
+        const after = equilibrium.released[6]
+        assert.ok(Math.abs(before[4] - 0.048) < 1e-5 && Math.abs(after[0] - before[0] - before[4] / 60) < 1e-6,
+            backend + ': identical winds integrate once and coast when both forces are disabled')
+
+        // Changing the order must not change which positions are sensed by
+        // neighbors or where feedback is deposited on subsequent ticks.
+        const differencesByPair = await page.evaluate(async baseUrl => {
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const r = window.renderer
+            const results = []
+            for (const [a, b, depth] of [
+                ['flow()', 'hydraulic()', 0],
+                ['flock()', 'life(matrixSeed: 42)', 0.8],
+                ['physarum()', 'lenia()', 0.8],
+                ['flow()', 'physarum()', 0],
+            ]) {
+                const chains = [a, b, a + '.' + b, b + '.' + a]
+                await r.compile([
+                    'search synth, render, points',
+                    ...chains.map((ops, i) => `noise(seed: 2).pointsEmit(stateSize: x64, seed: 19, depth: ${depth}).${ops}.pointsRender().write(o${i})`),
+                    'render(o0)'
+                ].join('\n'))
+                r.stop()
+                const p = r.pipeline
+                p.resetSimulation(0)
+                const emitters = p.graph.passes.filter(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
+                const read = async (index, key) => {
+                    const surface = p.surfaces.get(emitters[index].outputs[key].slice(7))
+                    return (await readRawRgbaTexture(p.backend, surface.read)).data
+                }
+                await r.render(0)
+                const mixed = await read(2, 'outVel')
+                for (const i of [0, 1]) {
+                    const solo = await read(i, 'outVel')
+                    if (!mixed.some((value, j) => Math.abs(value - solo[j]) > 1e-5)) {
+                        results.push([a, b, 'ignored behavior', chains[1 - i]])
+                    }
+                }
+                for (let tick = 1; tick <= 8; tick++) await r.render(tick / 600)
+                for (const key of ['outXYZ', 'outVel']) {
+                    const ab = await read(2, key)
+                    const ba = await read(3, key)
+                    const index = ab.findIndex((value, j) => !(Math.abs(value - ba[j]) < 1e-5))
+                    if (index !== -1) results.push([a, b, key, index, ab[index], ba[index]])
+                }
+            }
+            return results
+        }, baseUrl)
+        assert.deepEqual(differencesByPair, [], backend + ': mixed behaviors use the same tick origin and retained state')
+
         // Changing only the long axis must not stretch a world-space flock.
         const aspect = await page.evaluate(async ({ baseUrl, backend }) => {
             const { CanvasRenderer } = await import(baseUrl + '/shaders/src/renderer/canvas.js')
