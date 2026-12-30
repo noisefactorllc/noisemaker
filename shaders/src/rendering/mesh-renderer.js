@@ -587,8 +587,9 @@ export class MeshRenderer {
       const node = meshNodes[i]
       if (!node) continue
       const instances = node.instances
-      if (!Array.isArray(instances) || instances.length === 0) continue
+      if (!Array.isArray(instances)) continue
       const instanceCount = instances.length
+      if (instanceCount === 0) continue
       const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
       if (prepared) count += instanceCount * prepared.handle.vertexCount
     }

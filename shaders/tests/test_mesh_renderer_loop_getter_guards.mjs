@@ -65,6 +65,24 @@ test('mesh-renderer.js caches meshNodes.length and reads nodes/instances/materia
   assert.equal(instReads, 1)
   assert.ok(totalVerts > 0)
 
+  // countInstancedVertices reads instances.length only once (Proxy returning 1 then 0).
+  let proxyLengthReads = 0
+  const proxyInstances = new Proxy([{}], {
+    get(target, prop, receiver) {
+      if (prop === 'length') {
+        proxyLengthReads++
+        return proxyLengthReads === 1 ? 1 : 0
+      }
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  const proxyVerts = MeshRenderer.prototype.countInstancedVertices.call(
+    { _prepareGeometry: () => ({ handle: { vertexCount: 3 } }) },
+    [{ instances: proxyInstances }]
+  )
+  assert.equal(proxyLengthReads, 1)
+  assert.equal(proxyVerts, 3)
+
   // 3. Instanced buildMeshPasses reads meshNodes[i] and node.instances once (including forward pass ordering).
   let fwdInstReads = 0
   const fwdNode = mockBoxNode({
