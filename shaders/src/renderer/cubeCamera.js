@@ -121,4 +121,6 @@ export function faceBasisMat3(face) {
 }
 
 // Precomputed once at import — avoids per-frame allocation in renderCubemap.
-export const CUBE_FACE_BASES = [0, 1, 2, 3, 4, 5].map(faceBasisMat3)
+export const CUBE_FACE_BASES = Array.from(
+  { __proto__: null, length: CUBE_FACES.length }, (_, face) => faceBasisMat3(face)
+)

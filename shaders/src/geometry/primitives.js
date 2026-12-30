@@ -3,10 +3,11 @@ import {
   buildBillboardQuad, buildLineStripGeometry, buildRibbonGeometry, buildWireframeEdgesGeometry
 } from './non-solid.js'
 
-const strips = new Map([
-  ['billboard', buildBillboardQuad], ['sprite', buildBillboardQuad],
-  ['line', buildLineStripGeometry], ['ribbon', buildRibbonGeometry]
-])
+const strips = new Map()
+strips.set('billboard', buildBillboardQuad)
+strips.set('sprite', buildBillboardQuad)
+strips.set('line', buildLineStripGeometry)
+strips.set('ribbon', buildRibbonGeometry)
 
 const MAX_ARRAY_LENGTH = 0xFFFFFFFF
 const MAP_GET = Map.prototype.get

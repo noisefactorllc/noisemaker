@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crossLayout } from '../src/renderer/cubeExport.js'
+import { crossLayout, faceFileNames } from '../src/renderer/cubeExport.js'
 import { createGaussianEditor } from '../src/renderer/gaussian-editor.js'
 import { ViewContext } from '../src/renderer/view-context.js'
 
@@ -69,4 +69,36 @@ test('writing globals fills new arrays and reuses existing sparse arrays in plac
     withGuardedSlots(() => view.writeGlobals(globals, 'webgpu'))
     assert.equal(globals.viewMatrix, matrix)
     assert.deepEqual(matrix, Array.from(view.viewMatrix))
+})
+
+test('precomputed camera bases follow face order without an inherited map', async () => {
+    const map = Array.prototype.map
+    let camera
+    try {
+        Array.prototype.map = function (fn) {
+            if (fn.name === 'faceBasisMat3') throw new Error('inherited cube face map')
+            return Reflect.apply(map, this, arguments)
+        }
+        camera = await import('../src/renderer/cubeCamera.js?guarded-bases')
+    } finally {
+        Array.prototype.map = map
+    }
+    assert.equal(camera.CUBE_FACE_BASES.length, camera.CUBE_FACES.length)
+    for (let face = 0; face < camera.CUBE_FACES.length; face++) {
+        assert.deepEqual(camera.CUBE_FACE_BASES[face], camera.faceBasisMat3(face))
+    }
+})
+
+test('cube export returns fresh names without inherited map or slot writes', () => {
+    const map = Array.prototype.map
+    let names
+    try {
+        Array.prototype.map = () => { throw new Error('inherited file name map') }
+        names = withGuardedSlots(faceFileNames)
+    } finally {
+        Array.prototype.map = map
+    }
+    assert.deepEqual(names, ['px.png', 'nx.png', 'py.png', 'ny.png', 'pz.png', 'nz.png'])
+    names[0] = 'changed'
+    assert.equal(faceFileNames()[0], 'px.png')
 })

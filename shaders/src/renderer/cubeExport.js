@@ -2,7 +2,7 @@
 const FACE_NAMES = ['px', 'nx', 'py', 'ny', 'pz', 'nz']
 
 export function faceFileNames() {
-  return FACE_NAMES.map((n) => `${n}.png`)
+  return Array.from({ __proto__: null, length: FACE_NAMES.length }, (_, i) => `${FACE_NAMES[i]}.png`)
 }
 
 // Horizontal cross (4 cols × 3 rows), ordered for THESE face bases so adjacent

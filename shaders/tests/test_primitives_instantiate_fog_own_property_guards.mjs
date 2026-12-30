@@ -197,3 +197,24 @@ test('fog helpers enforce own params and own array elements', () => {
         }
     }
 })
+
+test('strip builders register without consulting an inherited array iterator', async () => {
+    const iterator = Array.prototype[Symbol.iterator]
+    let primitives
+    try {
+        Array.prototype[Symbol.iterator] = function () {
+            if (this[0]?.[0] === 'billboard') throw new Error('inherited strip iterator')
+            return Reflect.apply(iterator, this, [])
+        }
+        primitives = await import('../src/geometry/primitives.js?guarded-strips')
+    } finally {
+        Array.prototype[Symbol.iterator] = iterator
+    }
+    for (const meshType of ['billboard', 'sprite', 'line', 'ribbon']) {
+        assert.equal(primitives.isTwoSidedMesh({ meshType }), true)
+        const params = { points: [[0, 0, 0], [1, 2, 3]] }
+        assert.deepEqual(primitives.createMeshGeometry(meshType, params).geo.positions,
+            createMeshGeometry(meshType, params).geo.positions)
+    }
+    assert.equal(primitives.isTwoSidedMesh({ meshType: 'sphere' }), false)
+})
