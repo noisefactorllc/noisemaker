@@ -301,6 +301,13 @@ test('randomize resolves random calls and modulo/division expressions inside Obj
     assert.equal(containsRandom({ type: 'Object', properties: { x: { type: 'Number', value: 1 } } }), false)
 })
 
+test('arrow scan emits full supplementary characters and preserves UTF-16 delimiter offsets', () => {
+    const tokens = []
+    const result = scanArrowSource('x+💡, y', 0, assert.fail, value => tokens.push(value))
+    assert.deepEqual(tokens, ['x', '+', '💡'])
+    assert.deepEqual(result, { end: 4, hasContent: true })
+})
+
 test('lexer.js scanArrowSource guards non-string src, out-of-range start, and non-function callbacks', () => {
     assert.deepEqual(scanArrowSource(null, 0), { end: 0, hasContent: false })
     assert.deepEqual(scanArrowSource(undefined, 0), { end: 0, hasContent: false })

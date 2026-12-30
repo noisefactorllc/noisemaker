@@ -242,6 +242,18 @@ test('arrow strings keep escaped CRLF and locate the next mismatched delimiter',
 
 const lexerFailures = [
     {
+        name: 'unexpected supplementary character spans both UTF-16 code units',
+        source: '// 😀\r\n\t💡', code: 'L001',
+        message: "Unexpected character '💡' at line 2 col 2",
+        location: { line: 2, column: 2 }, span: { start: 8, end: 10 }
+    },
+    {
+        name: 'unexpected lone high surrogate spans only itself',
+        source: 'a\ud834b', code: 'L001',
+        message: "Unexpected character '\ud834' at line 1 col 2",
+        location: { line: 1, column: 2 }, span: { start: 1, end: 2 }
+    },
+    {
         name: 'unexpected character after CRLF, tab, and UTF-16 text',
         source: '// 😀\r\n\t@', code: 'L001',
         message: "Unexpected character '@' at line 2 col 2",

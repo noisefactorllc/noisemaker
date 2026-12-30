@@ -135,7 +135,12 @@ export function scanArrowSource(src, start, fail, visit) {
         } else if ((c === '+' || c === '-') && src[j + 1] === c) {
             token(c + c, operand)
             j++
-        } else token(c, c !== '.')
+        } else {
+            const character = String.fromCodePoint(src.codePointAt(j))
+            token(character, character !== '.')
+            j += character.length
+            continue
+        }
         j++
     }
     const unclosed = stack.at(-1)
@@ -496,7 +501,8 @@ export function lex(src) {
             continue
         }
 
-        fail('L001', `Unexpected character '${ch}' at line ${line} col ${col}`, i, i + 1)
+        const character = String.fromCodePoint(src.codePointAt(i))
+        fail('L001', `Unexpected character '${character}' at line ${line} col ${col}`, i, i + character.length)
     }
 
     add('EOF', '', line, col, src.length)
