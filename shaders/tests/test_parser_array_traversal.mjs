@@ -56,3 +56,34 @@ test('comments and namespace lists use own slots under inherited numeric accesso
     const actual = parseWithout(source, '1', { get: unexpected, set: unexpected })
     assert.deepEqual(actual, expected)
 })
+
+function withInheritedDescriptorGet(run) {
+    const old = Object.getOwnPropertyDescriptor(Object.prototype, 'get')
+    try {
+        Object.defineProperty(Object.prototype, 'get', { __proto__: null, configurable: true, value: unexpected })
+        return run()
+    } finally {
+        if (old) Object.defineProperty(Object.prototype, 'get', { __proto__: null, ...old })
+        else delete Object.prototype.get
+    }
+}
+
+test('token positions and lexical diagnostics ignore inherited descriptor fields', () => {
+    const tokens = withInheritedDescriptorGet(() => lex(source))
+    assert.deepEqual(tokens[0].position, lex(source)[0].position)
+    assert.equal(Object.getOwnPropertyDescriptor(tokens[0], 'position').enumerable, false)
+    assert.throws(() => withInheritedDescriptorGet(() => lex('"unfinished')),
+        error => error instanceof SyntaxError && error.diagnostic?.stage === 'lexer')
+})
+
+test('scene arguments, statement order and parser diagnostics ignore inherited descriptor fields', () => {
+    const text = 'search synth\nlet size = 1\n// camera\nscene(camera(pos: [0, 0, 3]), mesh("box")).write(o0)\nrender(o0)'
+    const tokens = lex(text)
+    const expected = parse(tokens)
+    const actual = withInheritedDescriptorGet(() => parse(tokens))
+    assert.deepEqual(actual, expected)
+    assert.equal(actual.vars[0].planIndex, 0)
+    const invalid = lex('search synth\nscene(camera(')
+    assert.throws(() => withInheritedDescriptorGet(() => parse(invalid)),
+        error => error instanceof SyntaxError && error.diagnostic?.stage === 'parser')
+})

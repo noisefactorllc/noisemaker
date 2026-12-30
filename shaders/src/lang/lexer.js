@@ -193,6 +193,7 @@ export function lex(src) {
         anchor = end
         const token = {type, lexeme, line, col}
         Object.defineProperty(token, 'position', {
+            __proto__: null,
             value: { line: startLine, column: startColumn, start: i, end },
             enumerable: false
         })
@@ -209,6 +210,7 @@ export function lex(src) {
         }
         const error = new SyntaxError(message)
         Object.defineProperty(error, 'diagnostic', {
+            __proto__: null,
             value: {
                 code,
                 stage: diagnostics[code].stage,

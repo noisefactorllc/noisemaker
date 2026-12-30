@@ -85,6 +85,7 @@ import diagnostics, { diagnosticLocation, rememberSourceLocation } from './diagn
 
 function defineOwnProp(obj, key, value) {
     Object.defineProperty(obj, key, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -196,6 +197,7 @@ export function parse(tokens, options = {}) {
         const hasLocation = Number.isInteger(tokLine) && tokLine > 0
             && Number.isInteger(tokCol) && tokCol > 0
         Object.defineProperty(error, 'diagnostic', {
+            __proto__: null,
             value: {
                 code,
                 stage: diagnostics[code].stage,
@@ -335,7 +337,7 @@ export function parse(tokens, options = {}) {
     function keepComments(node, key, comments) {
         if (!comments.length || !node || typeof node !== 'object') return
         const kept = Object.prototype.hasOwnProperty.call(node, key) ? node[key] : []
-        Object.defineProperty(node, key, { value: copyItems(kept, comments), enumerable: false, configurable: true, writable: true })
+        Object.defineProperty(node, key, { __proto__: null, value: copyItems(kept, comments), enumerable: false, configurable: true, writable: true })
     }
 
     // Random constructs. Their names are contextual: only a call of one of
@@ -808,7 +810,7 @@ export function parse(tokens, options = {}) {
             if (stmt.type === 'VarAssign') {
                 // Statement order: the number of plans written before this
                 // let. Non-enumerable, so the AST shape is unchanged.
-                Object.defineProperty(stmt, 'planIndex', { value: plans.length, enumerable: false })
+                Object.defineProperty(stmt, 'planIndex', { __proto__: null, value: plans.length, enumerable: false })
                 appendOwnArrayItem(vars, stmt)
             } else if (isProgramCameraStatement(stmt)) {
                 // A camera(…) call with no write() declares the program
@@ -816,9 +818,9 @@ export function parse(tokens, options = {}) {
                 // let is, so a plan position counts only statements that draw.
                 // Its statement order is the plans, lets and parts written
                 // before it. Non-enumerable, so the AST shape is unchanged.
-                Object.defineProperty(stmt, 'planIndex', { value: plans.length, enumerable: false })
-                Object.defineProperty(stmt, 'varsBefore', { value: vars.length, enumerable: false })
-                Object.defineProperty(stmt, 'partsBefore', { value: parts.length, enumerable: false })
+                Object.defineProperty(stmt, 'planIndex', { __proto__: null, value: plans.length, enumerable: false })
+                Object.defineProperty(stmt, 'varsBefore', { __proto__: null, value: vars.length, enumerable: false })
+                Object.defineProperty(stmt, 'partsBefore', { __proto__: null, value: parts.length, enumerable: false })
                 appendOwnArrayItem(cameraStatements, stmt)
             } else {
                 appendOwnArrayItem(plans, stmt)
@@ -1101,7 +1103,7 @@ export function parse(tokens, options = {}) {
                 const decl = parsePartDecl()
                 if (leadingComments.length > 0) decl.leadingComments = leadingComments
                 // Statement order, as for a let.
-                Object.defineProperty(decl, 'planIndex', { value: plans.length, enumerable: false })
+                Object.defineProperty(decl, 'planIndex', { __proto__: null, value: plans.length, enumerable: false })
                 appendOwnArrayItem(parts, decl)
                 while (peek().type === 'SEMICOLON') advance()
                 continue
@@ -1144,7 +1146,7 @@ export function parse(tokens, options = {}) {
         // Non-enumerable, so a program's IR is the same with header comments
         // as without them; the unparser writes them back above each directive.
         if (Object.keys(directiveComments).length) {
-            Object.defineProperty(program, 'directiveComments', { value: directiveComments, enumerable: false })
+            Object.defineProperty(program, 'directiveComments', { __proto__: null, value: directiveComments, enumerable: false })
         }
 
         const searchOrder = copyItems(programSearchOrder)
@@ -1173,7 +1175,7 @@ export function parse(tokens, options = {}) {
                 // Comments before '}' have no statement. Keep them on the
                 // block (non-enumerable, so the AST shape is unchanged).
                 if (leadingComments.length > 0) {
-                    Object.defineProperty(body, 'trailingComments', { value: leadingComments, enumerable: false })
+                    Object.defineProperty(body, 'trailingComments', { __proto__: null, value: leadingComments, enumerable: false })
                 }
                 break
             }
@@ -1342,7 +1344,7 @@ export function parse(tokens, options = {}) {
         const body = parseChainTail(context, comments)
         const trailingComments = collectComments(body.length ? [] : copyItems(comments))
         if (trailingComments.length > 0) {
-            Object.defineProperty(body, 'trailingComments', { value: trailingComments, enumerable: false })
+            Object.defineProperty(body, 'trailingComments', { __proto__: null, value: trailingComments, enumerable: false })
         }
         expect('RBRACE', "Expect '}'")
         return {type: 'MaybeTail', probability, body, loc: locOf(t)}
@@ -1396,7 +1398,7 @@ export function parse(tokens, options = {}) {
             const leadingComments = collectComments(body.length ? [] : header)
             if (peek().type === 'RBRACE') {
                 if (leadingComments.length > 0) {
-                    Object.defineProperty(body, 'trailingComments', { value: leadingComments, enumerable: false })
+                    Object.defineProperty(body, 'trailingComments', { __proto__: null, value: leadingComments, enumerable: false })
                 }
                 break
             }
@@ -1704,7 +1706,7 @@ export function parse(tokens, options = {}) {
             const leadingComments = collectComments()
             if (peek().type === 'RBRACE') {
                 if (leadingComments.length > 0) {
-                    Object.defineProperty(body, 'trailingComments', { value: leadingComments, enumerable: false })
+                    Object.defineProperty(body, 'trailingComments', { __proto__: null, value: leadingComments, enumerable: false })
                 }
                 break
             }
@@ -1746,6 +1748,7 @@ export function parse(tokens, options = {}) {
             // Non-enumerable: keeps the public AST/serialized shape unchanged
             // while validate() can surface the machine-readable reports.
             Object.defineProperty(node, 'subchainArgumentDiagnostics', {
+                __proto__: null,
                 value: argDiagnostics,
                 enumerable: false
             })
@@ -1789,6 +1792,7 @@ export function parse(tokens, options = {}) {
             const ident = {type: 'Ident', name: token.lexeme}
             if (token.position) {
                 Object.defineProperty(ident, 'position', {
+                    __proto__: null,
                     value: {
                         line: token.position.line,
                         column: token.position.column,
@@ -1874,10 +1878,10 @@ export function parse(tokens, options = {}) {
         const call = {type: 'Call', name: nameToken.lexeme, args, loc: locOf(nameToken)}
         keepComments(call, 'commentsAtEnd', pending)
         if (positionalBeforeBinder) {
-            Object.defineProperty(call, '_positionalBeforeBinder', { value: positionalBeforeBinder, enumerable: false, configurable: true, writable: true })
+            Object.defineProperty(call, '_positionalBeforeBinder', { __proto__: null, value: positionalBeforeBinder, enumerable: false, configurable: true, writable: true })
         }
         if (duplicateBinderKey) {
-            Object.defineProperty(call, '_duplicateBinderKey', { value: duplicateBinderKey, enumerable: false, configurable: true, writable: true })
+            Object.defineProperty(call, '_duplicateBinderKey', { __proto__: null, value: duplicateBinderKey, enumerable: false, configurable: true, writable: true })
         }
         if (keyword) defineOwnProp(call, 'kwargs', kwargs)
         if (nameToken.lexeme === 'from') {
@@ -2141,6 +2145,7 @@ export function parse(tokens, options = {}) {
                 // AST shape (loc line/col and enumeration) is unchanged.
                 if (bracketPosition) {
                     Object.defineProperty(arrayNode, 'position', {
+                        __proto__: null,
                         value: {
                             line: bracketPosition.line, column: bracketPosition.column,
                             start: bracketPosition.start, end: bracketPosition.end
@@ -2206,6 +2211,7 @@ export function parse(tokens, options = {}) {
                 const last = tokens[current - 1].position
                 if (validPosition(first) && validPosition(last) && (path.length === 1 || last.start >= first.end)) {
                     Object.defineProperty(ident, 'position', {
+                        __proto__: null,
                         value: { line: first.line, column: first.column, start: first.start, end: last.end },
                         enumerable: false
                     })
