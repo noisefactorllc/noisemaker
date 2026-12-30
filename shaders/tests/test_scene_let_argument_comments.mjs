@@ -135,3 +135,28 @@ render(o0)`)
     assert.ok(chained.text.includes('let pos = [amount, 0, 0]'), chained.text)
     assert.ok(chained.text.includes('mesh("box", pos: pos)'), chained.text)
 })
+
+test('expanded saved scene keeps captured mesh size when its let is rebound', () => {
+    const { scene, text } = roundTrip(`search synth
+let sz = [2, 2, 2]
+let s = scene(mesh("box", size: sz))
+let sz = [9, 9, 9]
+s().write(o0)
+render(o0)`)
+
+    assert.deepEqual(scene.nodes[0].meshParams.size, [2, 2, 2])
+    assert.ok(text.includes('let s = scene(mesh("box", size: sz))'))
+    assert.ok(text.includes('mesh("box", size: [2, 2, 2])'))
+})
+
+test('expanded saved scene keeps an unshadowed mesh size editable', () => {
+    const { text } = roundTrip(`search synth
+let sz = [2, 2, 2]
+let s = scene(mesh("box", size: sz))
+let other = [9, 9, 9]
+s().write(o0)
+render(o0)`)
+
+    const edited = validated(text.replace('let sz = [2, 2, 2]', 'let sz = [4, 4, 4]'))
+    assert.deepEqual(compileScene(edited).nodes[0].meshParams.size, [4, 4, 4])
+})

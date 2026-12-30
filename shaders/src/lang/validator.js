@@ -1688,6 +1688,13 @@ export function validate(ast, options = {}) {
 
     // Private positions survive an eager copy without changing its AST fields.
     const literalSources = new WeakMap()
+    // A saved scene can expand after a different let takes the same name.
+    // Keep the captured binding private across copies and substitutions.
+    const sceneBindings = new WeakMap()
+    function copySceneBinding(from, to) {
+        const binding = resolveArrays && WEAK_MAP_GET.call(sceneBindings, from)
+        if (binding) WEAK_MAP_SET.call(sceneBindings, to, binding)
+    }
     function literalSource(node) {
         return WEAK_MAP_GET.call(literalSources, node) ?? (node.position
             ? { line: node.position.line, col: node.position.column } : node.loc)
@@ -1698,6 +1705,7 @@ export function validate(ast, options = {}) {
     function withLiteralSource(node, result) {
         const source = resolveArrays && WEAK_MAP_GET.call(literalSources, node)
         if (source) WEAK_MAP_SET.call(literalSources, result, source)
+        copySceneBinding(node, result)
         return carrySourceInfo(node, result)
     }
 
@@ -1719,6 +1727,7 @@ export function validate(ast, options = {}) {
             MAP_SET.call(copies, value, out)
             const source = value.type === 'Ident' ? literalSource(value) : WEAK_MAP_GET.call(literalSources, value)
             if (source) WEAK_MAP_SET.call(literalSources, out, source)
+            copySceneBinding(value, out)
             if (Array.isArray(value)) {
                 const valueLen = safeArrayLength(value)
                 for (let i = 0; i < valueLen; i++) {
@@ -2154,6 +2163,7 @@ export function validate(ast, options = {}) {
             }
             if (result && typeof result === 'object') {
                 result._varRef = node.name
+                if (resolveArrays) WEAK_MAP_SET.call(sceneBindings, result, MAP_GET.call(symbols, node.name))
                 if (inScene && Object.hasOwn(node, 'commentsBefore')) carrySourceInfo(node, result)
                 if (blockedForOuterLet) markOuterBinders(result, blockedForOuterLet)
                 if (resolveArrays && literalSource(node)) WEAK_MAP_SET.call(literalSources, result, literalSource(node))
@@ -2401,6 +2411,10 @@ export function validate(ast, options = {}) {
         const mapped = {}
         for (const key of ownArrayItems(Object.keys(node))) {
             if (node.type === 'ArrayLiteral' && key === '_resolvedElements') continue
+            if (inScene && key === '_varRef') {
+                const binding = WEAK_MAP_GET.call(sceneBindings, node)
+                if (binding && binding !== MAP_GET.call(symbols, node[key])) continue
+            }
             const value = node.type === 'ArrayLiteral' && key === 'elements'
                 ? node._resolvedElements ?? node.elements : node[key]
             defineOwnProp(mapped, key, useResolvedElements(value, source))
