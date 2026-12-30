@@ -585,3 +585,50 @@ test('scene-renderer: winding targets survive a zero Set size on new and existin
   assert.deepEqual(ready.extend, [])
   assert.deepEqual(ready.accept, [])
 })
+
+for (const key of ['size', Symbol.iterator]) {
+  test(`scene-renderer: staging awaits both shaders before acceptance despite late Map ${String(key)} changes`, async () => {
+    const events = []
+    const sr = new SceneRenderer(stubBackend({
+      async compileProgram(id) {
+        events.push(id)
+        await Promise.resolve()
+        events.push(`built ${id}`)
+      }
+    }))
+    const specs = new Map([['scene_ssao', {}], ['scene_ssr', {}]])
+    const original = Object.getOwnPropertyDescriptor(Map.prototype, key)
+    try {
+      const replacement = key === 'size' ? { get: () => 0 } : { value: () => [][Symbol.iterator]() }
+      Object.defineProperty(Map.prototype, key, { ...original, ...replacement })
+      const staged = await sr._stage({ specs, accept: [() => events.push('accept')], extend: [] })
+      staged.install()
+    } finally {
+      Object.defineProperty(Map.prototype, key, original)
+    }
+    assert.deepEqual(events, ['scene_ssao', 'built scene_ssao', 'scene_ssr', 'built scene_ssr', 'accept'])
+  })
+}
+
+test('scene-renderer: a zero Map size cannot skip deferred program compilation on the first frame', async () => {
+  const backend = stubBackend()
+  const sr = new SceneRenderer(backend)
+  await sr.initialize(32, 32, true)
+  const tree = {
+    getMeshNodes: () => [],
+    getVolumeNodes: () => [],
+    lights: [],
+    settings: { ssao: 1, reflections: 1 }
+  }
+  const original = Object.getOwnPropertyDescriptor(Map.prototype, 'size')
+  try {
+    Object.defineProperty(Map.prototype, 'size', { ...original, get: () => 0 })
+    await sr.render(tree, { elapsed: 0 })
+  } finally {
+    Object.defineProperty(Map.prototype, 'size', original)
+  }
+  for (const id of ['scene_ssao', 'scene_ssr']) {
+    assert.ok(backend.programs.has(id))
+    assert.ok(sr._basePrograms.has(id))
+  }
+})

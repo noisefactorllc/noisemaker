@@ -44,6 +44,7 @@ const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
 const MAP_DELETE = Map.prototype.delete
 const MAP_KEYS = Map.prototype.keys
+const MAP_ENTRIES = Map.prototype.entries
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_CLEAR = Set.prototype.clear
@@ -1346,7 +1347,7 @@ export class SceneRenderer {
       const rawMaterials = readObjectProperty(sceneTree, 'materials')
       materials = isPlainObject(rawMaterials) ? rawMaterials : {}
       const batch = this._plan(sceneTree, null, extended, cameraOverride === this._cubeExportCamera, meshNodes, volumeNodes)
-      if (!batch.specs.size && !batch.extend.length) {
+      if (!MAP_SIZE.call(batch.specs) && !batch.extend.length) {
         this._accept(batch.accept)
         break
       }
@@ -2614,7 +2615,7 @@ export class SceneRenderer {
       const installs = await Promise.all(ownItems(pending))
       for (const install of ownItems(installs)) appendOwnArrayItem(accept, install)
     }
-    if (specs.size) {
+    if (MAP_SIZE.call(specs)) {
       if (this.pipeline?.preparePrograms) {
         staged = await this.pipeline.preparePrograms(specs)
         if (!staged) return null
@@ -2631,7 +2632,7 @@ export class SceneRenderer {
         this._discardBuilding = discard
         const epoch = this._lifecycleEpoch
         try {
-          for (const { 0: id, 1: spec } of specs) {
+          for (const { 0: id, 1: spec } of MAP_ENTRIES.call(specs)) {
             await this.backend.compileProgram(id, spec)
             appendOwnArrayItem(built, id)
             if (epoch !== this._lifecycleEpoch) break
