@@ -40,9 +40,20 @@ function integer(value, min = 1, max = Number.MAX_SAFE_INTEGER) {
   return value
 }
 
+function defineOwnProperty(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  })
+}
+
 function vector(value, min) {
   if (Array.isArray(value)) {
-    if (value.length !== 3) throw new TypeError('Expected an XYZ vector')
+    if (value.length !== 3 || !Object.hasOwn(value, 0) || !Object.hasOwn(value, 1) || !Object.hasOwn(value, 2)) {
+      throw new TypeError('Expected an XYZ vector')
+    }
     return [0, 1, 2].map(i => {
       if (!Object.hasOwn(value, i)) throw new TypeError('Expected an XYZ vector')
       return scalar(value[i], min)
@@ -80,9 +91,17 @@ function distribution(field, channel, threshold, curve, power) {
   let peak = 0
   for (let i = 0; i < cells; i++) {
     const k = i * channels
-    for (let j = 0; j < channels; j++) scalar(data[k + j])
-    const raw = channels === 1 ? data[k] : component >= 0 ? data[k + component]
-      : 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2]
+    let raw
+    if (channels === 1) {
+      raw = scalar(TYPED_ARRAY_AT.call(data, k))
+    } else {
+      const r = scalar(TYPED_ARRAY_AT.call(data, k))
+      const g = scalar(TYPED_ARRAY_AT.call(data, k + 1))
+      const b = scalar(TYPED_ARRAY_AT.call(data, k + 2))
+      const a = scalar(TYPED_ARRAY_AT.call(data, k + 3))
+      raw = component === 0 ? r : component === 1 ? g : component === 2 ? b : component === 3 ? a
+        : 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
     values[i] = raw / divisor
     if (curve === 'power') peak = Math.max(peak, values[i])
   }
@@ -154,16 +173,19 @@ function place(rows, field, table, key, options) {
       position[2] = (w - 0.5) * extent[2]
     }
     row.position.set(position.map((p, i) => scalar(p + offset[i] + normalOffset * row.normal[i])))
-    row.uv = new Float32Array([u, v])
-    row.cell = cell
+    defineOwnProperty(row, 'uv', new Float32Array([u, v]))
+    defineOwnProperty(row, 'cell', cell)
     // The surface normal controls placement. The seeded rotation orients the mesh.
-    row.indexPath = [row.ordinal]
-    row.worldMatrix = composeTransform(row.position, row.rotation, row.scale)
-    row.normalMatrix = new Float32Array(16)
-    const { negativeDeterminant } = validateInstanceTransform(row.worldMatrix, row.normalMatrix, {
-      indexPath: row.indexPath
+    const indexPath = [row.ordinal]
+    const worldMatrix = composeTransform(row.position, row.rotation, row.scale)
+    const normalMatrix = new Float32Array(16)
+    defineOwnProperty(row, 'indexPath', indexPath)
+    defineOwnProperty(row, 'worldMatrix', worldMatrix)
+    defineOwnProperty(row, 'normalMatrix', normalMatrix)
+    const { negativeDeterminant } = validateInstanceTransform(worldMatrix, normalMatrix, {
+      indexPath
     })
-    row.negativeDeterminant = negativeDeterminant
+    defineOwnProperty(row, 'negativeDeterminant', negativeDeterminant)
   }
 }
 
@@ -171,7 +193,11 @@ function empty(options, code, message) {
   const diagnostics = ownOption(options, 'diagnostics')
   if (diagnostics !== undefined) {
     if (!Array.isArray(diagnostics)) throw new TypeError('Expected scatter diagnostics array')
-    diagnostics.push({ severity: 'warning', code, message })
+    const length = diagnostics.length
+    if (!Number.isSafeInteger(length) || length < 0 || length >= 0xffffffff) {
+      throw new RangeError('Invalid scatter diagnostics length')
+    }
+    defineOwnProperty(diagnostics, length, { severity: 'warning', code, message })
   }
   return []
 }
@@ -220,27 +246,36 @@ export function createWeightedScatter(limits = {}) {
     const params = [source, field.data, field.width, field.height, field.depth, field.channels,
       revision, channel, curve, threshold, power]
     const reuse = revision !== undefined && cache && params.every((value, i) => value === cache.params[i])
-    if (!reuse && !remaining) throw new RangeError('Scatter rebuild budget exhausted')
-    const table = reuse ? cache.table : distribution(field, channel, threshold, curve, power)
-    // Use the established scatter streams for per-cell jitter and transforms.
-    // A separate keyed draw chooses the cell, independent of all variations.
-    const rows = scatterBox({
-      count: table.size ? count : 0, seed, occurrence, extent: [1, 1, 1], center: [0.5, 0.5, 0.5],
-      appearanceSeed: get('appearanceSeed', seed), rotationSeed: get('rotationSeed', seed),
-      scale: vector(get('scale', [1, 1, 1])), rotation: vector(get('rotation', [0, 0, 0])),
-      scaleVariation: get('scaleVariation', 0), rotationVariation: get('rotationVariation', 0)
-    })
-    place(rows, field, table, drawU32(seed, joinKey('scatter', occurrence, 'weight')), placement)
-    const albedo = get('albedo')
-    const mapped = albedo === undefined || disconnected(albedo) ? rows : mapFieldToInstances(rows, grid(albedo, false, cap), {
-      baseColor: ['r', 'g', 'b']
-    })
-    if (!table.size) empty(options, 'zero-mass', 'Scatter source has no positive weight above threshold')
+    let reserved = false
     if (!reuse) {
+      if (remaining <= 0) throw new RangeError('Scatter rebuild budget exhausted')
       remaining--
-      cache = revision === undefined ? undefined : { params, table }
+      reserved = true
     }
-    return mapped
+    try {
+      const table = reuse ? cache.table : distribution(field, channel, threshold, curve, power)
+      // Use the established scatter streams for per-cell jitter and transforms.
+      // A separate keyed draw chooses the cell, independent of all variations.
+      const rows = scatterBox({
+        count: table.size ? count : 0, seed, occurrence, extent: [1, 1, 1], center: [0.5, 0.5, 0.5],
+        appearanceSeed: get('appearanceSeed', seed), rotationSeed: get('rotationSeed', seed),
+        scale: vector(get('scale', [1, 1, 1])), rotation: vector(get('rotation', [0, 0, 0])),
+        scaleVariation: get('scaleVariation', 0), rotationVariation: get('rotationVariation', 0)
+      })
+      place(rows, field, table, drawU32(seed, joinKey('scatter', occurrence, 'weight')), placement)
+      const albedo = get('albedo')
+      const mapped = albedo === undefined || disconnected(albedo) ? rows : mapFieldToInstances(rows, grid(albedo, false, cap), {
+        baseColor: ['r', 'g', 'b']
+      })
+      if (!table.size) empty(options, 'zero-mass', 'Scatter source has no positive weight above threshold')
+      if (reserved) {
+        cache = revision === undefined ? undefined : { params, table }
+      }
+      return mapped
+    } catch (error) {
+      if (reserved) remaining++
+      throw error
+    }
   }
 }
 
