@@ -4961,8 +4961,9 @@ export function validate(ast, options = {}) {
                 const args = stmt.value.args
                 const count = safeArrayLength(args)
                 const vector = isReturnVectorCall(stmt.value, count)
-                const nestedMath = vector || isReturnMathCall(stmt.value, count, MATH_ARITY)
-                if ((vector || isReturnColorCall(stmt.value, count) || isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
+                const color = isReturnColorCall(stmt.value, count)
+                const nestedMath = vector || color || isReturnMathCall(stmt.value, count, MATH_ARITY)
+                if ((vector || color || isNumericReturnSignal(stmt.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                     && someOwnArray(args, arg => arg?.type === 'Ident'
                         || (nestedMath && arg?.type === 'Call' && isReturnMathCall(arg, safeArrayLength(arg.args), MATH_ARITY)
                             && someOwnArray(arg.args, inner => inner?.type === 'Ident')))) {

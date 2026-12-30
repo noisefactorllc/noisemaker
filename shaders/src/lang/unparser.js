@@ -2401,7 +2401,8 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         && safeArrayLength(args) === count
     const components = []
     const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
-    const nestedMath = sameCall && allowNestedMath && (isReturnVectorCall(call, count) || isReturnMathCall(call, count, MATH_ARITY))
+    const nestedMath = sameCall && allowNestedMath
+        && (isReturnVectorCall(call, count) || isReturnMathCall(call, count, MATH_ARITY) || isReturnColorCall(call, count))
     const mapped = sameCall && call.name === 'map' && count === 3 && !call.kwargs
         ? resolvedReturnMap(resolved, false, null, true) : null
     // Only detach an identifier whose value agrees across part uses.
@@ -2611,7 +2612,7 @@ function applyReturnComponents(result, components, visible, options) {
                 const arg = args[i]
                 if (entry === undefined) continue
                 if (Array.isArray(entry) && (result.name === 'map' || isReturnVectorCall(result, args.length)
-                    || isReturnMathCall(result, args.length, MATH_ARITY))) {
+                    || isReturnMathCall(result, args.length, MATH_ARITY) || isReturnColorCall(result, args.length))) {
                     const nested = applyReturnComponents(arg, entry, visible, options)
                     if (nested !== arg) {
                         args[i] = { ...nested, commentsBefore: commentsBefore(arg) }
