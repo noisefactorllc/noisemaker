@@ -528,6 +528,16 @@ describe('native signals in scene fields', () => {
         }
     })
 
+    test('simplex rejects missing lattice components, invalid seeds and overflowing cells', () => {
+        const base = Object.setPrototypeOf([1, 3, 2], Object.create(Array.prototype, { 1: { value: 3 } }))
+        delete base[1]
+        assert.throws(() => cornerHash(base, [0, 0, 0]), TypeError)
+        assert.throws(() => cornerHash([1, 2, 3], [1, 0]), TypeError)
+        assert.throws(() => latticeOffset(Infinity), RangeError)
+        assert.deepEqual(latticeOffset(), latticeOffset(0))
+        assert.throws(() => snoise(1.8e38, 1.8e38, 1.8e38, 1), RangeError)
+    })
+
     test('simplex is continuous where all three local coordinates are equal', () => {
         const step = 2 ** -17
         const points = [

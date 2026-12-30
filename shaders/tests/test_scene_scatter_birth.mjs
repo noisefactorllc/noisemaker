@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { MAX_INSTANCES_PER_SCENE } from '../src/rendering/mesh-instancing.js'
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
 import { composeTransform } from '../src/scene/math.js'
@@ -12,6 +13,40 @@ const birth = options => scatterBirth({ ...world, ...options })
 const point = (x, y, z = 0) => ({ position: [x, y, z] })
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' differs from ' + b)
 const xyz = (v, i) => [...v.slice(3 * i, 3 * i + 3)]
+
+test('birth channels and volume data preserve their element types across realms', () => {
+  const original = birth({ source: [point(1, 2, 3)] })
+  const previous = Object.fromEntries(Object.entries(original).map(([key, data]) =>
+    [key, runInNewContext('new globalThis[type](data)', { type: data.constructor.name, data })]))
+  const copy = birth({ previous })
+  assert.deepEqual(copy, original)
+  assert.notEqual(copy.position, previous.position)
+  const birthOrdinal = runInNewContext('new Uint32Array([2])')
+  assert.deepEqual([...birth({ birthOrdinal }).birthOrdinal], [2])
+  const grid = { width: 2, height: 2, recipe: 'volume' }
+  const data = runInNewContext('new Uint8Array([0, 0, 0, 1])')
+  assert.deepEqual(seedScatterField({ ...grid, data }), seedScatterField({ ...grid, data: new Uint8Array(data) }))
+  assert.throws(() => birth({ birthOrdinal: new Int32Array([2]) }), RangeError)
+})
+
+test('birth channels reject nonfinite state even with an overridden every method', () => {
+  const previous = birth({ source: [point(1, 2, 3)] })
+  previous.position[0] = NaN
+  previous.position.every = () => true
+  assert.throws(() => birth({ previous }), /Invalid previous birth channel position/)
+})
+
+test('birth point deposits reject missing entries after getter mutations', () => {
+  const grid = { width: 2, height: 2, recipe: 'points' }
+  const points = [[0, 0, 0], [1, 1, 0]]
+  Object.defineProperty(points, 0, { get() { points.length = 1; return [0, 0, 0] } })
+  assert.throws(() => seedScatterField({ ...grid, points }), /Missing deposit/)
+  const coords = [0, 1, 0]
+  Object.setPrototypeOf(coords, Object.create(Array.prototype, { 1: { value: 1 } }))
+  Object.defineProperty(coords, 0, { get() { delete coords[1]; return 0 } })
+  assert.throws(() => seedScatterField({ ...grid, points: [coords] }), /XYZ deposit/)
+  assert.throws(() => birth({ source: [{ position: coords }] }), /XYZ sample/)
+})
 
 test('birth at a fractional lower edge stays on that side of the emitter', () => {
   const state = birth({ source: [point(0, -0.1)], extent: [1, 0.2, 1], boundary: 'wrap' })

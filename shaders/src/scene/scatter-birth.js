@@ -2,7 +2,7 @@ import { drawU32, joinKey, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
 import { worldDirection, worldPoint } from './hierarchy.js'
 import { degToRad, lookAtMatrix, mat4 } from './math.js'
-import { hasOwnVec3Elements, ownOption } from './node.js'
+import { isVectorLike, ownOption } from './node.js'
 import { scatterClusters } from './scatter.js'
 import { scatterStream } from './scatter-stream.js'
 import { MAX_WEIGHT_CELLS } from './scatter-weighted.js'
@@ -22,14 +22,23 @@ function integer(x, min, max) {
   return x
 }
 
-function vector(v, min) {
-  if (!hasOwnVec3Elements(v) || v.length !== 3) throw new TypeError('Expected XYZ sample')
-  return [0, 1, 2].map(i => scalar(v[i], min))
+function component(v, i, label) {
+  if (!Object.hasOwn(v, i)) throw new TypeError('Expected XYZ ' + label)
+  return v[i]
 }
+
+function vector(v, min) {
+  if (!isVectorLike(v) || v.length !== 3) throw new TypeError('Expected XYZ sample')
+  return [0, 1, 2].map(i => scalar(component(v, i, 'sample'), min))
+}
+
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
 
 function channel(previous, name, Type, size, data = ownOption(previous, name)) {
   if (previous === undefined) return new Type(size)
-  if (!(data instanceof Type) || data.length !== size || !data.every(Number.isFinite)) {
+  if (typedArrayTag.call(data) !== Type.name || data.length !== size || !Type.prototype.every.call(data, Number.isFinite)) {
     throw new TypeError('Invalid previous birth channel ' + name)
   }
   return new Type(data)
@@ -88,7 +97,7 @@ export function scatterBirth(options = {}) {
   }
   const birthOrdinal = channel(previous, 'birthOrdinal', Uint32Array, count)
   const ordinal = get('birthOrdinal', birthOrdinal)
-  if (ordinal instanceof Uint32Array) {
+  if (typedArrayTag.call(ordinal) === 'Uint32Array') {
     if (ordinal.length !== count) throw new RangeError('Mismatched birth ordinals')
   } else integer(ordinal, 0, 0xffffffff)
   const space = get('space'), image = space === 'image'
@@ -167,10 +176,10 @@ export function scatterBirth(options = {}) {
 }
 
 function deposit(data, width, height, depth, point) {
-  if (!hasOwnVec3Elements(point) || point.length !== 3) throw new TypeError('Expected XYZ deposit')
-  const x = integer(point[0], 0, width - 1)
-  const y = integer(point[1], 0, height - 1)
-  const z = integer(point[2], 0, depth - 1)
+  if (!isVectorLike(point) || point.length !== 3) throw new TypeError('Expected XYZ deposit')
+  const x = integer(component(point, 0, 'deposit'), 0, width - 1)
+  const y = integer(component(point, 1, 'deposit'), 0, height - 1)
+  const z = integer(component(point, 2, 'deposit'), 0, depth - 1)
   data[(z * height + y) * width + x]++
 }
 
@@ -179,8 +188,8 @@ function populate(data, width, height, depth, get) {
     case 'points': {
       const points = get('points')
       if (!Array.isArray(points)) throw new TypeError('Expected point deposits')
-      integer(points.length, 1, MAX_INSTANCES_PER_SCENE)
-      for (let i = 0; i < points.length; i++) {
+      const count = integer(points.length, 1, MAX_INSTANCES_PER_SCENE)
+      for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(points, i)) throw new TypeError('Missing deposit')
         deposit(data, width, height, depth, points[i])
       }
@@ -213,7 +222,8 @@ function populate(data, width, height, depth, get) {
     }
     case 'volume': {
       const source = get('data')
-      if (!(source instanceof Float32Array || source instanceof Uint8Array) || source.length !== data.length) {
+      const tag = typedArrayTag.call(source)
+      if ((tag !== 'Float32Array' && tag !== 'Uint8Array') || source.length !== data.length) {
         throw new TypeError('Expected a single-channel volume')
       }
       data.set(source)

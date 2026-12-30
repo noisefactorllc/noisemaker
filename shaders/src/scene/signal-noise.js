@@ -6,16 +6,23 @@ function hash(u) {
     return ((word >>> 22) ^ word) >>> 0
 }
 
-export function latticeOffset(seed) {
+export function latticeOffset(seed = 0) {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Expected a uint32 noise seed')
     return [0, 1, 2].map(axis => hash(seed ^ hash(axis)) % 289)
 }
 
 const wrap = x => ((x % 289) + 289) % 289
 
+function coordinate(vector, axis) {
+    const value = Object.hasOwn(vector, axis) ? vector[axis] : undefined
+    if (!Number.isSafeInteger(value)) throw new TypeError('Expected integer lattice coordinates')
+    return value
+}
+
 export function cornerHash(base, delta) {
     let h = 0
     for (let axis = 2; axis >= 0; axis--) {
-        const a = (h + base[axis] + delta[axis]) % 289
+        const a = (h + coordinate(base, axis) + coordinate(delta, axis)) % 289
         h = ((34 * a + 1) * a) % 289
     }
     return h
@@ -51,6 +58,7 @@ export function snoise(x, y, z, seed) {
     const v = [f(x), f(y), f(z)]
     const skew = dot(v, [third, third, third])
     const cell = v.map(c => Math.floor(f(c + skew)))
+    if (!cell.every(Number.isFinite)) throw new RangeError('Non-finite simplex cell')
     const unskew = dot(cell, [sixth, sixth, sixth])
     const p = v.map((c, i) => f(f(c - cell[i]) + unskew))
     const rank = p.map((v, i) => Number(v >= p[(i + 1) % 3]))

@@ -137,6 +137,7 @@ function collectLeaves(ir, nodes, materials = null) {
   const irMaterials = ownProp(ir, 'materials')
   const activeMaterials = materials ?? irMaterials
   const leaves = []
+  const scatterCounts = new Map()
   const ancestry = sceneAncestry(irNodes, 'createReplicationPlan')
   const empty = new Set()
   for (let index = 0; index < irNodes.length; index++) {
@@ -188,10 +189,11 @@ function collectLeaves(ir, nodes, materials = null) {
         chain.unshift({ echo: part })
       } else if (partType === 'scatter') {
         empty.delete(i)
-        const count = ownProp(part, 'count')
+        if (!scatterCounts.has(part)) scatterCounts.set(part, ownProp(part, 'count'))
+        const count = scatterCounts.get(part)
         if (!Number.isSafeInteger(count) || count < 1) throw new RangeError('scatter() requires a positive count')
         multipliers.unshift(count)
-        chain.unshift({ scatter: part })
+        chain.unshift({ scatter: part, count })
       } else if (partType === 'iterate') {
         let iter
         if (nodes) {
@@ -244,7 +246,7 @@ function collectLeaves(ir, nodes, materials = null) {
     const meshType = ownProp(desc, 'meshType')
     const meshRef = ownProp(desc, 'meshRef')
     const descParams = ownProp(desc, 'meshParams')
-    const params = mesh?.meshParams ?? descParams
+    const params = ownProp(mesh, 'meshParams') ?? descParams
     const geometry = meshType === 'loaded'
       ? [ownProp(params, 'meshId') ?? meshRef, ownProp(params, 'generation'), ownProp(params, 'wireframe')]
       : params
@@ -276,7 +278,7 @@ function collectLeaves(ir, nodes, materials = null) {
     const first = empty.values().next().value
     throw new Error(`${irNodes[first].type}() requires a mesh descendant`)
   }
-  return leaves
+  return { leaves, irNodes }
 }
 
 function invalid(context, field, reason, location = undefined) {
@@ -342,7 +344,7 @@ function resolveMaterialScalar(raw, fallback, env, context, field, min, max, com
   } else if (compiling && isPlainRecord(v)) {
     return fallback
   }
-  if (typeof v !== 'number' || !Number.isFinite(v)) {
+  if (typeof v !== 'number' || !Number.isFinite(Math.fround(v))) {
     invalid(context, field, 'must be a finite number', loc)
   }
   if (min !== undefined && v < min) {
@@ -398,9 +400,8 @@ function composeCopy(out, repeat, k, scratch, context) {
   mat4.multiply(out, out, local)
 }
 
-function scatterMatrices(spec, q) {
+function scatterMatrices(spec, count, q) {
   const layout = ownProp(spec, 'layout')
-  const count = ownProp(spec, 'count')
   try {
     if (!Object.hasOwn(SCATTER_LAYOUTS, layout)) throw new RangeError('Unknown layout')
     const samples = SCATTER_LAYOUTS[layout].sample({ ...ownProp(spec, 'options'), count })
@@ -596,7 +597,7 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
 }
 
 export function createReplicationPlan(ir, nodes = null, materials = null) {
-  const leaves = collectLeaves(ir, nodes, materials)
+  const { leaves, irNodes } = collectLeaves(ir, nodes, materials)
   // Reject an unsafe product, sibling sum or key count before building
   // any geometry. Count each distinct geometry once, before expansion.
   validateSceneInstancingBudget({ leaves })
@@ -621,7 +622,7 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
     }
   }
   const viewCount = 1 + shadowMaps + (giIntensity !== 0 ? 1 : 0) + (reflected && ownProp(irSettings, 'reflectionProbe') ? 6 : 0) +
-    (reflected && ir.nodes.some(node => ownProp(node, 'planarReflection')) ? 1 : 0)
+    (reflected && irNodes.some(node => ownProp(node, 'planarReflection')) ? 1 : 0)
   const budget = validateSceneInstancingBudget({ leaves, viewCount })
   const scratch = {
     q: quat.create(), local: mat4.create(), normal: mat4.create(), world: mat4.create(),
@@ -655,7 +656,7 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
           }
           sources.get(spec).push(part)
         } else {
-          if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, scratch.q))
+          if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, part.count, scratch.q))
           part.matrices = placements.get(spec)
         }
       } else if (part.echo) {
@@ -699,12 +700,13 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
      * @returns {() => void} Publishes them again, after one expansion at most
      */
     keepRecords() {
-      const published = leaves.map(({ mesh }) => [mesh, mesh.instances])
+      const published = leaves.map(({ mesh }) => Object.hasOwn(mesh, 'instances')
+        ? [mesh, true, mesh.instances] : [mesh, false])
       const buffer = next
       return () => {
-        for (const [mesh, records] of published) {
+        for (const [mesh, present, records] of published) {
           // Before the first expansion a mesh has none.
-          if (records === undefined) delete mesh.instances
+          if (!present) delete mesh.instances
           else mesh.instances = records
         }
         next = buffer

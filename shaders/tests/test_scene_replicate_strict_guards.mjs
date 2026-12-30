@@ -15,6 +15,37 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const REPLICATE_URL = pathToFileURL(path.join(REPO_ROOT, 'shaders/src/scene/replicate.js')).href
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+test('replication snapshots the node list and shared scatter count before generating placements', () => {
+    let reads = 0, counts = 0
+    const mesh = { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, transform: {} }
+    const scatter = { type: 'scatter', layout: 'box', get count() { return ++counts === 1 ? 2 : 1 }, options: {} }
+    createReplicationPlan({ get nodes() { reads++; return [scatter, mesh, { ...mesh }] } })
+    assert.deepEqual([reads, counts], [1, 1])
+})
+
+test('replication rejects material values that overflow float32', () => {
+    const iter = { type: 'iterate', binder: 'i', count: 1 }
+    const mesh = { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, material: 'lamp', transform: {} }
+    const materials = { lamp: { baseColor: [binderSignal('i', 'index'), 0, 1], emission: 1e39 } }
+    const live = [{ iteration: iter }, {}]
+    assert.throws(() => createReplicationPlan({ nodes: [iter, mesh], materials }, live).expand(), /finite/)
+})
+
+test('replication keeps absent and explicit undefined instance records distinct', () => {
+    const iter = { type: 'iterate', binder: 'i', count: 1 }
+    const mesh = { type: 'mesh', parent: 0, meshType: 'box', meshParams: {}, transform: {} }
+    for (const present of [false, true]) {
+        const live = Object.create({ instances: ['inherited'], get meshParams() { throw new Error('inherited params') } })
+        if (present) live.instances = undefined
+        const plan = createReplicationPlan({ nodes: [iter, mesh] }, [{ iteration: iter }, live])
+        const restore = plan.keepRecords()
+        plan.expand()
+        restore()
+        assert.equal(Object.hasOwn(live, 'instances'), present)
+        assert.deepEqual(live.instances, present ? undefined : ['inherited'])
+    }
+})
+
 test('scene mesh dimensions allow signed and flat boxes and reject malformed sizes and subminimum primitive dimensions', () => {
     const scene = args => compileScene(compile(`search synth\nscene(mesh(${args})).write(o0)\nrender(o0)`))
     for (const args of [
