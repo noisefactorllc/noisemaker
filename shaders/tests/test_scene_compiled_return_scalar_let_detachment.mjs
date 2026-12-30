@@ -529,3 +529,53 @@ render(o0)`)
         assert.match(saved, /return \{a: v, b: "sky"\}/)
     })
 })
+
+describe('direct color constructor components in compiled returns', () => {
+    for (const [name, expression, expected] of [
+        ['rgb', 'rgb(/* red */ r, g, 0.8 /* end */)', [0.5, 0.2, 0.8]],
+        ['rgba', 'rgba(r, g, 0.8, r)', [0.5, 0.2, 0.8, 0.5]],
+        ['hsl', 'hsl(r, g, 0.8)', [0.5, 0.2, 0.8]]
+    ]) {
+        for (const branch of [false, true]) {
+            it(`restores ${name} arguments in a ${branch ? 'branch' : 'top-level'} return`, () => {
+                const statement = `return /* color */ ${expression}`
+                const body = branch ? `if (true) { ${statement} }` : statement
+                const original = compile(`search synth\nlet r = 0.5\nlet g = 0.2\n${body}\nrender(o0)`)
+                assert.deepEqual(original.diagnostics, [])
+                const read = source => {
+                    const reopened = compile(source)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    const { value } = findReturnPlan(reopened)
+                    assert.equal(value.name, name)
+                    return value.args.map(arg => arg.value)
+                }
+                for (const compiled of [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(read(live.replace('r = 0.5', 'r = 0')), expected.map(n => n === 0.5 ? 0 : n))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(read(saved), expected)
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name === 'g') })
+                    assert.deepEqual(read(partial.replace('g = 0.2', 'g = 0.7')), expected.map(n => n === 0.2 ? 0.7 : n))
+                    if (compiled === original) {
+                        for (const comment of statement.match(/\/\*.*?\*\//g)) assert.equal(saved.split(comment).length, 2)
+                    }
+                    assert.equal(unparse(compile(saved)), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            })
+        }
+    }
+
+    it('leaves local names, unrelated calls, wrong arity and structured returns alone', () => {
+        for (const body of [
+            'if (true) { let r = 1\nreturn rgb(r, 0.2, 0.8) }',
+            'return other(r, 0.2, 0.8)',
+            'return rgb(r, 0.2)',
+            'maybe(1) { return hsl(r, 0.2, 0.8) }'
+        ]) {
+            const compiled = compile(`search synth\nlet r = 0.5\n${body}\nrender(o0)`)
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.match(unparse({ ...compiled, vars: [] }), /return \w+\(r,/)
+        }
+    })
+})

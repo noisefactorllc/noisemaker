@@ -2148,9 +2148,37 @@ function resolvedReturnVector(resolved) {
     return { type: 'Call', name, args }
 }
 
-function returnExpression(source, options) {
+function isReturnColorCall(call, count) {
+    return !call.kwargs && ((count === 3 && (call.name === 'rgb' || call.name === 'hsl'))
+        || (count === 4 && call.name === 'rgba'))
+}
+
+function numericReturnComponents(call, resolved, count, prior) {
+    const args = ownProp(resolved, 'args')
+    const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
+        && !ownProp(resolved, 'kwargs') && safeArrayLength(args) === count
+    const components = []
+    // Only detach an identifier whose numeric value agrees across part uses.
+    for (let i = 0; i < count; i++) {
+        const arg = ownArrayItem(call.args, i)
+        const component = ownArrayItem(args, i)
+        const value = ownProp(component, 'value')
+        const ref = arg?.type === 'Ident' ? arg.name : call === resolved && ownProp(arg, '_varRef')
+        const matches = sameCall && typeof ref === 'string' && ownProp(component, '_varRef') === ref
+            && ownProp(component, 'type') === 'Number' && Number.isFinite(value)
+            && (!prior || Object.is(ownArrayItem(prior, i), value))
+        appendOwnArrayItem(components, matches ? value : undefined)
+    }
+    return components
+}
+
+function returnExpression(source, options, resolved) {
     const expression = source.value
-    const components = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnComponents
+    let components = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnComponents
+    if (!components && resolved && expression?.type === 'Call' && !ownProp(expression, '_varRef')) {
+        const count = safeArrayLength(expression.args)
+        if (isReturnColorCall(expression, count)) components = numericReturnComponents(expression, resolved, count)
+    }
     if (!components) return expression
     const visible = ownProp(options, 'visibleLets')
     const args = denseArray(expression.args)
@@ -2159,7 +2187,7 @@ function returnExpression(source, options) {
     for (let i = 0; i < args.length; i++) {
         const value = ownArrayItem(components, i)
         const arg = args[i]
-        if (value === undefined || safeSetHas(visible, arg.name)) continue
+        if (value === undefined || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
         args[i] = { type: 'Number', value, commentsBefore: commentsBefore(arg) }
         changed = true
     }
@@ -3320,22 +3348,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         if (call?.type !== 'Call') return recordAliasReturn(plan)
         const count = safeArrayLength(call.args)
         if (call.kwargs || count < 2 || count > 4 || call.name !== `vec${count}`) return
-        const resolved = ownProp(plan, 'value')
-        const args = ownProp(resolved, 'args')
-        const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
-            && !ownProp(resolved, 'kwargs') && safeArrayLength(args) === count
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
-        const components = []
-        // Only detach an identifier whose numeric value agrees across part uses.
-        for (let i = 0; i < count; i++) {
-            const arg = ownArrayItem(call.args, i)
-            const component = ownArrayItem(args, i)
-            const value = ownProp(component, 'value')
-            const matches = sameCall && arg?.type === 'Ident' && ownProp(component, '_varRef') === arg.name
-                && ownProp(component, 'type') === 'Number' && Number.isFinite(value)
-                && (!prior || Object.is(ownArrayItem(prior, i), value))
-            appendOwnArrayItem(components, matches ? value : undefined)
-        }
+        const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
         MAP_SET.call(editsByCall, source, { returnComponents: components })
     }
     for (let i = 0; i < plans.length; i++) {
@@ -3671,8 +3685,8 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
     } else if (plan.type === 'Continue') {
         text = 'continue'
     } else if (plan.type === 'Return') {
-        let value = source ? returnExpression(source, options) : plan.value
         const resolved = ownProp(plan, 'value')
+        let value = returnExpression(source ?? plan, options, resolved)
         const resolvedType = ownProp(resolved, 'type')
         const isResolvedScalar = resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String'
         const isResolvedAutomation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
