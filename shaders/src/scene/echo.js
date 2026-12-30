@@ -1,20 +1,8 @@
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
 import { evaluateBindings, keepBindingValues } from './bindings.js'
-import { isVectorLike, ownOption } from './node.js'
+import { ownOption, vectorLength } from './node.js'
 import { REPLICATE_CURVES } from './replicate.js'
 import { isAnimationDescriptor, isSceneSignal } from './signals.js'
-
-const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
-const typedArrayAt = typedArrayPrototype.at
-const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
-
-function vectorLength(values) {
-  if (!isVectorLike(values)) return -1
-  if (Array.isArray(values)) return values.length
-  // A detached or out-of-bounds view must not masquerade as an empty capture.
-  typedArrayAt.call(values, 0)
-  return typedArrayLength.call(values)
-}
 
 function finite(value, name, min = -Infinity, max = Infinity) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)) || value < min || value > max) {

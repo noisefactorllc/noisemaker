@@ -13,6 +13,14 @@ function timeBinding() {
   return { target, channel: 'position', kind: 'transform', index: 0, descriptor }
 }
 
+test('buffer views do not supply echo options or bindings', () => {
+  for (const key of ['copies', 'bindings']) {
+    const view = new DataView(new ArrayBuffer(4))
+    Object.defineProperty(view, key, { get() { throw new Error(key) } })
+    assert.deepEqual(expandEcho(view), expandEcho())
+  }
+})
+
 test('echo evaluates and restores the same binding target and descriptor', () => {
   const binding = timeBinding()
   const { target, descriptor } = binding

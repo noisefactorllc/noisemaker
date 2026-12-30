@@ -1,6 +1,6 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
-import { isVectorLike, ownOption } from './node.js'
+import { ownOption, vectorLength } from './node.js'
 import { buildPathFrames, samplePathAt } from './path-frame.js'
 
 const ZERO = [0, 0, 0]
@@ -17,7 +17,7 @@ function scalar(value, min = -Infinity, max = Infinity) {
 }
 
 function vector(value, min) {
-  if (!isVectorLike(value) || value.length !== 3) throw new RangeError('Expected an XYZ vector')
+  if (vectorLength(value) !== 3) throw new RangeError('Expected an XYZ vector')
   return [scalar(denseElement(value, 0), min), scalar(denseElement(value, 1), min), scalar(denseElement(value, 2), min)]
 }
 
@@ -234,7 +234,7 @@ export const scatterShell = (options = {}) => spherical(options, true)
 export function scatterMeshSurface(options = {}) {
   const count = countOf(ownOption(options, 'count', 1))
   const positions = ownOption(options, 'positions')
-  const positionCount = isVectorLike(positions) ? positions.length : undefined
+  const positionCount = vectorLength(positions)
   if (!Number.isSafeInteger(positionCount) || positionCount < 0 || positionCount % 9 !== 0) {
     throw new RangeError('Expected de-indexed triangles')
   }

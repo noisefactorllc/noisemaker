@@ -33,7 +33,7 @@ function snapshot(vector, size, min, max) {
 
 // Partial updates retain the settings of this id, including across silent ticks.
 function settings(options, previous) {
-  if (!options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Invalid trail settings')
+  if (!options || typeof options !== 'object' || Array.isArray(options) || ArrayBuffer.isView(options)) throw new TypeError('Invalid trail settings')
   const setting = (key, fallback) => {
     const value = ownOption(options, key)
     return value === undefined ? ownOption(previous, key) ?? fallback : value

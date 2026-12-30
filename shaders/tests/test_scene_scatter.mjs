@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import {
   scatterGrid, scatterCloud, scatterClusters, scatterRing, scatterSpiral,
@@ -10,6 +11,26 @@ import { MAX_INSTANCES_PER_SCENE } from '../src/rendering/mesh-instancing.js'
 const origin = [0, 0, 0]
 const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0]
 const xyz = samples => samples.map(s => Array.from(s.position))
+
+test('scatter uses typed vector and mesh bounds without shadow properties', () => {
+  const center = new Float32Array([1, 2, 3])
+  const positions = new Float32Array(triangle)
+  for (const data of [center, positions]) {
+    Object.defineProperty(data, 'length', { get() { throw new Error('shadowed length') } })
+  }
+  assert.deepEqual(scatterBox({ center }), scatterBox({ center: [1, 2, 3] }))
+  assert.deepEqual(scatterMeshSurface({ positions }), scatterMeshSurface({ positions: triangle }))
+  structuredClone(positions.buffer, { transfer: [positions.buffer] })
+  assert.throws(() => scatterMeshSurface({ positions }), TypeError)
+})
+
+test('buffer views do not supply scatter options', () => {
+  const options = runInNewContext('new Uint8Array(3)')
+  Object.defineProperty(options, 'count', { get() { throw new Error('view count') } })
+  for (const scatter of [scatterBox, scatterRing, scatterSpiral]) {
+    assert.deepEqual(scatter(options), scatter())
+  }
+})
 
 test('scatter rejects a vector slot deleted by an earlier getter', () => {
   const center = [0, 1, 2]

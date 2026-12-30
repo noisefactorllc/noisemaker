@@ -9,6 +9,14 @@ const origin = [0, 0, 0]
 const x = [1, 0, 0]
 const xs = store => readTrailPoints(store, 'a').map(point => point.position[0])
 
+test('trail rejects a buffer view as settings before reading its properties', () => {
+  const store = new Map()
+  const view = new Uint8Array(1)
+  Object.defineProperty(view, 'maxSamples', { get() { throw new Error('view capacity') } })
+  assert.throws(() => stepTrail(store, 'a', [0, 0, 0], view), /Invalid trail settings/)
+  assert.equal(store.size, 0)
+})
+
 test('stroke frames and knot selection share the same stored coordinates', () => {
   const store = new Map()
   stepTrail(store, 'a', origin)

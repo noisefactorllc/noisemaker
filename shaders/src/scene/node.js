@@ -3,7 +3,7 @@ import { composeTransform, mat4 } from './math.js'
 import { numericViewLength } from './linalg.js'
 
 export function ownOption(options, key, fallback = undefined) {
-  if (!options || typeof options !== 'object' || Array.isArray(options) || !Object.hasOwn(options, key)) {
+  if (!options || typeof options !== 'object' || Array.isArray(options) || ArrayBuffer.isView(options) || !Object.hasOwn(options, key)) {
     return fallback
   }
   const value = options[key]
@@ -33,15 +33,24 @@ export function formatNodeId(value) {
 }
 
 // Use the intrinsic tag so views from other realms follow the same vector checks.
-const typedArrayTag = Object.getOwnPropertyDescriptor(
-  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
-).get
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayAt = typedArrayPrototype.at
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
+const typedArrayTag = Object.getOwnPropertyDescriptor(typedArrayPrototype, Symbol.toStringTag).get
 
 export function isVectorLike(v) {
   if (Array.isArray(v)) return true
   if (!ArrayBuffer.isView(v)) return false
   const tag = typedArrayTag.call(v)
   return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
+}
+
+export function vectorLength(values) {
+  if (!isVectorLike(values)) return -1
+  if (Array.isArray(values)) return values.length
+  // A detached or out-of-bounds view must not masquerade as an empty vector.
+  typedArrayAt.call(values, 0)
+  return typedArrayLength.call(values)
 }
 
 export function hasOwnVec3Elements(v) {
