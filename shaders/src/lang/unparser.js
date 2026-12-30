@@ -1714,7 +1714,8 @@ function unparseCall(call, options = {}) {
     const sourceSkip = ownProp(sourceKwargs, '_skip')
     const annotations = source ? new WeakMap() : null
     const omittedId = sourceId && elementId === undefined ? commentsBefore(sourceId, annotations) : null
-    const omittedSkip = sourceSkip && !call.writeSkipFalse && ownProp(kwargSnapRecord, '_skip') !== true
+    const skip = ownProp(kwargSnapRecord, '_skip')
+    const omittedSkip = sourceSkip && !call.writeSkipFalse && skip !== true && !ownProp(skip, '_varRef')
         ? commentsBefore(sourceSkip, annotations) : null
     const positions = omittedId?.length || omittedSkip?.length ? new Map() : null
     const keyword = (key, text) => {
@@ -3204,8 +3205,6 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     // Skip internal properties
                     if (key === 'from' || key === 'temp') continue
 
-                    // Skip _skip: false (only include when true)
-                    if (key === '_skip' && value !== true) continue
                     if (key === '_id' && asLetCall && step.letCallIdFromLet) continue
                     if (key === '_drawOp' && asLetCall && step.letCallDrawOpFromLet) continue
                     // The let supplies what is not written where it is called.
@@ -3214,6 +3213,8 @@ function unparsePlans(compiled, overrides, options, cursor) {
                     // Preserve live let references (including surface/vol/geo bindings)
                     // before falling back to resolved resource names.
                     const sourceArg = ownProp(step.sourceCall?.kwargs, key) ?? positionalSourceArg(step, key)
+                    // A false literal can be omitted, but a named flag can change on reopen.
+                    if (key === '_skip' && value !== true && !(value === false && !asLetCall && sourceArg?.type === 'Ident')) continue
                     if (value?.kind !== 'temp'
                         && sourceArg?.type === 'Ident'
                         && safeSetHas(ownProp(options, 'visibleLets'), sourceArg.name)
