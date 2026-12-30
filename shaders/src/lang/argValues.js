@@ -88,6 +88,22 @@ function appendOwnArrayItem(list, item) {
     })
 }
 
+function joinEncoded(items) {
+    let text = ''
+    for (let i = 0; i < items.length; i++) {
+        if (i) text += ','
+        text += items[i]
+    }
+    return text
+}
+
+// Snapshot the collection before serializing entries that can mutate it.
+function snapshotCollection(collection) {
+    const items = []
+    for (const item of collection) appendOwnArrayItem(items, item)
+    return items
+}
+
 function serializeArgValue(raw, key, active, toJsonDepth = 0) {
     if (raw === null) return 'null'
     if (raw && typeof raw === 'object') {
@@ -145,19 +161,20 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                     const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
                     appendOwnArrayItem(items, encoded === undefined ? 'null' : encoded)
                 }
-                return `[${items.join(',')}]`
+                return `[${joinEncoded(items)}]`
             }
             const kind = argumentKind(v)
             if (kind === 'detached') return JSON.stringify('\u0000detached')
             if (kind === 'map') {
                 let pairs
                 try {
-                    pairs = [...v]
+                    pairs = snapshotCollection(v)
                 } catch {
                     return JSON.stringify('\u0000error:iterator')
                 }
                 const entries = []
-                for (const pair of pairs) {
+                for (let i = 0; i < pairs.length; i++) {
+                    const pair = pairs[i]
                     let pairLen
                     try {
                         if (!Array.isArray(pair)) {
@@ -224,21 +241,22 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                     }
                     appendOwnArrayItem(entries, `[${k},${val}]`)
                 }
-                return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
+                return `{${JSON.stringify('\u0000map')}:[${joinEncoded(entries)}]}`
             }
             if (kind === 'set') {
                 let values
                 try {
-                    values = [...v]
+                    values = snapshotCollection(v)
                 } catch {
                     return JSON.stringify('\u0000error:iterator')
                 }
                 const items = []
-                for (const item of values) {
+                for (let i = 0; i < values.length; i++) {
+                    const item = values[i]
                     const encoded = serializeArgValue(item, String(items.length), active, toJsonDepth)
                     appendOwnArrayItem(items, encoded === undefined ? 'null' : encoded)
                 }
-                return `{${JSON.stringify('\u0000set')}:[${items.join(',')}]}`
+                return `{${JSON.stringify('\u0000set')}:[${joinEncoded(items)}]}`
             }
             let keys
             try {
@@ -247,7 +265,8 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 return JSON.stringify('\u0000error:keys')
             }
             const parts = []
-            for (const k of keys) {
+            for (let i = 0; i < keys.length; i++) {
+                const k = keys[i]
                 let propVal
                 try {
                     if (!Object.prototype.propertyIsEnumerable.call(v, k)) continue
@@ -259,7 +278,7 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 const encoded = serializeArgValue(propVal, k, active, toJsonDepth)
                 if (encoded !== undefined) appendOwnArrayItem(parts, `${JSON.stringify(k)}:${encoded}`)
             }
-            return `{${parts.join(',')}}`
+            return `{${joinEncoded(parts)}}`
         } finally {
             active.delete(raw)
         }

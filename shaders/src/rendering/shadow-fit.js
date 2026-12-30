@@ -97,7 +97,7 @@ function readLiveMatrix16(m, out) {
     for (let i = 0; i < 16; i++) out[i] = TYPED_ARRAY_AT.call(m, i)
     return true
   }
-  if (!Array.isArray(m) || m.length < 16) return false
+  if (safeArrayLength(m) < 16) return false
   for (let i = 0; i < 16; i++) {
     if (!Object.hasOwn(m, i)) return false
     out[i] = m[i]
@@ -133,6 +133,7 @@ const FARTHEST = 13
 /** The part of a face that rounding in 64-bit numbers can leave when a scale of 0 presses it into a line. */
 const PRESSED = 2 ** -40
 
+const axisLength = axis => Math.hypot(axis[0], axis[1], axis[2])
 const isPressed = scale => Boolean(scale) && (scale[0] === 0 || scale[1] === 0 || scale[2] === 0)
 
 /**
@@ -155,29 +156,33 @@ function keepsFace(node, half) {
     setOwnArraySlot(chain, chain.length, { at, scale, nodePressed })
   }
   if (!pressed) return true
-  let axes = [[half[0], 0, 0], [0, half[1], 0], [0, 0, half[2]]]
+  const axes = [[half[0], 0, 0], [0, half[1], 0], [0, 0, half[2]]]
   const turn = new Float64Array(16)
   for (let c = 0; c < chain.length; c++) {
     const { at, scale, nodePressed } = chain[c]
     const sc = scale ?? [1, 1, 1]
     if (nodePressed) {
-      const left = axes.map(axis => axis.map((v, i) => sc[i] === 0 ? 0 : v))
-      const keeps = left.some((a, k) => {
+      const project = axis => [sc[0] === 0 ? 0 : axis[0], sc[1] === 0 ? 0 : axis[1], sc[2] === 0 ? 0 : axis[2]]
+      const left = [project(axes[0]), project(axes[1]), project(axes[2])]
+      let keeps = false
+      for (let k = 0; k < 3 && !keeps; k++) {
+        const a = left[k]
         const next = (k + 1) % 3
         const b = left[next]
         const face = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-        return face > PRESSED * Math.hypot(...axes[k]) * Math.hypot(...axes[next])
-      })
+        keeps = face > PRESSED * axisLength(axes[k]) * axisLength(axes[next])
+      }
       if (!keeps) return false
     }
     const rot = readLiveVec3(at.rotation) ?? [0, 0, 0]
     mat4.fromRotationTranslationScale(turn, quat.fromEuler(new Float64Array(4), rot[0], rot[1], rot[2]), [0, 0, 0], [1, 1, 1])
     // A quarter turn is exact, so that no scale can enlarge what rounding leaves of it.
     for (let i = 0; i < 12; i++) if (Math.abs(turn[i]) < 2 ** -50) turn[i] = 0
-    axes = axes.map(axis => {
-      const [x, y, z] = axis.map((v, i) => v * sc[i])
-      return [0, 1, 2].map(i => turn[i] * x + turn[4 + i] * y + turn[8 + i] * z)
-    })
+    for (let k = 0; k < 3; k++) {
+      const axis = axes[k]
+      const x = axis[0] * sc[0], y = axis[1] * sc[1], z = axis[2] * sc[2]
+      for (let i = 0; i < 3; i++) axis[i] = turn[i] * x + turn[4 + i] * y + turn[8 + i] * z
+    }
   }
   return true
 }
@@ -199,14 +204,19 @@ function casterBounds(source, deform) {
   if (!isPlainRecord(source)) return null
   const middle = Object.hasOwn(source, 'middle') ? readLiveVec3(source.middle) : null
   const half = Object.hasOwn(source, 'half') ? readLiveVec3(source.half) : null
-  if (!middle || !half || !middle.every(Number.isFinite) || !half.every(Number.isFinite)) return null
+  if (!middle || !half) return null
+  for (let i = 0; i < 3; i++) {
+    if (!Number.isFinite(middle[i]) || !Number.isFinite(half[i])) return null
+  }
   const bounds = { middle, half }
   if (!isPlainRecord(deform)) return bounds
   const strength = Object.hasOwn(deform, 'strength') ? deform.strength : undefined
   if (!strength) return bounds
   const k = Math.abs(strength)
   const mode = Object.hasOwn(deform, 'mode') ? deform.mode : undefined
-  const [x, y, z] = half.map((h, i) => h + Math.abs(middle[i]))
+  const x = half[0] + Math.abs(middle[0])
+  const y = half[1] + Math.abs(middle[1])
+  const z = half[2] + Math.abs(middle[2])
   if (mode === 'twist') {
     const radius = Math.hypot(x, z)
     return { middle: [0, bounds.middle[1], 0], half: [radius, bounds.half[1], radius] }
@@ -232,8 +242,8 @@ export class CasterBoxes {
     /** The mesh or volume of each box. A mesh with copies has one box for each copy. */
     this.owners = []
     this._data = new Float64Array(STRIDE * 64)
-    this._baseWorld = mat4.create()
-    this._world = mat4.create()
+    this._baseWorld = new Float32Array(16)
+    this._world = new Float32Array(16)
     this._addMatrix = new Float64Array(16)
     this._largest = []
   }
@@ -389,7 +399,7 @@ export class CasterBoxes {
       for (; place > 0 && this._length(largest[place - 1]) < length; place--) largest[place] = largest[place - 1]
       largest[place] = i
     }
-    while (largest.length > 0 && this._length(largest[largest.length - 1]) < LARGE * this._length(largest[0])) largest.pop()
+    while (largest.length > 0 && this._length(largest[largest.length - 1]) < LARGE * this._length(largest[0])) largest.length--
     return largest
   }
 
@@ -531,7 +541,9 @@ export class ShadowView {
       let reach = boxes.reach(i, forward[0], forward[1], forward[2])
       first = Math.min(first, middle - reach)
       last = Math.max(last, middle + reach)
-      if (aside.includes(i)) continue
+      let skipped = false
+      for (let k = 0; k < aside.length && !skipped; k++) skipped = aside[k] === i
+      if (skipped) continue
       middle = boxes.along(i, right[0], right[1], right[2])
       reach = boxes.reach(i, right[0], right[1], right[2])
       left = Math.min(left, middle - reach)
@@ -555,7 +567,10 @@ export class ShadowView {
     this.near = first - spare
     this.range = last - first + 2 * spare + BEHIND * texel
 
-    for (const index of aside) if (boxes.isIdle(index, this._toLight)) idle.add(boxes.owners[index])
+    for (let i = 0; i < aside.length; i++) {
+      const index = aside[i]
+      if (boxes.isIdle(index, this._toLight)) idle.add(boxes.owners[index])
+    }
     return true
   }
 }

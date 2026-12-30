@@ -87,3 +87,20 @@ test('argValues.js guards hostile Proxy array lengths and throwing property trap
   }
   assert.equal(argValueKey(badPairMap), JSON.stringify('\u0000error:iterator'))
 })
+
+test('argument keys keep sorted properties and collection snapshots without array join or iteration', () => {
+  const value = { z: new Set([1, 2]), a: new Map([['x', [3, , 5]]]) }
+  const expected = argValueKey(value)
+  const join = Array.prototype.join, iterator = Array.prototype[Symbol.iterator]
+  const fail = () => { throw new Error('inherited argument operation') }
+  let key
+  try {
+    Array.prototype.join = fail
+    Array.prototype[Symbol.iterator] = fail
+    key = argValueKey(value)
+  } finally {
+    Array.prototype.join = join
+    Array.prototype[Symbol.iterator] = iterator
+  }
+  assert.equal(key, expected)
+})

@@ -132,3 +132,28 @@ part plain { scene(mesh("box")).write(o0) }`
     assert.equal(needsCubemapPriming(dsl), name !== 'plain', name)
   }
 })
+
+test('scene overlap selects the active draw without inherited array filter or find', () => {
+  const program = compile('search synth\nscene(light(type: "point")).write(o0)\nrender(o0)')
+  const mesh = compile('search synth\nscene(mesh("box")).write(o0)\nrender(o0)')
+  assert.deepEqual(program.diagnostics, [])
+  assert.deepEqual(mesh.diagnostics, [])
+  const expected = computeProgramOverlap(program)
+  const expectedMesh = computeProgramOverlap(mesh)
+  assert.equal(expected.canTile, true)
+  assert.equal(expectedMesh.canTile, true)
+  const { filter, find } = Array.prototype
+  const fail = () => { throw new Error('inherited plan selection') }
+  let overlap, meshOverlap
+  try {
+    Array.prototype.find = fail
+    meshOverlap = computeProgramOverlap(mesh)
+    Array.prototype.filter = fail
+    overlap = computeProgramOverlap(program)
+  } finally {
+    Array.prototype.filter = filter
+    Array.prototype.find = find
+  }
+  assert.deepEqual(overlap, expected)
+  assert.deepEqual(meshOverlap, expectedMesh)
+})

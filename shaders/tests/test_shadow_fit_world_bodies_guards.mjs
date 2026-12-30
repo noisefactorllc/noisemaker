@@ -386,3 +386,39 @@ test('caster collection bounds volume visits before mesh callbacks and ignores i
     boxes.collect([node], [], () => Object.create({ middle: [0, 0, 0], half: [1, 1, 1] }))
     assert.equal(boxes.count, 0)
 })
+
+test('shadow fitting keeps a pressed face without inherited array operations', () => {
+    const world = mat4.create()
+    world[10] = 0
+    const mesh = { scale: [1, 1, 0], deform: { mode: 'bend', strength: 1 }, getWorldMatrix: () => world }
+    const bounds = () => ({ middle: [0, 0, 0], half: [1, 1, 1] })
+    const view = new ShadowView()
+    const fail = () => { throw new Error('inherited shadow operation') }
+    const proto = Array.prototype
+    const keys = ['every', 'map', 'some', 'includes', 'pop', Symbol.iterator]
+    const saved = keys.map(key => proto[key])
+    let boxes, fitted
+    try {
+        for (let i = 0; i < keys.length; i++) proto[keys[i]] = fail
+        boxes = new CasterBoxes()
+        boxes.collect([mesh], [], bounds)
+        fitted = view.fit([0, 0, -1], boxes)
+    } finally {
+        for (let i = 0; i < keys.length; i++) proto[keys[i]] = saved[i]
+    }
+    assert.equal(boxes.count, 1)
+    assert.equal(fitted, true)
+})
+
+test('shadow fitting rejects unsafe world matrix lengths before reading slots', () => {
+    const world = new Proxy(Array.from(mat4.create()), {
+        get(target, key, receiver) {
+            if (key === 'length') return Infinity
+            return Reflect.get(target, key, receiver)
+        },
+        getOwnPropertyDescriptor() { assert.fail('unsafe matrix slot') }
+    })
+    const boxes = new CasterBoxes()
+    boxes.collect([{ getWorldMatrix: () => world }], [], () => ({ middle: [0, 0, 0], half: [1, 1, 1] }))
+    assert.equal(boxes.count, 0)
+})

@@ -147,8 +147,8 @@ function resolveAutomationNormalizedBoundsTrusted(desc, depth = 0, seen = new Se
     }
     seen.add(desc)
     try {
-        const [minLo, minHi] = resolveAutomationFieldBounds(Object.hasOwn(desc, 'min') ? desc.min : undefined, 0, depth, seen)
-        const [maxLo, maxHi] = resolveAutomationFieldBounds(Object.hasOwn(desc, 'max') ? desc.max : undefined, 1, depth, seen)
+        const { 0: minLo, 1: minHi } = resolveAutomationFieldBounds(Object.hasOwn(desc, 'min') ? desc.min : undefined, 0, depth, seen)
+        const { 0: maxLo, 1: maxHi } = resolveAutomationFieldBounds(Object.hasOwn(desc, 'max') ? desc.max : undefined, 1, depth, seen)
         return [
             Math.min(minLo, minHi, maxLo, maxHi),
             Math.max(minLo, minHi, maxLo, maxHi)
@@ -184,7 +184,7 @@ function resolveParamBounds(paramName, paramValues, globals, inputs) {
         const ownType = Object.hasOwn(raw, 'type') ? raw.type : undefined
         const isAuto = isAutomationType(ownType) || isAutomationType(ownProp(ownProp(raw, '_ast'), 'type'))
         if (isAuto) {
-            const [nLo, nHi] = resolveAutomationNormalizedBoundsTrusted(raw, 0, new Set())
+            const { 0: nLo, 1: nHi } = resolveAutomationNormalizedBoundsTrusted(raw, 0, new Set())
             const min = ownProp(spec, 'min')
             const max = ownProp(spec, 'max')
             const type = ownProp(spec, 'type')
@@ -249,7 +249,7 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     }
 
     if (Object.hasOwn(spec, 'param')) {
-        const [lo, hi] = resolveParamBounds(spec.param, paramValues, globals, inputs)
+        const { 0: lo, 1: hi } = resolveParamBounds(spec.param, paramValues, globals, inputs)
         const rawScale = ownProp(spec, 'scale')
         const rawAdd = ownProp(spec, 'add')
         const rawAbs = ownProp(spec, 'abs')
@@ -483,15 +483,30 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     function tileScene(step) {
         // Compile ordered reads in program context. Unresolved branch arms
         // are alternatives and must not count as simultaneous draws.
-        activeScenes ??= compileScenes(compiled, {
-            plans: resolveActivePlans(plans).filter(plan => ownProp(plan, 'type') !== 'Branch'),
-            emitDiagnostics: false
-        })
-        const draw = activeScenes.find(entry => entry.step === step)
+        if (!activeScenes) {
+            const resolved = resolveActivePlans(plans)
+            const draws = []
+            for (let i = 0, end = safeArrayLength(resolved); i < end; i++) {
+                if (!Object.hasOwn(resolved, i)) continue
+                const plan = resolved[i]
+                if (ownProp(plan, 'type') !== 'Branch') appendOwnArrayItem(draws, plan)
+            }
+            activeScenes = compileScenes(compiled, { plans: draws, emitDiagnostics: false })
+        }
+        const sceneCount = safeArrayLength(activeScenes)
+        let draw
+        for (let i = 0; i < sceneCount; i++) {
+            if (!Object.hasOwn(activeScenes, i)) continue
+            const entry = activeScenes[i]
+            if (ownProp(entry, 'step') === step) {
+                draw = entry
+                break
+            }
+        }
         if (!draw) return compileScene({ plans: [{ chain: [step] }] })
         // The sequence itself requires the full frame. Its surface reads
         // cannot be classified in isolation or in declaration order.
-        return activeScenes.length === 1 ? draw.ir : null
+        return sceneCount === 1 ? draw.ir : null
     }
 
     function visitChain(plan, planIndex, state) {
