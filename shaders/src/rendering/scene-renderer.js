@@ -37,6 +37,8 @@ import {
 
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const MAP_CLEAR = Map.prototype.clear
+const MAP_FOR_EACH = Map.prototype.forEach
 const SET_ADD = Set.prototype.add
 const SET_CLEAR = Set.prototype.clear
 const SET_DELETE = Set.prototype.delete
@@ -3320,10 +3322,10 @@ export class SceneRenderer {
   _renewPrograms() {
     this._giSequenceTrees = null
     this._setShadowSequence(null)
-    for (const entry of this._lightingPrograms.values()) {
+    MAP_FOR_EACH.call(this._lightingPrograms, entry => {
       try { this._releaseProgram(entry.id) } catch { /* best-effort cleanup */ }
-    }
-    this._lightingPrograms.clear()
+    })
+    MAP_CLEAR.call(this._lightingPrograms)
     this._lightingProgram = null
     this._lastLightCount = undefined
     try { this._releaseProgram(this._instancedMeshProgram) } catch { /* best-effort cleanup */ }
