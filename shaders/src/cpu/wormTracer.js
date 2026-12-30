@@ -279,12 +279,11 @@ export async function traceWorms(ctx, opts) {
             b: Number.isFinite(rawB) ? rawB : 0,
             a: Number.isFinite(rawA) ? rawA : 1
         }
-        worms.push({
-            x,
-            y,
-            stride: Number.isFinite(rawStride) ? rawStride : 0,
-            rot,
-            color
+        Object.defineProperty(worms, i, {
+            value: { x, y, stride: Number.isFinite(rawStride) ? rawStride : 0, rot, color },
+            enumerable: true,
+            writable: true,
+            configurable: true
         })
     }
 

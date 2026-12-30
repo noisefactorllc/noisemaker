@@ -43,14 +43,14 @@ export function samplePalette(name, t) {
     const source = Object.hasOwn(palette, key) ? palette[key] : null
     let channels = null
     if (Array.isArray(source) && source.length === 3) {
-      channels = []
+      channels = [0, 0, 0]
       for (let i = 0; i < 3; i++) {
         const value = Object.hasOwn(source, i) ? source[i] : undefined
         if (typeof value !== 'number' || !Number.isFinite(value)) {
           channels = null
           break
         }
-        channels.push(value)
+        channels[i] = value
       }
     }
     if (!channels) {
@@ -58,7 +58,7 @@ export function samplePalette(name, t) {
     }
     p[key] = channels
   }
-  const result = []
+  const result = [0, 0, 0]
   for (let i = 0; i < 3; i++) {
     let angle = TAU * (p.freq[i] * t * 0.875 + 0.0625 + p.phase[i])
     if (!Number.isFinite(angle)) {
@@ -68,7 +68,7 @@ export function samplePalette(name, t) {
     }
     const sample = p.offset[i] + p.amp[i] * Math.cos(angle)
     if (!Number.isFinite(sample)) throw new RangeError(`Invalid palette ${name}: non-finite sample`)
-    result.push(sample)
+    result[i] = sample
   }
   return result
 }
