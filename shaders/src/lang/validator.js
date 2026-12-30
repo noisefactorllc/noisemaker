@@ -16,6 +16,7 @@ import { argValueKey } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
+const OBJECT_VALUES = Object.values
 const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_SET = Map.prototype.set
 const MAP_GET = Map.prototype.get
@@ -948,7 +949,7 @@ export function validate(ast, options = {}) {
                     if (MAP_HAS.call(elementIdRecords, args)) appendOwnArrayItem(signals, { args, temp })
                 }
             }
-            for (const child of ownArrayItems(Object.values(node))) visit(child)
+            for (const child of ownArrayItems(OBJECT_VALUES(node))) visit(child)
         }
         visit(root)
         return signals

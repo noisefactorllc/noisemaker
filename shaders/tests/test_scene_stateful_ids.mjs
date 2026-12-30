@@ -78,3 +78,26 @@ test('filter smooth and iterate binder names do not declare stateful scene signa
     assert.deepEqual(codes(chain.replace('.smooth()', '.smooth(_id: "s")')), ['S010'])
   })
 })
+
+test('nested scene and camera ids retain their locations after Object.values changes', () => {
+  const mesh = 'scene(mesh("box",pos: [smooth(pulse(1,_id:"n"),0.1,_id:"n"), 0, 0])).write(o0)'
+  const camera = 'camera(fov: smooth(time, tau: 0.1, _id: "lens") + pulse(1, _id: "lens"))\nread(o1).write(o0)'
+  const distinct = mesh.replace('pulse(1,_id:"n")', 'pulse(1,_id:"beat")')
+  const original = Object.values
+  let results
+  try {
+    Object.values = () => []
+    results = [
+      run(mesh), run(camera), run(distinct),
+      run(camera.replace('pulse(1, _id: "lens")', 'pulse(1, _id: "beat")')),
+      run(`part layer { ${distinct} }\nuse(layer)\nuse(layer)`)
+    ]
+  } finally {
+    Object.values = original
+  }
+  assert.deepEqual(results.map(p => p.diagnostics.map(d => [d.code, d.location])), [
+    [['S010', { line: 2, column: 43 }]],
+    [['S010', { line: 2, column: 65 }]],
+    [], [], []
+  ])
+})
