@@ -31,27 +31,16 @@ const VALID_ROLES = new Set(POINT_ATTRIBUTE_ROLES)
 const MAX_OBJECT_ID = 0xFFFFFFFF
 const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)/i
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
-const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset')?.get
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength')?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
 const MAP_GET = Map.prototype.get
 const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size')?.get
-
-function typedArrayTag(value) {
-    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG) return null
-    try {
-        return TYPED_ARRAY_TAG.call(value)
-    } catch {
-        return null
-    }
-}
-
-function isUint8Array(value) {
-    return value instanceof Uint8Array || typedArrayTag(value) === 'Uint8Array'
-}
-
-function isFloat32Array(value) {
-    return value instanceof Float32Array || typedArrayTag(value) === 'Float32Array'
-}
 
 function isBufferDetached(buffer) {
     if (!buffer || typeof buffer !== 'object') return false
@@ -63,6 +52,32 @@ function isBufferDetached(buffer) {
         }
     }
     return Boolean(buffer.detached)
+}
+
+function inspectTypedArray(value, expectedTag) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return { match: false }
+    let tag
+    try {
+        tag = TYPED_ARRAY_TAG.call(value)
+    } catch {
+        return { match: false }
+    }
+    if (tag !== expectedTag) return { match: false }
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        const buffer = TYPED_ARRAY_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return { match: true, detached: true }
+        return {
+            match: true,
+            detached: false,
+            buffer,
+            byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+            byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+            length: TYPED_ARRAY_LENGTH.call(value),
+        }
+    } catch {
+        return { match: true, detached: true }
+    }
 }
 
 function isMap(value) {
@@ -639,22 +654,18 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
         }
         const attrName = ownProp(attr, 'name')
         const bytes = hasAssetsMap ? MAP_GET.call(assets, attrAsset) : undefined
-        if (!isUint8Array(bytes)) {
+        const inspected = inspectTypedArray(bytes, 'Uint8Array')
+        if (!inspected.match) {
             diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
                 `attribute '${attrName}' payload '${attrAsset}' is missing from the package`))
             continue
         }
-        let byteLength
-        try {
-            byteLength = bytes.byteLength
-        } catch {
-            byteLength = -1
-        }
-        if (isBufferDetached(bytes.buffer) || byteLength < 0) {
+        if (inspected.detached) {
             diagnostics.push(diagnostic('invalid-value', assetPath,
                 `attribute '${attrName}' payload '${attrAsset}' uses a detached buffer`))
             continue
         }
+        const { byteLength } = inspected
         if (!layoutDimsRead) {
             layoutWidth = ownProp(layout, 'width')
             layoutHeight = ownProp(layout, 'height')
@@ -794,40 +805,29 @@ export function encodePointAttributePayload(data, format) {
         throw new TypeError(`encodePointAttributePayload: format must be 'rgba32f' or 'rgba8', got ${formatValue(format)}`)
     }
     if (format === 'rgba8') {
-        if (!isUint8Array(data)) {
+        const inspected = inspectTypedArray(data, 'Uint8Array')
+        if (!inspected.match) {
             throw new TypeError('encodePointAttributePayload(rgba8) requires a Uint8Array')
         }
-        if (isBufferDetached(data.buffer)) {
+        if (inspected.detached) {
             throw new TypeError('encodePointAttributePayload(rgba8) cannot read a detached buffer')
         }
-        let len
-        try {
-            len = data.length
-        } catch {
-            throw new TypeError('encodePointAttributePayload(rgba8) cannot read a detached buffer')
+        if (inspected.length % 4 !== 0) {
+            throw new RangeError(`encodePointAttributePayload(rgba8) requires a multiple of 4 channels, got ${inspected.length}`)
         }
-        if (len % 4 !== 0) {
-            throw new RangeError(`encodePointAttributePayload(rgba8) requires a multiple of 4 channels, got ${len}`)
-        }
-        return new Uint8Array(data)
+        return new Uint8Array(new Uint8Array(inspected.buffer, inspected.byteOffset, inspected.byteLength))
     }
-    if (!isFloat32Array(data)) {
+    const inspected = inspectTypedArray(data, 'Float32Array')
+    if (!inspected.match) {
         throw new TypeError('encodePointAttributePayload(rgba32f) requires a Float32Array')
     }
-    if (isBufferDetached(data.buffer)) {
+    if (inspected.detached) {
         throw new TypeError('encodePointAttributePayload(rgba32f) cannot read a detached buffer')
     }
-    let len
-    let raw
-    try {
-        len = data.length
-        raw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    } catch {
-        throw new TypeError('encodePointAttributePayload(rgba32f) cannot read a detached buffer')
+    if (inspected.length % 4 !== 0) {
+        throw new RangeError(`encodePointAttributePayload(rgba32f) requires a multiple of 4 channels, got ${inspected.length}`)
     }
-    if (len % 4 !== 0) {
-        throw new RangeError(`encodePointAttributePayload(rgba32f) requires a multiple of 4 channels, got ${len}`)
-    }
+    const raw = new Uint8Array(inspected.buffer, inspected.byteOffset, inspected.byteLength)
     if (IS_LITTLE_ENDIAN) {
         return new Uint8Array(raw)
     }
@@ -850,36 +850,33 @@ export function encodePointAttributePayload(data, format) {
  * @returns {Float32Array|Uint8Array}
  */
 export function decodePointAttributePayload(bytes, format, width, height) {
-    if (!isUint8Array(bytes)) {
+    const inspected = inspectTypedArray(bytes, 'Uint8Array')
+    if (!inspected.match) {
         throw new TypeError('decodePointAttributePayload requires a Uint8Array')
     }
-    if (isBufferDetached(bytes.buffer)) {
+    if (inspected.detached) {
         throw new TypeError('decodePointAttributePayload cannot read a detached buffer')
     }
-    let byteLength
-    try {
-        byteLength = bytes.byteLength
-    } catch {
-        throw new TypeError('decodePointAttributePayload cannot read a detached buffer')
-    }
+    const { byteLength } = inspected
     const expected = expectedPointAttributePayloadBytes(width, height, format)
     if (byteLength !== expected) {
         throw new RangeError(`Point attribute payload length ${byteLength} does not match expected ${expected} bytes for ${width}x${height} ${format}`)
     }
+    const view = new Uint8Array(inspected.buffer, inspected.byteOffset, byteLength)
     if (format === 'rgba8') {
-        return new Uint8Array(bytes)
+        return new Uint8Array(view)
     }
     if (IS_LITTLE_ENDIAN) {
         const copy = new Uint8Array(byteLength)
-        copy.set(bytes)
+        copy.set(view)
         return new Float32Array(copy.buffer)
     }
     const copy = new Uint8Array(byteLength)
     for (let i = 0; i < byteLength; i += 4) {
-        copy[i] = bytes[i + 3]
-        copy[i + 1] = bytes[i + 2]
-        copy[i + 2] = bytes[i + 1]
-        copy[i + 3] = bytes[i]
+        copy[i] = view[i + 3]
+        copy[i + 1] = view[i + 2]
+        copy[i + 2] = view[i + 1]
+        copy[i + 3] = view[i]
     }
     return new Float32Array(copy.buffer)
 }

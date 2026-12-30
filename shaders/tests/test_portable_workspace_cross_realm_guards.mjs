@@ -86,6 +86,20 @@ test('package.js accepts cross-realm Map, Uint8Array, and ArrayBuffer inputs whi
     })
     const shrinkRes = loadPortablePackage(crossMap, { capabilityDescriptors: shrinkingDescriptors })
     assert.ok(shrinkRes.diagnostics.some(d => d.path === 'capabilityDescriptors.1'))
+
+    const oobForeign = vm.runInNewContext('const b = new ArrayBuffer(8, { maxByteLength: 16 }); const u = new Uint8Array(b, 2, 4); b.resize(1); u')
+    const oobCopyTrue = readFileMap({ 'a.bin': oobForeign }, { copy: true })
+    assert.equal(oobCopyTrue.files, null)
+    assert.equal(oobCopyTrue.diagnostics[0].code, 'invalid-file')
+    const oobCopyFalse = readFileMap({ 'a.bin': oobForeign }, { copy: false })
+    assert.equal(oobCopyFalse.files, null)
+    assert.equal(oobCopyFalse.diagnostics[0].code, 'invalid-file')
+
+    const spoofForeign = vm.runInNewContext('const u = new Uint8Array([3, 4]); Object.defineProperty(u, "byteLength", { get() { return 0 } }); Object.defineProperty(u, "buffer", { get() { throw new Error("spoofed buffer") } }); u')
+    const spoofTrue = readFileMap({ 'a.bin': spoofForeign }, { copy: true })
+    assert.deepEqual(Array.from(spoofTrue.files.get('a.bin')), [3, 4])
+    const spoofFalse = readFileMap({ 'a.bin': spoofForeign }, { copy: false })
+    assert.deepEqual(Array.from(spoofFalse.files.get('a.bin')), [3, 4])
 })
 
 test('point-attribute-layout.js detects accessors under Object.prototype.value pollution and accepts cross-realm plain layouts, Maps, and typed payloads', () => {
@@ -160,6 +174,10 @@ test('point-attribute-layout.js detects accessors under Object.prototype.value p
     assert.throws(() => encodePointAttributePayload(detachedCrossFloats, 'rgba32f'), TypeError)
     const detachedCrossU8 = vm.runInNewContext('const u = new Uint8Array(16); u.buffer.transfer(); u')
     assert.throws(() => decodePointAttributePayload(detachedCrossU8, 'rgba32f', 1, 1), TypeError)
+    const oobCrossU8 = vm.runInNewContext('const b = new ArrayBuffer(20, { maxByteLength: 32 }); const u = new Uint8Array(b, 4, 16); b.resize(2); u')
+    assert.throws(() => decodePointAttributePayload(oobCrossU8, 'rgba32f', 1, 1), /detached/)
+    const spoofCrossU8 = vm.runInNewContext('const u = new Uint8Array([10, 20, 30, 40]); Object.defineProperty(u, "byteLength", { get() { return 0 } }); Object.defineProperty(u, "buffer", { get() { throw new Error("spoofed") } }); u')
+    assert.deepEqual(Array.from(encodePointAttributePayload(spoofCrossU8, 'rgba8')), [10, 20, 30, 40])
 
     const nestedNullProto = Object.create(Object.create(null))
     assert.equal(normalizePointAttributeLayout(nestedNullProto).layout, null)
@@ -292,5 +310,9 @@ test('workspace.js accepts cross-realm plain workspace records, ArrayBuffers, an
     assert.throws(() => unpackWorkspace(detachedCrossAb), /detached/)
     const detachedCrossImg = vm.runInNewContext('const u = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); u.buffer.transfer(); u')
     assert.equal(isImageBytes(detachedCrossImg), false)
+    const oobCrossDv = vm.runInNewContext('const b = new ArrayBuffer(16, { maxByteLength: 32 }); const d = new DataView(b, 4, 8); b.resize(2); d')
+    assert.throws(() => unpackWorkspace(oobCrossDv), /detached/)
+    const spoofCrossPng = vm.runInNewContext('const u = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); Object.defineProperty(u, "byteLength", { get() { return 0 } }); Object.defineProperty(u, "buffer", { get() { throw new Error("spoofed") } }); u')
+    assert.equal(isImageBytes(spoofCrossPng), true)
     assert.throws(() => packWorkspace(Object.create(Object.create(null))), TypeError)
 })

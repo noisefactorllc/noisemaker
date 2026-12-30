@@ -108,7 +108,12 @@ export function foldCase(name) {
 }
 
 // A copy, so that the loaded package does not change when the caller's bytes do.
-const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset')?.get
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
 const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
 const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
 const MAP_ENTRIES = Map.prototype.entries
@@ -137,15 +142,28 @@ function isBufferDetached(buffer) {
     return Boolean(buffer.detached)
 }
 
-function isUint8Array(value) {
-    if (value === null || typeof value !== 'object') return false
-    if (value instanceof Uint8Array) return true
-    if (!TYPED_ARRAY_TAG) return false
+function readUint8ArraySlice(value) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return null
     try {
-        return TYPED_ARRAY_TAG.call(value) === 'Uint8Array'
+        if (TYPED_ARRAY_TAG.call(value) !== 'Uint8Array') return null
+        TYPED_ARRAY_AT.call(value, 0)
+        const buffer = TYPED_ARRAY_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return null
+        return {
+            buffer,
+            byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+            byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+        }
     } catch {
-        return false
+        return null
     }
+}
+
+function hasSpoofedViewGetters(value) {
+    return Object.hasOwn(value, 'buffer') ||
+        Object.hasOwn(value, 'byteOffset') ||
+        Object.hasOwn(value, 'byteLength') ||
+        Object.hasOwn(value, 'length')
 }
 
 function readMapEntries(value) {
@@ -158,16 +176,11 @@ function readMapEntries(value) {
 }
 
 function toBytes(content, copy = true) {
-    if (isUint8Array(content)) {
-        if (isBufferDetached(content.buffer)) return null
-        try {
-            if (copy) return new Uint8Array(content)
-            return content instanceof Uint8Array
-                ? content
-                : new Uint8Array(content.buffer, content.byteOffset, content.byteLength)
-        } catch {
-            return null
-        }
+    const slice = readUint8ArraySlice(content)
+    if (slice) {
+        const view = new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)
+        if (copy) return new Uint8Array(view)
+        return content instanceof Uint8Array && !hasSpoofedViewGetters(content) ? content : view
     }
     if (typeof content === 'string') return new TextEncoder().encode(content)
     return null
@@ -580,14 +593,11 @@ export function packageFiles(loaded) {
     if (!entries) throw new TypeError('packageFiles takes a loaded package')
     const out = new Map()
     for (const [path, bytes] of entries) {
-        if (typeof path !== 'string' || !isUint8Array(bytes) || isBufferDetached(bytes.buffer)) {
+        const slice = readUint8ArraySlice(bytes)
+        if (typeof path !== 'string' || !slice) {
             throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
         }
-        try {
-            out.set(path, new Uint8Array(bytes))
-        } catch {
-            throw new TypeError('packageFiles expects a Map of string paths to Uint8Array bytes')
-        }
+        out.set(path, new Uint8Array(new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)))
     }
     return out
 }
@@ -707,14 +717,9 @@ async function inflate(data, size) {
  */
 export async function fileMapFromZip(bytes, options = {}) {
     let data = null
-    if (isUint8Array(bytes)) {
-        if (!isBufferDetached(bytes.buffer)) {
-            try {
-                data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-            } catch {
-                data = null
-            }
-        }
+    const slice = readUint8ArraySlice(bytes)
+    if (slice) {
+        data = new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)
     } else if (isArrayBuffer(bytes) && !isBufferDetached(bytes)) {
         data = new Uint8Array(bytes)
     }

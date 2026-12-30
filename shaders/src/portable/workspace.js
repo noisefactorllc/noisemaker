@@ -36,7 +36,15 @@ const V2_MANIFEST_FILE_FIELDS = ['encoding', 'length', 'sha256']
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
-const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset')?.get
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const DATAVIEW_BUFFER = Object.getOwnPropertyDescriptor(DataView.prototype, 'buffer')?.get
+const DATAVIEW_BYTE_OFFSET = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteOffset')?.get
+const DATAVIEW_BYTE_LENGTH = Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength')?.get
 const ARRAY_BUFFER_BYTE_LENGTH = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
 const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
 const SHARED_ARRAY_BUFFER_BYTE_LENGTH = typeof SharedArrayBuffer === 'function'
@@ -96,15 +104,76 @@ function isSharedBuffer(buffer) {
     }
 }
 
-function isUint8Array(value) {
-    if (value === null || typeof value !== 'object') return false
-    if (value instanceof Uint8Array) return true
-    if (!TYPED_ARRAY_TAG) return false
+function inspectUint8Array(value) {
+    if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return { match: false }
+    let tag
     try {
-        return TYPED_ARRAY_TAG.call(value) === 'Uint8Array'
+        tag = TYPED_ARRAY_TAG.call(value)
     } catch {
-        return false
+        return { match: false }
     }
+    if (tag !== 'Uint8Array') return { match: false }
+    try {
+        TYPED_ARRAY_AT.call(value, 0)
+        const buffer = TYPED_ARRAY_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return { match: true, detached: true }
+        return {
+            match: true,
+            detached: false,
+            buffer,
+            byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+            byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+        }
+    } catch {
+        return { match: true, detached: true }
+    }
+}
+
+function inspectArrayBufferView(value) {
+    if (!ArrayBuffer.isView(value)) return { match: false }
+    if (TYPED_ARRAY_TAG && TYPED_ARRAY_AT) {
+        let isTyped = false
+        try {
+            isTyped = typeof TYPED_ARRAY_TAG.call(value) === 'string'
+        } catch {
+            isTyped = false
+        }
+        if (isTyped) {
+            try {
+                TYPED_ARRAY_AT.call(value, 0)
+                const buffer = TYPED_ARRAY_BUFFER.call(value)
+                if (isBufferDetached(buffer)) return { match: true, detached: true }
+                return {
+                    match: true,
+                    detached: false,
+                    buffer,
+                    byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+                    byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+                }
+            } catch {
+                return { match: true, detached: true }
+            }
+        }
+    }
+    try {
+        const buffer = DATAVIEW_BUFFER.call(value)
+        if (isBufferDetached(buffer)) return { match: true, detached: true }
+        return {
+            match: true,
+            detached: false,
+            buffer,
+            byteOffset: DATAVIEW_BYTE_OFFSET.call(value),
+            byteLength: DATAVIEW_BYTE_LENGTH.call(value),
+        }
+    } catch {
+        return { match: true, detached: true }
+    }
+}
+
+function hostUint8View(value) {
+    const inspected = inspectUint8Array(value)
+    if (!inspected.match || inspected.detached) return null
+    return new Uint8Array(inspected.buffer, inspected.byteOffset, inspected.byteLength)
 }
 
 function fail(condition, message, code) {
@@ -149,8 +218,9 @@ function formatLabel(value) {
 }
 
 function copyBytes(bytes) {
-    const copy = new Uint8Array(bytes.byteLength)
-    copy.set(bytes)
+    const view = hostUint8View(bytes) ?? bytes
+    const copy = new Uint8Array(view.byteLength)
+    copy.set(view)
     return copy
 }
 
@@ -180,15 +250,13 @@ function toInputBytes(packed, label = 'packed workspace') {
     if (isArrayBuffer(packed)) {
         fail(!isBufferDetached(packed), `${label} buffer is detached`)
         bytes = new Uint8Array(packed)
-    } else if (ArrayBuffer.isView(packed)) {
-        fail(!isBufferDetached(packed.buffer), `${label} buffer is detached`)
-        try {
-            bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength)
-        } catch {
-            throw new TypeError(`${label} buffer is detached`)
-        }
     } else {
-        throw new TypeError(`${label} must be binary data`)
+        const view = inspectArrayBufferView(packed)
+        if (!view.match) {
+            throw new TypeError(`${label} must be binary data`)
+        }
+        fail(!view.detached, `${label} buffer is detached`)
+        bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
     }
     return isSharedBuffer(bytes.buffer) ? copyBytes(bytes) : bytes
 }
@@ -279,23 +347,21 @@ function fileMap(files, label) {
         const encoding = ownProp(file, 'encoding')
         fail(encoding === 'utf8' || encoding === 'binary', `${label}/${path} encoding must be utf8 or binary`)
         const data = ownProp(file, 'data')
-        fail(encoding === 'utf8' ? typeof data === 'string' : isUint8Array(data),
-            `${label}/${path} data must be ${encoding === 'utf8' ? 'a string' : 'a Uint8Array'}`)
-        if (encoding === 'binary') {
-            fail(!isBufferDetached(data.buffer), `${label}/${path} data buffer is detached`)
-            try {
-                void data.byteLength
-            } catch {
-                throw new TypeError(`${label}/${path} data buffer is detached`)
-            }
+        if (encoding === 'utf8') {
+            fail(typeof data === 'string', `${label}/${path} data must be a string`)
+        } else {
+            const inspected = inspectUint8Array(data)
+            fail(inspected.match, `${label}/${path} data must be a Uint8Array`)
+            fail(!inspected.detached, `${label}/${path} data buffer is detached`)
         }
     }
 }
 
 function rawFileBytes(file) {
-    return file.encoding === 'utf8'
-        ? utf8(file.data)
-        : (isSharedBuffer(file.data.buffer) ? copyBytes(file.data) : file.data)
+    if (file.encoding === 'utf8') return utf8(file.data)
+    const view = hostUint8View(file.data)
+    fail(view !== null, 'binary file data buffer is detached')
+    return isSharedBuffer(view.buffer) ? copyBytes(view) : view
 }
 
 function stripFileMapDataV1(fileMapValue) {
@@ -978,33 +1044,29 @@ export async function readPortable(packed, options = {}) {
 }
 
 export function isImageBytes(bytes) {
-    if (!isUint8Array(bytes) || isBufferDetached(bytes.buffer)) return false
-    let length
-    try {
-        length = bytes.length
-    } catch {
-        return false
-    }
+    const view = hostUint8View(bytes)
+    if (!view) return false
+    const length = view.length
     // PNG
     if (length >= 8
-        && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
-        && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+        && view[0] === 0x89 && view[1] === 0x50 && view[2] === 0x4e && view[3] === 0x47
+        && view[4] === 0x0d && view[5] === 0x0a && view[6] === 0x1a && view[7] === 0x0a) {
         return true
     }
     // JPEG
-    if (length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    if (length >= 3 && view[0] === 0xff && view[1] === 0xd8 && view[2] === 0xff) {
         return true
     }
     // GIF87a / GIF89a
     if (length >= 6
-        && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
-        && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
+        && view[0] === 0x47 && view[1] === 0x49 && view[2] === 0x46 && view[3] === 0x38
+        && (view[4] === 0x37 || view[4] === 0x39) && view[5] === 0x61) {
         return true
     }
     // WebP (RIFF....WEBP)
     if (length >= 12
-        && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
-        && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+        && view[0] === 0x52 && view[1] === 0x49 && view[2] === 0x46 && view[3] === 0x46
+        && view[8] === 0x57 && view[9] === 0x45 && view[10] === 0x42 && view[11] === 0x50) {
         return true
     }
     return false
