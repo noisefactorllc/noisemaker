@@ -350,18 +350,41 @@ function readOwnVec3(value, requireFinite = false) {
     return out
 }
 
+function hasOwnVec3Shape(value) {
+    if (Array.isArray(value)) {
+        return value.length === 3 && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+    }
+    return liveNumericTypedArrayLength(value) === 3
+}
+
 export function cameraPointsCoincide(pos, target) {
-    const p = readOwnVec3(pos)
-    if (!p) {
+    if (!hasOwnVec3Shape(pos) || !hasOwnVec3Shape(target)) {
         throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
     }
-    const t = readOwnVec3(target)
-    if (!t) {
-        throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
+    const isPosArr = Array.isArray(pos)
+    const isTargetArr = Array.isArray(target)
+    for (let i = 0; i < 3; i++) {
+        let pVal
+        if (isPosArr) {
+            if (!Object.hasOwn(pos, i)) {
+                throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
+            }
+            pVal = pos[i]
+        } else {
+            pVal = TYPED_ARRAY_AT.call(pos, i)
+        }
+        let tVal
+        if (isTargetArr) {
+            if (!Object.hasOwn(target, i)) {
+                throw new TypeError('cameraPointsCoincide requires two 3-element vectors')
+            }
+            tVal = target[i]
+        } else {
+            tVal = TYPED_ARRAY_AT.call(target, i)
+        }
+        if (Math.fround(pVal) !== Math.fround(tVal)) return false
     }
-    return Math.fround(p[0]) === Math.fround(t[0]) &&
-        Math.fround(p[1]) === Math.fround(t[1]) &&
-        Math.fround(p[2]) === Math.fround(t[2])
+    return true
 }
 
 /** A fresh copy of the default program camera. */
@@ -718,7 +741,8 @@ export function toWebGPUClip(m) {
     }
     const ny = [0, 0, 0, 0]
     const nz = [0, 0, 0, 0]
-    if (Array.isArray(m)) {
+    const isArr = Array.isArray(m)
+    if (isArr) {
         for (let i = 0; i < 16; i++) {
             if (!Object.hasOwn(m, i)) {
                 throw new TypeError('toWebGPUClip requires a 16-element matrix')
@@ -742,6 +766,12 @@ export function toWebGPUClip(m) {
             const sum = z + w
             nz[column] = Number.isFinite(sum) ? sum * 0.5 : z * 0.5 + w * 0.5
         }
+        for (let column = 0; column < 4; column++) {
+            const i = column * 4
+            if (!Object.hasOwn(m, i + 1) || !Object.hasOwn(m, i + 2)) {
+                throw new TypeError('toWebGPUClip requires a 16-element matrix')
+            }
+        }
     } else {
         for (let column = 0; column < 4; column++) {
             const i = column * 4
@@ -755,7 +785,13 @@ export function toWebGPUClip(m) {
     }
     for (let column = 0; column < 4; column++) {
         const i = column * 4
+        if (isArr && !Object.hasOwn(m, i + 1)) {
+            throw new TypeError('toWebGPUClip requires a 16-element matrix')
+        }
         m[i + 1] = ny[column]
+        if (isArr && !Object.hasOwn(m, i + 2)) {
+            throw new TypeError('toWebGPUClip requires a 16-element matrix')
+        }
         m[i + 2] = nz[column]
     }
     return m

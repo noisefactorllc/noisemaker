@@ -45,6 +45,16 @@ test('camera-contract.js snapshots camera fields once, guards vec3 TOCTOU, rejec
   assert.throws(() => validateProgramCamera({ ...defaultProgramCamera(), pos: deletingVec }), TypeError)
   assert.throws(() => cameraPointsCoincide(deletingVec, [0, 0, 0]), TypeError)
 
+  // cameraPointsCoincide short-circuits on mismatched component 0 without invoking later getters.
+  const shortCircuitVec = [0, 0, 0]
+  Object.defineProperty(shortCircuitVec, 1, {
+    enumerable: true,
+    get() {
+      throw new Error('unused second coordinate must not be read')
+    }
+  })
+  assert.equal(cameraPointsCoincide(shortCircuitVec, [1, 0, 0]), false)
+
   // TypeError precedence over RangeError when a vec3 contains both float32-overflow and non-number.
   assert.throws(() => validateProgramCamera({ ...defaultProgramCamera(), pos: [1e300, 'bad', 0] }), TypeError)
 
@@ -148,6 +158,39 @@ test('camera-contract.js snapshots camera fields once, guards vec3 TOCTOU, rejec
     }
   })
   assert.throws(() => toWebGPUClip(atomicMat), TypeError)
+
+  // Deferred write must verify destination ownership right before each write (never invoking inherited setters).
+  let inheritedSetterCalls = 0
+  class GuardedArray extends Array {
+    set 1(_) {
+      inheritedSetterCalls += 1
+    }
+    set 2(_) {
+      inheritedSetterCalls += 1
+    }
+  }
+  const deletePrev = new GuardedArray(...Array(16).fill(1))
+  Object.defineProperty(deletePrev, 5, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      delete deletePrev[1]
+      return 1
+    },
+    set() {}
+  })
+  assert.throws(() => toWebGPUClip(deletePrev), TypeError)
+  assert.equal(inheritedSetterCalls, 0)
+
+  const deleteNextZ = new GuardedArray(...Array(16).fill(1))
+  Object.defineProperty(deleteNextZ, 1, {
+    enumerable: true,
+    configurable: true,
+    get() { return 1 },
+    set() { delete deleteNextZ[2] }
+  })
+  assert.throws(() => toWebGPUClip(deleteNextZ), TypeError)
+  assert.equal(inheritedSetterCalls, 0)
 })
 
 test('binding-specs.js reads node.getWorldMatrix once, guards Object.prototype, snapshots fog & vectors once, and stays re-entrant', () => {
