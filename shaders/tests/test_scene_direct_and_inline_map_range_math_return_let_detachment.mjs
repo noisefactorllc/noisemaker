@@ -470,3 +470,76 @@ describe('whole vec2 bindings opposite scalar range components', () => {
         })
     }
 })
+
+describe('whole map ranges paired with positional signals on the opposite side', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        const program = body => {
+            const result = compile('search synth\nlet x = 0.8\nlet bounds = vec2(0, 1)\nlet v = 0.4\n' + body + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return result
+        }
+        for (const [position, range, slot, signal] of [['from', 2, 1, 'sin'], ['to', 1, 0, 'snoise']]) {
+            const statement = input => {
+                const args = range === 2 ? 'bounds, vec2(0, sin(/* value */ v))' : 'vec2(snoise(/* value */ v), 1), bounds'
+                const call = 'map(' + input + ', ' + args + ')'
+                return 'return ' + (key ? '{c: ' + call + '}' : call)
+            }
+            const read = source => {
+                const args = readMapCall(source, key).args
+                const whole = args[3 - range]
+                assert.equal(whole.type, 'Call')
+                assert.equal(whole.name, 'vec2')
+                const nested = args[range].args[slot]
+                assert.equal(nested.name, signal)
+                assert.equal(nested.args[0].type, 'Number')
+                return [args[0].value, ...whole.args.map(arg => arg.value), nested.args[0].value]
+            }
+            for (const input of ['0.5', 'x']) {
+                const stmt = statement(input)
+                for (const [name, body] of [
+                    ['compiled', 'RETURN'], ['branch', 'if (true) { RETURN }'], ['active', 'maybe(1) { RETURN }'],
+                    ['skipped', 'maybe(0) { RETURN }'], ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+                ]) {
+                    it('retains ' + label + ' ' + position + ' with ' + input + ' in ' + name + ' returns', () => {
+                        const compiled = program(body.replace('RETURN', stmt))
+                        const save = name => unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === name) })
+                        const edit = text => text.replace('bounds = vec2(0, 1)', 'bounds = vec2(0, 3)')
+                            .replace('x = 0.8', 'x = 0.6').replace('v = 0.4', 'v = 0.2')
+                        const x = input === 'x' ? 0.8 : 0.5
+                        assert.deepEqual(read(edit(unparse(compiled))), [input === 'x' ? 0.6 : 0.5, 0, 3, 0.2])
+                        assert.deepEqual(read(edit(save('bounds'))), [x, 0, 3, 0.4])
+                        assert.deepEqual(read(edit(save('v'))), [x, 0, 1, 0.2])
+                        const saved = save()
+                        assert.deepEqual(read(saved), [x, 0, 1, 0.4])
+                        assert.equal(saved.split('/* value */').length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                    })
+                }
+            }
+        }
+
+        it('preserves only disputed or local names in ' + label + ' mixed ranges', () => {
+            const stmt = 'return ' + (key ? '{c: ' : '') + 'map(x, bounds, vec2(0, pow(v, 2)))' + (key ? '}' : '')
+            const compiled = program(stmt)
+            const save = body => unparse({ ...program(body), vars: [] })
+            const detached = unparse({ ...stripSources(compiled), vars: [] })
+            assert.match(detached, /map\(0\.8, vec2\(0, 1\), vec2\(0, pow\(0\.4, 2\)\)\)/)
+            assert.match(save('if (true) { let v = 0.9\n' + stmt + ' }'), /map\(0\.8, vec2\(0, 1\), vec2\(0, pow\(v, 2\)\)\)/)
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = decl => save(part + 'let ' + decl + '\nuse(p, _id: "last")')
+            assert.match(shared('x = 0.3'), /map\(x, vec2\(0, 1\), vec2\(0, pow\(0\.4, 2\)\)\)/)
+            assert.match(shared('v = 0.3'), /map\(0\.8, vec2\(0, 1\), vec2\(0, pow\(v, 2\)\)\)/)
+            assert.match(shared('bounds = vec2(0, 3)'), /map\(0\.8, bounds, vec2\(0, pow\(0\.4, 2\)\)\)/)
+        })
+
+        it('preserves unsupported ' + label + ' signals opposite a whole range', () => {
+            for (const call of ['sin(cos(v))', 'sin(x: v)', 'sin(v, 2)', 'snoise(x: v)', 'snoise(sin(v))', 'pow(v, 1 / 0)']) {
+                const expr = 'map(0.5, bounds, vec2(0, ' + call + '))'
+                const compiled = program('return ' + (key ? '{c: ' + expr + '}' : expr))
+                assert.ok(unparse({ ...compiled, vars: [] }).includes(expr), expr)
+            }
+        })
+    }
+})

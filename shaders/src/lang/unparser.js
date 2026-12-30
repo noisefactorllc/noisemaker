@@ -2374,6 +2374,13 @@ function resolvedReturnColorMix(resolved, inline = false) {
     return { type: 'Call', name: 'colorMix', args }
 }
 
+function hasNumericMapArguments(call, allowMissing) {
+    const raw = ownProp(call, 'args')
+    const args = denseArray(raw)
+    return args.length === safeArrayLength(raw) && arrayEvery(args, item => (allowMissing && item === null)
+        || (ownProp(item, 'type') === 'Number' && Number.isFinite(ownProp(item, 'value'))))
+}
+
 function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, allowRangeRefs = false) {
     const args = denseArray(ownProp(resolved, 'args'))
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
@@ -2384,9 +2391,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         args[0] = null
     } else if ((allowInputRef || allowRangeRefs) && !ownProp(x, '_varRef') && ownProp(x, 'type') === 'Call'
         && isNumericReturnSignal(x, safeArrayLength(ownProp(x, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-        const rawXArgs = denseArray(ownProp(x, 'args'))
-        signalInput = rawXArgs.length === safeArrayLength(ownProp(x, 'args')) && arrayEvery(rawXArgs, item => (allowInputRef && item === null)
-            || (ownProp(item, 'type') === 'Number' && Number.isFinite(ownProp(item, 'value'))))
+        signalInput = hasNumericMapArguments(x, allowInputRef)
         if (!allowInputRef && !signalInput) return null
         args[0] = { type: 'Call', name: x.name, args: inlineReturnArguments(x, null, false) }
     } else {
@@ -2425,8 +2430,9 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                 if (ownProp(component, 'type') === 'Number' && Number.isFinite(value)) {
                     appendOwnArrayItem(rangeArgs, allowInputRef && typeof componentRef === 'string'
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
-                } else if (inlineRanges && !componentRef && ownProp(component, 'type') === 'Call'
+                } else if ((inlineRanges || (scalarInput && singleWholeRange)) && !componentRef && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
+                    if (!inlineRanges && !hasNumericMapArguments(component, allowInputRef && visibleLets !== null)) return null
                     appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, args: inlineReturnArguments(component, null, false) })
                 } else {
                     return null
@@ -4140,7 +4146,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                                 const opposite = ownProp(args[1], '_varRef') ? args[2] : ownProp(args[2], '_varRef') ? args[1] : null
                                 const mixedRanges = args.length === 3
                                     && ((opposite?.type === 'Call' && !ownProp(opposite, '_varRef')
-                                            && arraySome(opposite.args, component => ownProp(component, '_varRef'))
+                                            && arraySome(opposite.args, component => ownProp(component, '_varRef')
+                                                || (component?.type === 'Call' && arraySome(component.args, arg => ownProp(arg, '_varRef'))))
                                             && args[0]?.type === 'Number' && !ownProp(args[0], '_varRef')
                                             && prevArgs[0]?.type === 'Number' && !ownProp(prevArgs[0], '_varRef')
                                             && Object.is(args[0].value, prevArgs[0].value))
