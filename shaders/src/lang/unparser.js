@@ -2368,6 +2368,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         if (part && partInstanceCount(compiled, part.name) > 1) return
 
         if (isSurfaceStep(step)) {
+            // The enclosing program already emitted this part before its branch.
+            if (safeMapGet(ownProp(options, 'sourceCallEdits'), sourceCall)?.surfaceNode) return
             const override = snapshotStepOverride(ownProp(overrides, idx))
             const surfaceNode = override && editedSurfaceNode(sourceCall, override)
             if (surfaceNode) MAP_SET.call(editsByCall, sourceCall, { surfaceNode })

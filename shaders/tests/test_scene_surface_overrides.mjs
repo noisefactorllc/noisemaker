@@ -77,3 +77,15 @@ render(o0)`)
     assert.equal(saved, unparse(initial, { 5: { _id: 'final' } }))
     assert.equal(steps(program(saved))[5]._id, 'final')
 })
+
+test('a part used in a branch reads its surface override once', () => {
+    const initial = program(`search synth
+part layer { read(o2).write(o1) }
+if (1) { use(layer) }
+scene(mesh("box")).write(o0)
+render(o0)`)
+    let reads = 0
+    const saved = unparse(initial, { get 0() { reads++; return { _skip: true } } })
+    assert.equal(reads, 1)
+    assert.equal(steps(program(saved))[0]._skip, true)
+})
