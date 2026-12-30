@@ -16,18 +16,21 @@ function ownProp(obj, key) {
 // The step is required when the emitter has more than one such consumer.
 function billboardStep(pipeline, resource, step) {
     if (!isPlainOptionsObject(pipeline) || typeof pipeline.getPointResource !== 'function' ||
-        !isPlainOptionsObject(resource) || resource.disposed ||
-        !Array.isArray(resource.consumers) ||
-        pipeline.getPointResource(resource.id) !== resource) {
+        !isPlainOptionsObject(resource) || resource.disposed) {
+        throw new TypeError('Expected an attached point resource from this renderer')
+    }
+    const consumers = resource.consumers
+    if (!Array.isArray(consumers) || pipeline.getPointResource(resource.id) !== resource) {
         throw new TypeError('Expected an attached point resource from this renderer')
     }
     if (step !== undefined && (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0)) {
         throw new RangeError('Point view step must be a non-negative integer')
     }
     const matches = []
-    for (let i = 0; i < resource.consumers.length; i++) {
-        if (!Object.hasOwn(resource.consumers, i)) continue
-        const consumer = resource.consumers[i]
+    const consumerCount = consumers.length
+    for (let i = 0; i < consumerCount; i++) {
+        if (!Object.hasOwn(consumers, i)) continue
+        const consumer = consumers[i]
         if (ownProp(consumer, 'op') === 'render.pointsBillboardRender' &&
             (step === undefined || ownProp(consumer, 'step') === step)) {
             matches.push(consumer)
@@ -35,6 +38,9 @@ function billboardStep(pipeline, resource, step) {
     }
     if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
     const index = step === undefined ? ownProp(matches[0], 'step') : step
+    if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) {
+        throw new RangeError('Point view step must be a non-negative integer')
+    }
     const stepStateKeys = pipeline.graph?.stepStateKeys
     const binding = stepStateKeys && typeof stepStateKeys === 'object' && Object.hasOwn(stepStateKeys, index)
         ? stepStateKeys[index]
@@ -44,7 +50,11 @@ function billboardStep(pipeline, resource, step) {
         throw new Error('Point views require a read-only billboard consumer')
     }
     const particles = Object.values(shared).filter(entry => ownProp(entry, 'group') === 'particles')
-    if (!particles.length || particles.some(entry => ownProp(entry, 'ownerStep') !== resource.ownerStep ||
+    if (!particles.length) {
+        throw new Error('Point views require a read-only billboard consumer')
+    }
+    const ownerStep = resource.ownerStep
+    if (particles.some(entry => ownProp(entry, 'ownerStep') !== ownerStep ||
         ownProp(entry, 'role') !== 'reader' || ownProp(entry, 'resourceRole') !== 'read')) {
         throw new Error('Point views require a read-only billboard consumer')
     }
@@ -55,10 +65,12 @@ function planTargets(frame, resource, step, width, height, owner) {
     const { graph } = frame
     const state = graph.stepStateKeys[step].state
     const source = []
-    if (Array.isArray(graph.passes)) {
-        for (let i = 0; i < graph.passes.length; i++) {
-            if (!Object.hasOwn(graph.passes, i)) continue
-            const pass = graph.passes[i]
+    const graphPasses = graph.passes
+    if (Array.isArray(graphPasses)) {
+        const passCount = graphPasses.length
+        for (let i = 0; i < passCount; i++) {
+            if (!Object.hasOwn(graphPasses, i)) continue
+            const pass = graphPasses[i]
             if (isPlainOptionsObject(pass) && pass.stepIndex === step && pass.effectFunc === 'pointsBillboardRender') {
                 source.push(pass)
             }
@@ -112,10 +124,12 @@ export function unchargedBytes(pipeline, budget) {
     const rawEntries = budget.entries()
     const charged = new Set()
     if (Array.isArray(rawEntries)) {
-        for (let i = 0; i < rawEntries.length; i++) {
+        const entryCount = rawEntries.length
+        for (let i = 0; i < entryCount; i++) {
             if (!Object.hasOwn(rawEntries, i)) continue
             const record = rawEntries[i]
-            if (isPlainOptionsObject(record) && record.handle) charged.add(record.handle)
+            const handle = ownProp(record, 'handle')
+            if (handle) charged.add(handle)
         }
     }
     return textures.reduce((sum, record) => sum + (charged.has(handleMap.get(record.id)) ? 0 : record.bytes), 0)
@@ -127,24 +141,26 @@ export function createPointView(pipeline, resource, options = {}) {
     }
     const step = Object.hasOwn(options, 'step') ? options.step : undefined
     const index = billboardStep(pipeline, resource, step)
-    if (!isPlainOptionsObject(pipeline.backend)) {
+    const pipelineBackend = pipeline.backend
+    if (!isPlainOptionsObject(pipelineBackend)) {
         throw new TypeError('createPointView requires a pipeline backend')
     }
-    if (!isPlainOptionsObject(resource.budget) ||
-        typeof resource.budget.assertCanAdmit !== 'function' ||
-        typeof resource.budget.transaction !== 'function' ||
-        typeof resource.budget.updateHandle !== 'function' ||
-        typeof resource.budget.releaseOwner !== 'function') {
+    const budget = resource.budget
+    if (!isPlainOptionsObject(budget) ||
+        typeof budget.assertCanAdmit !== 'function' ||
+        typeof budget.transaction !== 'function' ||
+        typeof budget.updateHandle !== 'function' ||
+        typeof budget.releaseOwner !== 'function') {
         throw new TypeError('createPointView requires a point resource with a GPU budget')
     }
-    if (!isPlainOptionsObject(resource._views) || typeof resource._views.add !== 'function' || typeof resource._views.delete !== 'function') {
+    const views = resource._views
+    if (!isPlainOptionsObject(views) || typeof views.add !== 'function' || typeof views.delete !== 'function') {
         throw new TypeError('createPointView requires a point resource with a view registry')
     }
     // Borrow only the compiled graph and GPU. Construct without a backend so
     // the view cannot install a canvas sink or replace the primary gamut hook.
     const frame = new Pipeline(pipeline.graph, null)
-    const backend = frame.backend = pipeline.backend
-    const budget = resource.budget
+    const backend = frame.backend = pipelineBackend
     const owner = `pointCamera:${++nextView}`
     let current = null
     let disposed = false
@@ -183,7 +199,8 @@ export function createPointView(pipeline, resource, options = {}) {
     function destroy(targets) {
         if (backendLost) return
         const records = Array.isArray(targets?.records) ? targets.records : []
-        for (let i = 0; i < records.length; i++) {
+        const recordCount = records.length
+        for (let i = 0; i < recordCount; i++) {
             if (!Object.hasOwn(records, i)) continue
             const record = records[i]
             if (!isPlainOptionsObject(record)) continue
@@ -270,13 +287,13 @@ export function createPointView(pipeline, resource, options = {}) {
         if (disposed) return
         disposed = true
         backendLost = Boolean(rawBackendLost)
-        resource._views.delete(view)
+        views.delete(view)
         // A host can close the view while resolving a pass uniform. Retire
         // the targets after the draw and its allocation transaction unwind.
         if (!rendering) releaseTargets()
     }
 
     const view = { render, dispose }
-    resource._views.add(view)
+    views.add(view)
     return view
 }

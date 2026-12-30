@@ -155,7 +155,8 @@ export class EditHistory {
     async replay(entries) {
         if (!Array.isArray(entries)) throw new TypeError('Expected an array of edit history entries')
         const chain = []
-        for (let i = 0; i < entries.length; i++) {
+        const entryCount = entries.length
+        for (let i = 0; i < entryCount; i++) {
             const entry = Object.hasOwn(entries, i) ? entries[i] : undefined
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('Invalid edit history chain')
             const revision = Object.hasOwn(entry, 'revision') ? entry.revision : undefined

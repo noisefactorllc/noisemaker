@@ -26,8 +26,54 @@ export const CROSS_CELL = [
   [3, 1], // -Z
 ]
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset')?.get
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+
+function isBufferDetached(buffer) {
+  if (!buffer || typeof buffer !== 'object') return false
+  if (ARRAY_BUFFER_DETACHED) {
+    try {
+      return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+    } catch {
+      return false
+    }
+  }
+  return Boolean(buffer.detached)
+}
+
+function inspectUint8Array(value) {
+  if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return { match: false }
+  let tag
+  try {
+    tag = TYPED_ARRAY_TAG.call(value)
+  } catch {
+    return { match: false }
+  }
+  if (tag !== 'Uint8Array') return { match: false }
+  try {
+    TYPED_ARRAY_AT.call(value, 0)
+    const buffer = TYPED_ARRAY_BUFFER.call(value)
+    if (isBufferDetached(buffer)) return { match: true, detached: true }
+    return {
+      match: true,
+      detached: false,
+      buffer,
+      byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+      byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+    }
+  } catch {
+    return { match: true, detached: true }
+  }
+}
+
 function formatValue(value) {
   if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
   try {
     return String(value)
   } catch {
@@ -73,12 +119,16 @@ export function crossLayout(faces) {
       )
     }
     const faceBytes = Object.hasOwn(face, 'data') ? face.data : undefined
-    if (!(faceBytes instanceof Uint8Array)) {
+    const inspected = inspectUint8Array(faceBytes)
+    if (!inspected.match) {
       throw new TypeError(`crossLayout face ${f} data must be a Uint8Array`)
     }
-    if (faceBytes.byteLength < expectedBytes) {
+    if (inspected.detached) {
+      throw new TypeError(`crossLayout face ${f} data buffer is detached`)
+    }
+    if (inspected.byteLength < expectedBytes) {
       throw new RangeError(
-        `crossLayout face ${f} data is too short (${faceBytes.byteLength} < ${expectedBytes} bytes)`
+        `crossLayout face ${f} data is too short (${inspected.byteLength} < ${expectedBytes} bytes)`
       )
     }
     faceData[f] = faceBytes
@@ -87,7 +137,16 @@ export function crossLayout(faces) {
   const data = new Uint8Array(W * H * 4)
   for (let f = 0; f < 6; f++) {
     const [cx, cy] = CROSS_CELL[f]
-    const src = faceData[f]
+    const live = inspectUint8Array(faceData[f])
+    if (!live.match || live.detached) {
+      throw new TypeError(`crossLayout face ${f} data buffer is detached`)
+    }
+    if (live.byteLength < expectedBytes) {
+      throw new RangeError(
+        `crossLayout face ${f} data is too short (${live.byteLength} < ${expectedBytes} bytes)`
+      )
+    }
+    const src = new Uint8Array(live.buffer, live.byteOffset, expectedBytes)
     const ox = cx * size, oy = cy * size
     for (let y = 0; y < size; y++) {
       const dstRow = ((oy + y) * W + ox) * 4
