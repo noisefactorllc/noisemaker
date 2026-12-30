@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
+import { compileGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { effectFileMap } from '../src/portable/workspace.js'
 import { loadPortablePackage } from '../src/portable/package.js'
@@ -19,6 +20,36 @@ import {
     needsInputTex3d,
     sanitizeEnumName,
 } from '../src/renderer/canvas.js'
+
+test('scene staging uses a single draw list and camera without array subclass hooks', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    const { sceneIR } = compileGraph('search synth\nscene(mesh("box")).write(o0)')
+    class Draws extends Array {
+        static get [Symbol.species]() { throw new Error('unexpected species lookup') }
+    }
+    const entries = new Draws({ ir: sceneIR }, { ir: sceneIR })
+    let lists = 0, cameras = 0
+    const state = await renderer._prepareSceneState({
+        get sceneDraws() {
+            lists++
+            return entries
+        },
+        get camera() {
+            cameras++
+            return null
+        }
+    })
+    assert.deepEqual([lists, cameras], [1, 1])
+    assert.equal(state.draws.length, 2)
+    assert.equal(state.draws[1].draw, entries[1])
+})
+
+test('scene staging rejects missing draw slots without consuming inherited scenes', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    const entries = new Array(1)
+    Object.setPrototypeOf(entries, Object.create(Array.prototype, { 0: { get() { throw new Error('inherited slot') } } }))
+    await assert.rejects(renderer._prepareSceneState({ sceneDraws: entries }), /Missing compiled scene for draw/)
+})
 
 test('isValidIdentifier rejects null, undefined, and non-string values', () => {
     assert.equal(isValidIdentifier(null), false)

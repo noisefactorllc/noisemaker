@@ -2942,16 +2942,26 @@ export class CanvasRenderer {
     async _prepareSceneState(graph) {
         const generation = this._lifecycleGeneration
         const { SceneTree, Clock, collectBindings } = await loadSceneModules()
+        const camera = ownProp(graph, 'camera')
         const prepare = (ir, draw) => {
             if (!ir) throw new Error('Missing compiled scene for draw')
             const tree = SceneTree.fromIR(ir, this._meshCache)
             tree.loopBoxes = loopBoxesOf(ir, this._meshCache)
-            const bindings = collectBindings(tree, this._loopDuration, graph.camera)
+            const bindings = collectBindings(tree, this._loopDuration, camera)
             return { draw, ir, tree, bindings }
         }
-        const draws = graph.sceneDraws
-            ? graph.sceneDraws.map(draw => prepare(draw.ir, draw))
-            : [prepare(graph.sceneIR, null)]
+        const entries = ownProp(graph, 'sceneDraws')
+        const draws = []
+        if (entries == null) {
+            draws.push(prepare(ownProp(graph, 'sceneIR'), null))
+        } else {
+            if (!Array.isArray(entries)) throw new TypeError('Expected an array of scene draws')
+            const count = entries.length
+            for (let i = 0; i < count; i++) {
+                const draw = ownProp(entries, i)
+                draws.push(prepare(ownProp(draw, 'ir'), draw))
+            }
+        }
         return { graph, generation, clock: new Clock(), draws }
     }
 
