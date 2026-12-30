@@ -150,9 +150,13 @@ export class SceneTree {
     }
 
     const irLights = ownProp(ir, 'lights')
-    const lights = Array.isArray(irLights)
-      ? irLights.filter((l, idx) => Object.hasOwn(irLights, idx) && isPlainRecord(l))
-      : []
+    const lights = []
+    const lightCount = Array.isArray(irLights) ? irLights.length : 0
+    for (let i = 0; i < lightCount; i++) {
+      if (!Object.hasOwn(irLights, i)) continue
+      const light = irLights[i]
+      if (isPlainRecord(light)) lights.push(light)
+    }
     if (lights.length > 0) assertNodeType('light')
     tree.lights = lights.map(l => new LightNode(l))
 
@@ -222,12 +226,13 @@ export class SceneTree {
     // Build scene nodes from flat IR node array
     const rawNodes = ownProp(ir, 'nodes')
     const irNodes = Array.isArray(rawNodes) ? rawNodes : []
-    const descs = new Array(irNodes.length)
-    const descTypes = new Array(irNodes.length)
+    const nodeCount = irNodes.length
+    const descs = new Array(nodeCount)
+    const descTypes = new Array(nodeCount)
     let nodes = []
-    if (irNodes.length > 0) {
+    if (nodeCount > 0) {
       // First pass: create all nodes
-      nodes = Array.from({ length: irNodes.length }, (_, i) => {
+      nodes = Array.from({ length: nodeCount }, (_, i) => {
         if (!Object.hasOwn(irNodes, i)) return null
         const desc = irNodes[i]
         if (!isPlainRecord(desc)) return null
@@ -248,7 +253,8 @@ export class SceneTree {
           const meshType = ownProp(desc, 'meshType')
           const meshRef = ownProp(desc, 'meshRef')
           const loaded = meshType === 'loaded'
-          const loadedEntry = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(meshRef) : null
+          const lookup = loaded ? loadedMeshes?.get : null
+          const loadedEntry = typeof lookup === 'function' ? Reflect.apply(lookup, loadedMeshes, [meshRef]) : null
           const snapshot = ownProp(loadedEntry, 'snapshot') ?? null
           if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(meshRef)} is not loaded`)
           const meshParams = ownProp(desc, 'meshParams')
@@ -296,7 +302,7 @@ export class SceneTree {
         if (!descs[i] || !nodes[i]) continue
         const children = ownProp(descs[i], 'children')
         if (!Array.isArray(children)) continue
-        for (let c = 0; c < children.length; c++) {
+        for (let c = 0, count = children.length; c < count; c++) {
           const childIdx = Object.hasOwn(children, c) ? children[c] : undefined
           if (!Number.isInteger(childIdx) || childIdx < 0 || childIdx >= nodes.length || !nodes[childIdx]) {
             throw new RangeError(`SceneTree.fromIR child index ${formatValue(childIdx)} out of bounds for ${nodes.length} nodes`)

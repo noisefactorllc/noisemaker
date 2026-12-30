@@ -82,7 +82,7 @@ export function* sceneCameras(scene) {
             ? (Object.hasOwn(childChain, 0) ? childChain[0] : null)
             : child
         if (!head || typeof head !== 'object' || Array.isArray(head)) continue
-        const headType = Object.hasOwn(head, 'type') ? head.type : null
+        const headType = head === child ? childType : (Object.hasOwn(head, 'type') ? head.type : null)
         if (headType !== 'Call') continue
         const headName = Object.hasOwn(head, 'name') ? head.name : null
         if (headName === 'camera') yield head

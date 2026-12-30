@@ -4,6 +4,52 @@ import test from 'node:test'
 import { RandomCallError, resolveRandom } from '../src/lang/randomize.js'
 import { mat4 } from '../src/scene/linalg.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { sceneCameras } from '../src/scene/hierarchy.js'
+
+test('sceneCameras uses a direct camera declaration without rereading its type', () => {
+    let reads = 0
+    const camera = { name: 'camera', get type() { return ++reads === 1 ? 'Call' : 'Ident' } }
+    const cameras = [...sceneCameras({ args: [camera] })]
+    assert.equal(cameras.length, 1)
+    assert.equal(cameras[0], camera)
+    assert.equal(reads, 1)
+})
+
+test('SceneTree.fromIR wires only child slots present at the start of the walk', () => {
+    const children = []
+    Object.defineProperty(children, 0, {
+        get() {
+            children.push(98)
+            return 1
+        },
+    })
+    const tree = SceneTree.fromIR({ nodes: [{ type: 'group', children }, { type: 'group' }] })
+    assert.equal(tree.root.children.length, 1)
+    assert.equal(tree.root.children[0].children.length, 1)
+})
+
+test('SceneTree.fromIR reads only own lights and never calls a supplied filter', () => {
+    const lights = new Array(2)
+    lights[1] = {}
+    const prototype = Object.create(Array.prototype)
+    Object.defineProperty(prototype, 0, { get: () => assert.fail('inherited light') })
+    Object.setPrototypeOf(lights, prototype)
+    lights.filter = () => assert.fail('unexpected caller filter')
+    const tree = SceneTree.fromIR({ lights })
+    assert.equal(tree.lights.length, 1)
+})
+
+test('SceneTree.fromIR uses the first mesh lookup method with its registry receiver', () => {
+    const snapshot = {}
+    const registry = new Map([['hero', { snapshot }]])
+    let reads = 0
+    Object.defineProperty(registry, 'get', {
+        get() { return ++reads === 1 ? Map.prototype.get : null },
+    })
+    const tree = SceneTree.fromIR({ nodes: [{ type: 'mesh', meshType: 'loaded', meshRef: 'hero' }] }, registry)
+    assert.equal(tree.root.children[0].meshParams, snapshot)
+    assert.equal(reads, 1)
+})
 
 test('mat4.multiply, mat4.transpose, and mat4.invert stay re-entrant under operand getters', () => {
     const id = mat4.create()
