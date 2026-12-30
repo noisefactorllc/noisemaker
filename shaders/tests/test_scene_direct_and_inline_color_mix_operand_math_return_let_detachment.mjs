@@ -705,3 +705,83 @@ describe('detached signal aliases with aliased inputs in inline ranges and endpo
         }
     }
 })
+
+describe('dependent aliases in positional map input and colorMix amount signals', () => {
+    const program = source => {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    for (const inline of [false, true]) {
+        const shape = inline ? 'inline' : 'direct'
+        const wrap = expr => 'return ' + (inline ? '{ c: ' + expr + ' }' : expr)
+        const defs = 'search synth\nlet x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet t = snoise(1, v)\nlet u = cos(w)\nlet p = snoise(t, x)\n'
+        for (const [expr, offset] of [
+            ['map(cos(u), vec2(0, 1), vec2(1, 2))', 0],
+            ['map(snoise(u, p), vec2(0, 1), vec2(1, 2))', 0],
+            ['colorMix(#ffffff, #000000, sin(u))', 2],
+            ['colorMix(#ffffff, #000000, snoise(u, p))', 2]
+        ]) {
+            const stmt = wrap(expr.replace('(u', '(/* keep */ u'))
+            const check = (text, number) => {
+                const value = findReturnPlan(program(text.replace('maybe(0)', 'maybe(1)'))).value
+                const args = (inline ? value.properties.c : value).args[offset].args
+                assert.equal(args[0].name, 'cos')
+                assert.equal(args[0].args[0].name, 'sin')
+                assert.equal(args[0].args[0].args[0].value, number)
+                if (expr.includes('snoise')) {
+                    assert.equal(args[1].name, 'snoise')
+                    assert.equal(args[1].args[0].name, 'snoise')
+                    assert.deepEqual(args[1].args[0].args.map(item => item.value), [1, number])
+                    assert.equal(args[1].args[1].value, 0.8)
+                }
+            }
+            for (const mode of ['active', 'skipped']) {
+                it('restores ' + mode + ' ' + shape + ' ' + expr, () => {
+                    const body = mode === 'active' ? stmt : 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q) }'
+                    const compiled = program(defs + body + '\nrender(o0)')
+                    const save = names => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
+                    const live = unparse(compiled)
+                    check(live.replace('v = 0.4', 'v = 0.9'), 0.9)
+                    const saved = save([])
+                    check(saved, 0.4)
+                    assert.equal(saved.split('/* keep */').length, 2)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    check(save(['v']).replace('v = 0.4', 'v = 0.7'), 0.7)
+                    assert.equal(unparse(compiled), live)
+                    if (mode === 'active') check(unparse({ ...stripSources(compiled), vars: [] }), 0.4)
+                })
+            }
+            it('respects shadowed and shared names in ' + shape + ' ' + expr, () => {
+                const save = (body, keep = []) => {
+                    const compiled = program(defs + body + '\nrender(o0)')
+                    return unparse({ ...compiled, vars: compiled.vars.filter(v => keep.includes(v.name)) })
+                }
+                assert.match(save(stmt, ['w', 'v']), /cos\(w\)/)
+                check(save('if (true) { let w = 0.7\n' + stmt + ' }', ['v', 'w']), 0.4)
+                check(save('if (true) { let v = 0.7\n' + stmt + ' }', ['v']), 0.4)
+                const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }\n'
+                const shared = decl => save(part + decl + '\nuse(q, _id: "last")')
+                check(shared('let u = cos(w)'), 0.4)
+                const changed = shared('let v = 0.7\nlet w = sin(v)\nlet u = cos(w)')
+                assert.match(changed, /\*\/\s*u\b/)
+                if (expr.includes('snoise')) assert.match(changed, /snoise\(snoise\(1, 0\.4\), 0\.8\)/)
+            })
+            it('requires matching finite aliases in ' + shape + ' ' + expr, () => {
+                const saved = mutate => {
+                    const compiled = program(defs + stmt + '\nrender(o0)')
+                    const value = findReturnPlan(compiled).value
+                    mutate((inline ? value.properties.c : value).args[offset].args[0])
+                    return unparse({ ...compiled, vars: [] })
+                }
+                assert.match(saved(arg => { arg._varRef = 'other' }), /\*\/\s*u\b/)
+                assert.match(saved(arg => { delete arg.args[0].args[0] }), /\*\/\s*u\b/)
+                assert.match(saved(arg => { arg.args[0].args[0].value = Infinity }), /\*\/\s*u\b/)
+                const deep = program(defs + 'let z = cos(u)\n' + wrap(expr.replace('(u', '(z')) + '\nrender(o0)')
+                assert.match(unparse({ ...deep, vars: [] }), /\(z[,)]/)
+            })
+        }
+    }
+})
