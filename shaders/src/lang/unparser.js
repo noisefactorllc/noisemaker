@@ -2399,7 +2399,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
         && safeArrayLength(args) === count
     const components = []
     const allowAutomation = isReturnVectorCall(call, count) || isReturnColorCall(call, count)
-    const nestedMath = sameCall && allowNestedMath && isReturnMathCall(call, count, MATH_ARITY)
+    const nestedMath = sameCall && allowNestedMath && (isReturnVectorCall(call, count) || isReturnMathCall(call, count, MATH_ARITY))
     const mapped = sameCall && call.name === 'map' && count === 3 && !call.kwargs
         ? resolvedReturnMap(resolved, false, null, true) : null
     // Only detach an identifier whose value agrees across part uses.
@@ -2412,7 +2412,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
             const range = mapped?.args[i]
             if (range && arg?.type === 'Call' && isReturnVectorCall(arg, 2) && !ownProp(component, '_varRef')
                 && safeArrayLength(arg.args) === 2 && (!prior || Array.isArray(priorVal))) {
-                appendOwnArrayItem(components, numericReturnComponents(arg, component, 2, priorVal))
+                appendOwnArrayItem(components, numericReturnComponents(arg, component, 2, priorVal, false, false))
                 continue
             }
             const matches = range && typeof ref === 'string' && ownProp(component, '_varRef') === ref
@@ -2608,7 +2608,8 @@ function applyReturnComponents(result, components, visible, options) {
                 const entry = ownArrayItem(components, i)
                 const arg = args[i]
                 if (entry === undefined) continue
-                if ((result.name === 'map' || isReturnMathCall(result, args.length, MATH_ARITY)) && Array.isArray(entry)) {
+                if (Array.isArray(entry) && (result.name === 'map' || isReturnVectorCall(result, args.length)
+                    || isReturnMathCall(result, args.length, MATH_ARITY))) {
                     const nested = applyReturnComponents(arg, entry, visible, options)
                     if (nested !== arg) {
                         args[i] = { ...nested, commentsBefore: commentsBefore(arg) }

@@ -156,11 +156,11 @@ render(o0)`)
         assert.match(shared(2, 7), /pow\(pow\(0\.4, 2\), exp\)/)
     })
 
-    it('excludes deeper nesting, nested objects, vectors, automation, named controls, let-bound inner calls, non-finite numbers, and arbitrary calls', () => {
+    it('restores direct vector arguments and excludes deeper nesting, nested objects, automation, named controls, let-bound inner calls, non-finite numbers, and arbitrary calls', () => {
         const cases = [
             ['deeper nesting abs(sin(cos(v)))', 'search synth\nlet v = 0.4\nreturn abs(sin(cos(v)))\nrender(o0)', /cos\(v\)/],
             ['nested object property math', 'search synth\nlet v = 0.4\nreturn {outer: {c: abs(sin(v))}}\nrender(o0)', /abs\(sin\(v\)\)/],
-            ['vector outer call with nested math', 'search synth\nlet v = 0.4\nreturn vec2(sin(v), 1)\nrender(o0)', /vec2\(sin\(v\), 1\)/],
+            ['vector outer call with nested math', 'search synth\nlet v = 0.4\nreturn vec2(sin(v), 1)\nrender(o0)', /vec2\(sin\(0\.4\), 1\)/],
             ['snoise outer call with nested math', 'search synth\nlet v = 0.4\nreturn snoise(sin(v))\nrender(o0)', /snoise\(sin\(v\)\)/],
             ['snoise inner call inside math', 'search synth\nlet v = 0.4\nreturn abs(snoise(v))\nrender(o0)', /abs\(snoise\(v\)\)/],
             ['automation arg inside nested math', 'search synth\nlet m = midi(channel: 3)\nreturn abs(sin(m))\nrender(o0)', /abs\(sin\(m\)\)/],
@@ -179,5 +179,86 @@ render(o0)`)
             const saved = unparse({ ...compiled, vars: [] })
             assert.match(saved, pattern, label)
         }
+    })
+})
+
+describe('detached math arguments in direct vector returns', () => {
+    const check = source => {
+        const result = compile(source)
+        assert.deepEqual(result.diagnostics, [])
+        return result
+    }
+
+    for (const [expr, index, slot, other] of [
+        ['vec2(/* call */ sin(/* value */ v), u)', 0, 0, 1],
+        ['vec3(u, /* call */ cos(/* value */ v), 0)', 1, 0, 0],
+        ['vec4(0, 1, u, /* call */ pow(u, /* value */ v))', 3, 1, 2]
+    ]) {
+        for (const [name, body] of [
+            ['compiled', 'RETURN'],
+            ['branch', 'if (true) { RETURN }'],
+            ['active', 'maybe(1) { RETURN }'],
+            ['skipped', 'maybe(0) { RETURN }'],
+            ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+            ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+        ]) {
+            it('retains ' + expr + ' in ' + name + ' returns', () => {
+                const statement = 'return /* vector */ ' + expr
+                const compiled = check('search synth\nlet v = 0.4\nlet u = 0.2\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+                const read = text => findReturnPlan(check(text.replace('maybe(0)', 'maybe(1)'))).value.args
+                const live = unparse(compiled)
+                assert.equal(read(live.replace('v = 0.4', 'v = 0.7'))[index].args[slot].value, 0.7)
+                const partial = { ...compiled, vars: compiled.vars.filter(variable => variable.name === 'u') }
+                const saved = unparse(partial)
+                const args = read(saved.replace('u = 0.2', 'u = 0.3'))
+                assert.equal(args[index].args[slot].value, 0.4)
+                assert.equal(args[other].value, 0.3)
+                if (slot === 1) assert.equal(args[index].args[0].value, 0.3)
+                const reopened = check(saved)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                for (const marker of ['/* vector */', '/* call */', '/* value */']) assert.equal(saved.split(marker).length, 2)
+                assert.equal(unparse(compiled), live)
+            })
+        }
+    }
+
+    it('retains a detached argument in a source-free compiled return', () => {
+        const compiled = check('search synth\nlet v = 0.4\nreturn vec2(sin(v), 0.5)\nrender(o0)')
+        const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+        const saved = unparse({ ...compiled, plans, vars: [] })
+        const reopened = check(saved)
+        assert.equal(findReturnPlan(reopened).value.args[0].args[0].value, 0.4)
+        assert.equal(unparse(reopened), saved)
+    })
+
+    it('checks shared part agreement for each argument independently', () => {
+        const save = value => {
+            const compiled = check('search synth\nlet v = 0.4\nlet u = 0.2\n' +
+                'part p { if (true) { return vec2(pow(u, v), sin(v)) } }\n' +
+                'maybe(0) { use(p, _id: "first") }\nlet v = ' + value + '\nuse(p, _id: "last")\nrender(o0)')
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.match(save(0.4), /vec2\(pow\(0\.2, 0\.4\), sin\(0\.4\)\)/)
+        assert.match(save(0.7), /vec2\(pow\(0\.2, v\), sin\(v\)\)/)
+    })
+
+    it('keeps local, visible, nonnumeric and deeper bindings', () => {
+        for (const [decl, body] of [
+            ['0.4', 'if (true) { let v = 0.7\nreturn vec2(sin(v), 0) }'],
+            ['midi(channel: 3)', 'return vec2(sin(v), 0)'],
+            ['0.4', 'return vec2(abs(sin(v)), 0)'],
+            ['0.4', 'return vec2(snoise(v), 0)'],
+            ['0.4', 'return vec2(unknown(v), 0)'],
+            ['0.4', 'return vec2(sin(x: v), 0)'],
+            ['0.4', 'return vec2(sin(v, 0), 0)'],
+            ['0.4', 'return map(0.5, vec2(sin(v), 1), vec2(0, 1))'],
+            ['0.4', 'return {c: map(0.5, vec2(sin(v), 1), vec2(0, 1))}']
+        ]) {
+            const compiled = check('search synth\nlet v = ' + decl + '\n' + body + '\nrender(o0)')
+            assert.match(unparse({ ...compiled, vars: [] }), /(?:sin|snoise|unknown)\((?:x: )?v\b/)
+        }
+        const compiled = check('search synth\nlet v = 0.4\nreturn vec2(sin(v), 0)\nrender(o0)')
+        assert.match(unparse({ ...compiled, vars: [] }, {}, { visibleLets: ['v'] }), /sin\(v\)/)
     })
 })
