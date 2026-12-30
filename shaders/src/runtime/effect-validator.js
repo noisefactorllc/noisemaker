@@ -75,14 +75,22 @@ function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
 
-function isDenseFiniteArray(value, expectedLength = null) {
-    if (!Array.isArray(value)) return false
+function snapshotDenseFiniteArray(value, expectedLength = null) {
+    if (!Array.isArray(value)) return null
     const length = value.length
-    if (expectedLength !== null && length !== expectedLength) return false
+    if (expectedLength !== null && length !== expectedLength) return null
+    const out = new Array(length)
     for (let i = 0; i < length; i++) {
-        if (!Object.hasOwn(value, i) || !isFiniteNumber(value[i])) return false
+        if (!Object.hasOwn(value, i)) return null
+        const item = value[i]
+        if (!isFiniteNumber(item)) return null
+        out[i] = item
     }
-    return true
+    return out
+}
+
+function isDenseFiniteArray(value, expectedLength = null) {
+    return snapshotDenseFiniteArray(value, expectedLength) !== null
 }
 
 function formatDiagnosticValue(value) {
@@ -263,10 +271,11 @@ function validateDimSpec(spec, errors, label) {
 function validateUniformLayout(layout, errors, label) {
     if (Array.isArray(layout)) {
         const entries = []
-        for (let i = 0; i < layout.length; i++) {
+        const layoutCount = layout.length
+        for (let i = 0; i < layoutCount; i++) {
             const entry = Object.hasOwn(layout, i) ? layout[i] : undefined
-            if (isObj(entry)) entries.push(entry)
-            validateLayoutEntry(entry, errors, `${label}[${i}]`)
+            const snap = validateLayoutEntry(entry, errors, `${label}[${i}]`)
+            if (snap) entries.push(snap)
         }
         checkLayoutConflicts(entries, errors, label)
         return
@@ -287,7 +296,8 @@ function validateUniformLayout(layout, errors, label) {
             }
         }
         const byteEntries = []
-        for (let i = 0; i < byteLayout.length; i++) {
+        const byteCount = byteLayout.length
+        for (let i = 0; i < byteCount; i++) {
             const entry = Object.hasOwn(byteLayout, i) ? byteLayout[i] : undefined
             const entryLabel = `${label}.layout[${i}]`
             if (!isObj(entry)) {
@@ -345,6 +355,7 @@ function validateUniformLayout(layout, errors, label) {
         const entryCopy = {}
         for (const key of Object.keys(spec)) {
             if (key === 'name' || key === 'slot' || key === 'components') continue
+            if (!Object.prototype.propertyIsEnumerable.call(spec, key)) continue
             Object.defineProperty(entryCopy, key, {
                 value: spec[key],
                 writable: true,
@@ -374,9 +385,9 @@ function validateUniformLayout(layout, errors, label) {
                 configurable: true,
             })
         }
-        validateLayoutEntry(entryCopy, errors, entryLabel)
-        if (Number.isSafeInteger(slot)) {
-            entries.push({ name, slot, components })
+        const snap = validateLayoutEntry(entryCopy, errors, entryLabel)
+        if (snap && Number.isSafeInteger(snap.slot)) {
+            entries.push(snap)
         }
     }
     checkLayoutConflicts(entries, errors, label)
@@ -389,7 +400,7 @@ const COMPONENT_ORDER = { x: 0, y: 1, z: 2, w: 3 }
 function validateLayoutEntry(entry, errors, label) {
     if (!isObj(entry)) {
         errors.push(`${label}: layout entry must be an object`)
-        return
+        return null
     }
     for (const key of Object.keys(entry)) {
         if (!LAYOUT_ENTRY_KEYS.has(key)) {
@@ -399,6 +410,7 @@ function validateLayoutEntry(entry, errors, label) {
     const entryName = ownProp(entry, 'name')
     const entrySlot = ownProp(entry, 'slot')
     const entryComponents = ownProp(entry, 'components')
+    const snap = { name: entryName, slot: entrySlot, components: entryComponents }
     if (typeof entryName !== 'string' || !entryName) {
         errors.push(`${label}: missing "name" string`)
     }
@@ -407,18 +419,19 @@ function validateLayoutEntry(entry, errors, label) {
     }
     if (typeof entryComponents !== 'string' || !/^[xyzw]{1,4}$/.test(entryComponents)) {
         errors.push(`${label}: "components" must be 1-4 characters from xyzw`)
-        return
+        return snap
     }
     for (let i = 1; i < entryComponents.length; i++) {
         if (COMPONENT_ORDER[entryComponents[i]] <= COMPONENT_ORDER[entryComponents[i - 1]]) {
             errors.push(`${label}: "components" '${entryComponents}' must be in ascending xyzw order`)
-            return
+            return snap
         }
     }
     // Both backends pack successive values from the first component's offset.
     if (!'xyzw'.includes(entryComponents)) {
         errors.push(`${label}: "components" '${entryComponents}' must be contiguous`)
     }
+    return snap
 }
 
 function checkByteLayoutConflicts(entries, errors, label) {
@@ -444,15 +457,15 @@ function checkByteLayoutConflicts(entries, errors, label) {
 function checkLayoutConflicts(entries, errors, label) {
     for (let i = 0; i < entries.length; i++) {
         const a = entries[i]
-        const aName = ownProp(a, 'name')
-        const aSlot = ownProp(a, 'slot')
-        const aComponents = ownProp(a, 'components')
+        const aName = a.name
+        const aSlot = a.slot
+        const aComponents = a.components
         if (!Number.isSafeInteger(aSlot) || typeof aComponents !== 'string') continue
         for (let j = i + 1; j < entries.length; j++) {
             const b = entries[j]
-            const bName = ownProp(b, 'name')
-            const bSlot = ownProp(b, 'slot')
-            const bComponents = ownProp(b, 'components')
+            const bName = b.name
+            const bSlot = b.slot
+            const bComponents = b.components
             if (!Number.isSafeInteger(bSlot) || typeof bComponents !== 'string') continue
             if (typeof aName === 'string' && aName && aName === bName) {
                 errors.push(`${label}: duplicate layout entries '${formatDiagnosticValue(aName)}' (slot ${aSlot} '${aComponents}' and slot ${bSlot} '${bComponents}')`)
@@ -512,7 +525,8 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
                     if (!Array.isArray(list)) {
                         errors.push(`${label}: "enabledBy.${branch}" must be an array`)
                     } else {
-                        for (let i = 0; i < list.length; i++) {
+                        const listCount = list.length
+                        for (let i = 0; i < listCount; i++) {
                             const sub = Object.hasOwn(list, i) ? list[i] : undefined
                             validateEnabledBy(sub, errors, label, context, visited)
                         }
@@ -555,7 +569,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
     }
 }
 
-function validateUi(ui, errors, label, context) {
+function validateUi(ui, errors, label, context, preReadControl = undefined, hasPreReadControl = false) {
     if (!isObj(ui)) {
         errors.push(`${label}: must be an object`)
         return
@@ -569,7 +583,7 @@ function validateUi(ui, errors, label, context) {
     if (uiLabel !== undefined && (typeof uiLabel !== 'string' || !uiLabel)) {
         errors.push(`${label}: "label" must be a non-empty string`)
     }
-    const uiControl = ownProp(ui, 'control')
+    const uiControl = hasPreReadControl ? preReadControl : ownProp(ui, 'control')
     if (uiControl !== undefined && uiControl !== false && !UI_CONTROLS.includes(uiControl)) {
         errors.push(`${label}: unknown control '${formatDiagnosticValue(uiControl)}'`)
     }
@@ -601,49 +615,50 @@ function validateUi(ui, errors, label, context) {
     }
 }
 
-function validateDefault(spec, errors, label) {
-    const rawType = ownProp(spec, 'type')
+function validateDefault(rawType, value, errors, label) {
     const type = typeof rawType === 'string' ? rawType : null
-    const value = ownProp(spec, 'default')
 
     switch (type) {
         case 'float':
         case 'palette':
         case 'button':
             if (!isFiniteNumber(value)) errors.push(`${label}: "default" must be a finite number`)
-            break
+            return null
         case 'int':
             if (!isValidDiscreteIntBound(value)) {
                 errors.push(`${label}: "default" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT}`)
             }
-            break
+            return null
         case 'boolean':
             if (typeof value !== 'boolean') errors.push(`${label}: "default" must be a boolean`)
-            break
+            return null
         case 'vec2':
         case 'vec3':
         case 'vec4':
         case 'mat3': {
             const dims = type === 'vec2' ? 2 : type === 'vec3' ? 3 : type === 'vec4' ? 4 : 9
-            if (!isDenseFiniteArray(value, dims)) {
+            const snap = snapshotDenseFiniteArray(value, dims)
+            if (!snap) {
                 errors.push(`${label}: "default" must be an array of ${dims} finite numbers`)
             }
-            break
+            return snap
         }
         case 'color':
             if (Array.isArray(value)) {
-                if (!isDenseFiniteArray(value, 3)) {
+                const snap = snapshotDenseFiniteArray(value, 3)
+                if (!snap) {
                     errors.push(`${label}: "default" must be a 3-component color array`)
                 }
+                return snap
             } else if (typeof value !== 'string' || !HEX_COLOR.test(value)) {
                 errors.push(`${label}: "default" must be a 3-component color array or '#rrggbb' string`)
             }
-            break
+            return null
         case 'string':
             if (typeof value !== 'string') {
                 errors.push(`${label}: "default" must be a string`)
             }
-            break
+            return null
         case 'surface':
         case 'volume':
         case 'geometry':
@@ -656,10 +671,10 @@ function validateDefault(spec, errors, label) {
                     errors.push(`${label}: "default" '${value}' does not resolve to a std enum value`)
                 }
             }
-            break
+            return null
         default:
             // Unknown type already reported separately.
-            break
+            return null
     }
 }
 
@@ -683,26 +698,27 @@ function rangeDims(type) {
  * min must not exceed max (componentwise for arrays), and a numeric default
  * must fall inside the declared range.
  */
-function validateRangeBounds(spec, errors, label) {
-    const rawType = ownProp(spec, 'type')
+function validateRangeBounds(rawType, rawMin, rawMax, dflt, defaultVecSnap, errors, label) {
     const type = typeof rawType === 'string' ? rawType : null
     const dims = rangeDims(type)
 
     const boundValues = Object.create(null)
-    for (const field of ['min', 'max']) {
-        const value = ownProp(spec, field)
+    for (const [field, value] of [['min', rawMin], ['max', rawMax]]) {
         if (value === undefined) continue
         if (isFiniteNumber(value)) {
             if (type === 'int' && !isValidDiscreteIntBound(value)) {
                 errors.push(`${label}: "${field}" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT} for type 'int'`)
             }
             boundValues[field] = [value]
-        } else if (dims > 1 && isDenseFiniteArray(value, dims)) {
-            boundValues[field] = value
+        } else if (dims > 1 && Array.isArray(value)) {
+            const snap = snapshotDenseFiniteArray(value, dims)
+            if (snap) {
+                boundValues[field] = snap
+            } else {
+                errors.push(`${label}: "${field}" must be an array of ${dims} finite numbers for type '${type ?? 'unknown'}'`)
+            }
         } else if (dims === 1 && Array.isArray(value)) {
             errors.push(`${label}: "${field}" must be a finite number for scalar type '${type ?? 'unknown'}'`)
-        } else if (Array.isArray(value)) {
-            errors.push(`${label}: "${field}" must be an array of ${dims} finite numbers for type '${type ?? 'unknown'}'`)
         } else {
             errors.push(`${label}: "${field}" must be a finite number${dims > 1 ? ` or an array of ${dims} finite numbers` : ''}`)
         }
@@ -726,15 +742,17 @@ function validateRangeBounds(spec, errors, label) {
 
     // Default containment: broadcast scalar bounds, compare componentwise.
     // Enforce one-sided bounds as well as closed [min, max] ranges.
-    const dflt = ownProp(spec, 'default')
     const hasMin = boundValues.min !== undefined
     const hasMax = boundValues.max !== undefined
-    if (isDenseFiniteArray(dflt) && (hasMin || hasMax)) {
-        for (let i = 0; i < dflt.length; i++) {
+    const dfltSnap = Array.isArray(dflt)
+        ? (defaultVecSnap ?? snapshotDenseFiniteArray(dflt))
+        : null
+    if (dfltSnap && (hasMin || hasMax)) {
+        for (let i = 0; i < dfltSnap.length; i++) {
             const min = hasMin ? (boundValues.min.length === 1 ? boundValues.min[0] : boundValues.min[i]) : undefined
             const max = hasMax ? (boundValues.max.length === 1 ? boundValues.max[0] : boundValues.max[i]) : undefined
-            if ((min !== undefined && dflt[i] < min) || (max !== undefined && dflt[i] > max)) {
-                errors.push(`${label}: default [${dflt.join(', ')}] is outside the declared range`)
+            if ((min !== undefined && dfltSnap[i] < min) || (max !== undefined && dfltSnap[i] > max)) {
+                errors.push(`${label}: default [${dfltSnap.join(', ')}] is outside the declared range`)
                 break
             }
         }
@@ -756,14 +774,14 @@ function validateRangeBounds(spec, errors, label) {
     }
 }
 
-function validateDisplayOrder(spec, errors, label) {
-    const order = ownProp(spec, 'displayOrder')
+function validateDisplayOrder(order, choiceSelectableKeys, specChoicesIsObj, specEnum, errors, label) {
     if (!Array.isArray(order) || order.length === 0) {
         errors.push(`${label}: "displayOrder" must be a non-empty array of strings`)
         return
     }
     const orderEntries = []
-    for (let i = 0; i < order.length; i++) {
+    const orderCount = order.length
+    for (let i = 0; i < orderCount; i++) {
         const entry = Object.hasOwn(order, i) ? order[i] : undefined
         if (typeof entry !== 'string' || entry.length === 0) {
             errors.push(`${label}: "displayOrder" entries must be non-empty strings`)
@@ -773,12 +791,8 @@ function validateDisplayOrder(spec, errors, label) {
     }
 
     let selectableKeys = null
-    const specChoices = ownProp(spec, 'choices')
-    const specEnum = ownProp(spec, 'enum')
-    if (isObj(specChoices)) {
-        selectableKeys = Object.entries(specChoices)
-            .filter(([, value]) => value !== null)
-            .map(([choiceName]) => choiceName)
+    if (specChoicesIsObj) {
+        selectableKeys = choiceSelectableKeys
     } else if (typeof specEnum === 'string' && specEnum) {
         const resolved = resolveStdEnum(specEnum)
         if (resolved && resolved.kind === 'table') {
@@ -838,7 +852,7 @@ function validateDisplayOrder(spec, errors, label) {
     }
 }
 
-function validateGlobals(globals, errors, context) {
+function validateGlobals(globals, errors, context, preReadEntries) {
     if (globals === undefined || globals === null) {
         return
     }
@@ -848,7 +862,7 @@ function validateGlobals(globals, errors, context) {
     }
 
     const uniformOwners = new Map()
-    for (const [key, spec] of Object.entries(globals)) {
+    for (const { key, spec, specType, specUniform } of preReadEntries) {
         const label = `Global '${key}'`
         if (!isObj(spec)) {
             errors.push(`${label}: must be an object`)
@@ -861,14 +875,12 @@ function validateGlobals(globals, errors, context) {
             }
         }
 
-        const specType = ownProp(spec, 'type')
         const specDefault = ownProp(spec, 'default')
         const specMin = ownProp(spec, 'min')
         const specMax = ownProp(spec, 'max')
         const specStep = ownProp(spec, 'step')
         const specInheritsSeed = ownProp(spec, 'inheritsSeed')
         const specRandChoices = ownProp(spec, 'randChoices')
-        const specUniform = ownProp(spec, 'uniform')
         const specDefine = ownProp(spec, 'define')
         const specColorModeUniform = ownProp(spec, 'colorModeUniform')
         const specUnset = ownProp(spec, 'unset')
@@ -883,12 +895,13 @@ function validateGlobals(globals, errors, context) {
             errors.push(`${label}: Unknown type '${formatDiagnosticValue(specType)}'`)
         }
 
+        let defaultVecSnap = null
         if (specDefault !== undefined) {
-            validateDefault(spec, errors, label)
+            defaultVecSnap = validateDefault(specType, specDefault, errors, label)
         }
 
         if (specMin !== undefined || specMax !== undefined) {
-            validateRangeBounds(spec, errors, label)
+            validateRangeBounds(specType, specMin, specMax, specDefault, defaultVecSnap, errors, label)
         }
 
         if (specStep !== undefined && !isFiniteNumber(specStep)) {
@@ -955,18 +968,24 @@ function validateGlobals(globals, errors, context) {
             }
         }
 
-        if (ownProp(specUi, 'control') === 'surface' && !INPUT_TEXTURE_TYPES.includes(specType)) {
+        const hasSpecUiObj = isObj(specUi)
+        const specUiControl = hasSpecUiObj ? ownProp(specUi, 'control') : undefined
+        if (specUiControl === 'surface' && !INPUT_TEXTURE_TYPES.includes(specType)) {
             errors.push(`${label}: ui.control "surface" is only valid for surface, volume, or geometry globals`)
         }
 
+        const specChoicesIsObj = isObj(specChoices)
+        let choiceSelectableKeys = null
         if (specChoices !== undefined) {
-            if (!isObj(specChoices)) {
+            if (!specChoicesIsObj) {
                 errors.push(`${label}: "choices" must be an object mapping names to values`)
             } else {
                 const values = []
+                choiceSelectableKeys = []
                 const stringType = specType === 'string'
                 for (const [choiceName, value] of Object.entries(specChoices)) {
                     if (value === null) continue // Section headers in dropdown menus.
+                    choiceSelectableKeys.push(choiceName)
                     if (stringType && typeof value !== 'string') {
                         errors.push(`${label}: choices['${choiceName}'] must be a string for type 'string'`)
                     } else if (!stringType && !isFiniteNumber(value)) {
@@ -996,23 +1015,24 @@ function validateGlobals(globals, errors, context) {
         }
 
         if (specDisplayOrder !== undefined) {
-            validateDisplayOrder(spec, errors, label)
+            validateDisplayOrder(specDisplayOrder, choiceSelectableKeys, specChoicesIsObj, specEnum, errors, label)
         }
 
         if (specUi !== undefined) {
-            validateUi(specUi, errors, `${label}.ui`, context)
+            validateUi(specUi, errors, `${label}.ui`, context, specUiControl, hasSpecUiObj)
         }
     }
 }
 
 function validateTextureMap(textures, errors, containerName) {
     if (textures === undefined) {
-        return
+        return undefined
     }
     if (!isObj(textures)) {
         errors.push(`"${containerName}" must be an object`)
-        return
+        return textures
     }
+    const snapshot = Object.create(null)
     for (const [name, spec] of Object.entries(textures)) {
         const label = `Texture '${name}'`
         if (!isObj(spec)) {
@@ -1024,9 +1044,11 @@ function validateTextureMap(textures, errors, containerName) {
                 errors.push(`${label}: unknown field '${key}'`)
             }
         }
+        const snapSpec = Object.create(null)
         for (const dim of ['width', 'height']) {
             const dimVal = ownProp(spec, dim)
             if (dimVal !== undefined) {
+                snapSpec[dim] = dimVal
                 validateDimSpec(dimVal, errors, `${label}.${dim}`)
             }
         }
@@ -1062,25 +1084,29 @@ function validateTextureMap(textures, errors, containerName) {
         }
         const persistent = ownProp(spec, 'persistent')
         if (persistent !== undefined) {
+            snapSpec.persistent = persistent
             if (containerName === 'textures3d') {
                 errors.push(`${label}: "persistent" is only supported on 2D texture specs ("textures")`)
             } else if (typeof persistent !== 'boolean') {
                 errors.push(`${label}: "persistent" must be a boolean`)
             }
         }
+        snapshot[name] = snapSpec
     }
+    return snapshot
 }
 
 function referencesGlobal(name, context) {
     return context.globalKeys.has(name) || context.globalUniformNames.has(name)
 }
 
-function validatePass(source, pass, index, errors, context) {
+function validatePass(pass, index, errors, context) {
     const label = `Pass ${index}`
     if (!isObj(pass)) {
         errors.push(`${label}: must be an object`)
-        return
+        return pass
     }
+    const passSnap = Object.create(null)
 
     const passProgram = ownProp(pass, 'program')
     if (!passProgram || typeof passProgram !== 'string') {
@@ -1106,8 +1132,11 @@ function validatePass(source, pass, index, errors, context) {
         errors.push(`${label}: unknown pass type '${formatDiagnosticValue(passType)}'`)
     }
     const passDrawMode = ownProp(pass, 'drawMode')
-    if (passDrawMode !== undefined && !DRAW_MODES.includes(passDrawMode)) {
-        errors.push(`${label}: unknown drawMode '${formatDiagnosticValue(passDrawMode)}'`)
+    if (passDrawMode !== undefined) {
+        passSnap.drawMode = passDrawMode
+        if (!DRAW_MODES.includes(passDrawMode)) {
+            errors.push(`${label}: unknown drawMode '${formatDiagnosticValue(passDrawMode)}'`)
+        }
     }
     const passDrawBuffers = ownProp(pass, 'drawBuffers')
     if (passDrawBuffers !== undefined &&
@@ -1145,24 +1174,26 @@ function validatePass(source, pass, index, errors, context) {
     const passBlend = ownProp(pass, 'blend')
     if (passBlend !== undefined) {
         let validBlendArray = false
-        if (
-            Array.isArray(passBlend) &&
-            passBlend.length === 2 &&
-            Object.hasOwn(passBlend, 0) &&
-            Object.hasOwn(passBlend, 1)
-        ) {
+        let blendSnap = passBlend
+        if (Array.isArray(passBlend) && passBlend.length === 2 && Object.hasOwn(passBlend, 0)) {
             const srcFactor = passBlend[0]
-            const dstFactor = passBlend[1]
-            validBlendArray = typeof srcFactor === 'string' && Boolean(srcFactor) &&
-                typeof dstFactor === 'string' && Boolean(dstFactor)
+            if (typeof srcFactor === 'string' && Boolean(srcFactor) && Object.hasOwn(passBlend, 1)) {
+                const dstFactor = passBlend[1]
+                validBlendArray = typeof dstFactor === 'string' && Boolean(dstFactor)
+                if (validBlendArray) blendSnap = [srcFactor, dstFactor]
+            }
         }
+        passSnap.blend = blendSnap
         if (typeof passBlend !== 'boolean' && !validBlendArray) {
             errors.push(`${label}: "blend" must be a boolean or [src, dst] factor strings`)
         }
     }
     const passClear = ownProp(pass, 'clear')
-    if (passClear !== undefined && typeof passClear !== 'boolean') {
-        errors.push(`${label}: "clear" must be a boolean`)
+    if (passClear !== undefined) {
+        passSnap.clear = passClear
+        if (typeof passClear !== 'boolean') {
+            errors.push(`${label}: "clear" must be a boolean`)
+        }
     }
     const passSamplerTypes = ownProp(pass, 'samplerTypes')
     if (passSamplerTypes !== undefined) {
@@ -1178,9 +1209,10 @@ function validatePass(source, pass, index, errors, context) {
     }
     const passWorkgroups = ownProp(pass, 'workgroups')
     if (passWorkgroups !== undefined) {
-        let validWorkgroups = Array.isArray(passWorkgroups) && passWorkgroups.length >= 1 && passWorkgroups.length <= 3
+        const workgroupCount = Array.isArray(passWorkgroups) ? passWorkgroups.length : 0
+        let validWorkgroups = Array.isArray(passWorkgroups) && workgroupCount >= 1 && workgroupCount <= 3
         if (validWorkgroups) {
-            for (let i = 0; i < passWorkgroups.length; i++) {
+            for (let i = 0; i < workgroupCount; i++) {
                 if (!Object.hasOwn(passWorkgroups, i)) {
                     validWorkgroups = false
                     break
@@ -1201,13 +1233,7 @@ function validatePass(source, pass, index, errors, context) {
     if (passStorageBuffers !== undefined && !isObj(passStorageBuffers)) {
         errors.push(`${label}: "storageBuffers" must be an object`)
     }
-    const sourceTextures = nonObjectProtoProp(source, 'textures')
-    const sourceTextures3d = nonObjectProtoProp(source, 'textures3d')
-    const sourceExternalTexture = nonObjectProtoProp(source, 'externalTexture')
-    const declaredTextures = new Set([
-        ...(isObj(sourceTextures) ? Object.keys(sourceTextures) : []),
-        ...(isObj(sourceTextures3d) ? Object.keys(sourceTextures3d) : [])
-    ])
+    const { declaredTextures, externalTexture: sourceExternalTexture } = context
     const isTextureTarget = ref => declaredTextures.has(ref) ||
         (ref.startsWith(FEEDBACK_PREFIX) && ref.length > FEEDBACK_PREFIX.length) ||
         (ref.startsWith('global_') && ref.length > 'global_'.length)
@@ -1217,35 +1243,45 @@ function validatePass(source, pass, index, errors, context) {
         if (!isObj(passStorageTextures)) {
             errors.push(`${label}: "storageTextures" must be an object`)
         } else {
+            const storageTexSnap = Object.create(null)
             for (const [binding, texRef] of Object.entries(passStorageTextures)) {
+                storageTexSnap[binding] = texRef
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: storageTextures['${binding}'] must be a non-empty texture reference string`)
                 } else if (texRef !== 'outputTex' && !isTextureTarget(texRef)) {
                     errors.push(`${label}: storageTextures['${binding}'] references unsupported output '${texRef}'`)
                 }
             }
+            passSnap.storageTextures = storageTexSnap
         }
     }
     const passViewport = ownProp(pass, 'viewport')
     if (passViewport !== undefined) {
         if (!isObj(passViewport)) {
+            passSnap.viewport = passViewport
             errors.push(`${label}: "viewport" must be an object`)
         } else {
+            const viewportSnap = Object.create(null)
             for (const key of Object.keys(passViewport)) {
+                if (!Object.prototype.propertyIsEnumerable.call(passViewport, key)) continue
+                const val = passViewport[key]
+                viewportSnap[key] = val
                 if (['width', 'height', 'w', 'h'].includes(key)) {
-                    validateDimSpec(passViewport[key], errors, `${label}.viewport.${key}`)
+                    validateDimSpec(val, errors, `${label}.viewport.${key}`)
                 } else if (key === 'x' || key === 'y') {
-                    if (!isFiniteNumber(passViewport[key])) {
+                    if (!isFiniteNumber(val)) {
                         errors.push(`${label}.viewport.${key} must be a finite number`)
                     }
                 } else {
                     errors.push(`${label}.viewport: unknown field '${key}'`)
                 }
             }
+            passSnap.viewport = viewportSnap
         }
     }
     const passConditions = ownProp(pass, 'conditions')
     if (passConditions !== undefined) {
+        passSnap.conditions = passConditions
         if (!isObj(passConditions)) {
             errors.push(`${label}: "conditions" must be an object`)
         } else {
@@ -1261,7 +1297,8 @@ function validatePass(source, pass, index, errors, context) {
                     errors.push(`${label}.conditions.${listKey} must be an array`)
                     continue
                 }
-                for (let i = 0; i < list.length; i++) {
+                const listCount = list.length
+                for (let i = 0; i < listCount; i++) {
                     const condition = Object.hasOwn(list, i) ? list[i] : undefined
                     if (!isObj(condition)) {
                         errors.push(`${label}.conditions.${listKey}: condition must be an object`)
@@ -1318,7 +1355,9 @@ function validatePass(source, pass, index, errors, context) {
         if (!isObj(passInputs)) {
             errors.push(`${label}: "inputs" must be an object`)
         } else {
+            const inputsSnap = Object.create(null)
             for (const [uniformName, texRef] of Object.entries(passInputs)) {
+                inputsSnap[uniformName] = texRef
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: inputs['${uniformName}'] must be a non-empty texture reference string`)
                     continue
@@ -1330,6 +1369,7 @@ function validatePass(source, pass, index, errors, context) {
                 if (typeof sourceExternalTexture === 'string' && texRef === sourceExternalTexture) continue
                 errors.push(`${label}: inputs['${uniformName}'] references unsupported texture '${texRef}'`)
             }
+            passSnap.inputs = inputsSnap
         }
     }
 
@@ -1338,7 +1378,9 @@ function validatePass(source, pass, index, errors, context) {
         if (!isObj(passOutputs)) {
             errors.push(`${label}: "outputs" must be an object`)
         } else {
+            const outputsSnap = Object.create(null)
             for (const [attachment, texRef] of Object.entries(passOutputs)) {
+                outputsSnap[attachment] = texRef
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: outputs['${attachment}'] must be a non-empty texture reference string`)
                     continue
@@ -1346,8 +1388,10 @@ function validatePass(source, pass, index, errors, context) {
                 if (PIPELINE_OUTPUTS.has(texRef) || isTextureTarget(texRef)) continue
                 errors.push(`${label}: outputs['${attachment}'] references unsupported output '${texRef}'`)
             }
+            passSnap.outputs = outputsSnap
         }
     }
+    return passSnap
 }
 
 function formatThrownError(error) {
@@ -1417,15 +1461,29 @@ function validateEffectDefinitionBody(def, errors) {
     }
 
     const sourceGlobals = nonObjectProtoProp(source, 'globals')
+    const sourceTextures = nonObjectProtoProp(source, 'textures')
+    const sourceTextures3d = nonObjectProtoProp(source, 'textures3d')
+    const sourceExternalTexture = nonObjectProtoProp(source, 'externalTexture')
+    const globalEntries = []
+    const globalsTypeSnapshot = isObj(sourceGlobals) ? Object.create(null) : sourceGlobals
     const context = {
-        globalKeys: new Set(isObj(sourceGlobals) ? Object.keys(sourceGlobals) : []),
+        globalKeys: new Set(),
         textureGlobalKeys: new Set(),
-        globalUniformNames: new Set()
+        globalUniformNames: new Set(),
+        declaredTextures: new Set([
+            ...(isObj(sourceTextures) ? Object.keys(sourceTextures) : []),
+            ...(isObj(sourceTextures3d) ? Object.keys(sourceTextures3d) : [])
+        ]),
+        externalTexture: sourceExternalTexture
     }
     if (isObj(sourceGlobals)) {
-        for (const [name, spec] of Object.entries(sourceGlobals)) {
-            if (INPUT_TEXTURE_TYPES.includes(ownProp(spec, 'type'))) context.textureGlobalKeys.add(name)
-            const specUniform = ownProp(spec, 'uniform')
+        for (const [key, spec] of Object.entries(sourceGlobals)) {
+            context.globalKeys.add(key)
+            const specType = isObj(spec) ? ownProp(spec, 'type') : undefined
+            const specUniform = isObj(spec) ? ownProp(spec, 'uniform') : undefined
+            globalEntries.push({ key, spec, specType, specUniform })
+            globalsTypeSnapshot[key] = isObj(spec) ? { type: specType } : spec
+            if (INPUT_TEXTURE_TYPES.includes(specType)) context.textureGlobalKeys.add(key)
             if (typeof specUniform === 'string' && specUniform) {
                 context.globalUniformNames.add(specUniform)
             }
@@ -1460,7 +1518,8 @@ function validateEffectDefinitionBody(def, errors) {
         if (!Array.isArray(sourceTags)) {
             errors.push('"tags" must be an array of tag strings')
         } else {
-            for (let i = 0; i < sourceTags.length; i++) {
+            const tagCount = sourceTags.length
+            for (let i = 0; i < tagCount; i++) {
                 const tag = Object.hasOwn(sourceTags, i) ? sourceTags[i] : undefined
                 if (typeof tag !== 'string' || !tag) {
                     errors.push('"tags" must contain non-empty strings')
@@ -1474,7 +1533,8 @@ function validateEffectDefinitionBody(def, errors) {
     if (sourceOpenCategories !== undefined) {
         let validOpenCategories = Array.isArray(sourceOpenCategories)
         if (validOpenCategories) {
-            for (let i = 0; i < sourceOpenCategories.length; i++) {
+            const openCount = sourceOpenCategories.length
+            for (let i = 0; i < openCount; i++) {
                 if (!Object.hasOwn(sourceOpenCategories, i) || typeof sourceOpenCategories[i] !== 'string') {
                     validOpenCategories = false
                     break
@@ -1501,7 +1561,6 @@ function validateEffectDefinitionBody(def, errors) {
     if (sourceDeprecatedBy !== undefined && (typeof sourceDeprecatedBy !== 'string' || !sourceDeprecatedBy)) {
         errors.push('"deprecatedBy" must be a non-empty string')
     }
-    const sourceExternalTexture = nonObjectProtoProp(source, 'externalTexture')
     if (sourceExternalTexture !== undefined && (typeof sourceExternalTexture !== 'string' || !sourceExternalTexture)) {
         errors.push('"externalTexture" must be a non-empty string')
     }
@@ -1537,22 +1596,25 @@ function validateEffectDefinitionBody(def, errors) {
     }
 
     // --- globals ---
-    validateGlobals(sourceGlobals, errors, context)
+    validateGlobals(sourceGlobals, errors, context, globalEntries)
 
     // --- passes ---
     const sourcePasses = nonObjectProtoProp(source, 'passes')
+    let passesSnapshot = sourcePasses
     if (!sourcePasses || !Array.isArray(sourcePasses) || sourcePasses.length === 0) {
         errors.push('Missing or empty "passes" array')
     } else {
-        for (let index = 0; index < sourcePasses.length; index++) {
+        const passCount = sourcePasses.length
+        passesSnapshot = new Array(passCount)
+        for (let index = 0; index < passCount; index++) {
             const pass = Object.hasOwn(sourcePasses, index) ? sourcePasses[index] : undefined
-            validatePass(source, pass, index, errors, context)
+            passesSnapshot[index] = validatePass(pass, index, errors, context)
         }
     }
 
     // --- textures ---
-    validateTextureMap(nonObjectProtoProp(source, 'textures'), errors, 'textures')
-    validateTextureMap(nonObjectProtoProp(source, 'textures3d'), errors, 'textures3d')
+    const texturesSnap = validateTextureMap(sourceTextures, errors, 'textures')
+    const textures3dSnap = validateTextureMap(sourceTextures3d, errors, 'textures3d')
 
     // --- cooperating groups ---
     const sourceCooperatingGroups = nonObjectProtoProp(source, 'cooperatingGroups')
@@ -1561,7 +1623,8 @@ function validateEffectDefinitionBody(def, errors) {
             errors.push('"cooperatingGroups" must be a non-empty array')
         } else {
             const seenGroups = new Set()
-            for (let i = 0; i < sourceCooperatingGroups.length; i++) {
+            const groupCount = sourceCooperatingGroups.length
+            for (let i = 0; i < groupCount; i++) {
                 const entry = Object.hasOwn(sourceCooperatingGroups, i) ? sourceCooperatingGroups[i] : undefined
                 const label = `cooperatingGroups[${i}]`
                 if (!isObj(entry)) {
@@ -1653,7 +1716,19 @@ function validateEffectDefinitionBody(def, errors) {
     }
 
     // --- tiling declaration & state/history consistency ---
-    for (const d of validateTilingDeclaration(source)) {
+    const tilingSource = Object.create(null)
+    const sourceTiling = nonObjectProtoProp(source, 'tiling')
+    const sourceTilingReason = nonObjectProtoProp(source, 'tilingReason')
+    const sourceSamplingRadius = nonObjectProtoProp(source, 'samplingRadius')
+    if (sourceTiling !== undefined) tilingSource.tiling = sourceTiling
+    if (sourceTilingReason !== undefined) tilingSource.tilingReason = sourceTilingReason
+    if (sourceSamplingRadius !== undefined) tilingSource.samplingRadius = sourceSamplingRadius
+    if (globalsTypeSnapshot !== undefined) tilingSource.globals = globalsTypeSnapshot
+    if (texturesSnap !== undefined) tilingSource.textures = texturesSnap
+    if (textures3dSnap !== undefined) tilingSource.textures3d = textures3dSnap
+    if (passesSnapshot !== undefined) tilingSource.passes = passesSnapshot
+    if (sourceExternalMesh !== undefined) tilingSource.externalMesh = sourceExternalMesh
+    for (const d of validateTilingDeclaration(tilingSource)) {
         errors.push(d.message)
     }
 
