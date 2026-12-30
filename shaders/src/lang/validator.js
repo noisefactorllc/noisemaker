@@ -12,7 +12,7 @@ import { sceneCameras } from '../scene/hierarchy.js'
 import { isStatefulSignalCall } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
-import { argValueKey } from './argValues.js'
+import { argValueKey, isReturnColorCall } from './argValues.js'
 import { MIGRATION_ENTRIES, drawKeyEffectName, drawKeyParamName, drawKeySplitParamName, isMergeOrRenameOrigin, isValidDrawOrigin, isValidSplitOrigin } from './migration-entries.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from './discrete-int.js'
 
@@ -4873,7 +4873,8 @@ export function validate(ast, options = {}) {
             } else if (skippingMaybe && stmt.value?.type === 'Call' && !stmt.value.kwargs) {
                 const { name, args } = stmt.value
                 const count = safeArrayLength(args)
-                if (count >= 2 && count <= 4 && name === `vec${count}` && someOwnArray(args, arg => arg?.type === 'Ident')) {
+                const vector = count >= 2 && count <= 4 && name === `vec${count}`
+                if ((vector || isReturnColorCall(stmt.value, count)) && someOwnArray(args, arg => arg?.type === 'Ident')) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             } else if (skippingMaybe && stmt.value && (stmt.value.type === 'Audio' || stmt.value.type === 'Oscillator' || stmt.value.type === 'Midi')) {

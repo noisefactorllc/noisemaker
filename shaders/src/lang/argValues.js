@@ -312,3 +312,8 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
 export function argValueKey(value) {
     return serializeArgValue(value === undefined ? null : value, '', new Map())
 }
+
+export function isReturnColorCall(call, count) {
+    return !call.kwargs && ((count === 3 && (call.name === 'rgb' || call.name === 'hsl'))
+        || (count === 4 && call.name === 'rgba'))
+}

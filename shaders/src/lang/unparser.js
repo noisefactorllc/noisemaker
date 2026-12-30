@@ -12,7 +12,7 @@ import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
-import { argValueKey } from './argValues.js'
+import { argValueKey, isReturnColorCall } from './argValues.js'
 import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
@@ -2148,11 +2148,6 @@ function resolvedReturnVector(resolved) {
     return { type: 'Call', name, args }
 }
 
-function isReturnColorCall(call, count) {
-    return !call.kwargs && ((count === 3 && (call.name === 'rgb' || call.name === 'hsl'))
-        || (count === 4 && call.name === 'rgba'))
-}
-
 function numericReturnComponents(call, resolved, count, prior) {
     const args = ownProp(resolved, 'args')
     const sameCall = ownProp(resolved, 'type') === 'Call' && ownProp(resolved, 'name') === call.name
@@ -3347,7 +3342,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
         if (call?.type !== 'Call') return recordAliasReturn(plan)
         const count = safeArrayLength(call.args)
-        if (call.kwargs || count < 2 || count > 4 || call.name !== `vec${count}`) return
+        const vector = !call.kwargs && count >= 2 && count <= 4 && call.name === `vec${count}`
+        if (!vector && !isReturnColorCall(call, count)) return
         const prior = MAP_GET.call(editsByCall, source)?.returnComponents
         const components = numericReturnComponents(call, ownProp(plan, 'value'), count, prior)
         MAP_SET.call(editsByCall, source, { returnComponents: components })

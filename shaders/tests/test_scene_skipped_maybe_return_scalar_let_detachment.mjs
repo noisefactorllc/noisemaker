@@ -231,3 +231,65 @@ render(o0)`)
         assert.match(saved, /return vec2\(v, 0\.2\)/)
     })
 })
+
+describe('direct color arguments in structured returns', () => {
+    for (const [name, wrap] of [
+        ['active', expr => `maybe(1) { return /* value */ ${expr} }`],
+        ['skipped', expr => `maybe(0) { if (true) { return /* value */ ${expr} } }`],
+        ['part', expr => `part p { if (true) { return /* value */ ${expr} } }\nuse(p)`],
+        ['skipped part', expr => `part p { if (true) { return /* value */ ${expr} } }\nmaybe(0) { use(p) }`]
+    ]) {
+        it(`restores only detached numeric color arguments in the ${name} body`, () => {
+            for (const [expr, expected] of [
+                ['rgb(r, 0.2, u)', [0.5, 0.2, 0.8]],
+                ['rgba(/* first */ r, u, r, 0 /* last */)', [0.5, 0.8, 0.5, 0]],
+                ['hsl(u, r, 0.2)', [0.8, 0.5, 0.2]]
+            ]) {
+                const source = `search synth\nlet r = 0.5\nlet u = 0.8\n${wrap(expr)}\nrender(o0)`
+                const program = compile(source)
+                assert.deepEqual(program.diagnostics, [])
+                const read = text => {
+                    const enabled = compile(text.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(enabled.diagnostics, [])
+                    const call = findReturnPlan(enabled).value
+                    assert.equal(call.name, expr.split('(')[0])
+                    return call.args.map(arg => arg.value)
+                }
+                const live = unparse(program)
+                assert.deepEqual(read(live.replace('r = 0.5', 'r = 0.3')), expected.map(n => n === 0.5 ? 0.3 : n))
+                const partial = unparse({ ...program, vars: program.vars.filter(v => v.name === 'u') })
+                assert.deepEqual(read(partial), expected)
+                assert.deepEqual(read(partial.replace('u = 0.8', 'u = 0.6')), expected.map(n => n === 0.8 ? 0.6 : n))
+                const saved = unparse({ ...program, vars: [] })
+                assert.deepEqual(read(saved), expected)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+                for (const comment of source.match(/\/\*.*?\*\//g)) assert.equal(saved.split(comment).length, 2)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(program), live)
+            }
+        })
+    }
+
+    it('retains local and unresolved names and ignores unrelated calls', () => {
+        const program = compile('search synth\nlet v = 0\nmaybe(0) { let u = 1\nreturn rgb(u, v, missing) }\nrender(o0)')
+        assert.deepEqual(program.diagnostics, [])
+        assert.match(unparse({ ...program, vars: [] }), /return rgb\(u, 0, missing\)/)
+        const other = compile('search synth\nlet v = 0\nmaybe(1) { return other(v, 1, 2) }\nrender(o0)')
+        assert.match(unparse({ ...other, vars: [] }), /return other\(v, 1, 2\)/)
+    })
+
+    it('substitutes only agreed arguments of a shared color return', () => {
+        const program = compile(`search synth
+let r = 0.1
+let u = 0.2
+part p { if (true) { return rgb(r, u, 0) } }
+maybe(0) { use(p, _id: "skipped") }
+let r = 0.3
+use(p, _id: "live")
+render(o0)`)
+        assert.deepEqual(program.diagnostics, [])
+        assert.match(unparse({ ...program, vars: [] }), /return rgb\(r, 0\.2, 0\)/)
+    })
+})

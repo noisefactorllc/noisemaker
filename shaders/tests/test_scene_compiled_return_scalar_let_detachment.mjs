@@ -566,12 +566,18 @@ describe('direct color constructor components in compiled returns', () => {
         }
     }
 
-    it('leaves local names, unrelated calls, wrong arity and structured returns alone', () => {
+    it('retains the numeric hue in a structured positional return', () => {
+        const compiled = compile('search synth\nlet r = 0.5\nmaybe(1) { return hsl(r, 0.2, 0.8) }\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        assert.match(unparse({ ...compiled, vars: [] }), /return hsl\(0\.5, 0\.2, 0\.8\)/)
+    })
+
+    it('leaves local names, unrelated calls and wrong arity alone', () => {
         for (const body of [
             'if (true) { let r = 1\nreturn rgb(r, 0.2, 0.8) }',
             'return other(r, 0.2, 0.8)',
             'return rgb(r, 0.2)',
-            'maybe(1) { return hsl(r, 0.2, 0.8) }'
+            'maybe(1) { return rgb(r, 0.2) }'
         ]) {
             const compiled = compile(`search synth\nlet r = 0.5\n${body}\nrender(o0)`)
             assert.deepEqual(compiled.diagnostics, [])
