@@ -2332,8 +2332,19 @@ function formatSourceStatement(node, options = {}, indent = '') {
     const block = (body) => {
         const denseBody = denseArray(body)
         const lines = []
+        let scoped = options
         for (let i = 0; i < denseBody.length; i++) {
-            appendOwnArrayItem(lines, formatSourceStatement(denseBody[i], options, inner))
+            const statement = denseBody[i]
+            appendOwnArrayItem(lines, formatSourceStatement(statement, scoped, inner))
+            if (statement.type === 'VarAssign') {
+                // Local names become visible after their declaration and stay inside this block.
+                if (scoped === options) {
+                    const visibleLets = new Set()
+                    SET_FOR_EACH.call(options.visibleLets, name => SET_ADD.call(visibleLets, name))
+                    scoped = { ...options, visibleLets }
+                }
+                SET_ADD.call(scoped.visibleLets, statement.name)
+            }
         }
         if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments')) {
             const trailing = denseArray(body.trailingComments)

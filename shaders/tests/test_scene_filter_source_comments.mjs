@@ -80,6 +80,57 @@ render(o0)`)
     })
 }
 
+for (const scope of ['part', 'maybe']) {
+    for (const muted of [false, true]) {
+        test(`${scope} keeps a local skip declaration initially set to ${muted} live`, () => {
+            const body = `let muted = ${muted}
+let input = o1
+let volumeInput = vol0
+let geometryInput = geo0
+scene(mesh("box")).diagFilter(/* flag */ _skip: muted).write(o1)
+read3d(volumeInput, geometryInput, _skip: muted).write(o2)
+read(input, /* reader */ _skip: muted).write(o0)`
+            const block = scope === 'part' ? `part layer { ${body} }\nuse(layer)` : `maybe(1) { ${body} }`
+            const saved = unparse(program(`search synth\n${block}\nrender(o0)`))
+            assert.equal(saved.split('_skip: muted').length, 4, saved)
+            assert.match(saved, /surface: input/)
+            assert.match(saved, /tex3d: volumeInput/)
+            assert.match(saved, /geo: geometryInput/)
+            assert.equal(saved.split('/* flag */').length, 2)
+            assert.equal(saved.split('/* reader */').length, 2)
+            assert.equal(unparse(program(saved)), saved)
+            const toggled = program(saved.replace(`let muted = ${muted}`, `let muted = ${!muted}`)
+                .replace('= o1', '= o4').replace('= vol0', '= vol4').replace('= geo0', '= geo4'))
+            const flags = []
+            visitPlanSteps(toggled.plans, null, step => {
+                if (step.op === '_read') assert.equal(step.args.tex.name, 'o4')
+                if (step.op === '_read3d') {
+                    assert.equal(step.args.tex3d.name, 'vol4')
+                    assert.equal(step.args.geo.name, 'geo4')
+                }
+                if (['synth.diagFilter', '_read', '_read3d'].includes(step.op)) flags.push(step.args._skip === true)
+            })
+            assert.deepEqual(flags, [!muted, !muted, !muted])
+        })
+    }
+}
+
+test('a part-local declaration does not mask a missing outer binding in a sibling branch', () => {
+    const initial = program(`search synth
+let muted = true
+part layer {
+    let muted = false
+    scene(mesh("box")).diagFilter(_skip: muted).write(o1)
+}
+use(layer)
+maybe(1) { scene(mesh("box")).diagFilter(_skip: muted).write(o0) }
+render(o0)`)
+    const saved = unparse({ ...initial, vars: [] })
+    assert.equal(saved.split('_skip: muted').length, 2)
+    assert.match(saved, /maybe\(1\)[\s\S]*_skip: true/)
+    assert.equal(unparse(program(saved)), saved)
+})
+
 for (const muted of [false, true]) {
     test(`a shared part keeps the common skip value ${muted} without applying an instance edit`, () => {
         const initial = program(`search synth
