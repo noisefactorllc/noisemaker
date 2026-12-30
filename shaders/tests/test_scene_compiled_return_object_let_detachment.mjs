@@ -360,3 +360,84 @@ describe('detached numeric components in inline call properties', () => {
         }
     })
 })
+
+describe('detached color operands in inline colorMix properties', () => {
+    const mix = source => {
+        const { c } = returnFields(source)
+        assert.equal(c.type, 'Call')
+        assert.equal(c.name, 'colorMix')
+        const [a, b, amount] = c.args
+        assert.deepEqual([a.type, b.type, amount.type], ['Color', 'Color', 'Number'])
+        return [a.value, b.value, amount.value]
+    }
+    for (const body of ['RETURN', 'if (true) { RETURN }', 'maybe(1) { RETURN }', 'maybe(0) { RETURN }']) {
+        it('restores color aliases with a literal amount in ' + body, () => {
+            for (const expr of ['colorMix(v, #778899, 0.25)', 'colorMix(#001122, v, 0)',
+                'colorMix(/* first */ v, /* second */ w, 0.5 /* end */)']) {
+                const statement = 'return {/* mix */ c: ' + expr + ', on: true}'
+                const source = 'search synth\nlet v = #123456\nlet w = #ff008080\n' +
+                    body.replace('RETURN', statement) + '\nrender(o0)'
+                const original = compile(source)
+                assert.deepEqual(original.diagnostics, [])
+                for (const compiled of body.includes('maybe') ? [original] : [original, structuredClone(original)]) {
+                    const live = unparse(compiled)
+                    assert.deepEqual(mix(live.replace('#123456', '#abcdef')), mix(source.replace('#123456', '#abcdef')))
+                    const partial = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'w') })
+                    assert.deepEqual(mix(partial.replace('#ff008080', '#012345')), mix(source.replace('#ff008080', '#012345')))
+                    const saved = unparse({ ...compiled, vars: [] })
+                    assert.deepEqual(mix(saved), mix(source))
+                    if (compiled === original && expr.includes('/* first */')) {
+                        for (const note of ['/* mix */', '/* first */', '/* second */', '/* end */']) assert.equal(saved.split(note).length, 2)
+                    }
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    if (body.includes('maybe(0)')) assert.ok(!reopened.plans.some(plan => plan.type === 'Return'))
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                }
+            }
+        })
+    }
+
+    it('keeps a local color editable and requires agreement on the shared colorMix call', () => {
+        const source = 'search synth\nlet v = #123456\nif (true) { let v = #abcdef\n' +
+            'return {c: colorMix(v, #778899, 0.25)} }\nrender(o0)'
+        const local = compile(source)
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /colorMix\(v,/)
+        assert.deepEqual(mix(saved.replace('#abcdef', '#fedcba')), mix(source.replace('#abcdef', '#fedcba')))
+        const save = color => {
+            const program = compile('search synth\nlet v = #123456\nlet w = #778899\n' +
+                'part p { if (true) { return {c: colorMix(v, w, 0.25)} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + color + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(program.diagnostics, [])
+            return unparse({ ...program, vars: [] })
+        }
+        assert.match(save('#123456'), /colorMix\(#123456, #778899, 0\.25\)/)
+        assert.match(save('#abcdef'), /colorMix\(v, w, 0\.25\)/)
+    })
+
+    it('retains literal and amount siblings when the color is detached', () => {
+        const source = 'search synth\nlet v = #123456\nlet amount = 0.75\n' +
+            'return {c: colorMix(v, #fff, 0.25), d: colorMix(#abc, #def, amount), fixed: colorMix(#fff, #000, 0)}\nrender(o0)'
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.deepEqual(mix(saved), mix(source))
+        const { d, fixed } = returnFields(saved)
+        assert.equal(d.args[2].value, 0.75)
+        assert.equal(fixed.args[2].value, 0)
+        assert.equal(unparse(compile(saved)), saved)
+    })
+
+    it('keeps unsupported shapes and nonliteral amounts unchanged', () => {
+        for (const expr of ['colorMix(v, #778899, amount: 0.25)', 'colorMix(v, #778899, 0.25, rgb)',
+            'colorMix(v, #778899, t)', 'colorMix(v, #778899, midi(channel: 3))', 'colorMix(v, #778899, 1 / 0)', '{d: colorMix(v, #778899, 0.25)}']) {
+            const compiled = compile('search synth\nlet v = #123456\nlet t = 0.25\nreturn {c: ' + expr + '}\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
+        }
+    })
+})

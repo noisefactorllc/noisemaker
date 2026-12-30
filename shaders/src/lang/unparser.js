@@ -2201,8 +2201,20 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
                     const arg = nodeArgs[j]
                     const entry = resArgs[j]
                     const argRef = ownProp(arg, 'type') === 'Ident' ? ownProp(arg, 'name') : ownProp(arg, '_varRef')
-                    if (!entry || typeof argRef !== 'string' || safeSetHas(visibleLets, argRef)) continue
-                    if (ownProp(node, 'name') === 'colorMix' && ownProp(entry, '_varRef') !== argRef) continue
+                    if (!entry || typeof argRef !== 'string') continue
+                    const mix = ownProp(node, 'name') === 'colorMix'
+                    if (mix && ownProp(entry, '_varRef') !== argRef) continue
+                    if (mix && j < 2 && ownProp(entry, 'type') === 'Color') {
+                        if (safeSetHas(visibleLets, argRef)) {
+                            if (ownProp(arg, 'type') === 'Ident') continue
+                            nodeArgs[j] = { type: 'Ident', name: argRef, commentsBefore: commentsBefore(arg) }
+                        } else {
+                            nodeArgs[j] = { type: 'Color', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
+                        }
+                        argsChanged = true
+                        continue
+                    }
+                    if (safeSetHas(visibleLets, argRef)) continue
                     if (ownProp(entry, 'type') === 'Number' && Number.isFinite(ownProp(entry, 'value'))) {
                         nodeArgs[j] = { type: 'Number', value: ownProp(entry, 'value'), commentsBefore: commentsBefore(arg) }
                         argsChanged = true
@@ -2274,16 +2286,17 @@ function resolvedReturnVector(resolved) {
 
 function resolvedReturnColorMix(resolved, inline = false) {
     const args = denseArray(ownProp(resolved, 'args'))
-    if (args.length !== 3 || ownProp(resolved, 'kwargs')
-        || ownProp(args[0], '_varRef') || ownProp(args[1], '_varRef')) return null
+    if (args.length !== 3 || ownProp(resolved, 'kwargs')) return null
     const ref = ownProp(args[2], '_varRef')
     if (!inline && ref) return null
     const amount = ownProp(args[2], 'value')
     if (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount)) return null
     for (let i = 0; i < 2; i++) {
+        const colorRef = ownProp(args[i], '_varRef')
+        if (colorRef && (!inline || ref || typeof colorRef !== 'string')) return null
         const value = returnColorComponents(ownProp(args[i], 'value'))
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
-        args[i] = { type: 'Color', value }
+        args[i] = colorRef ? { type: 'Color', value, _varRef: colorRef } : { type: 'Color', value }
     }
     args[2] = inline && typeof ref === 'string'
         ? { type: 'Number', value: amount, _varRef: ref } : { type: 'Number', value: amount }
