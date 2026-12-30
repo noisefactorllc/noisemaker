@@ -2555,7 +2555,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         if (changed.size === 0) return
 
         let nextArgs = denseArray(ownProp(sourceCall, 'args'))
-        const nextKwargs = Object.assign(Object.create(null), sourceCall.kwargs)
+        let nextKwargs = Object.assign(Object.create(null), sourceCall.kwargs)
+        let promoted
 
         // If an edited key was bound by a positional argument, promote existing
         // positional arguments to named kwargs so we never emit duplicate bindings.
@@ -2583,6 +2584,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 })
             }
             if (collidesPositional) {
+                promoted = Object.create(null)
                 for (let i = 0; i < nextArgs.length; i++) {
                     const bound = safeMapGet(positionalMap, i)
                     const name = bound ? null : ownArrayItem(opSpec?.args, i)?.name
@@ -2591,6 +2593,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                         const paramName = names[0]
                         if (paramName && !Object.hasOwn(nextKwargs, paramName)) {
                             nextKwargs[paramName] = nextArgs[i]
+                            promoted[paramName] = true
                         }
                     } else if (names.length > 1) {
                         for (let n = 0; n < names.length; n++) {
@@ -2599,6 +2602,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                             if (!Object.hasOwn(nextKwargs, paramName) && !MAP_HAS.call(changed, paramName) && paramVal !== undefined) {
                                 const spec = formatSpecFor(specs, schemaSpecs, paramName, ownProp(step.rawKwargs, paramName))
                                 nextKwargs[paramName] = { type: '_RawDsl', text: formatValue(paramVal, spec, options, ownProp(step.argSources, paramName)) }
+                                promoted[paramName] = true
                             }
                         }
                     }
@@ -2615,7 +2619,10 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 if (before.length) {
                     omitted ??= Object.create(null)
                     omitted[key] = before
-                } else delete nextKwargs[key]
+                } else {
+                    delete nextKwargs[key]
+                    if (promoted) delete promoted[key]
+                }
             } else {
                 nextKwargs[key] = { type: '_RawDsl', text, commentsBefore: before }
             }
@@ -2650,6 +2657,8 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         })
 
         // Walk the authored keywords in order, independent of the host's edit order.
+        // Promoted positionals precede the keywords that followed them in source.
+        if (omitted && promoted) nextKwargs = Object.assign(promoted, nextKwargs)
         const carriedComments = omitted && Object.create(null)
         let removedComments = []
         const keys = omitted ? Object.keys(nextKwargs) : []

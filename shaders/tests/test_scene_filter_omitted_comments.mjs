@@ -49,6 +49,8 @@ for (const path of ['part', 'maybe']) {
             ['/* label */', '/* gain */', 'gain: 2']],
         ['clear flags in reverse order', '/* off */ _skip: true, // label\n_id: "old", /* gain */ gain: 2',
             { _id: null, _skip: false, gain: 3 }, ['/* off */', '// label', '/* gain */', 'gain: 3']],
+        ['promote a positional before a removed ID', '/* gain */ 2, /* label */ _id: "old"',
+            { _id: null, gain: 3 }, ['/* gain */', 'gain: 3', '/* label */']],
         ['remove trailing ID', 'gain: 2, /* label */ _id: "old"', { _id: null },
             ['gain: 2', '/* label */']]
     ]) {
