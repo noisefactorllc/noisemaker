@@ -314,13 +314,13 @@ describe('detached vec2 aliases built from math and snoise opposite literal rang
         assert.match(unparse({ ...inlineTampered, vars: [] }), /c: map\(0\.5, a, vec2\(2, 10\)\)/)
 
         const excluded = [
-            ['opposite signal range from direct', 'let v = 0.4\nlet w = 2\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(sin(w), 10))', /map\(0\.5, a, vec2\(sin\(w\), 10\)\)/],
-            ['opposite signal range to direct', 'let v = 0.4\nlet w = 2\nlet a = vec2(sin(v), 1)\nreturn map(0.5, vec2(sin(w), 10), a)', /map\(0\.5, vec2\(sin\(w\), 10\), a\)/],
-            ['opposite signal range inline', 'let v = 0.4\nlet w = 2\nlet a = vec2(snoise(v), 1)\nreturn { c: map(0.5, a, vec2(sin(w), 10)) }', /c: map\(0\.5, a, vec2\(sin\(w\), 10\)\)/],
-            ['opposite signal range direct', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(0, cos(v)))', /map\(0\.5, a, vec2\(0, cos\(v\)\)\)/],
+            ['opposite deeper signal range from direct', 'let v = 0.4\nlet w = 2\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(abs(sin(w)), 10))', /map\(0\.5, a, vec2\(abs\(sin\(w\)\), 10\)\)/],
+            ['opposite deeper signal range to direct', 'let v = 0.4\nlet w = 2\nlet a = vec2(sin(v), 1)\nreturn map(0.5, vec2(abs(sin(w)), 10), a)', /map\(0\.5, vec2\(abs\(sin\(w\)\), 10\), a\)/],
+            ['opposite deeper signal range inline', 'let v = 0.4\nlet w = 2\nlet a = vec2(snoise(v), 1)\nreturn { c: map(0.5, a, vec2(abs(sin(w)), 10)) }', /c: map\(0\.5, a, vec2\(abs\(sin\(w\)\), 10\)\)/],
+            ['opposite deeper cos range direct', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nreturn map(0.5, a, vec2(0, abs(cos(v))))', /map\(0\.5, a, vec2\(0, abs\(cos\(v\)\)\)\)/],
             ['nested second alias direct', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nlet b = vec2(2, cos(sin(v)))\nreturn map(0.5, a, b)', /map\(0\.5, a, b\)/],
             ['keyword second alias inline', 'let v = 0.4\nlet a = vec2(sin(v), 1)\nlet b = vec2(2, snoise(x: v))\nreturn { c: map(0.5, a, b) }', /c: map\(0\.5, a, b\)/],
-            ['scalar alias map input opposite signal range direct', 'let x = 0.8\nlet v = 0.4\nlet w = 2\nlet a = vec2(sin(v), 1)\nreturn map(x, a, vec2(sin(w), 10))', /map\(0\.8, a, vec2\(sin\(w\), 10\)\)/],
+            ['scalar alias map input opposite deeper signal range direct', 'let x = 0.8\nlet v = 0.4\nlet w = 2\nlet a = vec2(sin(v), 1)\nreturn map(x, a, vec2(abs(sin(w)), 10))', /map\(0\.8, a, vec2\(abs\(sin\(w\)\), 10\)\)/],
             ['scalar alias map input deeper signal inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(abs(sin(v)), 1)\nreturn { c: map(x, a, vec2(2, 10)) }', /c: map\(x, a, vec2\(2, 10\)\)/],
             ['signal map input deeper signal direct', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(abs(sin(v)), 1)\nreturn map(sin(x), a, vec2(2, 10))', /map\(sin\(0\.8\), a, vec2\(2, 10\)\)/],
             ['signal map input deeper snoise inline', 'let x = 0.8\nlet v = 0.4\nlet a = vec2(snoise(snoise(v)), 1)\nreturn { c: map(snoise(x), a, vec2(2, 10)) }', /c: map\(snoise\(x\), a, vec2\(2, 10\)\)/],
