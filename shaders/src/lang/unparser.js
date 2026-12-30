@@ -2199,7 +2199,7 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const entries = []
         const snapped = new WeakMap()
         const add = (value, prefix, before) => {
-            const fallback = safeMapGet(edit?.resourceFallbacks, value)
+            const fallback = safeMapGet(edit?.argumentFallbacks, value)
             const detached = fallback !== undefined && !safeSetHas(ownProp(options, 'visibleLets'), value.name)
             appendOwnArrayItem(entries, {
                 node: before ? { commentsBefore: [...before, ...commentsBefore(value, snapped)] } : value,
@@ -2402,22 +2402,37 @@ const hasStructure = node => ownProp(node, 'type') === 'MaybeStmt' || hasStructu
 
 // Keep the source node as the key so an explicit edit takes precedence even
 // when a positional argument is promoted to a keyword.
-function filterResourceFallbacks(entries, source) {
+function filterArgumentFallbacks(entries, source) {
     const step = entries[0].step
     if (step.builtin || step.letCall || !isRecord(step.sourceArgValues)) return
     const keys = Object.keys(step.sourceArgValues)
     let fallbacks
     for (let i = 0; i < keys.length; i++) {
         const key = keys[i]
-        const value = ownProp(step.args, key)
-        if (!isRecord(value) || !value.kind || value.kind === 'temp' || typeof value.name !== 'string') continue
         const arg = ownProp(source.kwargs, key) ?? positionalSourceArg(step, key)
-        if (arg?.type !== 'Ident' || !arrayEvery(entries, entry => {
-            const target = ownProp(entry.step.args, key)
-            return target?.kind === value.kind && target.name === value.name
-        })) continue
+        if (arg?.type !== 'Ident') continue
+        const value = ownProp(step.args, key)
+        let text
+        if (isRecord(value) && value.kind && value.kind !== 'temp' && typeof value.name === 'string') {
+            if (!arrayEvery(entries, entry => {
+                const target = ownProp(entry.step.args, key)
+                return target?.kind === value.kind && target.name === value.name
+            })) continue
+            text = value.name
+        } else {
+            if (key.startsWith('_')) continue
+            const scalar = ownProp(value, '_varRef') === arg.name && Number.isFinite(ownProp(value, 'value'))
+            const color = Array.isArray(value) && arraySome(denseArray(ownProp(ops, step.op)?.args),
+                spec => spec?.name === key && spec.type === 'color')
+            if (!scalar && typeof value !== 'boolean' && !color) continue
+            const original = ownProp(step.sourceArgValues, key)
+            if (!arrayEvery(entries, entry => argValueKey(ownProp(entry.step.args, key)) === original)) continue
+            // A vector retains the channel count and values that hex would round.
+            text = color ? extendedColorLiteral(ownArrayEntries(value), true) : formatValue(scalar ? value.value : value)
+            if (text === null) continue
+        }
         fallbacks ??= new Map()
-        MAP_SET.call(fallbacks, arg, value.name)
+        MAP_SET.call(fallbacks, arg, text)
     }
     return fallbacks
 }
@@ -2527,9 +2542,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 else skipFallback = value
             }
         }
-        const resourceFallbacks = filterResourceFallbacks(entries, sourceCall)
+        const argumentFallbacks = filterArgumentFallbacks(entries, sourceCall)
         if (readerEntries) MAP_SET.call(editsByCall, sourceCall, { readerSkip, readerEntries })
-        else if (skipFallback !== undefined || resourceFallbacks) MAP_SET.call(editsByCall, sourceCall, { skipFallback, resourceFallbacks })
+        else if (skipFallback !== undefined || argumentFallbacks) MAP_SET.call(editsByCall, sourceCall, { skipFallback, argumentFallbacks })
         if (entries.length !== 1) return
         const { step, stepIndex: idx, inStructured } = entries[0]
         const part = owningPart(compiled, sourceCall)
@@ -2613,6 +2628,9 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                     if (sourceKwarg?.type === 'Ident' && sourceKwarg.name === nextVal._varRef) continue
                 }
 
+                // A host echo carries the resolved number, while the source keeps its let.
+                if (!step.letCall && typeof nextVal === 'number' && ownProp(compiledVal, '_varRef')
+                    && ownProp(compiledVal, 'value') === nextVal) continue
                 if (formatValue(nextVal) === formatValue(compiledVal)) continue
                 MAP_SET.call(changed, key, nextVal)
             }
@@ -2747,7 +2765,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                 removedComments = []
             }
         }
-        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments, skipFallback, resourceFallbacks })
+        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments, skipFallback, argumentFallbacks })
     })
 
     return editsByCall

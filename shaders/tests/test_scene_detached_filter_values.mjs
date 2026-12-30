@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { compile, unparse } from '../src/lang/index.js'
+import { registerOp } from '../src/lang/ops.js'
+import { visitPlanSteps } from '../src/lang/seeding.js'
+
+registerOp('synth.diagFilter', {
+    name: 'diagFilter',
+    args: [
+        { name: 'amount', type: 'float', default: 0.5 },
+        { name: 'enabled', type: 'boolean', default: false },
+        { name: 'tint', type: 'color', default: [1, 1, 1] }
+    ]
+})
+
+function program(source) {
+    const result = compile(source)
+    assert.deepEqual(result.diagnostics, [])
+    return result
+}
+
+function values(source) {
+    const result = []
+    visitPlanSteps(program(source).plans, null, step => {
+        if (step.op !== 'synth.diagFilter') return
+        const { amount, enabled, tint } = step.args
+        result.push({ amount: amount.value ?? amount, enabled, tint })
+    })
+    return result
+}
+
+const original = { amount: 0.7, enabled: true, tint: [1, 0, 0, 1] }
+const edited = { amount: 0.2, enabled: false, tint: [0, 1, 0, 1] }
+const declarations = `search synth
+let n = 0.7
+let flag = true
+let shade = #ff0000`
+
+test('detached filter colors keep their precision and number of channels', () => {
+    for (const tint of [[0.1, 0.2, 0.3], [0.123, 0.45, 0.7, 0.8]]) {
+        const compiled = program(`search synth
+let shade = vec${tint.length}(${tint.join(', ')})
+part layer { scene(mesh("box")).diagFilter(0.7, true, shade).write(o0) }
+use(layer)
+render(o0)`)
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.deepEqual(values(saved), [{ ...original, tint }])
+        assert.equal(unparse(program(saved)), saved)
+    }
+})
+
+for (const [form, args] of [
+    ['named', '/* gain */ amount: n, /* active */ enabled: flag, /* color */ tint: shade'],
+    ['positional', '/* gain */ n, /* active */ flag, /* color */ shade']
+]) {
+    const filter = `.diagFilter(${args} /* end */)`
+    const scene = 'scene(mesh("box"))'
+    const part = `part layer { ${scene}${filter}.write(o0) }`
+    for (const [scope, body] of [
+        ['part', part + '\nuse(layer)'],
+        ['maybe', `${scene} maybe(1) { ${filter} }.write(o0)`]
+    ]) {
+        for (const echo of [false, true]) {
+            test(`${scope} restores detached ${form} filter values ${echo ? 'with' : 'without'} a host echo`, () => {
+                const compiled = program(`${declarations}\n${body}\nrender(o0)`)
+                for (const missing of ['n', 'flag', 'shade', 'all', 'none']) {
+                    const vars = compiled.vars.filter(v => missing !== 'all' && v.name !== missing)
+                    const saved = unparse({ ...compiled, vars }, echo ? { 1: original } : {})
+                    assert.deepEqual(values(saved), [original])
+                    const changed = saved.replace('= 0.7', '= 0.2').replace('= true', '= false').replace('= #ff0000', '= #00ff00')
+                    const keep = name => missing === 'all' || missing === name
+                    assert.deepEqual(values(changed), [{
+                        amount: keep('n') ? original.amount : edited.amount,
+                        enabled: keep('flag') ? original.enabled : edited.enabled,
+                        tint: keep('shade') ? original.tint : edited.tint
+                    }])
+                    for (const mark of ['gain', 'active', 'color', 'end']) assert.equal(saved.split(`/* ${mark} */`).length, 2)
+                    assert.equal(unparse(program(saved)), saved)
+                }
+                assert.deepEqual(values(unparse({ ...compiled, vars: [] }, { 1: edited })), [edited])
+            })
+        }
+    }
+    test(`shared parts retain common detached ${form} filter values`, () => {
+        const compiled = program(`${declarations}
+${part}
+use(layer, _id: "first")
+use(layer, _id: "second")
+render(o0)`)
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.deepEqual(values(saved), [original, original])
+        assert.equal(unparse(program(saved)), saved)
+    })
+}
