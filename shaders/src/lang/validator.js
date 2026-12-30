@@ -298,6 +298,7 @@ function storedResourceRef(type, node) {
 }
 
 const SAVED_ARG_VALUE_TYPES = buildSet(['surface', 'volume', 'geometry', 'boolean', 'color', 'vec2', 'vec3', 'vec4'])
+const SKIPPED_OSC_FIELDS = ['oscType', 'offset', 'seed']
 
 function storedFiniteVector(node, expectedName, expectedLength) {
     if (node.type !== 'Call' || node.name !== expectedName || node.kwargs || safeArrayLength(node.args) !== expectedLength) {
@@ -4638,8 +4639,15 @@ export function validate(ast, options = {}) {
                         const value = ownProp(args, key)
                         if (ownProp(value, 'type') === 'Oscillator') {
                             const ast = ownProp(value, '_ast')
-                            return typeof ownProp(ownProp(ast, 'min'), '_varRef') === 'string'
-                                || typeof ownProp(ownProp(ast, 'max'), '_varRef') === 'string'
+                            if (typeof ownProp(ownProp(ast, 'min'), '_varRef') === 'string'
+                                || typeof ownProp(ownProp(ast, 'max'), '_varRef') === 'string') return true
+                            if (node?.type === 'Oscillator') {
+                                for (let j = 0; j < SKIPPED_OSC_FIELDS.length; j++) {
+                                    const field = SKIPPED_OSC_FIELDS[j]
+                                    if (ownProp(node, field)?.type === 'Ident' && Number.isFinite(ownProp(value, field))) return true
+                                }
+                            }
+                            return false
                         }
                         if (ownProp(value, 'type') === 'Audio') {
                             const ast = ownProp(value, '_ast')
