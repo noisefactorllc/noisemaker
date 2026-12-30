@@ -3379,7 +3379,7 @@ function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor, 
         const resolved = ownProp(plan, 'value')
         const resolvedType = ownProp(resolved, 'type')
         const isResolvedScalar = resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String'
-        if (isResolvedScalar) {
+        if (isResolvedScalar || resolvedType === 'Color') {
             const visibleLets = ownProp(options, 'visibleLets')
             if (source && value?.type === 'Ident' && isNativeSet(visibleLets) && !safeSetHas(visibleLets, value.name)) {
                 value = { type: resolvedType, value: ownProp(resolved, 'value') }
