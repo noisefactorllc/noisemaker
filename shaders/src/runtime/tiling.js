@@ -37,6 +37,7 @@ const MAP_FOR_EACH = Map.prototype.forEach
 const MAP_GET = Map.prototype.get
 const MAP_HAS = Map.prototype.has
 const MAP_SET = Map.prototype.set
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_DELETE = Set.prototype.delete
 const SET_FOR_EACH = Set.prototype.forEach
@@ -1002,7 +1003,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             if (r > maxOverlap) maxOverlap = r
             addBlockers(blockers, MAP_GET.call(surfaceBlockers, k))
         })
-        if (surfaceRadius.size === 0) {
+        if (MAP_SIZE.call(surfaceRadius) === 0) {
             for (let i = 0; i < planTailRadii.length; i++) {
                 if (planTailRadii[i] > maxOverlap) maxOverlap = planTailRadii[i]
                 addBlockers(blockers, planTailBlockers[i])

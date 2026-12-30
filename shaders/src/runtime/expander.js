@@ -20,6 +20,11 @@ const STAGE_KEYS = ['glsl', 'vertex', 'fragment', 'wgsl', 'source']
 const AXIS_KEYS = ['width', 'height', 'depth']
 const DEFAULT_STORAGE_USAGE = ['render', 'sample', 'copySrc', 'copyDst']
 const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const MAP_SIZE = Object.getOwnPropertyDescriptor(Map.prototype, 'size').get
+const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_FOR_EACH = Set.prototype.forEach
@@ -154,12 +159,12 @@ function vec3UniformRange(def) {
 
 /** Register passthrough outputs for a node that doesn't generate passes */
 function registerPassthrough(nodeId, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba) {
-    if (currentInput) textureMap.set(`${nodeId}_out`, currentInput)
-    if (currentInput3d) textureMap.set(`${nodeId}_out3d`, currentInput3d)
-    if (currentInputGeo) textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
-    if (currentInputXyz) textureMap.set(`${nodeId}_outXyz`, currentInputXyz)
-    if (currentInputVel) textureMap.set(`${nodeId}_outVel`, currentInputVel)
-    if (currentInputRgba) textureMap.set(`${nodeId}_outRgba`, currentInputRgba)
+    if (currentInput) MAP_SET.call(textureMap, `${nodeId}_out`, currentInput)
+    if (currentInput3d) MAP_SET.call(textureMap, `${nodeId}_out3d`, currentInput3d)
+    if (currentInputGeo) MAP_SET.call(textureMap, `${nodeId}_outGeo`, currentInputGeo)
+    if (currentInputXyz) MAP_SET.call(textureMap, `${nodeId}_outXyz`, currentInputXyz)
+    if (currentInputVel) MAP_SET.call(textureMap, `${nodeId}_outVel`, currentInputVel)
+    if (currentInputRgba) MAP_SET.call(textureMap, `${nodeId}_outRgba`, currentInputRgba)
 }
 
 /** Ensure the blit copy program is registered */
@@ -219,10 +224,10 @@ function collectGlobalTextureUsers(chain) {
     }
     const recordRef = (effect, ref) => {
         if (typeof ref !== 'string' || !ref.startsWith('global_')) return
-        let set = users.get(ref)
+        let set = MAP_GET.call(users, ref)
         if (!set) {
             set = new Set()
-            users.set(ref, set)
+            MAP_SET.call(users, ref, set)
         }
         SET_ADD.call(set, effect)
     }
@@ -426,13 +431,13 @@ function collectChainCooperatingGroups(chain, chainScopeId) {
             if (!Object.hasOwn(effectGroups, g)) continue
             const entry = effectGroups[g]
             if (!isRecord(entry) || entry.group === 'particles') continue
-            const existing = groups.get(entry.group)
+            const existing = MAP_GET.call(groups, entry.group)
             const isOwner = SET_HAS.call(GROUP_OWNER_ROLES, entry.role)
             const resourceKeys = isRecord(entry.resources) ? Object.keys(entry.resources) : []
             if (!existing) {
                 const resSet = new Set()
                 for (let k = 0; k < resourceKeys.length; k++) SET_ADD.call(resSet, resourceKeys[k])
-                groups.set(entry.group, {
+                MAP_SET.call(groups, entry.group, {
                     group: entry.group,
                     scopeId: isOwner && stateKey ? stateKey : chainScopeId,
                     ownerStep: isOwner ? step.temp : null,
@@ -585,7 +590,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     const recordExport = (target, source) => {
         // Keep the producer visible at the copy. Only forward reads need
         // to follow the surface name after another writer replaces it.
-        exportedTextures.set(target, exportedTextures.get(source) ?? source)
+        MAP_SET.call(exportedTextures, target, MAP_GET.call(exportedTextures, source) ?? source)
         if (textureSpecs[source]) textureSpecs[target] = { ...textureSpecs[source] }
     }
     // Media steps bound to per-step external textures (imageTex_step_N, where
@@ -684,11 +689,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         // once so the write itself uses the same surface and feedback mode.
         const writeTargets = new Map()
         const inlineTarget = (step) => {
-            if (!writeTargets.has(step)) {
+            if (!MAP_HAS.call(writeTargets, step)) {
                 const tex = ownProp(ownProp(step, 'args'), 'tex')
-                writeTargets.set(step, tex && { name: ownProp(tex, 'name'), kind: ownProp(tex, 'kind') })
+                MAP_SET.call(writeTargets, step, tex && { name: ownProp(tex, 'name'), kind: ownProp(tex, 'kind') })
             }
-            return writeTargets.get(step)
+            return MAP_GET.call(writeTargets, step)
         }
         // Each plan is a chain of effects
         // We need to track the "current" output texture as we traverse the chain
@@ -736,7 +741,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         MAP_FOR_EACH.call(chainCooperatingGroups, (groupInfo) => {
             if (groupInfo.scopeId === chainScopeId && groupInfo.resources) {
                 SET_FOR_EACH.call(groupInfo.resources, (res) => {
-                    seenPrivateGlobals.set(res, `group:${groupInfo.group}`)
+                    MAP_SET.call(seenPrivateGlobals, res, `group:${groupInfo.group}`)
                 })
             }
         })
@@ -760,7 +765,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             pipelineUniforms: Object.assign(Object.create(null), pipelineUniforms)
         })
         const restoreStepState = (fromTemp) => {
-            const saved = fromTemp !== null && fromTemp !== undefined ? stepStates.get(fromTemp) : null
+            const saved = fromTemp !== null && fromTemp !== undefined ? MAP_GET.call(stepStates, fromTemp) : null
             if (saved) {
                 currentInput = saved.currentInput
                 currentInput3d = saved.currentInput3d
@@ -809,19 +814,19 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     } else {
                         currentInput = null
                     }
-                    stepStates.set(step.temp, snapshotStepState())
+                    MAP_SET.call(stepStates, step.temp, snapshotStepState())
                     continue
                 }
                 const tex = ownProp(ownProp(step, 'args'), 'tex')
                 const texKind = ownProp(tex, 'kind')
                 const texName = ownProp(tex, 'name')
-                if (tex && READ_SURFACE_KINDS.has(texKind) && typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
+                if (tex && SET_HAS.call(READ_SURFACE_KINDS, texKind) && typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
                     currentInput = `global_${texName}`  // e.g., 'global_o0', 'global_xyz0', 'global_mesh0'
                 }
                 // Register the read output so subsequent steps can find it via step.from
                 const nodeId = `node_${step.temp}`
-                if (currentInput) textureMap.set(`${nodeId}_out`, currentInput)
-                stepStates.set(step.temp, snapshotStepState())
+                if (currentInput) MAP_SET.call(textureMap, `${nodeId}_out`, currentInput)
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
             if (step.builtin && step.op === '_read3d') {
@@ -832,7 +837,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         currentInput3d = null
                         currentInputGeo = null
                     }
-                    stepStates.set(step.temp, snapshotStepState())
+                    MAP_SET.call(stepStates, step.temp, snapshotStepState())
                     continue
                 }
                 const args = ownProp(step, 'args')
@@ -863,23 +868,23 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // Resolve the producer scope after all plans have been expanded:
                 // readers may precede writers to consume the previous frame.
                 const nodeId = `node_${step.temp}`
-                const volume = writtenVolumes.get(currentInput3d)
+                const volume = MAP_GET.call(writtenVolumes, currentInput3d)
                 if (currentInput3d) {
                     // Preserve the writer visible at this read. A later filter
                     // may rewrite the same surface without becoming its size owner.
-                    const existingOwner = sizeParamOwners.get(volumeSizeParam)
+                    const existingOwner = MAP_GET.call(sizeParamOwners, volumeSizeParam)
                     currentVolumeSizeParam = (existingOwner !== undefined && existingOwner !== nodeId)
                         ? `${volumeSizeParam}_${nodeId}`
                         : volumeSizeParam
-                    sizeParamOwners.set(currentVolumeSizeParam, nodeId)
-                    readVolumes.set(currentVolumeSizeParam, { surface: currentInput3d, writer: volume })
+                    MAP_SET.call(sizeParamOwners, currentVolumeSizeParam, nodeId)
+                    MAP_SET.call(readVolumes, currentVolumeSizeParam, { surface: currentInput3d, writer: volume })
                     pipelineUniforms.volumeSize = volume?.value ?? 64
                     pipelineUniforms[currentVolumeSizeParam] = pipelineUniforms.volumeSize
                 }
                 // Register the read3d output so subsequent steps can find it via step.from
-                if (currentInput3d) textureMap.set(`${nodeId}_out3d`, currentInput3d)
-                if (currentInputGeo) textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
-                stepStates.set(step.temp, snapshotStepState())
+                if (currentInput3d) MAP_SET.call(textureMap, `${nodeId}_out3d`, currentInput3d)
+                if (currentInputGeo) MAP_SET.call(textureMap, `${nodeId}_outGeo`, currentInputGeo)
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
@@ -920,10 +925,10 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     // Pass through: the output of write() is the same texture that was written
                     // This allows chaining: noise().write(o0).blur() - blur receives the texture
                     const nodeId = `node_${step.temp}`
-                    textureMap.set(`${nodeId}_out`, currentInput)
+                    MAP_SET.call(textureMap, `${nodeId}_out`, currentInput)
                     // currentInput stays the same - we pass through the input texture
                 }
-                stepStates.set(step.temp, snapshotStepState())
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
@@ -941,7 +946,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     const targetVol = `global_${tex3dName}`
                     recordExport(targetVol, currentInput3d)
                     if (pipelineUniforms.volumeSize !== undefined) {
-                        writtenVolumes.set(targetVol, { param: currentVolumeSizeParam, value: pipelineUniforms.volumeSize })
+                        MAP_SET.call(writtenVolumes, targetVol, { param: currentVolumeSizeParam, value: pipelineUniforms.volumeSize })
                     }
 
                     // Only add blit if the current input is not already the target
@@ -987,11 +992,11 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 }
 
                 // Pass through: the outputs of write3d() are the same textures that were written
-                textureMap.set(`${nodeId}_out`, currentInput)
-                textureMap.set(`${nodeId}_out3d`, currentInput3d)
-                textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
+                MAP_SET.call(textureMap, `${nodeId}_out`, currentInput)
+                MAP_SET.call(textureMap, `${nodeId}_out3d`, currentInput3d)
+                MAP_SET.call(textureMap, `${nodeId}_outGeo`, currentInputGeo)
                 // currentInput3d and currentInputGeo stay the same - we pass through
-                stepStates.set(step.temp, snapshotStepState())
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
@@ -999,13 +1004,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // They don't generate any passes, just maintain chain continuity and carry metadata
             if (step.builtin && step.op === '_subchain_begin') {
                 registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
-                stepStates.set(step.temp, snapshotStepState())
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
             if (step.builtin && step.op === '_subchain_end') {
                 registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
-                stepStates.set(step.temp, snapshotStepState())
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
@@ -1020,7 +1025,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 if (step.from !== null && step.from !== undefined) {
                     registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
                 }
-                stepStates.set(step.temp, snapshotStepState())
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
@@ -1041,7 +1046,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     }
                 }
                 registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
-                stepStates.set(step.temp, snapshotStepState())
+                MAP_SET.call(stepStates, step.temp, snapshotStepState())
                 continue
             }
 
@@ -1133,16 +1138,16 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             const nodePrivateScopes = new Map()
             const privateGlobalScope = (texName) => {
                 if (stateKey) return stateKey
-                if (nodePrivateScopes.has(texName)) return nodePrivateScopes.get(texName)
-                const claimant = seenPrivateGlobals.get(texName)
+                if (MAP_HAS.call(nodePrivateScopes, texName)) return MAP_GET.call(nodePrivateScopes, texName)
+                const claimant = MAP_GET.call(seenPrivateGlobals, texName)
                 let scope
                 if (claimant === undefined || claimant === nodeId) {
-                    seenPrivateGlobals.set(texName, nodeId)
+                    MAP_SET.call(seenPrivateGlobals, texName, nodeId)
                     scope = chainScopeId
                 } else {
                     scope = `${chainScopeId}_${nodeId}`
                 }
-                nodePrivateScopes.set(texName, scope)
+                MAP_SET.call(nodePrivateScopes, texName, scope)
                 return scope
             }
 
@@ -1173,15 +1178,18 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
 
             const isDeclaredSharedGlobal = (texName) => findCooperatingGroupResource(effectDef, texName) !== null
-            const isPrivateGlobal = (texName) => legacy1x
-                ? (legacyOwnedTextures.has(texName) && globalTextureUsers.get(texName)?.size === 1)
-                : !isDeclaredSharedGlobal(texName)
+            const isPrivateGlobal = (texName) => {
+                if (!legacy1x) return !isDeclaredSharedGlobal(texName)
+                if (!SET_HAS.call(legacyOwnedTextures, texName)) return false
+                const users = MAP_GET.call(globalTextureUsers, texName)
+                return users !== undefined && SET_SIZE.call(users) === 1
+            }
 
             // The first node to size private state from a param keeps the legacy
             // chain-scoped name; any other node, of the same or another effect, gets its own.
             const claimSizeParam = (scopedParam, isPrivate) => {
-                const owner = sizeParamOwners.get(scopedParam)
-                if (owner === undefined) sizeParamOwners.set(scopedParam, nodeId)
+                const owner = MAP_GET.call(sizeParamOwners, scopedParam)
+                if (owner === undefined) MAP_SET.call(sizeParamOwners, scopedParam, nodeId)
                 return isPrivate && owner !== undefined && owner !== nodeId
                     ? `${scopedParam}_${nodeId}` : scopedParam
             }
@@ -1208,10 +1216,10 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         }
                         return virtualTexId
                     }
-                    const groupInfo = chainCooperatingGroups.get(groupDecl.group)
+                    const groupInfo = MAP_GET.call(chainCooperatingGroups, groupDecl.group)
                     const scopeId = groupInfo?.scopeId ?? chainScopeId
                     const virtualTexId = `${texName}_${scopeId}`
-                    const isOwner = GROUP_OWNER_ROLES.has(groupDecl.role)
+                    const isOwner = SET_HAS.call(GROUP_OWNER_ROLES, groupDecl.role)
                     recordState(texName, virtualTexId, isOwner)
                     if (!isOwner) {
                         recordSharedBinding(texName, {
@@ -1245,9 +1253,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             let inlineBoundGeo = false
             if (!legacy1x && step.inlineStarter && step.from !== null) {
                 const prevNodeId = `node_${step.from}`
-                const upstream2d = textureMap.get(`${prevNodeId}_out`) ?? currentInput
-                const upstream3d = textureMap.get(`${prevNodeId}_out3d`) ?? currentInput3d
-                const upstreamGeo = textureMap.get(`${prevNodeId}_outGeo`) ?? currentInputGeo
+                const upstream2d = MAP_GET.call(textureMap, `${prevNodeId}_out`) ?? currentInput
+                const upstream3d = MAP_GET.call(textureMap, `${prevNodeId}_out3d`) ?? currentInput3d
+                const upstreamGeo = MAP_GET.call(textureMap, `${prevNodeId}_outGeo`) ?? currentInputGeo
                 const authoredEntries = snapshotEntries(ownProp(step, 'authoredInputs'))
                 const authoredSet = new Set()
                 for (let k = 0; k < authoredEntries.length; k++) SET_ADD.call(authoredSet, authoredEntries[k])
@@ -1259,13 +1267,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         const def = effectDef.globals[globalName]
                         if (!def || SET_HAS.call(authoredSet, globalName)) continue
                         if (def.type === 'surface' && !bound2d && upstream2d) {
-                            inlineBoundInputs.set(globalName, upstream2d)
+                            MAP_SET.call(inlineBoundInputs, globalName, upstream2d)
                             bound2d = true
                         } else if (def.type === 'volume' && !inlineBoundVolume && upstream3d) {
-                            inlineBoundInputs.set(globalName, upstream3d)
+                            MAP_SET.call(inlineBoundInputs, globalName, upstream3d)
                             inlineBoundVolume = true
                         } else if (def.type === 'geometry' && !inlineBoundGeo && upstreamGeo) {
-                            inlineBoundInputs.set(globalName, upstreamGeo)
+                            MAP_SET.call(inlineBoundInputs, globalName, upstreamGeo)
                             inlineBoundGeo = true
                         }
                     }
@@ -1306,14 +1314,14 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             if (currentParticlePipelineId && findCooperatingGroupResource(effectDef, 'global_xyz') &&
                 (createsParticleTextures ? effectDef.globals?.depth?.uniform === 'particleDepth'
                     : hasOwn(pipelineUniforms, 'particleDepth'))) {
-                scopedParamMap.set('particleDepth', `particleDepth_${currentParticlePipelineId}`)
+                MAP_SET.call(scopedParamMap, 'particleDepth', `particleDepth_${currentParticlePipelineId}`)
                 // Local solvers may own their own resetState. Give the emitter's
                 // reset a distinct downstream name even through those solvers.
                 const resetKey = `particleReset_${currentParticlePipelineId}`
                 if (createsParticleTextures && effectDef.globals?.resetState?.uniform === 'resetState') {
-                    scopedParamMap.set('resetState', resetKey)
+                    MAP_SET.call(scopedParamMap, 'resetState', resetKey)
                 } else if (hasOwn(pipelineUniforms, resetKey)) {
-                    scopedParamMap.set('particleReset', resetKey)
+                    MAP_SET.call(scopedParamMap, 'particleReset', resetKey)
                 }
             }
 
@@ -1322,7 +1330,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 const kind = ownProp(arg, 'kind')
                 if (kind === 'temp') {
                     const index = ownProp(arg, 'index')
-                    return index === undefined ? null : (textureMap.get(`node_${index}_out`) ?? null)
+                    return index === undefined ? null : (MAP_GET.call(textureMap, `node_${index}_out`) ?? null)
                 }
                 const name = ownProp(arg, 'name')
                 if (kind === 'pipeline' && (name === 'inputTex' || name === 'inputColor')) {
@@ -1346,7 +1354,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 delete pipelineUniforms.fieldActive
                 delete pipelineUniforms.diffuseActive
                 delete pipelineUniforms.resetState
-                const heightResolved = inlineBoundInputs.get('heightTex') ??
+                const heightResolved = MAP_GET.call(inlineBoundInputs, 'heightTex') ??
                     (step.args && Object.prototype.hasOwnProperty.call(step.args, 'heightTex')
                         ? resolveSurfaceArg(step.args.heightTex)
                         : null)
@@ -1354,7 +1362,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     currentParticleHeightTex = heightResolved
                     currentParticleFieldActive = 1
                 }
-                const diffuseResolved = inlineBoundInputs.get('diffuseTex') ??
+                const diffuseResolved = MAP_GET.call(inlineBoundInputs, 'diffuseTex') ??
                     (step.args && Object.prototype.hasOwnProperty.call(step.args, 'diffuseTex')
                         ? resolveSurfaceArg(step.args.diffuseTex)
                         : null)
@@ -1492,7 +1500,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             // Track this mapping so we can copy uniform values later.
                             // Downstream particle effects always inherit stateSize from the
                             // emitter and never write their own default over it.
-                            if (!inheritsEmitterStateSize) scopedParamMap.set(originalParam, scopedParam)
+                            if (!inheritsEmitterStateSize) MAP_SET.call(scopedParamMap, originalParam, scopedParam)
                             return {
                                 ...dimSpec,
                                 param: scopedParam
@@ -1504,7 +1512,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                                 ? `${originalParam}_${stateKey}`
                                 : chainSizeParam(`${originalParam}_${scopeSuffix}`)
                             recordState(originalParam, scopedParam, shouldScopeAsParticle ? Boolean(createsParticleTextures) : isPrivateTex)
-                            scopedParamMap.set(originalParam, scopedParam)
+                            MAP_SET.call(scopedParamMap, originalParam, scopedParam)
                             return {
                                 ...dimSpec,
                                 screenDivide: scopedParam
@@ -1590,7 +1598,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // The output of the previous node is usually its 'outputTex'
                 // We need to track what the "main" output of a node is.
                 // For now, assume 'outputTex' is the main output.
-                currentInput = textureMap.get(`${prevNodeId}_out`)
+                currentInput = MAP_GET.call(textureMap, `${prevNodeId}_out`)
             }
 
             // Track uniforms controlled by colorModeUniform so we don't overwrite them
@@ -1610,7 +1618,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // rawKwargs, an alias in rawKwargs, or a non-default positional/let value) from an
             // omitted parameter that should inherit from the owning particle emitter (render/pointsEmit).
             const isExplicitSurfaceArg = (paramName) => {
-                if (inlineBoundInputs.has(paramName)) return true
+                if (MAP_HAS.call(inlineBoundInputs, paramName)) return true
                 if (!hasOwn(step.args, paramName)) return false
                 const rawKw = step.rawKwargs
                 if (hasOwn(rawKw, paramName)) return true
@@ -1677,7 +1685,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     // For surface-type globals with colorModeUniform, set colorMode based on default
                     // or inherit forwarded particle-emitter flags when omitted on downstream behaviors.
                     if (def.type === 'surface' && def.colorModeUniform) {
-                        if (inlineBoundInputs.has(globalName)) {
+                        if (MAP_HAS.call(inlineBoundInputs, globalName)) {
                             stepColorModeUniforms[def.colorModeUniform] = 1
                             if (!isParticleForwardedFlag(globalName, def.colorModeUniform)) {
                                 pipelineUniforms[def.colorModeUniform] = 1
@@ -1726,10 +1734,10 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             // Set colorMode: 0 if surface is 'none' (or a skipped starter arg), 1 otherwise
                             const argKind = ownProp(arg, 'kind')
                             const argRefName = ownProp(arg, 'name')
-                            const isNone = !inlineBoundInputs.has(argName) && (
+                            const isNone = !MAP_HAS.call(inlineBoundInputs, argName) && (
                                 arg === 'none' ||
                                 argRefName === 'none' ||
-                                (argKind === 'temp' && textureMap.get(`node_${ownProp(arg, 'index')}_out`) == null) ||
+                                (argKind === 'temp' && MAP_GET.call(textureMap, `node_${ownProp(arg, 'index')}_out`) == null) ||
                                 ((argKind === 'output' || argKind === 'source' || argKind === 'vol' ||
                                   argKind === 'geo' || argKind === 'xyz' || argKind === 'vel' || argKind === 'rgba' || argKind === 'mesh') &&
                                  typeof argRefName !== 'string')
@@ -2208,8 +2216,8 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                                     effect: effectName
                                 })
                             }
-                        } else if (inlineBoundInputs.has(texRef)) {
-                            pass.inputs[uniformName] = inlineBoundInputs.get(texRef)
+                        } else if (MAP_HAS.call(inlineBoundInputs, texRef)) {
+                            pass.inputs[uniformName] = MAP_GET.call(inlineBoundInputs, texRef)
                         } else if (shouldInheritParticleSurface(texRef) &&
                                    ((texRef === 'heightTex' && currentParticleHeightTex) ||
                                     (texRef === 'diffuseTex' && currentParticleDiffuseTex))) {
@@ -2228,7 +2236,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             const argKind = ownProp(arg, 'kind')
                             const argName = ownProp(arg, 'name')
                             if (argKind === 'temp') {
-                                const resolvedTemp = textureMap.get(`node_${ownProp(arg, 'index')}_out`)
+                                const resolvedTemp = MAP_GET.call(textureMap, `node_${ownProp(arg, 'index')}_out`)
                                 pass.inputs[uniformName] = resolvedTemp !== undefined ? resolvedTemp : 'none'
                             } else if (argKind === 'pipeline' && (argName === 'inputTex' || argName === 'inputColor')) {
                                 pass.inputs[uniformName] = currentInput || argName
@@ -2295,7 +2303,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             } else {
                                 pass.storageTextures[binding] = `${nodeId}_out`
                             }
-                            textureMap.set(`${nodeId}_out`, pass.storageTextures[binding])
+                            MAP_SET.call(textureMap, `${nodeId}_out`, pass.storageTextures[binding])
                         } else if (texRef.startsWith('global_')) {
                             pass.storageTextures[binding] = scopeChainTex(texRef)
                         } else if (texRef.startsWith('feedback_') && !hasOwn(effectDef.textures, texRef) && !hasOwn(effectDef.textures3d, texRef)) {
@@ -2351,24 +2359,24 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                             } else {
                                 virtualTex = `${nodeId}_out`
                             }
-                            textureMap.set(virtualTex, virtualTex) // Register
-                            textureMap.set(`${nodeId}_out`, virtualTex) // Also register as node output
+                            MAP_SET.call(textureMap, virtualTex, virtualTex) // Register
+                            MAP_SET.call(textureMap, `${nodeId}_out`, virtualTex) // Also register as node output
                         } else if (texRef === 'outputTex3d') {
                             // This is the main 3D output of this node (for volumetric effects)
                             virtualTex = `${nodeId}_out3d`
-                            textureMap.set(`${nodeId}_out3d`, virtualTex) // Register 3D output
+                            MAP_SET.call(textureMap, `${nodeId}_out3d`, virtualTex) // Register 3D output
                         } else if (texRef === 'outputXyz') {
                             // Agent position output for this node
                             virtualTex = `${nodeId}_outXyz`
-                            textureMap.set(`${nodeId}_outXyz`, virtualTex)
+                            MAP_SET.call(textureMap, `${nodeId}_outXyz`, virtualTex)
                         } else if (texRef === 'outputVel') {
                             // Agent velocity output for this node
                             virtualTex = `${nodeId}_outVel`
-                            textureMap.set(`${nodeId}_outVel`, virtualTex)
+                            MAP_SET.call(textureMap, `${nodeId}_outVel`, virtualTex)
                         } else if (texRef === 'outputRgba') {
                             // Agent color output for this node
                             virtualTex = `${nodeId}_outRgba`
-                            textureMap.set(`${nodeId}_outRgba`, virtualTex)
+                            MAP_SET.call(textureMap, `${nodeId}_outRgba`, virtualTex)
                         } else if (texRef === 'inputTex3d') {
                             // Pipeline reference - write back to the 3D texture we received
                             virtualTex = currentInput3d || `${nodeId}_inputTex3d`
@@ -2442,12 +2450,12 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
                 // Store scoped param mappings on pass so runtime updates
                 // (e.g., applyStepParameterValues) can propagate to scoped names
-                if (scopedParamMap.size > 0) {
+                if (MAP_SIZE.call(scopedParamMap) > 0) {
                     const scopedObj = {}
                     MAP_FOR_EACH.call(scopedParamMap, (val, key) => defineOwnProp(scopedObj, key, val))
                     pass.scopedParams = scopedObj
                 }
-                if (inlineBoundInputs.size > 0) {
+                if (MAP_SIZE.call(inlineBoundInputs) > 0) {
                     const inlineObj = {}
                     MAP_FOR_EACH.call(inlineBoundInputs, (val, key) => defineOwnProp(inlineObj, key, val))
                     pass.inlineInputs = inlineObj
@@ -2459,13 +2467,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // When an inline starter replaces the chain image without consuming or
             // producing 3D, geometry, or particle channels, clear stale upstream channels.
             if (step.inlineStarter) {
-                if (!inlineBoundVolume && !effectDef.outputTex3d && !textureMap.get(`${nodeId}_out3d`)) {
+                if (!inlineBoundVolume && !effectDef.outputTex3d && !MAP_GET.call(textureMap, `${nodeId}_out3d`)) {
                     currentInput3d = null
                 }
                 if (!inlineBoundGeo && !effectDef.outputGeo) {
                     currentInputGeo = null
                 }
-                if (!createsParticleTextures && !effectDef.outputXyz && !textureMap.get(`${nodeId}_outXyz`) &&
+                if (!createsParticleTextures && !effectDef.outputXyz && !MAP_GET.call(textureMap, `${nodeId}_outXyz`) &&
                     !findCooperatingGroupResource(effectDef, 'global_xyz')) {
                     currentInputXyz = null
                     currentInputVel = null
@@ -2477,7 +2485,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             }
 
             // Update currentInput for the next step in the chain
-            currentInput = textureMap.get(`${nodeId}_out`)
+            currentInput = MAP_GET.call(textureMap, `${nodeId}_out`)
 
             // Check if the effect definition declares an explicit outputTex property.
             // This allows effects to pass through the 2D chain without producing new output.
@@ -2490,9 +2498,9 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     // Restore it from the previous node's output
                     if (step.from !== null) {
                         const prevNodeId = `node_${step.from}`
-                        const prevOutput = textureMap.get(`${prevNodeId}_out`)
+                        const prevOutput = MAP_GET.call(textureMap, `${prevNodeId}_out`)
                         if (prevOutput) {
-                            textureMap.set(`${nodeId}_out`, prevOutput)
+                            MAP_SET.call(textureMap, `${nodeId}_out`, prevOutput)
                             currentInput = prevOutput
                         }
                     }
@@ -2502,26 +2510,26 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     const virtualTexId = internalTexName.startsWith('global_')
                         ? scopeChainTex(internalTexName)
                         : `${stateId}_${internalTexName}`
-                    textureMap.set(`${nodeId}_out`, virtualTexId)
+                    MAP_SET.call(textureMap, `${nodeId}_out`, virtualTexId)
                     currentInput = virtualTexId
                 }
             }
 
             // Update currentInput3d if this node produced a 3D output
-            const out3d = textureMap.get(`${nodeId}_out3d`)
+            const out3d = MAP_GET.call(textureMap, `${nodeId}_out3d`)
             if (out3d) {
                 currentInput3d = out3d
             }
             // Update agent state pipeline textures if this node produced them
-            const outXyz = textureMap.get(`${nodeId}_outXyz`)
+            const outXyz = MAP_GET.call(textureMap, `${nodeId}_outXyz`)
             if (outXyz) {
                 currentInputXyz = outXyz
             }
-            const outVel = textureMap.get(`${nodeId}_outVel`)
+            const outVel = MAP_GET.call(textureMap, `${nodeId}_outVel`)
             if (outVel) {
                 currentInputVel = outVel
             }
-            const outRgba = textureMap.get(`${nodeId}_outRgba`)
+            const outRgba = MAP_GET.call(textureMap, `${nodeId}_outRgba`)
             if (outRgba) {
                 currentInputRgba = outRgba
             }
@@ -2537,7 +2545,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     // currentInput3d already points to the 3D texture from the previous node
                     // Just ensure downstream effects can find it
                     if (currentInput3d) {
-                        textureMap.set(`${nodeId}_out3d`, currentInput3d)
+                        MAP_SET.call(textureMap, `${nodeId}_out3d`, currentInput3d)
                     }
                 } else {
                     // Map the internal texture to the 3D pipeline
@@ -2545,7 +2553,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                     const virtualTexId = internalTexName.startsWith('global_')
                         ? scopeChainTex(internalTexName)
                         : `${stateId}_${internalTexName}`
-                    textureMap.set(`${nodeId}_out3d`, virtualTexId)
+                    MAP_SET.call(textureMap, `${nodeId}_out3d`, virtualTexId)
                     currentInput3d = virtualTexId
                 }
             }
@@ -2558,13 +2566,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 // If outputGeo is "inputGeo", it means this effect passes through the input geo texture
                 if (geoTexName === 'inputGeo') {
                     if (currentInputGeo) {
-                        textureMap.set(`${nodeId}_outGeo`, currentInputGeo)
+                        MAP_SET.call(textureMap, `${nodeId}_outGeo`, currentInputGeo)
                     }
                 } else {
                     const virtualGeoId = geoTexName.startsWith('global_')
                         ? scopeChainTex(geoTexName)
                         : `${stateId}_${geoTexName}`
-                    textureMap.set(`${nodeId}_outGeo`, virtualGeoId)
+                    MAP_SET.call(textureMap, `${nodeId}_outGeo`, virtualGeoId)
                     currentInputGeo = virtualGeoId
                 }
             }
@@ -2575,13 +2583,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 const texName = effectDef.outputXyz
                 if (texName === 'inputXyz') {
                     if (currentInputXyz) {
-                        textureMap.set(`${nodeId}_outXyz`, currentInputXyz)
+                        MAP_SET.call(textureMap, `${nodeId}_outXyz`, currentInputXyz)
                     }
                 } else {
                     const virtualId = texName.startsWith('global_')
                         ? scopeChainTex(texName)
                         : `${stateId}_${texName}`
-                    textureMap.set(`${nodeId}_outXyz`, virtualId)
+                    MAP_SET.call(textureMap, `${nodeId}_outXyz`, virtualId)
                     currentInputXyz = virtualId
                 }
             }
@@ -2589,13 +2597,13 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 const texName = effectDef.outputVel
                 if (texName === 'inputVel') {
                     if (currentInputVel) {
-                        textureMap.set(`${nodeId}_outVel`, currentInputVel)
+                        MAP_SET.call(textureMap, `${nodeId}_outVel`, currentInputVel)
                     }
                 } else {
                     const virtualId = texName.startsWith('global_')
                         ? scopeChainTex(texName)
                         : `${stateId}_${texName}`
-                    textureMap.set(`${nodeId}_outVel`, virtualId)
+                    MAP_SET.call(textureMap, `${nodeId}_outVel`, virtualId)
                     currentInputVel = virtualId
                 }
             }
@@ -2603,17 +2611,17 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 const texName = effectDef.outputRgba
                 if (texName === 'inputRgba') {
                     if (currentInputRgba) {
-                        textureMap.set(`${nodeId}_outRgba`, currentInputRgba)
+                        MAP_SET.call(textureMap, `${nodeId}_outRgba`, currentInputRgba)
                     }
                 } else {
                     const virtualId = texName.startsWith('global_')
                         ? scopeChainTex(texName)
                         : `${stateId}_${texName}`
-                    textureMap.set(`${nodeId}_outRgba`, virtualId)
+                    MAP_SET.call(textureMap, `${nodeId}_outRgba`, virtualId)
                     currentInputRgba = virtualId
                 }
             }
-            stepStates.set(step.temp, snapshotStepState())
+            MAP_SET.call(stepStates, step.temp, snapshotStepState())
         }
 
         // Handle the final output of the chain (.write(o0))
@@ -2656,20 +2664,20 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     const resolveVolume = (param, visited = new Set()) => {
         if (SET_HAS.call(visited, param)) return null
         SET_ADD.call(visited, param)
-        const read = readVolumes.get(param)
-        const writer = read?.writer || writtenVolumes.get(read?.surface)
+        const read = MAP_GET.call(readVolumes, param)
+        const writer = read?.writer || MAP_GET.call(writtenVolumes, read?.surface)
         if (!writer || writer.param === param) return null
         return resolveVolume(writer.param, visited) || writer
     }
     const resolvedVolumes = new Map()
     MAP_FOR_EACH.call(readVolumes, (_read, param) => {
         const source = resolveVolume(param)
-        if (source) resolvedVolumes.set(param, source)
+        if (source) MAP_SET.call(resolvedVolumes, param, source)
     })
     const resolveExport = (id, visited = new Set()) => {
         if (SET_HAS.call(visited, id)) return textureSpecs[id]
         SET_ADD.call(visited, id)
-        const source = exportedTextures.get(id)
+        const source = MAP_GET.call(exportedTextures, id)
         if (!source || source === id) return textureSpecs[id]
         const spec = resolveExport(source, visited)
         if (spec) textureSpecs[id] = { ...spec }
@@ -2681,7 +2689,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
         const spec = textureSpecs[specKeys[s]]
         for (let a = 0; a < AXIS_KEYS.length; a++) {
             const axis = AXIS_KEYS[a]
-            const source = resolvedVolumes.get(spec[axis]?.param)
+            const source = MAP_GET.call(resolvedVolumes, spec[axis]?.param)
             if (source) spec[axis] = { ...spec[axis], param: source.param }
         }
     }
