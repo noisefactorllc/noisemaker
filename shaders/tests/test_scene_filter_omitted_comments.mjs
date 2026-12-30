@@ -42,3 +42,36 @@ render(o0)`)
         assert.equal(unparse(program), original)
     })
 }
+
+for (const path of ['part', 'maybe']) {
+    for (const [name, args, edits, markers] of [
+        ['remove ID', '/* label */ _id: "old", /* gain */ gain: 2', { _id: null },
+            ['/* label */', '/* gain */', 'gain: 2']],
+        ['clear flags in reverse order', '/* off */ _skip: true, // label\n_id: "old", /* gain */ gain: 2',
+            { _id: null, _skip: false, gain: 3 }, ['/* off */', '// label', '/* gain */', 'gain: 3']],
+        ['remove trailing ID', 'gain: 2, /* label */ _id: "old"', { _id: null },
+            ['gain: 2', '/* label */']]
+    ]) {
+        test(`scene ${path} filters keep annotation order when edits ${name}`, () => {
+            const filter = `.diagFilter(${args} /* end */)`
+            const chain = path === 'part'
+                ? `part layer { scene(mesh("box"))${filter}.write(o0) }\nuse(layer, _id: "first")`
+                : `scene(mesh("box")) maybe(1) { ${filter} }.write(o0)`
+            const program = compile(`search synth\n${chain}\nrender(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            const original = unparse(program)
+            const saved = unparse(program, { 1: edits })
+            assert.doesNotMatch(saved, /_id: "old"|_skip:/)
+            let last = -1
+            for (const marker of [...markers, '/* end */']) {
+                assert.equal(saved.split(marker).length, 2, saved)
+                assert.ok(saved.indexOf(marker) > last, saved)
+                last = saved.indexOf(marker)
+            }
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.equal(unparse(reopened), saved)
+            assert.equal(unparse(program), original)
+        })
+    }
+}

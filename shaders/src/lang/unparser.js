@@ -2189,13 +2189,17 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const slots = enumArguments(call, ownProp(options, 'searchNamespaces'))
         const args = denseArray(call.args)
         const entries = []
-        const add = (value, prefix) => appendOwnArrayItem(entries, {
-            node: value, text: prefix + expr(value, safeMapGet(slots, value))
+        const snapped = new WeakMap()
+        const add = (value, prefix, before) => appendOwnArrayItem(entries, {
+            node: before ? { commentsBefore: [...before, ...commentsBefore(value, snapped)] } : value,
+            text: prefix + expr(value, safeMapGet(slots, value))
         })
         for (let i = 0; i < args.length; i++) add(args[i], '')
         const kwEntries = ownEntries(ownRecord(call.kwargs))
-        for (let i = 0; i < kwEntries.length; i++) add(kwEntries[i][1], `${kwEntries[i][0]}: `)
-        const snapped = new WeakMap()
+        for (let i = 0; i < kwEntries.length; i++) {
+            const key = kwEntries[i][0]
+            add(kwEntries[i][1], `${key}: `, ownProp(edit?.carriedComments, key))
+        }
         const container = edit?.removedComments?.length
             ? { commentsAtEnd: [...edit.removedComments, ...commentsAtEnd(source, snapped)] }
             : source
@@ -2604,12 +2608,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
 
         // Read annotations after positional promotion, before replacing a value.
-        const removedComments = []
+        let omitted
         const replace = (key, text) => {
             const before = commentsBefore(nextKwargs[key])
             if (text === undefined) {
-                for (let i = 0; i < before.length; i++) appendOwnArrayItem(removedComments, before[i])
-                delete nextKwargs[key]
+                if (before.length) {
+                    omitted ??= Object.create(null)
+                    omitted[key] = before
+                } else delete nextKwargs[key]
             } else {
                 nextKwargs[key] = { type: '_RawDsl', text, commentsBefore: before }
             }
@@ -2643,7 +2649,22 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             replace(key, formatted)
         })
 
-        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, removedComments })
+        // Walk the authored keywords in order, independent of the host's edit order.
+        const carriedComments = omitted && Object.create(null)
+        let removedComments = []
+        const keys = omitted ? Object.keys(nextKwargs) : []
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i]
+            if (omitted[key]) {
+                const before = omitted[key]
+                for (let j = 0; j < before.length; j++) appendOwnArrayItem(removedComments, before[j])
+                delete nextKwargs[key]
+            } else if (removedComments.length) {
+                carriedComments[key] = removedComments
+                removedComments = []
+            }
+        }
+        MAP_SET.call(editsByCall, sourceCall, { args: nextArgs, kwargs: nextKwargs, carriedComments, removedComments })
     })
 
     return editsByCall
