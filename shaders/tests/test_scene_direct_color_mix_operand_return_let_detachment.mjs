@@ -406,7 +406,7 @@ describe('scalar inputs to returned colorMix operands', () => {
                 'colorMix(a: rgb(v, 0, 1), b: #ffffff, amount: 0.5)',
                 'colorMix(rgb(v, 0), #ffffff, 0.5)',
                 'colorMix(rgb(v, 0, 1), #ffffff, 0.5, rgb)',
-                'colorMix(rgb(abs(v), 0, 1), #ffffff, 0.5)'
+                'colorMix(rgb(abs(sin(v)), 0, 1), #ffffff, 0.5)'
             ]) {
                 const compiled = program('search synth\nlet v = 0.4\nreturn ' + wrap(expr) + '\nrender(o0)')
                 assert.match(unparse({ ...compiled, vars: [] }), /\bv\b/)
