@@ -2069,6 +2069,10 @@ function returnColorComponents(value) {
     return components && arrayEvery(components, Number.isFinite) ? components : null
 }
 
+function isReturnObjectLiteral(node) {
+    return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
+}
+
 function resolvedReturnObject(resolved, visibleLets, direct = false) {
     if (ownProp(resolved, 'type') !== 'Object') return null
     const raw = ownProp(resolved, 'properties')
@@ -2101,10 +2105,11 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
             properties[key] = node
             continue
         }
-        if (direct && type === 'Object' && typeof ownProp(node, '_varRef') === 'string') {
+        if (direct && type === 'Object') {
             const nested = resolvedReturnObject(node, visibleLets)
             if (!nested) return null
-            properties[key] = visibleLets === null ? { ...nested, _varRef: ownProp(node, '_varRef') } : nested
+            const ref = ownProp(node, '_varRef')
+            properties[key] = visibleLets === null && typeof ref === 'string' ? { ...nested, _varRef: ref } : nested
             continue
         }
         const rawValue = ownProp(node, 'value')
@@ -2121,8 +2126,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false) {
     return { type: 'Object', properties }
 }
 
-function returnObjectExpression(expression, resolved, visibleLets, options) {
-    const normalized = resolvedReturnObject(resolved, visibleLets, true)
+function returnObjectExpression(expression, resolved, visibleLets, options, direct = true) {
+    const normalized = resolvedReturnObject(resolved, visibleLets, direct)
     if (!normalized) return expression
     const properties = Object.create(null)
     const entries = ownEntries(ownProp(expression, 'properties'))
@@ -2132,7 +2137,11 @@ function returnObjectExpression(expression, resolved, visibleLets, options) {
         const [key, node] = entries[i]
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
-        if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && propValue) {
+        if (direct && isReturnObjectLiteral(node) && isReturnObjectLiteral(propValue)) {
+            const nested = returnObjectExpression(node, propValue, visibleLets, options, false)
+            properties[key] = nested === node ? node : { ...nested, commentsBefore: commentsBefore(node) }
+            if (nested !== node) changed = true
+        } else if (typeof ref === 'string' && !safeSetHas(visibleLets, ref) && propValue) {
             if (isAutomationNodeType(ownProp(propValue, 'type'))) {
                 if (sceneFormat) {
                     const stripped = { ...propValue, _varRef: undefined, commentsBefore: commentsBefore(node) }
@@ -3608,12 +3617,20 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                     const propType = ownProp(prop, 'type')
                     return isAutomationNodeType(propType) ? automationReturnKey(prop, propType) : argValueKey(prop)
                 }
-                const keys = Object.keys(object.properties)
-                for (let i = 0; i < keys.length; i++) {
-                    const key = keys[i]
-                    const previous = ownProp(prior.returnObject?.properties, key)
-                    if (!previous || propertyKey(previous) !== propertyKey(object.properties[key])) delete object.properties[key]
+                const retainShared = (current, earlier, direct) => {
+                    const keys = Object.keys(current.properties)
+                    for (let i = 0; i < keys.length; i++) {
+                        const key = keys[i]
+                        const previous = ownProp(earlier?.properties, key)
+                        const field = current.properties[key]
+                        if (direct && isReturnObjectLiteral(field) && isReturnObjectLiteral(previous)) {
+                            retainShared(field, previous, false)
+                        } else if (!previous || propertyKey(previous) !== propertyKey(field)) {
+                            delete current.properties[key]
+                        }
+                    }
                 }
+                retainShared(object, prior.returnObject, true)
             }
             MAP_SET.call(editsByCall, source, { returnObject: object })
             return

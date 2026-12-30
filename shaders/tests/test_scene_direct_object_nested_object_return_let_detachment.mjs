@@ -168,7 +168,7 @@ describe('detached flat scalar object-valued properties in direct object returns
         })
     }
 
-    it('preserves partial visibility, inner comments, local scope, no-source plans, shared-use consensus, and excludes deeper nesting or literal inner leaves', () => {
+    it('preserves partial visibility, inner comments, local scope, no-source plans, shared-use consensus and literal leaves without deeper nesting', () => {
         // Partial inner scalar visibility in compiled and structured returns
         const partial = program([
             'search synth',
@@ -273,7 +273,7 @@ describe('detached flat scalar object-valued properties in direct object returns
         assert.doesNotMatch(matchSaved, /\bv\b/)
         assert.equal(unparse(program(matchSaved)), matchSaved)
 
-        // Deeper nesting, literal inner leaves, and whole aliases remain excluded
+        // Deeper nesting and whole aliases remain excluded
         const deeper = program([
             'search synth',
             'let inner = {x: 1}',
@@ -289,7 +289,7 @@ describe('detached flat scalar object-valued properties in direct object returns
             'return {outer: {x: x}}',
             'render(o0)'
         ].join('\n'))
-        assert.match(unparse({ ...literalLeaf, vars: [] }), /return \{outer: \{x: x\}\}/)
+        assert.match(unparse({ ...literalLeaf, vars: [] }), /return \{outer: \{x: 2\}\}/)
 
         const wholeAlias = program([
             'search synth',

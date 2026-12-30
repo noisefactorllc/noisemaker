@@ -290,7 +290,7 @@ describe('detached automation properties in direct object returns', () => {
         assert.doesNotMatch(matchSaved, /\bm\b/)
         assert.equal(unparse(program(matchSaved)), matchSaved)
 
-        // Whole aliases and unrelated nested expressions remain excluded
+        // Whole aliases remain excluded
         const wholeAlias = program([
             'search synth',
             'let m = midi(channel: 3)',
@@ -300,12 +300,15 @@ describe('detached automation properties in direct object returns', () => {
         ].join('\n'))
         assert.match(unparse({ ...wholeAlias, vars: [] }), /return obj/)
 
-        const nestedUnrelated = program([
+        const nested = program([
             'search synth',
             'let x = 2',
-            'return {outer: {x: x}}',
+            'let m = midi(channel: 3)',
+            'return {outer: {x: x}, speed: m}',
             'render(o0)'
         ].join('\n'))
-        assert.match(unparse({ ...nestedUnrelated, vars: [] }), /return \{outer: \{x: x\}\}/)
+        const fields = findReturn(program(unparse({ ...nested, vars: [] }))).value.properties
+        assert.equal(fields.outer.properties.x.value, 2)
+        assert.equal(fields.speed.channel.value, 3)
     })
 })

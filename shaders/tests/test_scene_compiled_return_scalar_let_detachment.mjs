@@ -817,3 +817,66 @@ describe('numeric array properties in direct object returns', () => {
         assert.match(save('[3, 4]'), /items: v, weight: 3/)
     })
 })
+
+describe('detached scalar leaves in nested return literals', () => {
+    for (const [scope, body] of [
+        ['top-level', 'RETURN'],
+        ['branch', 'if (true) { RETURN }'],
+        ['active', 'maybe(1) { RETURN }'],
+        ['skipped', 'maybe(0) { RETURN }'],
+        ['part', 'part p { if (true) { RETURN } }\nuse(p)'],
+        ['skipped part', 'part p { if (true) { RETURN } }\nmaybe(0) { use(p) }']
+    ]) {
+        it('retains scalar leaves in ' + scope + ' returns', () => {
+            const statement = 'return /* root */ {/* object */ outer: {/* leaf */ x: v, ok: b, label: t /* inner */} /* end */}'
+            const read = source => {
+                const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(active.diagnostics, [])
+                const { x, ok, label } = findReturnPlan(active).value.properties.outer.properties
+                assert.deepEqual([x.type, ok.type, label.type], ['Number', 'Boolean', 'String'])
+                return [x.value, ok.value, label.value]
+            }
+            const result = compile('search synth\nlet v = 2\nlet b = true\nlet t = "one"\n' + body.replace('RETURN', statement) + '\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            const copies = body.includes('maybe') || body.includes('part') ? [result] : [result, structuredClone(result)]
+            for (const compiled of copies) {
+                const live = unparse(compiled)
+                assert.deepEqual(read(live.replace('v = 2', 'v = 4')), [4, true, 'one'])
+                const partial = unparse({ ...compiled, vars: compiled.vars.filter(variable => variable.name !== 'v') })
+                assert.deepEqual(read(partial.replace('b = true', 'b = false').replace('one', 'two')), [2, false, 'two'])
+                const saved = unparse({ ...compiled, vars: [] })
+                assert.deepEqual(read(saved), [2, true, 'one'])
+                if (compiled === result) {
+                    for (const comment of ['/* root */', '/* object */', '/* leaf */', '/* inner */', '/* end */']) {
+                        assert.equal(saved.split(comment).length, 2)
+                    }
+                }
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                if (body.includes('maybe(0)')) assert.equal(findReturnPlan(reopened), null)
+                assert.deepEqual(reopened.compileDecisions, result.compileDecisions)
+                assert.equal(unparse(reopened), saved)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('preserves local edits and resolves shared fields independently', () => {
+        const local = compile('search synth\nlet v = 2\nmaybe(1) { let v = 7\nreturn {outer: {x: v}} }\nrender(o0)')
+        assert.deepEqual(local.diagnostics, [])
+        const saved = unparse({ ...local, vars: [] })
+        assert.match(saved, /x: v\b/)
+        const edit = compile(saved.replace('v = 7', 'v = 5'))
+        assert.deepEqual(edit.diagnostics, [])
+        assert.equal(findReturnPlan(edit).value.properties.outer.properties.x.value, 5)
+        const save = n => {
+            const result = compile('search synth\nlet v = 2\nlet w = 3\n' +
+                'part p { if (true) { return {outer: {x: v, y: w}} } }\nmaybe(0) { use(p, _id: "first") }\n' +
+                'let v = ' + n + '\nuse(p, _id: "last")\nrender(o0)')
+            assert.deepEqual(result.diagnostics, [])
+            return unparse({ ...result, vars: [] })
+        }
+        assert.match(save(2), /x: 2, y: 3/)
+        assert.match(save(1), /x: v, y: 3/)
+    })
+})

@@ -4868,7 +4868,8 @@ export function validate(ast, options = {}) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             } else if (skippingMaybe && stmt.value?.type === 'Object'
-                && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident')) {
+                && someOwnArray(Object.values(stmt.value.properties || {}), field => field?.type === 'Ident'
+                    || (field?.type === 'Object' && someOwnArray(Object.values(field.properties || {}), leaf => leaf?.type === 'Ident')))) {
                 appendOwnArrayItem(skippedAliases ??= [], compiled)
             } else if (skippingMaybe && stmt.value?.type === 'Call' && stmt.value.name === 'colorMix'
                 && ownProp(stmt.value.kwargs, 'amount')?.type === 'Ident'
