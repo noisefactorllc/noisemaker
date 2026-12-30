@@ -524,12 +524,12 @@ export function resolveActivePlans(plans) {
         for (let i = 0; i < listLen; i++) {
             if (!Object.hasOwn(list, i)) continue
             const entry = list[i]
-            if (seen.has(entry)) continue
+            if (SET_HAS.call(seen, entry)) continue
             const type = ownProp(entry, 'type')
             if (nested && type === 'VarAssign') continue
             const cond = type === 'Branch' ? resolvedStatementCond(entry) : null
             if (cond !== null) {
-                seen.add(entry)
+                SET_ADD.call(seen, entry)
                 const thenList = ownProp(entry, 'then')
                 if (cond) flattenPlans(thenList, out, seen, true)
                 continue

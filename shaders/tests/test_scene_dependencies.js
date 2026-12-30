@@ -73,6 +73,27 @@ for (const [Type, key] of [[Set, 'has'], [Set, 'add'], [Map, 'has'], [Map, 'get'
     })
 }
 
+test('active scene plans keep branch selection and identity when Set methods change', () => {
+    const [draw, blur, display] = program(producer, filter, consumer).plans
+    const active = { type: 'Branch', source: { type: 'MaybeStmt' }, cond: true }
+    active.then = [{ type: 'VarAssign' }, draw, active, blur]
+    const skipped = { ...active, cond: false, then: [display] }
+    const dynamic = { ...active, source: { type: 'IfStmt' }, then: [display] }
+    const { has, add } = Set.prototype
+    let plans
+    try {
+        Set.prototype.has = Set.prototype.add = () => { throw new Error('unexpected Set method') }
+        plans = resolveActivePlans([skipped, active, dynamic, display])
+    } finally {
+        Object.assign(Set.prototype, { has, add })
+    }
+    assert.equal(plans.length, 4)
+    assert.equal(plans[0], draw)
+    assert.equal(plans[1], blur)
+    assert.equal(plans[2], dynamic)
+    assert.equal(plans[3], display)
+})
+
 test('active plans retain source order for ties and respect intermediate writes and named reads', () => {
     const named = 'read(o3).mix(tex: read(o1)).write(o2)'
     const p = program(consumer, named, 'read(o4).write(o5)', 'scene(mesh("box")).write(o1).write(o6)')
