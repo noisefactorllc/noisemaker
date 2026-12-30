@@ -535,3 +535,77 @@ describe('detached signal aliases within positional colorMix endpoints', () => {
         }
     }
 })
+
+describe('aliases inside colorMix endpoint signals', () => {
+    for (const [label, key] of [['direct', null], ['inline', 'c']]) {
+        const statement = expr => 'return ' + (key ? '{c: ' + expr + '}' : expr)
+        const program = (init, body) => {
+            const compiled = compile('search synth\nlet v = 0.4\nlet x = 0.8\nlet w = ' + init + '\n' + body + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            return compiled
+        }
+        for (const [name, signal] of [['sin', 'sin(v)'], ['snoise', 'snoise(1, v)']]) {
+            for (const [endpoint, channel, input] of [
+                ['rgb(cos(w), 0, 0)', 0, 0], ['hsl(0, snoise(w, x), 1)', 1, 0],
+                ['rgba(0, 0, 0, pow(x, w))', 3, 1]
+            ]) {
+                for (const side of [0, 1]) {
+                    const colors = ['#000000', '#ffffff']
+                    colors[side] = endpoint.replace(/\bw\b/, '/* alias */ w')
+                    const stmt = statement('colorMix(' + colors.join(', ') + ', x)')
+                    const read = text => {
+                        const mix = readColorMix(text, key)
+                        const call = mix.args[side].args[channel].args[input]
+                        assert.equal(call.type, 'Call')
+                        assert.equal(call.name, name)
+                        return call.args.at(-1).value
+                    }
+                    it('restores ' + label + ' ' + signal + ' in ' + endpoint + ' at ' + side, () => {
+                        for (const body of [stmt, 'if (true) { ' + stmt + ' }', 'maybe(0) { ' + stmt + ' }',
+                            'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                            const compiled = program(signal, body)
+                            const save = (...names) => unparse({ ...compiled, vars: compiled.vars.filter(item => names.includes(item.name)) })
+                            assert.equal(read(unparse(compiled).replace('v = 0.4', 'v = 0.7')), 0.7)
+                            const saved = save()
+                            assert.equal(read(saved), 0.4)
+                            assert.equal(saved.split('/* alias */').length, 2)
+                            assert.equal(read(save('v').replace('v = 0.4', 'v = 0.6')), 0.6)
+                            assert.match(save('v', 'w'), /\/\* alias \*\/\s*w\b/)
+                            const reopened = compile(saved)
+                            assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                            assert.equal(unparse(reopened), saved)
+                            if (body === stmt) {
+                                const stripped = { ...stripSources(compiled), vars: [] }
+                                assert.equal(read(unparse(stripped)), 0.4)
+                                assert.match(unparse(stripped, {}, { visibleLets: ['w'] }), /\bw\b/)
+                            }
+                        }
+                    })
+                }
+            }
+            it('preserves local and shared ' + label + ' ' + signal + ' inputs', () => {
+                const stmt = statement('colorMix(#ffffff, hsl(snoise(w, x), 0, 1), 0.5)')
+                const local = program(signal, 'if (true) { let v = 0.9\n' + stmt + ' }')
+                const saved = unparse({ ...local, vars: local.vars.filter(item => item.name === 'v') })
+                const child = readColorMix(saved, key).args[1].args[0].args[0]
+                assert.equal(child.type, 'Call')
+                assert.equal(child.args.at(-1).value, 0.4)
+                const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+                const shared = decl => unparse({ ...program(signal, part + decl + '\nuse(p, _id: "last")'), vars: [] })
+                assert.equal(readColorMix(shared('let w = ' + signal), key).args[1].args[0].args[0].name, name)
+                assert.match(shared('let w = cos(v)'), /snoise\(w, 0\.8\)/)
+                assert.match(shared('let w = ' + signal.replace('v', '0.9')), /snoise\(w, 0\.8\)/)
+                assert.match(shared('let x = 0.7'), /snoise\((sin|snoise)\(.*\), x\)/)
+            })
+        }
+        it('retains excluded ' + label + ' endpoint aliases', () => {
+            const save = (signal, expr) => unparse({ ...program(signal, statement('colorMix(rgb(' + expr + ', 0, 0), #ffffff, 0.5)')), vars: [] })
+            for (const init of ['sin(x: v)', 'sin(v, 1)', 'sin(cos(v))', 'snoise(x: v)', 'sin(1 / 0)']) {
+                assert.match(save(init, 'cos(w)'), /cos\(w\)/)
+            }
+            for (const input of ['cos(x: w)', 'cos(w, x)', 'snoise(w, 1, 2, 3, 4)', 'sin(cos(w))']) {
+                assert.match(save('sin(v)', input), /\bw\b/)
+            }
+        })
+    }
+})
