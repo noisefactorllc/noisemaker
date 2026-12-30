@@ -3181,10 +3181,15 @@ export class CanvasRenderer {
             }
             graph.effectRegistry = editionLookup
         } else if (scopeRecord) {
-            const scopedLookup = new Map(effectEntries(getAllEffects()))
-            for (const { 0: key, 1: value } of effectEntries(scopeRecord.effects)) scopedLookup.set(key, value)
+            const scopedLookup = new Map()
+            copyEffectsInto(scopedLookup, getAllEffects())
+            copyEffectsInto(scopedLookup, scopeRecord.effects)
             graph.effectRegistry = scopedLookup
-            graph.scopedInstances = new Set(Set.prototype.values.call(scopeRecord.instances))
+            const scopedInstances = new Set()
+            SET_FOR_EACH.call(scopeRecord.instances, instance => {
+                SET_ADD.call(scopedInstances, instance)
+            })
+            graph.scopedInstances = scopedInstances
         }
 
         return this._installGraph(dsl, graph, {
