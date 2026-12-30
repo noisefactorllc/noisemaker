@@ -50,11 +50,15 @@ const stateValues = new Set(['time','frame','mouse','resolution','seed','a','u1'
 let STARTER_OPS = new Set()
 
 export function getStarterOps() {
-    return new Set(STARTER_OPS)
+    return new Set(Set.prototype.values.call(STARTER_OPS))
 }
 
 export function withStarterOps(nextStarterOps, fn) {
-    if (!(nextStarterOps instanceof Set)) throw new TypeError('Starter ops must be a Set')
+    try {
+        Set.prototype.has.call(nextStarterOps, undefined)
+    } catch {
+        throw new TypeError('Starter ops must be a Set')
+    }
     if (typeof fn !== 'function') throw new TypeError('Callback must be a function')
     const prev = STARTER_OPS
     STARTER_OPS = nextStarterOps
@@ -94,11 +98,13 @@ export function registerValidatorHook(name, hook) {
 
 export function registerStarterOps(names = []) {
     if (!Array.isArray(names)) { return }
-    for (let i = 0; i < names.length; i++) {
+    const count = names.length
+    if (!Number.isSafeInteger(count) || count < 0 || count > 0xffffffff) return
+    for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(names, i)) continue
         const name = names[i]
         if (typeof name === 'string' && name) {
-            STARTER_OPS.add(name)
+            Set.prototype.add.call(STARTER_OPS, name)
         }
     }
 }
@@ -108,7 +114,7 @@ export function isStarterOp(name) {
     // Force particles to be non-starter (workaround for stale manifest/cache)
     if (name === 'particles' || name === 'render.particles') return false
     // Check exact name first
-    if (STARTER_OPS.has(name)) {
+    if (Set.prototype.has.call(STARTER_OPS, name)) {
         return true
     }
     // For namespaced names like nm.voronoi
@@ -116,9 +122,9 @@ export function isStarterOp(name) {
     if (parts.length > 1) {
         const canonical = parts[parts.length - 1]
         // If the bare canonical is a starter, check if any namespaced version exists
-        if (STARTER_OPS.has(canonical)) {
+        if (Set.prototype.has.call(STARTER_OPS, canonical)) {
             // Look for any "X.canonical" in STARTER_OPS
-            for (const op of STARTER_OPS) {
+            for (const op of Set.prototype.values.call(STARTER_OPS)) {
                 if (typeof op === 'string' && op.endsWith('.' + canonical)) {
                     // A namespaced starter exists (e.g., basics.voronoi)
                     // Since our exact name (nm.voronoi) wasn't found, we're not a starter
@@ -320,7 +326,7 @@ function sceneCycle(incoming, start) {
 }
 
 function isPlainRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
@@ -352,7 +358,6 @@ function isStandaloneUseStmt(node) {
  */
 export function resolveActivePlans(plans) {
     const resolvedStatementCond = (entry) => {
-        if (ownProp(entry, 'type') !== 'Branch') return null
         const cond = ownProp(entry, 'cond')
         if (typeof cond !== 'boolean') return null
         const src = ownProp(entry, 'source')
@@ -360,26 +365,20 @@ export function resolveActivePlans(plans) {
         if (ownProp(src, 'type') === 'MaybeStmt' || isStandaloneUseStmt(src)) return cond
         return null
     }
-    const flattenPlans = (list, out = [], seen = new Set()) => {
+    const flattenPlans = (list, out = [], seen = new Set(), nested = false) => {
         if (!Array.isArray(list)) return out
         const listLen = list.length
         for (let i = 0; i < listLen; i++) {
             if (!Object.hasOwn(list, i)) continue
             const entry = list[i]
-            const cond = resolvedStatementCond(entry)
+            if (seen.has(entry)) continue
+            const type = ownProp(entry, 'type')
+            if (nested && type === 'VarAssign') continue
+            const cond = type === 'Branch' ? resolvedStatementCond(entry) : null
             if (cond !== null) {
-                if (seen.has(entry)) continue
                 seen.add(entry)
                 const thenList = ownProp(entry, 'then')
-                if (cond && Array.isArray(thenList)) {
-                    const thenLen = thenList.length
-                    for (let j = 0; j < thenLen; j++) {
-                        if (!Object.hasOwn(thenList, j)) continue
-                        const child = thenList[j]
-                        if (ownProp(child, 'type') === 'VarAssign') continue
-                        flattenPlans([child], out, seen)
-                    }
-                }
+                if (cond) flattenPlans(thenList, out, seen, true)
                 continue
             }
             out.push(entry)
@@ -531,7 +530,7 @@ export function analyzeSceneDependencies(plans, isFeedback) {
  * @returns {object} PlannedChain {chain, out, final, diagnostics}
  */
 export function validate(ast, options = {}) {
-    if (!ast || typeof ast !== 'object' || Array.isArray(ast)) {
+    if (!isPlainRecord(ast)) {
         const result = {
             plans: [],
             diagnostics: [{
@@ -549,7 +548,7 @@ export function validate(ast, options = {}) {
         Object.defineProperty(result, 'planOrder', { value: [], enumerable: false })
         return result
     }
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const opts = isPlainRecord(options) ? options : {}
     const diagnosticsList = []
     // An element whose op a migration entry renamed or merged draws under the
     // op's first name, and an input under its own first name, so a migrated
