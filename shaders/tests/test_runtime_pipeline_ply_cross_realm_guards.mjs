@@ -10,6 +10,49 @@ import {
 } from '../src/runtime/gaussian-ply.js'
 import { Pipeline, sceneHistoryWriters } from '../src/runtime/pipeline.js'
 
+test('pipeline uniform defaults use original own passes and read each record once', () => {
+    let reads = 0
+    const passes = [{
+        get uniforms() {
+            reads++
+            passes.push({ uniforms: { appended: true } })
+            return { scale: reads, zoom: 1 }
+        },
+    }]
+    passes[2] = Object.create({ uniforms: { inherited: true } })
+    passes[3] = { uniforms: { zoom: 2, ['__proto__']: 'own' } }
+    Object.setPrototypeOf(passes, Object.assign(Object.create(Array.prototype), {
+        1: { uniforms: { hole: true } },
+    }))
+    const defaults = Pipeline.prototype.collectDefaultUniforms.call({ graph: { passes } })
+    assert.equal(reads, 1)
+    assert.equal(Object.getPrototypeOf(defaults), null)
+    assert.deepEqual({ ...defaults }, { scale: 1, zoom: 2, ['__proto__']: 'own' })
+})
+
+test('pipeline texture ownership bypasses shadow iterators and snapshots surfaces before reading ids', () => {
+    const textures = new Map([['graph', {}]])
+    textures.keys = () => ['foreign']
+    const renames = new Set(['rename'])
+    renames[Symbol.iterator] = () => [][Symbol.iterator]()
+    const surfaces = new Map()
+    surfaces.set('o0', {
+        get read() {
+            surfaces.set('later', { read: 'appended' })
+            return 'read'
+        },
+        write: 'write',
+        sceneHistory: { spare: 'spare' },
+    })
+    surfaces.set('mesh0', Object.assign(Object.create({ write: 'inherited' }), {
+        positions: 'positions', normals: 'normals', uvs: 'uvs',
+    }))
+    const ids = Pipeline.prototype.collectGraphTextureIds.call({
+        graph: { textures }, surfaces, _renameStateTextureIds: renames,
+    })
+    assert.deepEqual(ids, new Set(['rename', 'graph', 'read', 'write', 'spare', 'positions', 'normals', 'uvs']))
+})
+
 test('gaussian-ply rejects cross-realm DataView/BigInt64Array tuples and detached/OOB buffers while accepting cross-realm ArrayBuffer/Uint8Array', async () => {
     const crossBigInt = vm.runInNewContext('new BigInt64Array([1n, 2n, 3n])')
     const crossDv = vm.runInNewContext('new DataView(new ArrayBuffer(12))')

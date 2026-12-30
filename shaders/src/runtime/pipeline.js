@@ -1378,13 +1378,18 @@ export class Pipeline {
      * @returns {Set<string>} Texture ids owned by the current graph
      */
     collectGraphTextureIds() {
-        const ids = new Set(this._renameStateTextureIds)
-        if (this.graph?.textures instanceof Map) {
-            for (const texId of this.graph.textures.keys()) ids.add(texId)
+        const renames = this._renameStateTextureIds
+        const ids = new Set(renames ? Set.prototype.values.call(renames) : undefined)
+        const textures = ownProp(this.graph, 'textures')
+        if (textures instanceof Map) {
+            for (const texId of Map.prototype.keys.call(textures)) ids.add(texId)
         }
-        for (const surface of this.surfaces.values()) {
-            for (const texId of [surface.read, surface.write, surface.sceneHistory?.spare, surface.positions,
-                surface.normals, surface.uvs]) {
+        // A surface accessor can add another surface while the graph is being replaced.
+        const surfaces = Array.from(Map.prototype.values.call(this.surfaces))
+        for (const surface of surfaces) {
+            for (const texId of [ownProp(surface, 'read'), ownProp(surface, 'write'),
+                ownProp(ownProp(surface, 'sceneHistory'), 'spare'), ownProp(surface, 'positions'),
+                ownProp(surface, 'normals'), ownProp(surface, 'uvs')]) {
                 if (typeof texId === 'string') ids.add(texId)
             }
         }
@@ -2054,12 +2059,12 @@ export class Pipeline {
      */
     collectDefaultUniforms() {
         const uniforms = Object.create(null)
-        if (this.graph && this.graph.passes) {
-            for (const pass of this.graph.passes) {
-                if (pass.uniforms) {
-                    Object.assign(uniforms, pass.uniforms)
-                }
-            }
+        const passes = ownProp(this.graph, 'passes')
+        const count = Array.isArray(passes) ? passes.length : 0
+        for (let i = 0; i < count; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const values = ownProp(passes[i], 'uniforms')
+            if (isPlainRecord(values) && !ArrayBuffer.isView(values)) Object.assign(uniforms, values)
         }
         return uniforms
     }
