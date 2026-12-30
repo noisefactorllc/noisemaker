@@ -135,6 +135,12 @@ function defineOwnIndex(array, index, value) {
     })
 }
 
+function snapshotMap(map, select) {
+    const items = []
+    MAP_FOR_EACH.call(map, (value, key) => appendOwnArrayItem(items, select(value, key)))
+    return items
+}
+
 function arrayIncludes(array, target) {
     const len = safeArrayLength(array)
     for (let i = 0; i < len; i++) {
@@ -1491,12 +1497,14 @@ export class Pipeline {
             for (const texId of Map.prototype.keys.call(textures)) ids.add(texId)
         }
         // A surface accessor can add another surface while the graph is being replaced.
-        const surfaces = Array.from(Map.prototype.values.call(this.surfaces))
-        for (const surface of surfaces) {
-            for (const texId of [ownProp(surface, 'read'), ownProp(surface, 'write'),
+        const surfaces = snapshotMap(this.surfaces, surface => surface)
+        for (let i = 0; i < surfaces.length; i++) {
+            const surface = surfaces[i]
+            const surfaceIds = [ownProp(surface, 'read'), ownProp(surface, 'write'),
                 ownProp(ownProp(surface, 'sceneHistory'), 'spare'), ownProp(surface, 'positions'),
-                ownProp(surface, 'normals'), ownProp(surface, 'uvs')]) {
-                if (typeof texId === 'string') ids.add(texId)
+                ownProp(surface, 'normals'), ownProp(surface, 'uvs')]
+            for (let j = 0; j < surfaceIds.length; j++) {
+                if (typeof surfaceIds[j] === 'string') ids.add(surfaceIds[j])
             }
         }
         return ids
@@ -1544,13 +1552,17 @@ export class Pipeline {
         // surfaces are pipeline fixtures, so only per-graph globals go stale.
         // Their textures die through the id diff below.
         if (this._activeSurfaceNames instanceof Set) {
-            for (const name of Array.from(this.surfaces.keys())) {
+            const names = snapshotMap(this.surfaces, (_, name) => name)
+            for (let i = 0; i < names.length; i++) {
+                const name = names[i]
                 if (this._activeSurfaceNames.has(name) || renameKeys.has(`global_${name}`) || /^mesh[0-7]$/.test(name)) continue
                 this.surfaces.delete(name)
             }
         }
         if (this._pointResources && this._pointResources.size > 0) {
-            for (const resource of Array.from(this._pointResources.values())) {
+            const resources = snapshotMap(this._pointResources, resource => resource)
+            for (let i = 0; i < resources.length; i++) {
+                const resource = resources[i]
                 if (!resource.getAttributeTextureId('xyz')) {
                     resource.dispose()
                 }
@@ -2006,7 +2018,9 @@ export class Pipeline {
 
     _flushPendingAsyncUploads(nodeId = null, generation = null) {
         if (!this._pendingAsyncUploads?.size || this._disposed || !this.backend) return
-        for (const [texId, pending] of Array.from(this._pendingAsyncUploads.entries())) {
+        const uploads = snapshotMap(this._pendingAsyncUploads, (pending, texId) => ({ texId, pending }))
+        for (let i = 0; i < uploads.length; i++) {
+            const { texId, pending } = uploads[i]
             if (nodeId !== null && pending.nodeId !== nodeId) continue
             if (generation !== null && pending.generation !== generation) continue
             this._pendingAsyncUploads.delete(texId)
@@ -3863,7 +3877,7 @@ export class Pipeline {
                     throw new Error(`renderCubemap: output surface "${outputSurface}" not found — the composition must write its result to it (e.g. .renderCubemapSurface().write(${outputSurface}), or scene(...).write(${outputSurface}))`)
                 }
                 // readPixels() returns the top row first on both backends.
-                this._cubeFaces[face] = await this.backend.readPixels(surface.read)
+                defineOwnIndex(this._cubeFaces, face, await this.backend.readPixels(surface.read))
             }
         } finally {
             // In a finally: a face that throws — a missing surface, a failed
@@ -4562,7 +4576,7 @@ export class Pipeline {
                 height: readTex.height,
                 format,
             })
-            backupPlan.push({
+            appendOwnArrayItem(backupPlan, {
                 surfaceName,
                 readId: surface.read,
                 backupId,
@@ -4605,7 +4619,7 @@ export class Pipeline {
                         label: `frozen-trail-backup:${plan.surfaceName}`,
                     }))
                     budget.reserve(records, 'frozen-trail-backup')
-                    reservedByBudget.push({ budget, records })
+                    appendOwnArrayItem(reservedByBudget, { budget, records })
                 }
             }
 
@@ -4619,7 +4633,7 @@ export class Pipeline {
                     backupId: plan.backupId,
                     copied: false,
                 }
-                trailBackups.push(backupEntry)
+                appendOwnArrayItem(trailBackups, backupEntry)
                 for (const { budget, records } of reservedByBudget) {
                     budget.updateHandle(records[idx].id, createdTex?.handle ?? null)
                 }
@@ -4653,7 +4667,10 @@ export class Pipeline {
             }
 
             // Publish only non-persistent display surfaces (e.g. o0); never swap persistent state or trail bindings.
-            for (const surfaceName of Array.from(writtenSurfaces)) {
+            const names = []
+            SET_FOR_EACH.call(writtenSurfaces, name => appendOwnArrayItem(names, name))
+            for (let i = 0; i < names.length; i++) {
+                const surfaceName = names[i]
                 if (trailsToPreserve.has(surfaceName) || this.keepsFinalBindings(surfaceName) || !/^o[0-7]$/.test(surfaceName)) {
                     writtenSurfaces.delete(surfaceName)
                 }
@@ -4803,7 +4820,9 @@ export class Pipeline {
      * @returns {Promise<boolean>} Whether this sequence presented its frame
      */
     async renderSceneSequence(time, sceneDraws, drawScene, presentationTimestamp) {
-        if (this._disposed || this.isCompiling || this.hasSimulation || sceneDraws.length < 2) return false
+        if (this._disposed || this.isCompiling || this.hasSimulation) return false
+        const drawCount = safeArrayLength(sceneDraws)
+        if (drawCount < 2) return false
         const passes = this.graph?.passes
         const graphDraws = this.graph?.sceneDraws
         if (!passes || (graphDraws && graphDraws !== sceneDraws)) return false
@@ -4811,12 +4830,13 @@ export class Pipeline {
         // boundaries so a shorter list cannot turn a partial frame into a final one.
         const sequence = []
         let previous = -1
-        for (const draw of sceneDraws) {
-            const { passIndex } = draw
+        for (let i = 0; i < drawCount; i++) {
+            const draw = Object.hasOwn(sceneDraws, i) ? sceneDraws[i] : undefined
+            const passIndex = draw?.passIndex
             if (!Number.isInteger(passIndex) || passIndex <= previous || passIndex >= passes.length) {
                 throw new RangeError('Scene draws must start at increasing pass indices')
             }
-            sequence.push({ draw, passIndex })
+            appendOwnArrayItem(sequence, { draw, passIndex })
             previous = passIndex
         }
         this.cancelSceneSplit()
@@ -4844,7 +4864,7 @@ export class Pipeline {
                 const entry = sequence[i]
                 if (!current() || !matches(entry, i)) return false
                 if (await drawScene(entry.draw, previousSurface) === false || !current() || !matches(entry, i)) return false
-                const next = sequence[i + 1]
+                const next = i + 1 < sequence.length ? sequence[i + 1] : undefined
                 if (!next) {
                     if (!sequence.every(matches)) return false
                     const presented = this._finishSceneSplit(split, presentationTimestamp)
@@ -5463,7 +5483,7 @@ export class Pipeline {
                     frameOpenOnBackend = false
                     const done = this.backend.waitForSubmittedWork()
                     done.catch(() => {})
-                    inFlight.push(done)
+                    appendOwnArrayItem(inFlight, done)
                 } else {
                     this._runSimulationDrawPasses(plan)
                 }
@@ -6080,13 +6100,13 @@ export class Pipeline {
             const tex = this.backend.textures.get(readTextureId)
             if (tex) {
                 surfaceMap[name] = tex
-                oldSurfaceKeys.push(name)
+                appendOwnArrayItem(oldSurfaceKeys, name)
             }
             // Use the frame's write target (set at frame start, doesn't change during frame)
             // This ensures multiple passes writing to the same surface all write to the same buffer
             const writeTarget = this.frameWriteTextures.get(name) ?? surface.write
             writeSurfaceMap[name] = writeTarget
-            oldWriteSurfaceKeys.push(name)
+            appendOwnArrayItem(oldWriteSurfaceKeys, name)
         }
 
         // Update scalar state fields
@@ -6242,7 +6262,9 @@ export class Pipeline {
         }
 
         if (this._pointResources) {
-            for (const resource of Array.from(this._pointResources.values())) {
+            const resources = snapshotMap(this._pointResources, resource => resource)
+            for (let i = 0; i < resources.length; i++) {
+                const resource = resources[i]
                 try {
                     resource.dispose({ backendLost })
                 } catch (error) {
@@ -6266,7 +6288,9 @@ export class Pipeline {
             // texture registry destroys each one exactly once.
             if (this.backend?.textures) {
                 const destroyedRecords = new Set()
-                for (const texId of Array.from(this.backend.textures.keys())) {
+                const textureIds = snapshotMap(this.backend.textures, (_, id) => id)
+                for (let i = 0; i < textureIds.length; i++) {
+                    const texId = textureIds[i]
                     try {
                         this._releaseTextureOrAlias(texId, destroyedRecords)
                     } catch (error) {
@@ -6345,7 +6369,7 @@ export async function createPipeline(graph, options = {}) {
             // Also request float32-filterable for mesh data textures (rgba32float)
             const requiredFeatures = []
             if (adapter.features?.has?.('float32-filterable')) {
-                requiredFeatures.push('float32-filterable')
+                appendOwnArrayItem(requiredFeatures, 'float32-filterable')
             }
             const device = await adapter.requestDevice({
                 requiredFeatures,

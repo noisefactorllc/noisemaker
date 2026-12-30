@@ -177,3 +177,67 @@ test('pipeline.js: survives Array.prototype pollution across sceneHistoryWriters
     assert.equal(audioReqs.selected.length, 1)
     assert.equal(sim.stepPasses.size, 2)
 })
+
+function withFrameSlotGuards(fn) {
+    const length = Array.prototype.length
+    const slot = { set() { throw new Error('inherited frame slot') }, get() { throw new Error('read empty frame slot') } }
+    try {
+        return withPrototypePollutionSync(Array.prototype, { 0: slot, 1: slot }, fn)
+    } finally {
+        Array.prototype.length = length
+    }
+}
+
+test('frame state records and clears read and write keys under inherited slot setters', () => {
+    const p = new Pipeline({ passes: [], textures: new Map() }, { textures: new Map([['a', 1], ['b', 2]]) })
+    p.surfaces = new Map([['o0', { read: 'a', write: 'c' }], ['o1', { read: 'b', write: 'd' }]])
+    const first = withFrameSlotGuards(() => p.getFrameState())
+    assert.deepEqual([first.surfaces.o0, first.surfaces.o1, first.writeSurfaces.o1], [1, 2, 'd'])
+    p.surfaces.clear()
+    const next = p.getFrameState()
+    assert.equal(next.surfaces.o1, undefined)
+    assert.equal(next.writeSurfaces.o0, undefined)
+})
+
+test('cubemap readback owns each result even on a reused face list', async () => {
+    const p = new Pipeline({ passes: [], textures: new Map() }, { readPixels: () => ++reads })
+    let reads = 0
+    p.width = p.height = 1
+    p.surfaces.set('o0', { read: 'output' })
+    p.setUniform = () => {}
+    p.renderPaced = () => null
+    const proto = Object.create(Array.prototype)
+    const slot = { set() { throw new Error('inherited cube slot') } }
+    Object.defineProperties(proto, { 0: slot, 1: slot })
+    const faces = Object.setPrototypeOf(new Array(6), proto)
+    p._cubeFaces = faces
+    assert.equal(await p.renderCubemap({ size: 1 }), faces)
+    assert.deepEqual([...faces], [1, 2, 3, 4, 5, 6])
+})
+
+test('draw sequence captures boundaries before a frame opens despite inherited slots', async () => {
+    const draws = [{ passIndex: 0 }, { passIndex: 1 }]
+    const p = new Pipeline({ passes: [{}, {}], textures: new Map(), sceneDraws: draws }, null)
+    const opened = new Error('opened')
+    p._prepareSceneHistory = () => null
+    p._openFrame = () => { throw opened }
+    await assert.rejects(withFrameSlotGuards(() => p.renderSceneSequence(0, draws, () => {})), opened)
+})
+
+test('upload snapshots defer new work and ignore overridden map iterators', () => {
+    const seen = []
+    const next = { canvas: {}, nodeId: 'next' }
+    const p = new Pipeline({ passes: [], textures: new Map() }, {
+        updateTextureFromSource(id) {
+            seen.push(id)
+            p._pendingAsyncUploads.set('later', next)
+        },
+    })
+    p._pendingAsyncUploads.set('first', { canvas: {}, nodeId: 'a' })
+    p._pendingAsyncUploads.set('second', { canvas: {}, nodeId: 'b' })
+    p._pendingAsyncUploads.entries = () => { throw new Error('unexpected entries') }
+    p._flushPendingAsyncUploads()
+    assert.deepEqual(seen, ['first', 'second'])
+    assert.equal(p._pendingAsyncUploads.size, 1)
+    assert.equal(p._pendingAsyncUploads.get('later'), next)
+})
