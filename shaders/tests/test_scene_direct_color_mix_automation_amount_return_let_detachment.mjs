@@ -1,0 +1,241 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { compile, unparse } from '../src/lang/index.js'
+
+function findReturnPlan(compiled) {
+    const visit = plans => {
+        for (const plan of plans || []) {
+            if (plan.type === 'Return') return plan
+            const inner = visit(plan.then) || visit(plan.else)
+            if (inner) return inner
+            for (const branch of plan.elif || []) {
+                const found = visit(branch.then)
+                if (found) return found
+            }
+        }
+        return null
+    }
+    return visit(compiled.plans)
+}
+
+function readColorMix(text) {
+    const compiled = compile(text.replace('maybe(0)', 'maybe(1)'))
+    assert.deepEqual(compiled.diagnostics, [])
+    const call = findReturnPlan(compiled)?.value
+    assert.equal(call?.type, 'Call')
+    assert.equal(call?.name, 'colorMix')
+    return call
+}
+
+const AUTOMATIONS = [
+    [
+        'midi(channel: 3)',
+        'let v = midi(channel: 3)',
+        'let v = midi(channel: 7)',
+        node => {
+            assert.equal(node?.type, 'Midi')
+            assert.equal(node.channel?.value, 3)
+        },
+        node => {
+            assert.equal(node?.type, 'Midi')
+            assert.equal(node.channel?.value, 7)
+        }
+    ],
+    [
+        'osc(type: tri, speed: 2)',
+        'let v = osc(type: tri, speed: 2)',
+        'let v = osc(type: saw, speed: 4)',
+        node => {
+            assert.equal(node?.type, 'Oscillator')
+            assert.equal(node.oscType?.name, 'tri')
+            assert.equal(node.speed?.value, 2)
+        },
+        node => {
+            assert.equal(node?.type, 'Oscillator')
+            assert.equal(node.oscType?.name, 'saw')
+            assert.equal(node.speed?.value, 4)
+        }
+    ],
+    [
+        'audio(band: mid, channel: 2)',
+        'let v = audio(band: mid, channel: 2)',
+        'let v = audio(band: high, channel: 4)',
+        node => {
+            assert.equal(node?.type, 'Audio')
+            assert.equal(node.band?.name, 'mid')
+            assert.equal(node.channel?.value, 2)
+        },
+        node => {
+            assert.equal(node?.type, 'Audio')
+            assert.equal(node.band?.name, 'high')
+            assert.equal(node.channel?.value, 4)
+        }
+    ]
+]
+
+describe('detached automation amounts in direct colorMix returns', () => {
+    for (const [label, decl, editedDecl, verifyOrig, verifyEdited] of AUTOMATIONS) {
+        for (const [form, expr, readAmount] of [
+            ['positional', 'colorMix(#000, #fff, v)', call => call.args?.[2]],
+            ['named', 'colorMix(#000, #fff, amount: v)', call => call.kwargs?.amount]
+        ]) {
+            for (const [scope, wrap] of [
+                ['top-level compiled', body => `return ${body}`],
+                ['if (true) compiled', body => `if (true) {\n  return ${body}\n}`],
+                ['active maybe(1)', body => `maybe(1) {\n  return ${body}\n}`],
+                ['skipped maybe(0)', body => `maybe(0) {\n  return ${body}\n}`],
+                ['active part', body => `part p {\n  if (true) {\n    return ${body}\n  }\n}\nuse(p)`],
+                ['skipped part', body => `part p {\n  if (true) {\n    return ${body}\n  }\n}\nmaybe(0) {\n  use(p)\n}`]
+            ]) {
+                it(`retains ${form} ${label} in ${scope} returns`, () => {
+                    const source = `search synth\n${decl}\n${wrap(expr)}\nrender(o0)`
+                    const program = compile(source)
+                    assert.deepEqual(program.diagnostics, [])
+
+                    const live = unparse(program)
+                    verifyEdited(readAmount(readColorMix(live.replace(decl, editedDecl))))
+
+                    const saved = unparse({ ...program, vars: [] })
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [])
+                    assert.deepEqual(reopened.compileDecisions, program.compileDecisions)
+                    verifyOrig(readAmount(readColorMix(saved)))
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(program), live)
+                })
+            }
+        }
+    }
+
+    it('preserves comments, color operands, partial removal, and stable saves together', () => {
+        for (const [label, expr, readAmount] of [
+            ['positional', 'colorMix(/* a */ c, #112233, /* amt */ v /* end */)', call => call.args?.[2]],
+            ['named', 'colorMix(a: /* a */ c, b: #112233, amount: /* amt */ v /* end */)', call => call.kwargs?.amount]
+        ]) {
+            for (const [scope, wrap] of [
+                ['compiled', body => `if (true) {\n  return /* ret */ ${body}\n}`],
+                ['skipped maybe', body => `maybe(0) {\n  if (true) {\n    return /* ret */ ${body}\n  }\n}`]
+            ]) {
+                const source = `search synth\nlet c = #0080ff80\nlet v = midi(channel: 3)\n${wrap(expr)}\nrender(o0)`
+                const program = compile(source)
+                assert.deepEqual(program.diagnostics, [])
+
+                const keepColor = unparse({ ...program, vars: program.vars.filter(item => item.name === 'c') })
+                const editedColor = readColorMix(keepColor.replace('#0080ff80', '#ff008080'))
+                assert.equal(readAmount(editedColor)?.type, 'Midi')
+                assert.equal(readAmount(editedColor)?.channel?.value, 3)
+
+                const keepAmount = unparse({ ...program, vars: program.vars.filter(item => item.name === 'v') })
+                const editedAmount = readColorMix(keepAmount.replace('channel: 3', 'channel: 9'))
+                assert.equal(readAmount(editedAmount)?.type, 'Midi')
+                assert.equal(readAmount(editedAmount)?.channel?.value, 9)
+
+                const saved = unparse({ ...program, vars: [] })
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                const call = readColorMix(saved)
+                assert.equal(readAmount(call)?.type, 'Midi')
+                assert.equal(readAmount(call)?.channel?.value, 3)
+                assert.match(saved, /#0080ff80/)
+                for (const comment of ['/* ret */', '/* a */', '/* amt */', '/* end */']) {
+                    assert.equal(saved.split(comment).length, 2, `${label}/${scope}: ${comment}`)
+                }
+                assert.equal(unparse(reopened), saved, `${label}/${scope}`)
+            }
+        }
+    })
+
+    it('retains detached automation amounts in no-source compiled colorMix returns', () => {
+        for (const [expr, readAmount] of [
+            ['colorMix(#000, #fff, v)', call => call.args?.[2]],
+            ['colorMix(#000, #fff, amount: v)', call => call.kwargs?.amount]
+        ]) {
+            const program = compile(`search synth\nlet v = osc(type: tri, speed: 2)\nreturn ${expr}\nrender(o0)`)
+            assert.deepEqual(program.diagnostics, [])
+            const noSource = {
+                ...program,
+                ast: undefined,
+                plans: program.plans.map(plan => ({ ...plan, source: undefined }))
+            }
+            const saved = unparse({ ...noSource, vars: [] })
+            const node = readAmount(readColorMix(saved))
+            assert.equal(node?.type, 'Oscillator')
+            assert.equal(node?.oscType?.name, 'tri')
+            assert.equal(node?.speed?.value, 2)
+            assert.equal(unparse(compile(saved)), saved)
+        }
+    })
+
+    it('preserves local references, shadowed lets, and shared part consensus/disagreement', () => {
+        const localShadow = compile('search synth\nlet v = midi(channel: 3)\nif (true) {\n  let v = midi(channel: 5)\n  return colorMix(#000, #fff, v)\n}\nrender(o0)')
+        assert.deepEqual(localShadow.diagnostics, [])
+        const savedShadow = unparse({ ...localShadow, vars: [] })
+        assert.match(savedShadow, /let v = midi\(channel: 5\)/)
+        const editedShadow = readColorMix(savedShadow.replace('channel: 5', 'channel: 8'))
+        assert.equal(editedShadow.args[2]?.type, 'Midi')
+        assert.equal(editedShadow.args[2]?.channel?.value, 8)
+
+        for (const [form, expr] of [
+            ['positional', 'colorMix(c, #112233, v)'],
+            ['named', 'colorMix(a: c, b: #112233, amount: v)']
+        ]) {
+            const disagree = compile(`search synth
+let c = #0080ff80
+let v = midi(channel: 3)
+part p {
+  if (true) {
+    return ${expr}
+  }
+}
+maybe(0) { use(p, _id: "skipped") }
+let v = midi(channel: 6)
+use(p, _id: "live")
+render(o0)`)
+            assert.deepEqual(disagree.diagnostics, [])
+            const savedDisagree = unparse({ ...disagree, vars: [] })
+            assert.match(savedDisagree, /#0080ff80/, form)
+            assert.match(savedDisagree, /\bv\b/, form)
+            assert.doesNotMatch(savedDisagree, /midi\(/, form)
+
+            const agree = compile(`search synth
+let c = #0080ff80
+let v = midi(channel: 3)
+part p {
+  if (true) {
+    return ${expr}
+  }
+}
+maybe(0) { use(p, _id: "skipped") }
+use(p, _id: "live")
+render(o0)`)
+            assert.deepEqual(agree.diagnostics, [])
+            const savedAgree = unparse({ ...agree, vars: [] })
+            assert.match(savedAgree, /#0080ff80/, form)
+            assert.match(savedAgree, /midi\(channel: 3\)/, form)
+        }
+    })
+
+    it('preserves numeric amount stability and excludes space, non-amount slots, and arbitrary calls', () => {
+        const numericNamed = compile('search synth\nlet t = 0.25\nreturn colorMix(#000, #fff, amount: t)\nrender(o0)')
+        assert.match(unparse({ ...numericNamed, vars: [] }), /amount: 0\.25/)
+
+        const numericPos = compile('search synth\nlet t = 0.25\nreturn colorMix(#000, #fff, t)\nrender(o0)')
+        assert.match(unparse({ ...numericPos, vars: [] }), /colorMix\(#000000, #ffffff, 0\.25\)/)
+
+        const spaceNamed = compile('search synth\nlet sp = "srgb"\nlet v = midi(channel: 3)\nreturn colorMix(#000, #fff, amount: v, space: sp)\nrender(o0)')
+        const savedSpaceNamed = unparse({ ...spaceNamed, vars: [] })
+        assert.match(savedSpaceNamed, /amount: midi\(channel: 3\)/)
+        assert.match(savedSpaceNamed, /space: sp/)
+
+        const spacePos = compile('search synth\nlet sp = "srgb"\nlet v = midi(channel: 3)\nreturn colorMix(#000, #fff, v, sp)\nrender(o0)')
+        const savedSpacePos = unparse({ ...spacePos, vars: [] })
+        assert.match(savedSpacePos, /midi\(channel: 3\)/)
+        assert.match(savedSpacePos, /\bsp\b/)
+
+        const nonAmountOperand = compile('search synth\nlet v = midi(channel: 3)\nreturn colorMix(v, #fff, 0.5)\nrender(o0)')
+        assert.match(unparse({ ...nonAmountOperand, vars: [] }), /colorMix\(v, #ffffff, 0\.5\)/)
+
+        const arbitraryCall = compile('search synth\nlet v = midi(channel: 3)\nreturn other(#000, #fff, amount: v)\nrender(o0)')
+        assert.match(unparse({ ...arbitraryCall, vars: [] }), /amount: v/)
+    })
+})

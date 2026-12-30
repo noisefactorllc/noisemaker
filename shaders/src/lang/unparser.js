@@ -2259,7 +2259,7 @@ function numericReturnKeywords(call, resolved, prior) {
         const value = numericReturnValue(arg, component, call === resolved)
         if (value !== undefined) {
             if (!prior || Object.is(previous, value)) values[key] = value
-        } else if (call.name === 'hsl' && count === 0) {
+        } else if (mix || (call.name === 'hsl' && count === 0)) {
             const automation = returnAutomationComponent(arg, component, call === resolved, prior, previous)
             if (automation) values[key] = automation
         }
@@ -2290,10 +2290,15 @@ function colorMixReturnOperands(call, resolved, prior) {
     }
     if (sameArgs && ((count === 4 && !call.kwargs)
         || (count === 3 && (!call.kwargs || (ownProp(call.kwargs, 'space') && Object.keys(call.kwargs).length === 1))))) {
-        const amount = numericReturnValue(ownArrayItem(call.args, 2), ownArrayItem(resArgs, 2), fromPlan)
+        const arg = ownArrayItem(call.args, 2)
+        const component = ownArrayItem(resArgs, 2)
+        const amount = numericReturnValue(arg, component, fromPlan)
         const previous = prior && ownArrayItem(prior.positional, 2)
-        if (amount !== undefined && (!prior || Object.is(previous?.value, amount))) {
+        if (amount !== undefined && (!prior || (previous?.type === 'Number' && Object.is(previous.value, amount)))) {
             appendOwnArrayItem(positional, { type: 'Number', value: amount })
+        } else {
+            const automation = returnAutomationComponent(arg, component, fromPlan, prior, previous)
+            if (automation) appendOwnArrayItem(positional, automation)
         }
     }
     const named = Object.create(null)
@@ -2312,7 +2317,7 @@ function colorMixReturnOperands(call, resolved, prior) {
     return { positional, named }
 }
 
-function applyColorMixReturnOperands(expression, operands, visible) {
+function applyColorMixReturnOperands(expression, operands, visible, options) {
     if (!operands) return expression
     let argsChanged = false
     const args = denseArray(expression.args)
@@ -2321,7 +2326,9 @@ function applyColorMixReturnOperands(expression, operands, visible) {
             const operand = ownArrayItem(operands.positional, i)
             const arg = args[i]
             if (!operand || !arg || safeSetHas(visible, arg.name ?? ownProp(arg, '_varRef'))) continue
-            args[i] = { ...operand, commentsBefore: commentsBefore(arg) }
+            args[i] = operand.kind === 'automation'
+                ? returnAutomationExpression(operand, arg, visible, options)
+                : { ...operand, commentsBefore: commentsBefore(arg) }
             argsChanged = true
         }
     }
@@ -2412,7 +2419,7 @@ function returnExpression(source, options, resolved) {
             if (changed) result = { ...result, args, commentsAtEnd: commentsAtEnd(result) }
         }
     }
-    return colorMixOperands ? applyColorMixReturnOperands(result, colorMixOperands, visible) : result
+    return colorMixOperands ? applyColorMixReturnOperands(result, colorMixOperands, visible, options) : result
 }
 
 const AUTOMATION_NUMERIC_CONTROL_FIELDS = Object.freeze({
