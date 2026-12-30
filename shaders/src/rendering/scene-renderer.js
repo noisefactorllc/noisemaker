@@ -2251,20 +2251,20 @@ export class SceneRenderer {
     if (meshes && need('scene_mesh_gbuf')) {
       const vertex = config.getMeshVertexShader(lang)
       const fragment = config.getMeshFragmentShader(lang)
-      specs.set('scene_mesh_gbuf', {
+      MAP_SET.call(specs, 'scene_mesh_gbuf', {
         ...(lang === 'wgsl' ? { vertexWGSL: vertex, perBindingUniforms: true } : { vertex }),
         fragment, targets: geometryTargets(false)
       })
     }
     if (volumes && need('scene_volume_gbuf')) {
       const vertex = config.getMeshVertexShader(lang)
-      specs.set('scene_volume_gbuf', {
+      MAP_SET.call(specs, 'scene_volume_gbuf', {
         ...(lang === 'wgsl' ? { vertexWGSL: vertex, perBindingUniforms: true } : { vertex }),
         fragment: lang === 'wgsl' ? volumeFragmentWGSL() : volumeFragmentGLSL(),
         targets: geometryTargets(false, true)
       })
     }
-    const full = (id, fragment) => specs.set(id, { fragment, perBindingUniforms: true })
+    const full = (id, fragment) => MAP_SET.call(specs, id, { fragment, perBindingUniforms: true })
     if (environment && need('scene_present')) full('scene_present', presentShader(lang, { linearize: true }))
     if (need('scene_tonemap_present')) full('scene_tonemap_present', tonemapPresentShader(lang))
     if (ssao && need('scene_ssao')) full('scene_ssao', config.getSSAOShader(lang))
