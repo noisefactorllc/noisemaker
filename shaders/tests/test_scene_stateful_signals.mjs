@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import vm from 'node:vm'
 import { SimulationClock, STEPS_PER_SECOND } from '../src/runtime/simulation-clock.js'
 import { REPLICATE_CURVES } from '../src/scene/replicate.js'
 import { SceneSignalClock, StatefulSignalStore } from '../src/scene/stateful-signals.js'
@@ -84,6 +85,71 @@ test('large signed wrap steps retain a nonzero lower bound', () => {
     const store = new StatefulSignalStore(1)
     store.step([{ _id: 'a', op: 'integrate', input: sign * 2 ** 60, min: -1, max: 2, wrap: true }])
     assert.equal(store.get('a'), sign)
+  }
+})
+
+test('select keeps its original candidate count and rejects a removed slot', () => {
+  const store = new StatefulSignalStore()
+  const values = [1]
+  Object.defineProperty(values, 0, { get() { values.push(9); return 4 } })
+  const node = { _id: 'a', op: 'select', values, index: 1 }
+  store.step([node])
+  assert.equal(store.get('a'), 4)
+
+  const shrinking = [1, 2]
+  Object.defineProperty(shrinking, 0, { get() { shrinking.length = 1; return 8 } })
+  assert.throws(() => store.step([{ ...node, values: shrinking, index: 0 }]), /Missing signal candidate/)
+  assert.equal(store.get('a'), 4)
+})
+
+test('signal resolution cannot append a sibling or truncate a tick into a partial commit', () => {
+  const store = new StatefulSignalStore(1)
+  const first = { _id: 'a', op: 'integrate', input: 1 }
+  const second = { ...first, _id: 'b' }
+  const nodes = [first]
+  store.step(nodes, node => {
+    if (node === first) nodes.push(second)
+    return node
+  })
+  assert.equal(store.get('b'), undefined)
+  assert.throws(() => store.step(nodes, node => {
+    nodes.length = 1
+    return node
+  }), /dense signal samples/)
+  assert.equal(store.get('a'), 1)
+})
+
+test('signal advance samples only the initial own steps without invoking array iterators', () => {
+  const store = new StatefulSignalStore()
+  const steps = [3]
+  const seen = []
+  store.advance({ steps }, g => {
+    if (g === 3) steps.push(4)
+    seen.push(g)
+    return []
+  })
+  assert.deepEqual(seen, [3])
+  steps[Symbol.iterator] = () => assert.fail('unexpected iterator')
+  store.advance({ steps }, g => { seen.push(g); return [] })
+  assert.deepEqual(seen, [3, 3, 4])
+  const sparse = new Array(1)
+  Object.setPrototypeOf(sparse, { get 0() { assert.fail('inherited step') } })
+  assert.throws(() => store.advance({ steps: sparse }, () => []), /dense signal steps/)
+  assert.throws(() => store.advance(Object.create({ steps }), () => []), /signal steps/)
+})
+
+test('buffer views cannot supply signal samples or clock options across realms', () => {
+  const store = new StatefulSignalStore()
+  for (const view of [new Uint8Array(), vm.runInNewContext('new DataView(new ArrayBuffer(4))')]) {
+    const sample = Object.assign(view, { _id: 'a', op: 'counter', trigger: 1, resetOnJump: true, steps: [0] })
+    assert.throws(() => store.advance(view, () => []), /signal steps/)
+    assert.throws(() => store.step([sample]), TypeError)
+    const clock = new SceneSignalClock(1, view)
+    const motion = () => [{ _id: 'a', op: 'integrate', input: 1 }]
+    clock.advance(0, motion)
+    const before = clock.get('a')
+    assert.equal(clock.advance(0.9, motion).discontinuity, true)
+    assert.equal(clock.get('a'), 2 * before)
   }
 })
 

@@ -122,9 +122,10 @@ function evaluate(node, op, prev, dt) {
     }
     case 'select': {
       const values = ownOption(node, 'values')
-      if (!Array.isArray(values) || !values.length) throw new TypeError('Expected signal values')
-      const candidates = new Array(values.length)
-      for (let i = 0; i < values.length; i++) {
+      const count = Array.isArray(values) ? values.length : 0
+      if (!count) throw new TypeError('Expected signal values')
+      const candidates = new Array(count)
+      for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(values, i)) throw new TypeError('Missing signal candidate')
         candidates[i] = finite(values[i], 'candidate')
       }
@@ -178,7 +179,13 @@ export class StatefulSignalStore {
    * no steps and a discontinuity runs only the clock's new anchor step.
    */
   advance(tick, sample, resolve) {
-    for (const g of tick.steps) this.step(sample(g), resolve)
+    const steps = ArrayBuffer.isView(tick) ? undefined : ownOption(tick, 'steps')
+    if (!Array.isArray(steps)) throw new TypeError('Expected signal steps')
+    const count = steps.length
+    for (let i = 0; i < count; i++) {
+      if (!Object.hasOwn(steps, i)) throw new TypeError('Expected dense signal steps')
+      this.step(sample(steps[i]), resolve)
+    }
   }
 
   /** Commit one explicit tick atomically, leaving omitted siblings intact. */
@@ -188,10 +195,12 @@ export class StatefulSignalStore {
     // A nested signal reads its child's value from this tick, before the
     // complete set is committed. An invalid sibling cannot publish a half tick.
     const read = id => next.get(id)?.value
-    for (let i = 0; i < nodes.length; i++) {
+    const count = nodes.length
+    for (let i = 0; i < count; i++) {
       if (!Object.hasOwn(nodes, i)) throw new TypeError('Expected dense signal samples')
       const source = nodes[i]
       const node = resolve ? resolve(source, read) : source
+      if (ArrayBuffer.isView(node)) throw new TypeError('Expected a signal sample object')
       const id = ownOption(node, '_id')
       if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {
         throw new TypeError('Missing or invalid signal _id')
@@ -221,7 +230,7 @@ export class SceneSignalClock {
   #resetOnJump
 
   constructor(loopDuration = 10, options = {}) {
-    this.#resetOnJump = Boolean(ownOption(options, 'resetOnJump', false))
+    this.#resetOnJump = !ArrayBuffer.isView(options) && Boolean(ownOption(options, 'resetOnJump', false))
     this.#clock = new SimulationClock(loopDuration)
     this.#store = new StatefulSignalStore(stepSeconds(loopDuration))
   }
