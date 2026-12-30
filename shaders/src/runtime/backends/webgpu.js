@@ -33,6 +33,10 @@ import {
 
 const MAX_SINGLE_UNIFORM_ARRAY_BYTES = 1024 * 1024
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_SET = Map.prototype.set
+const SET_FOR_EACH = Set.prototype.forEach
+const SET_ADD = Set.prototype.add
 
 const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
 const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer').get
@@ -2079,7 +2083,8 @@ export class WebGPUBackend extends Backend {
     // fragment modules are identical. Do not expose an unresolved cache
     // entry to a frame still drawing the accepted tree.
     async prepareGeometryTargets(id, program, targets) {
-        const candidate = { ...program, pipelineCache: new Map(Map.prototype.entries.call(program.pipelineCache)) }
+        const candidate = { ...program, pipelineCache: new Map() }
+        MAP_FOR_EACH.call(program.pipelineCache, (pipeline, key) => MAP_SET.call(candidate.pipelineCache, key, pipeline))
         const targetLen = safeArrayLength(targets)
         await this._duringBuild(() => {
             const jobs = []
@@ -2107,9 +2112,9 @@ export class WebGPUBackend extends Backend {
             return Promise.all(ownItems(jobs))
         })
         return () => {
-            for (const { 0: key, 1: pipeline } of Map.prototype.entries.call(candidate.pipelineCache)) {
-                if (!program.pipelineCache.has(key)) program.pipelineCache.set(key, pipeline)
-            }
+            MAP_FOR_EACH.call(candidate.pipelineCache, (pipeline, key) => {
+                if (!program.pipelineCache.has(key)) MAP_SET.call(program.pipelineCache, key, pipeline)
+            })
         }
     }
 
@@ -2268,7 +2273,7 @@ export class WebGPUBackend extends Backend {
             const parameters = new Set()
             const parameterSource = source.slice(parametersStart, parametersEnd - 1)
             const parameterRegex = /(?:^|,)\s*(?:@\w+\s*\([^)]*\)\s*)*([A-Za-z_]\w*)\s*:/g
-            for (const parameter of parameterSource.matchAll(parameterRegex)) parameters.add(parameter[1])
+            for (const parameter of parameterSource.matchAll(parameterRegex)) SET_ADD.call(parameters, parameter[1])
             const openingBrace = source.indexOf('{', parametersEnd)
             if (openingBrace < 0) continue
             const start = openingBrace + 1
@@ -2289,7 +2294,8 @@ export class WebGPUBackend extends Backend {
         })
         const analyzeBody = ({ body, parameters }) => {
             const tokens = body.match(/[A-Za-z_]\w*|\d+\w*|[{}().,:;<>]/g) || []
-            const scopes = [new Set(Set.prototype.values.call(parameters))]
+            const scopes = [new Set()]
+            SET_FOR_EACH.call(parameters, name => SET_ADD.call(scopes[0], name))
             const tokenAt = i => i >= 0 && i < tokens.length ? tokens[i] : undefined
             const used = new Set()
             const calls = new Set()
@@ -2304,7 +2310,7 @@ export class WebGPUBackend extends Backend {
                     // so an initializer can still refer to a global of that name.
                     for (let j = 0; j < pendingDeclarations.length; j++) {
                         const declaration = pendingDeclarations[j]
-                        declaration.scope.add(declaration.name)
+                        SET_ADD.call(declaration.scope, declaration.name)
                     }
                     pendingDeclarations.length = 0
                     continue
@@ -2318,7 +2324,7 @@ export class WebGPUBackend extends Backend {
                     }
                     if (tokenAt(end + 1) === '{') {
                         appendOwnArrayItem(scopes, new Set())
-                        forBodyOpens.add(end + 1)
+                        SET_ADD.call(forBodyOpens, end + 1)
                     }
                     continue
                 }
@@ -2347,7 +2353,7 @@ export class WebGPUBackend extends Backend {
                     }
                     const localName = tokenAt(nameIndex)
                     if (localName && /^[A-Za-z_]\w*$/.test(localName)) {
-                        declarations.add(nameIndex)
+                        SET_ADD.call(declarations, nameIndex)
                         appendOwnArrayItem(pendingDeclarations, { name: localName, scope: scopes[scopes.length - 1] })
                     }
                 }
@@ -2360,10 +2366,10 @@ export class WebGPUBackend extends Backend {
                             break
                         }
                     }
-                    if (!shadowed) used.add(bindingByName.get(token))
+                    if (!shadowed) SET_ADD.call(used, bindingByName.get(token))
                 }
                 if (functionBodies.has(token) && tokenAt(i + 1) === '(' && tokenAt(i - 1) !== '.') {
-                    calls.add(token)
+                    SET_ADD.call(calls, token)
                 }
             }
             return { used, calls }
@@ -2397,16 +2403,16 @@ export class WebGPUBackend extends Backend {
             const reachable = [{ body: source.slice(startIdx, endIdx),
                 parameters: functionBodies.get(entryPoint)?.parameters || new Set() }]
             const visited = new Set()
-            visited.add(entryPoint)
+            SET_ADD.call(visited, entryPoint)
             const usedBindings = new Set()
             for (let index = 0; index < reachable.length; index++) {
                 const { used, calls } = analyzeBody(reachable[index])
-                for (const binding of Set.prototype.values.call(used)) usedBindings.add(binding)
-                for (const name of Set.prototype.values.call(calls)) {
-                    if (visited.has(name)) continue
-                    visited.add(name)
+                SET_FOR_EACH.call(used, binding => SET_ADD.call(usedBindings, binding))
+                SET_FOR_EACH.call(calls, name => {
+                    if (visited.has(name)) return
+                    SET_ADD.call(visited, name)
                     appendOwnArrayItem(reachable, functionBodies.get(name))
-                }
+                })
             }
 
             entryPointBindings.set(entryPoint, usedBindings)

@@ -20,21 +20,32 @@ function withoutIterator(Type, run) {
     }
 }
 
-test('geometry pipeline candidates stay separate until acceptance and preserve concurrent entries', async () => {
+async function checkGeometryAcceptance(run) {
     const backend = new WebGPUBackend({})
     const program = { pipelineCache: new Map([['original', 1]]) }
+    const set = Map.prototype.set
     backend._duringBuild = start => start()
     backend.resolveMRTRenderPipeline = candidate => {
         assert.equal(candidate.pipelineCache.get('original'), 1)
-        candidate.pipelineCache.set('added', 2)
+        set.call(candidate.pipelineCache, 'added', 2)
     }
-    const accept = await withoutIterator(Map, () =>
-        backend.prepareGeometryTargets('mesh', program, [{ formats: [] }]))
+    const accept = await run(() => backend.prepareGeometryTargets('mesh', program, [{ formats: [] }]))
     assert.equal(program.pipelineCache.has('added'), false)
     program.pipelineCache.set('original', 3)
-    withoutIterator(Map, accept)
+    run(accept)
     assert.deepEqual([...program.pipelineCache], [['original', 3], ['added', 2]])
-})
+}
+
+test('geometry pipeline candidates stay separate until acceptance and preserve concurrent entries', () =>
+    checkGeometryAcceptance(run => withoutIterator(Map, run)))
+
+for (const [key, replacement] of [
+    ['set', function () { return this }],
+    ['entries', function* () {}]
+]) {
+    test(`geometry preparation and acceptance retain pipelines after Map.${key} changes`, () =>
+        checkGeometryAcceptance(run => withPatchedProto(Map.prototype, key, replacement, run)))
+}
 
 test('entry point analysis still follows helper calls and masks local parameters', () => {
     const backend = new WebGPUBackend({})
@@ -47,6 +58,14 @@ test('entry point analysis still follows helper calls and masks local parameters
     const bindings = backend.parseShaderBindings(source)
     const selected = withoutIterator(Set, () => backend.parseEntryPointBindings(source, bindings))
     assert.deepEqual([...selected.get('main')], [0])
+    for (const [key, replacement] of [
+        ['add', function () { return this }],
+        ['values', function* () {}]
+    ]) {
+        const reachable = withPatchedProto(Set.prototype, key, replacement, () =>
+            backend.parseEntryPointBindings(source, bindings))
+        assert.deepEqual([...reachable.get('main')], [0], key)
+    }
 })
 
 test('nested uniform paths remain independent for sibling fields and arrays', () => {
