@@ -351,6 +351,48 @@ render(o0)`)
     assert.deepEqual(compile(unparse(compiled)).diagnostics, compiled.diagnostics)
 })
 
+for (const [form, args] of [
+    ['named', 'v2: vec2(/* x */ x, 0.5), v3: vec3(1, y, x), v4: vec4(x, 0, x, y)'],
+    ['positional', 'vec2(/* x */ x, 0.5), vec3(1, y, x), vec4(x, 0, x, y)']
+]) {
+    const filter = `.diagVec(${args} /* end */)`
+    for (const [scope, body] of [
+        ['statement', `maybe(0) { read(o1)${filter}.write(o0) }`],
+        ['tail', `read(o1) maybe(0) { ${filter} }.write(o0)`]
+    ]) {
+        test(`skipped ${scope} restores detached ${form} vector components when enabled`, () => {
+            const compiled = program(`search synth
+let x = 0.25
+let y = 0.123456
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            for (const drop of ['all', 'x', 'y', 'none']) {
+                const vars = compiled.vars.filter(v => drop !== 'all' && v.name !== drop)
+                const saved = unparse({ ...compiled, vars }, { 3: { v2: [7, 8] } })
+                assert.deepEqual(vectors(saved), [])
+                assert.deepEqual(program(saved).compileDecisions, compiled.compileDecisions)
+                assert.equal(unparse(program(saved)), saved)
+                for (const mark of ['/* x */', '/* end */']) assert.equal(saved.split(mark).length, 2)
+                const enabled = saved.replace('maybe(0)', 'maybe(1)')
+                    .replace('x = 0.25', 'x = 2').replace('y = 0.123456', 'y = 3')
+                const x = drop === 'all' || drop === 'x' ? 0.25 : 2
+                const y = drop === 'all' || drop === 'y' ? 0.123456 : 3
+                assert.deepEqual(vectors(enabled), [{ v2: [x, 0.5], v3: [1, y, x], v4: [x, 0, x, y] }])
+            }
+        })
+    }
+}
+
+test('a skipped undeclared vector component keeps its diagnostic on save', () => {
+    const compiled = compile(`search synth
+scene(mesh("box")).write(o1)
+maybe(0) { read(o1).diagVec(v2: vec2(x, 0.5)).write(o0) }
+render(o0)`)
+    assert.deepEqual(compiled.diagnostics.map(d => [d.code, d.identifier]), [['S002', 'x']])
+    assert.deepEqual(compile(unparse(compiled)).diagnostics, compiled.diagnostics)
+})
+
 test('a structured vec4 edit survives even within the same hex color', () => {
     const declarations = vectorLets.replace('vec4(1, 2, 3, 4)', 'vec4(0.1229, 0.45, 0.7, 0.8)')
     const compiled = program(`${declarations}
