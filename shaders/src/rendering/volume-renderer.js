@@ -67,6 +67,12 @@ const DEFAULT_VOLUME_MODE = 0
 
 const MAX_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const SET_HAS = Set.prototype.has
+const SET_ADD = Set.prototype.add
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
 const TypedArrayProto = Object.getPrototypeOf(Int8Array.prototype)
 const typedArrayAt = TypedArrayProto.at
 const typedArraySet = TypedArrayProto.set
@@ -101,8 +107,8 @@ function readObjectProperty(target, key) {
   let current = target
   let depth = 0
   const seen = new Set()
-  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !seen.has(current)) {
-    seen.add(current)
+  while (current !== null && !isObjectPrototype(current) && depth < MAX_PROTO_DEPTH && !SET_HAS.call(seen, current)) {
+    SET_ADD.call(seen, current)
     if (Object.hasOwn(current, key)) return Reflect.get(current, key, target)
     try {
       current = Object.getPrototypeOf(current)
@@ -294,7 +300,7 @@ export class VolumeRenderer {
    * @returns {{passes: object[], viewMatrix: Float32Array, projMatrix: Float32Array}}
    */
   _variantState(passId) {
-    let state = this._variantStates.get(passId)
+    let state = MAP_GET.call(this._variantStates, passId)
     if (!state) {
       state = {
         passes: [],
@@ -306,7 +312,7 @@ export class VolumeRenderer {
         rayRect: [0, 0, 1, 1],
         rayHalf: [1, 1, 0, 0]
       }
-      this._variantStates.set(passId, state)
+      MAP_SET.call(this._variantStates, passId, state)
     }
     return state
   }
@@ -325,12 +331,12 @@ export class VolumeRenderer {
    * @returns {object} Reusable { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba }
    */
   _passState(passId, node, handle, surface) {
-    let byNode = this._passStates.get(passId)
+    let byNode = MAP_GET.call(this._passStates, passId)
     if (!byNode) {
       byNode = new WeakMap()
-      this._passStates.set(passId, byNode)
+      MAP_SET.call(this._passStates, passId, byNode)
     }
-    let state = byNode.get(node)
+    let state = WEAK_MAP_GET.call(byNode, node)
     // The texture names derive from the geometry handle, so rebuild if it moves.
     if (state && state.meshId === handle.meshId) return state
 
@@ -414,7 +420,7 @@ export class VolumeRenderer {
       meshId: handle.meshId,
       surface
     }
-    byNode.set(node, state)
+    WEAK_MAP_SET.call(byNode, node, state)
     return state
   }
 
