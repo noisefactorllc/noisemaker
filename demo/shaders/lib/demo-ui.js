@@ -1815,13 +1815,13 @@ export class UIController {
                 if (!Object.hasOwn(effects, i)) continue
                 const effect = effects[i]
                 const namespace = ownProp(effect, 'namespace')
+                if (typeof namespace !== 'string') continue
                 const name = ownProp(effect, 'name')
-                if (typeof namespace === 'string' && typeof name === 'string') {
-                    const rawDesc = ownProp(effect, 'description')
-                    const description = rawDesc == null ? '' : safeString(rawDesc)
-                    list.push(effect)
-                    snapshots.push({ namespace, name, description })
-                }
+                if (typeof name !== 'string') continue
+                const rawDesc = ownProp(effect, 'description')
+                const description = rawDesc == null ? '' : safeString(rawDesc)
+                list.push(effect)
+                snapshots.push({ namespace, name, description })
             }
         }
         this._allEffects = list

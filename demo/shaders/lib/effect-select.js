@@ -351,15 +351,15 @@ class EffectSelect extends BaseElement {
                 if (!Object.hasOwn(effects, i)) continue
                 const effect = effects[i]
                 const namespace = ownProp(effect, 'namespace')
+                if (typeof namespace !== 'string') continue
                 const name = ownProp(effect, 'name')
-                if (typeof namespace === 'string' && typeof name === 'string') {
-                    const desc = ownProp(effect, 'description')
-                    filtered.push({
-                        namespace,
-                        name,
-                        description: desc == null ? '' : safeString(desc)
-                    })
-                }
+                if (typeof name !== 'string') continue
+                const desc = ownProp(effect, 'description')
+                filtered.push({
+                    namespace,
+                    name,
+                    description: desc == null ? '' : safeString(desc)
+                })
             }
         }
         this._effects = filtered

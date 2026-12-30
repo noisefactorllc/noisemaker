@@ -181,7 +181,15 @@ test('EffectSelect.setEffects snapshots own namespace, name, and description onc
             },
         })
 
-        el.setEffects([effect])
+        el.setEffects([
+            {
+                namespace: null,
+                get name() {
+                    throw new Error('unused name')
+                },
+            },
+            effect,
+        ])
         assert.equal(nsReads, 1)
         assert.equal(nameReads, 1)
         assert.equal(descReads, 1)
@@ -249,9 +257,15 @@ test('UIController rejects cross-realm DataView/BigInt vectors, resolves cross-r
                     return descReads === 1 ? 'soften' : 'changed'
                 },
             })
-            const sparse = new Array(3)
+            const sparse = new Array(4)
             sparse[1] = {}
-            sparse[2] = dynamic
+            sparse[2] = {
+                namespace: null,
+                get name() {
+                    throw new Error('unused name')
+                },
+            }
+            sparse[3] = dynamic
             ui.populateEffectSelector(sparse)
             assert.equal(nsReads, 1)
             assert.equal(nameReads, 1)
