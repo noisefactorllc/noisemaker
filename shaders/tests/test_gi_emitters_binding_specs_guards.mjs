@@ -244,4 +244,56 @@ test('binding-specs.js caches loop lengths, guards detached/shrunk-RAB/spoofed v
         index: 0,
     }]))
     assert.equal(w0Reads, 1)
+
+    // 7. Multiple light-vector direction bindings on one target reuse the validated direction snapshot
+    //    (each component and target.direction are read at most once per validateEvaluatedSceneBindings call).
+    let multiDir1Reads = 0
+    const multiDir = [1, 0, 0]
+    Object.defineProperty(multiDir, 1, {
+        enumerable: true,
+        configurable: true,
+        get() {
+            multiDir1Reads++
+            return multiDir1Reads === 1 ? 0 : Number.NaN
+        },
+    })
+    const multiTarget = { direction: multiDir }
+    assert.doesNotThrow(() => validateEvaluatedSceneBindings(
+        null,
+        [0, 1].map(index => ({ target: multiTarget, kind: 'light-vector', channel: 'direction', index }))
+    ))
+    assert.equal(multiDir1Reads, 1)
+
+    let targetDirReads = 0
+    const compReads = [0, 0, 0, 0]
+    const fullDir = [1, 0, 0, 5]
+    for (let k = 0; k < 4; k++) {
+        const val = fullDir[k]
+        Object.defineProperty(fullDir, k, {
+            enumerable: true,
+            configurable: true,
+            get() {
+                compReads[k]++
+                return compReads[k] === 1 ? val : Number.NaN
+            },
+        })
+    }
+    const getterTarget = {
+        get direction() {
+            targetDirReads++
+            return targetDirReads === 1 ? fullDir : [Number.NaN, 0, 0]
+        },
+    }
+    assert.doesNotThrow(() => validateEvaluatedSceneBindings(
+        null,
+        [3, 1, 0, 2, 1, 3].map(index => ({ target: getterTarget, kind: 'light-vector', channel: 'direction', index }))
+    ))
+    assert.equal(targetDirReads, 1)
+    assert.deepEqual(compReads, [1, 1, 1, 1])
+
+    // Invalid component on first read still throws RangeError.
+    assert.throws(() => validateEvaluatedSceneBindings(
+        null,
+        [0, 1].map(index => ({ target: { direction: [1, Number.NaN, 0] }, kind: 'light-vector', channel: 'direction', index }))
+    ), RangeError)
 })

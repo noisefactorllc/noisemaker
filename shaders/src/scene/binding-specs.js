@@ -135,6 +135,7 @@ function assertNonZeroDirection(dir, scope, dirLen, knownIndex = -1, knownValue 
     if (!(Math.fround(Math.hypot(fx, fy, fz)) > 0) || lenSq === 0) {
         throw new RangeError(`Scene binding ${scopeText}.dir evaluated to a zero-length direction vector`)
     }
+    return vals
 }
 
 function isInsideIteratedScope(node) {
@@ -208,7 +209,7 @@ function assertNonSingularParent(node, scope) {
 export function validateEvaluatedSceneBindings(tree, bindings) {
     const list = Array.isArray(bindings) ? bindings : []
     const listCount = list.length
-    const checkedLights = new Set()
+    const checkedDirections = new Map()
     const checkedParents = new Set()
     const fogTargets = new Set()
 
@@ -241,6 +242,35 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         }
 
         if (kind === 'light-vector') {
+            if (channel === 'direction') {
+                let snapshot = checkedDirections.get(target)
+                if (snapshot === undefined) {
+                    const arr = Object.hasOwn(target, 'direction') ? target.direction : null
+                    if (!Array.isArray(arr)) {
+                        checkedDirections.set(target, null)
+                        continue
+                    }
+                    snapshot = { arr, arrLen: arr.length, vals: null, extras: new Map() }
+                    checkedDirections.set(target, snapshot)
+                }
+                if (snapshot === null) continue
+                if (!Number.isInteger(index) || index < 0 || index >= snapshot.arrLen) continue
+                const fieldLabel = formatDiagnosticValue(field || channel)
+                let elem
+                if (snapshot.vals !== null && index < 3) {
+                    elem = snapshot.vals[index]
+                } else if (snapshot.extras.has(index)) {
+                    elem = snapshot.extras.get(index)
+                } else {
+                    elem = Object.hasOwn(snapshot.arr, index) ? snapshot.arr[index] : undefined
+                    if (index >= 3) snapshot.extras.set(index, elem)
+                }
+                assertFiniteScalar(elem, scope, `${fieldLabel}[${index}]`)
+                if (snapshot.vals === null) {
+                    snapshot.vals = assertNonZeroDirection(snapshot.arr, scope, snapshot.arrLen, index, elem)
+                }
+                continue
+            }
             const arrKey = channel === 'position' ? '_position' : channel
             const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
             if (!Array.isArray(arr)) continue
@@ -251,10 +281,6 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             assertFiniteScalar(elem, scope, `${fieldLabel}[${index}]`)
             if (channel === 'color' && elem < 0) {
                 throw new RangeError(`Scene binding ${scope}.color[${index}] evaluated to a negative value (${elem})`)
-            }
-            if (channel === 'direction' && !checkedLights.has(target)) {
-                checkedLights.add(target)
-                assertNonZeroDirection(arr, scope, arrLen, index, elem)
             }
             continue
         }
