@@ -119,3 +119,51 @@ describe('detached scalar returns inside skipped maybe blocks', () => {
         assert.match(unparse({ ...conflictCompiled, vars: [] }), /return v\b/)
     })
 })
+
+describe('detached vector returns in skipped scenes', () => {
+    for (const [scope, body] of [
+        ['statement', 'return /* result */ v'],
+        ['branch', 'if (true) { return /* result */ v }'],
+        ['nested', 'maybe(1) { return /* result */ v }']
+    ]) {
+        it(`restores the ${scope} vector only on re-enable`, () => {
+            for (const values of [[0.25, 0.8], [-1, 0, 1], [0.123456, 0.4, 0.7, 1]]) {
+                const name = `vec${values.length}`
+                const literal = `${name}(${values.join(', ')})`
+                const compiled = compile(`search synth\nlet v = ${literal}\nmaybe(0) { ${body} }\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const enable = source => {
+                    const active = compile(source.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    return findReturnPlan(active).value
+                }
+                const live = unparse(compiled)
+                assert.match(live, /return v\b/)
+                const edited = enable(live.replace(`= ${literal}`, '= vec2(2, 3)'))
+                assert.deepEqual(edited.args.map(arg => arg.value), [2, 3])
+                const saved = unparse({ ...compiled, vars: [] })
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.equal(findReturnPlan(reopened), null)
+                assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                assert.equal(saved.split('/* result */').length, 2)
+                assert.equal(unparse(reopened), saved)
+                const restored = enable(saved)
+                assert.equal(restored.type, 'Call')
+                assert.equal(restored.name, name)
+                assert.deepEqual(restored.args.map(arg => arg.value), values)
+                assert.equal(unparse(compiled), live)
+            }
+        })
+    }
+
+    it('leaves an unresolved skipped return untouched', () => {
+        const compiled = compile('search synth\nmaybe(0) { return missing }\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse(compiled)
+        assert.match(saved, /return missing\b/)
+        const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+        assert.deepEqual(active.diagnostics, [])
+        assert.equal(findReturnPlan(active).value.type, 'Ident')
+    })
+})

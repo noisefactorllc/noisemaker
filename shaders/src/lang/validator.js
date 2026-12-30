@@ -4858,7 +4858,10 @@ export function validate(ast, options = {}) {
             const compiled = withSource(node, stmt)
             if (skippingMaybe && stmt.value?.type === 'Ident') {
                 const resolvedType = ownProp(node.value, 'type')
-                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String') {
+                const name = resolvedType === 'Call' && ownProp(node.value, 'name')
+                const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
+                    && storedSavedArgValue(name, node.value)
+                if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || vector) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             }
