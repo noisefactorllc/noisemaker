@@ -3248,11 +3248,11 @@ export function validate(ast, options = {}) {
                         if (surfaceNode._varRef) defineOwnProp(sourceArgValues, 'tex', argValueKey(surface))
                         if (skipBinding !== undefined) defineOwnProp(sourceArgValues, '_skip', argValueKey(skipBinding))
                         Object.defineProperty(step, 'sourceArgValues', { __proto__: null, value: sourceArgValues })
+                        if (skippingMaybe) appendOwnArrayItem(skippedAliases ??= [], step)
                     }
                     Object.defineProperty(step, 'sourceLoc', { __proto__: null, value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     appendOwnArrayItem(chain, withSource(step, original))
-                    if (skippingMaybe && surfaceNode._varRef) appendOwnArrayItem(skippedAliases ??= [], step)
                     current = idx
                     continue
                 }

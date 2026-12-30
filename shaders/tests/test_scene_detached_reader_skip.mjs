@@ -63,3 +63,27 @@ render(o3)`)
         }
     }
 }
+
+for (const muted of [true, false]) {
+    test(`a skipped read recovers its detached ${muted} flag when re-enabled`, () => {
+        const compiled = program(`search synth
+let off = ${muted}
+scene(mesh("box")).write(o1)
+maybe(0) { read(surface: o1, /* flag */ _skip: off /* end */).write(o0) }
+render(o0)`)
+        const enable = source => source.replace('maybe(0)', 'maybe(1)')
+        const live = unparse(compiled)
+        assert.deepEqual(flags(enable(live.replace('= ' + muted, '= ' + !muted))), [!muted])
+        const detached = { ...compiled, vars: [] }
+        const saved = unparse(detached)
+        assert.deepEqual(flags(saved), [])
+        assert.deepEqual(program(saved).plans[1].then, [])
+        assert.deepEqual(flags(enable(saved)), [muted])
+        assert.doesNotMatch(saved, /\boff\b/)
+        assert.equal(saved.split('/* flag */').length, 2)
+        assert.ok(saved.indexOf('/* flag */') < saved.indexOf('/* end */'))
+        assert.equal(unparse(program(saved)), saved)
+        assert.match(unparse(detached, {}, { visibleLets: ['off'] }), /_skip: off/)
+        assert.equal(unparse(compiled), live)
+    })
+}
