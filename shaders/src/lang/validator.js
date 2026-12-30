@@ -106,7 +106,7 @@ export function getStarterOps() {
 
 export function withStarterOps(nextStarterOps, fn) {
     try {
-        Set.prototype.has.call(nextStarterOps, undefined)
+        SET_HAS.call(nextStarterOps, undefined)
     } catch {
         throw new TypeError('Starter ops must be a Set')
     }
@@ -153,7 +153,7 @@ export function registerStarterOps(names = []) {
         if (!Object.hasOwn(names, i)) continue
         const name = names[i]
         if (typeof name === 'string' && name) {
-            Set.prototype.add.call(STARTER_OPS, name)
+            SET_ADD.call(STARTER_OPS, name)
         }
     }
 }
