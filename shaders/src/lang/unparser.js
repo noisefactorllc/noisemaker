@@ -1067,19 +1067,61 @@ function formatMidi(midi, preReadAst = UNREAD, preReadAstType = UNREAD, options 
     return `midi(${joinOwnStrings(parts, ', ')})`
 }
 
+function formatAudioAst(expr, options) {
+    const visibleLets = ownProp(options, 'visibleLets')
+    const hasVisibleLets = isNativeSet(visibleLets)
+    const varRef = ownProp(expr, '_varRef')
+    if (typeof varRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, varRef))) {
+        return varRef
+    }
+    const formatField = (node, spec) => {
+        const nodeVarRef = ownProp(node, '_varRef')
+        if (typeof nodeVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, nodeVarRef))) {
+            return nodeVarRef
+        }
+        const nodeType = ownProp(node, 'type')
+        if (nodeType === 'Oscillator') return formatOscillatorAst(node, options)
+        if (nodeType === 'Midi') return formatMidiAst(node, options)
+        if (nodeType === 'Audio') return formatAudioAst(node, options)
+        if (nodeType === 'String') return JSON.stringify(decodeJsonStringLiteralContent(ownProp(node, 'value')))
+        const plainNode = typeof nodeVarRef === 'string' ? { ...node, _varRef: undefined } : node
+        return formatLetExpr(plainNode, options, spec, child => formatField(child))
+    }
+    const numVal = (node) => (ownProp(node, 'type') === 'Number') ? ownProp(node, 'value') : undefined
+    const band = ownProp(expr, 'band')
+    const bandVarRef = ownProp(band, '_varRef')
+    const bandStr = ownProp(band, 'type') === 'Number'
+        ? (typeof bandVarRef === 'string' && (!hasVisibleLets || safeSetHas(visibleLets, bandVarRef))
+            ? bandVarRef
+            : indexedName(audioBandNames, ownProp(band, 'value'), safeSceneToken(ownProp(band, 'value'))))
+        : band ? formatField(band, { enum: 'audioBand' }) : 'low'
+    const parts = [`band: ${bandStr}`]
+    const pushAudioField = (name, node, defaultValue) => {
+        if (!node) return
+        const numeric = numVal(node)
+        if (numeric !== undefined && numeric === defaultValue) return
+        appendOwnArrayItem(parts, `${name}: ${formatField(node)}`)
+    }
+    pushAudioField('min', ownProp(expr, 'min'), 0)
+    pushAudioField('max', ownProp(expr, 'max'), 1)
+    pushAudioField('channel', ownProp(expr, 'channel'), undefined)
+    appendDeviceIdentity(parts, expr)
+    return `audio(${joinOwnStrings(parts, ', ')})`
+}
+
 /**
  * Format an audio value for DSL output
  * @param {object} audio - Audio configuration object
  * @returns {string} DSL representation of the audio() call
  */
-function formatAudio(audio, preReadAst = UNREAD, preReadAstType = UNREAD) {
+function formatAudio(audio, preReadAst = UNREAD, preReadAstType = UNREAD, options = undefined) {
     const ownBand = ownProp(audio, 'band')
     const channel = ownProp(audio, 'channel')
-    if (isRecord(ownBand) || isRecord(channel)) return formatLetExpr(audio)
+    if (isRecord(ownBand) || isRecord(channel)) return formatAudioAst(audio, options)
     const ownAst = preReadAst === UNREAD ? ownRecord(ownProp(audio, '_ast')) : preReadAst
     const ownAstType = preReadAstType === UNREAD ? ownProp(ownAst, 'type') : preReadAstType
     if (ownAst && ownAstType === 'Audio') {
-        return formatLetExpr(ownAst, undefined, undefined, undefined, ownAstType)
+        return formatAudioAst(ownAst, options)
     }
     const bandName = indexedName(audioBandNames, ownBand, 'low')
     const parts = [`band: ${bandName}`]
@@ -1262,9 +1304,10 @@ function formatValue(value, spec, options = {}, sourceForm) {
     const ownOscillator = ownProp(valueRecord, 'oscillator')
     const isCompiledOscillator = ownType === 'Oscillator' || ownOscillator === true || earlyAstType === 'Oscillator'
     const isCompiledMidi = ownType === 'Midi' || earlyAstType === 'Midi'
+    const isCompiledAudio = ownType === 'Audio' || earlyAstType === 'Audio'
     if (ownVarRef) {
         const visibleLets = ownProp(safeOptions, 'visibleLets')
-        if ((!isCompiledOscillator && !isCompiledMidi) || !isNativeSet(visibleLets) || safeSetHas(visibleLets, ownVarRef)) {
+        if ((!isCompiledOscillator && !isCompiledMidi && !isCompiledAudio) || !isNativeSet(visibleLets) || safeSetHas(visibleLets, ownVarRef)) {
             return ownVarRef
         }
     }
@@ -1374,7 +1417,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
             return formatMidi(value, earlyAst, earlyAstType, safeOptions)
         }
         if (ownType === 'Audio') {
-            return formatAudio(value, earlyAst, earlyAstType)
+            return formatAudio(value, earlyAst, earlyAstType, safeOptions)
         }
     }
 
@@ -1494,7 +1537,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
         // Handle Audio AST from _ast property
         if (earlyAstType === 'Audio') {
-            return formatAudio(value, earlyAst, earlyAstType)
+            return formatAudio(value, earlyAst, earlyAstType, safeOptions)
         }
         // Handle Read node (pipeline built-in)
         if (ownType === 'Read') {
