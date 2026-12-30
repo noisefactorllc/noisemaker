@@ -99,6 +99,58 @@ function ownProp(obj, key) {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const TYPED_ARRAY_PROTO = Object.getPrototypeOf(Uint8Array.prototype)
+const TYPED_ARRAY_TAG = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, Symbol.toStringTag)?.get
+const TYPED_ARRAY_BUFFER = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'buffer')?.get
+const TYPED_ARRAY_BYTE_OFFSET = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteOffset')?.get
+const TYPED_ARRAY_BYTE_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'byteLength')?.get
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTO, 'length')?.get
+const TYPED_ARRAY_AT = TYPED_ARRAY_PROTO.at
+const ARRAY_BUFFER_DETACHED = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached')?.get
+
+function isBufferDetached(buffer) {
+  if (!buffer || typeof buffer !== 'object') return false
+  if (ARRAY_BUFFER_DETACHED) {
+    try {
+      return Boolean(ARRAY_BUFFER_DETACHED.call(buffer))
+    } catch {
+      return false
+    }
+  }
+  return Boolean(buffer.detached)
+}
+
+function inspectTypedArray(value, allowedTags = null) {
+  if (value === null || typeof value !== 'object' || !TYPED_ARRAY_TAG || !TYPED_ARRAY_AT) return { match: false }
+  let tag
+  try {
+    tag = TYPED_ARRAY_TAG.call(value)
+  } catch {
+    return { match: false }
+  }
+  if (!tag || tag === 'BigInt64Array' || tag === 'BigUint64Array') return { match: false }
+  if (allowedTags && !allowedTags.includes(tag)) return { match: false }
+  try {
+    TYPED_ARRAY_AT.call(value, 0)
+    const buffer = TYPED_ARRAY_BUFFER.call(value)
+    if (isBufferDetached(buffer)) return { match: true, valid: false }
+    return {
+      match: true,
+      valid: true,
+      tag,
+      buffer,
+      byteOffset: TYPED_ARRAY_BYTE_OFFSET.call(value),
+      byteLength: TYPED_ARRAY_BYTE_LENGTH.call(value),
+      length: TYPED_ARRAY_LENGTH.call(value),
+    }
+  } catch {
+    return { match: true, valid: false }
+  }
+}
+
+const FLOAT_TYPED_ARRAY_TAGS = ['Float32Array', 'Float64Array']
+const FLOAT32_TYPED_ARRAY_TAGS = ['Float32Array']
+
 function assertBudgetInteger(value, field, minValue) {
   if (!Number.isSafeInteger(value) || value < minValue) {
     throw new SceneInstancingError(
@@ -201,16 +253,27 @@ export function flipCullMode(cullMode) {
  * @returns {number}
  */
 export function determinant3x3(m) {
-  if (!isVectorLike(m) || m.length < 16) return Number.NaN
+  if (!isVectorLike(m)) return Number.NaN
   if (Array.isArray(m)) {
+    if (m.length < 16) return Number.NaN
     for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) {
       if (!Object.hasOwn(m, i)) return Number.NaN
     }
+    return (
+      m[0] * (m[5] * m[10] - m[6] * m[9]) -
+      m[4] * (m[1] * m[10] - m[2] * m[9]) +
+      m[8] * (m[1] * m[6] - m[2] * m[5])
+    )
   }
+  const info = inspectTypedArray(m)
+  if (!info.match || !info.valid || info.length < 16) return Number.NaN
+  const a0 = TYPED_ARRAY_AT.call(m, 0), a1 = TYPED_ARRAY_AT.call(m, 1), a2 = TYPED_ARRAY_AT.call(m, 2)
+  const a4 = TYPED_ARRAY_AT.call(m, 4), a5 = TYPED_ARRAY_AT.call(m, 5), a6 = TYPED_ARRAY_AT.call(m, 6)
+  const a8 = TYPED_ARRAY_AT.call(m, 8), a9 = TYPED_ARRAY_AT.call(m, 9), a10 = TYPED_ARRAY_AT.call(m, 10)
   return (
-    m[0] * (m[5] * m[10] - m[6] * m[9]) -
-    m[4] * (m[1] * m[10] - m[2] * m[9]) +
-    m[8] * (m[1] * m[6] - m[2] * m[5])
+    a0 * (a5 * a10 - a6 * a9) -
+    a4 * (a1 * a10 - a2 * a9) +
+    a8 * (a1 * a6 - a2 * a5)
   )
 }
 
@@ -329,8 +392,9 @@ export function validateSceneInstancingBudget(spec) {
   let totalInstances = 0
   let totalVerticesPerView = 0
   const batchKeys = new Set()
+  const leafCount = leaves.length
 
-  for (let i = 0; i < leaves.length; i++) {
+  for (let i = 0; i < leafCount; i++) {
     const leaf = Object.hasOwn(leaves, i) ? leaves[i] : undefined
     if (!leaf || typeof leaf !== 'object' || Array.isArray(leaf)) {
       throw new SceneInstancingError(
@@ -361,7 +425,8 @@ export function validateSceneInstancingBudget(spec) {
 
     let leafCopies = 1
     if (multipliers) {
-      for (let d = 0; d < multipliers.length; d++) {
+      const multCount = multipliers.length
+      for (let d = 0; d < multCount; d++) {
         const count = Object.hasOwn(multipliers, d) ? multipliers[d] : undefined
         if (!Number.isInteger(count) || count < 0) {
           throw new SceneInstancingError(
@@ -456,23 +521,44 @@ export function validateSceneInstancingBudget(spec) {
 
 export function readFiniteVec(value, length, fallback, field, nodeId, indexPath) {
   if (value === undefined || value === null) return fallback
-  if (!Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Float64Array)) {
+  const isArr = Array.isArray(value)
+  if (isArr) {
+    if (value.length !== length) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' expects ${length} components, got ${value.length}`,
+        { field, nodeId, indexPath }
+      )
+    }
+    for (let i = 0; i < length; i++) {
+      const n = Object.hasOwn(value, i) ? value[i] : undefined
+      if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_RECORD',
+          `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}[${i}]' must be a finite float32 number`,
+          { field: `${field}[${i}]`, nodeId, indexPath }
+        )
+      }
+    }
+    return value
+  }
+  const info = inspectTypedArray(value, FLOAT_TYPED_ARRAY_TAGS)
+  if (!info.match || !info.valid) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' must be a length-${length} numeric vector`,
       { field, nodeId, indexPath }
     )
   }
-  if (value.length !== length) {
+  if (info.length !== length) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
-      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' expects ${length} components, got ${value.length}`,
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field '${field}' expects ${length} components, got ${info.length}`,
       { field, nodeId, indexPath }
     )
   }
-  const isArr = Array.isArray(value)
   for (let i = 0; i < length; i++) {
-    const n = isArr && !Object.hasOwn(value, i) ? undefined : value[i]
+    const n = TYPED_ARRAY_AT.call(value, i)
     if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
@@ -498,24 +584,48 @@ export function readBoundedScalar(value, fallback, min, max, field, nodeId, inde
 
 function readScalars(value, nodeId, indexPath) {
   if (value === undefined || value === null) return [0, 0, 0, 0]
-  if (!Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Float64Array)) {
+  const isArr = Array.isArray(value)
+  if (isArr) {
+    const len = value.length
+    if (len > 4) {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' accepts at most 4 values, got ${len}`,
+        { field: 'scalars', nodeId, indexPath, limit: 4, actual: len }
+      )
+    }
+    const out = [0, 0, 0, 0]
+    for (let i = 0; i < len; i++) {
+      const n = Object.hasOwn(value, i) ? value[i] : undefined
+      if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
+        throw new SceneInstancingError(
+          'ERR_SCENE_INSTANCE_RECORD',
+          `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars[${i}]' must be finite`,
+          { field: `scalars[${i}]`, nodeId, indexPath }
+        )
+      }
+      out[i] = n
+    }
+    return out
+  }
+  const info = inspectTypedArray(value, FLOAT_TYPED_ARRAY_TAGS)
+  if (!info.match || !info.valid) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
       `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' must be a numeric array of length 0..4`,
       { field: 'scalars', nodeId, indexPath }
     )
   }
-  if (value.length > 4) {
+  if (info.length > 4) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_RECORD',
-      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' accepts at most 4 values, got ${value.length}`,
-      { field: 'scalars', nodeId, indexPath, limit: 4, actual: value.length }
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} field 'scalars' accepts at most 4 values, got ${info.length}`,
+      { field: 'scalars', nodeId, indexPath, limit: 4, actual: info.length }
     )
   }
   const out = [0, 0, 0, 0]
-  const isArr = Array.isArray(value)
-  for (let i = 0; i < value.length; i++) {
-    const n = isArr && !Object.hasOwn(value, i) ? undefined : value[i]
+  for (let i = 0; i < info.length; i++) {
+    const n = TYPED_ARRAY_AT.call(value, i)
     if (typeof n !== 'number' || !Number.isFinite(n) || !Number.isFinite(Math.fround(n))) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_RECORD',
@@ -714,8 +824,9 @@ export function planInstancedBatches(entries, options = {}) {
 
   let totalInstances = 0
   let totalVerticesPerView = 0
+  const entryCount = entries.length
 
-  for (let e = 0; e < entries.length; e++) {
+  for (let e = 0; e < entryCount; e++) {
     const entry = Object.hasOwn(entries, e) ? entries[e] : undefined
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new SceneInstancingError(
@@ -782,7 +893,8 @@ export function planInstancedBatches(entries, options = {}) {
       }
     }
 
-    const nextTotal = checkedAdd(totalInstances, instances.length, 'scene instance count')
+    const instanceCount = instances.length
+    const nextTotal = checkedAdd(totalInstances, instanceCount, 'scene instance count')
     if (nextTotal > MAX_INSTANCES_PER_SCENE) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_LIMIT',
@@ -791,7 +903,7 @@ export function planInstancedBatches(entries, options = {}) {
       )
     }
 
-    const entryVertices = checkedMultiply(instances.length, handle.vertexCount, 'submitted vertex count')
+    const entryVertices = checkedMultiply(instanceCount, handle.vertexCount, 'submitted vertex count')
     totalVerticesPerView = checkedAdd(totalVerticesPerView, entryVertices, 'submitted vertex count')
     const submittedCheck = checkedMultiply(totalVerticesPerView, viewCount, 'multi-view submitted vertex count')
     if (submittedCheck > maxSubmittedVertices) {
@@ -802,7 +914,7 @@ export function planInstancedBatches(entries, options = {}) {
       )
     }
 
-    for (let k = 0; k < instances.length; k++) {
+    for (let k = 0; k < instanceCount; k++) {
       const record = instanceRecordAt(instances, k, node.id)
       const rawIndexPath = ownProp(record, 'indexPath')
       const indexPath = Array.isArray(rawIndexPath) ? rawIndexPath : [k]
@@ -946,8 +1058,13 @@ export function planInstancedBatches(entries, options = {}) {
 
   // All validation succeeded. Allocate or reuse destination buffer and pack.
   const layout = computeInstanceTextureLayout(totalInstances, currentCapacity)
-  const reused = reusableBuffer instanceof Float32Array && reusableBuffer.length === layout.floatCount
-  const packedData = reused ? reusableBuffer : new Float32Array(layout.floatCount)
+  const reusableInfo = inspectTypedArray(reusableBuffer, FLOAT32_TYPED_ARRAY_TAGS)
+  const reused = reusableInfo.match && reusableInfo.valid && reusableInfo.length === layout.floatCount
+  const packedData = reused
+    ? (reusableBuffer instanceof Float32Array && !Object.hasOwn(reusableBuffer, 'length') && !Object.hasOwn(reusableBuffer, 'buffer')
+      ? reusableBuffer
+      : new Float32Array(reusableInfo.buffer, reusableInfo.byteOffset, reusableInfo.length))
+    : new Float32Array(layout.floatCount)
   let dirty = !reused || ownProp(options, 'forceUpload') === true || ownProp(options, 'previousCount') !== totalInstances
 
   let slotCursor = 0

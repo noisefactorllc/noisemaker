@@ -48,8 +48,15 @@ const EDGE_ON = 1e-3
 function isFlat({ meshType, meshParams, deform }) {
   if (deform) return false
   if (meshType !== 'box') return meshType === 'plane' || meshType === 'grid'
-  const size = meshParams?.size
-  return !(size?.[0] < 0 || size?.[1] < 0 || size?.[2] < 0)
+  const size = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) && Object.hasOwn(meshParams, 'size')
+    ? meshParams.size
+    : undefined
+  if (!size || typeof size !== 'object') return true
+  const isArr = Array.isArray(size)
+  const s0 = isArr ? (Object.hasOwn(size, 0) ? size[0] : undefined) : size[0]
+  const s1 = isArr ? (Object.hasOwn(size, 1) ? size[1] : undefined) : size[1]
+  const s2 = isArr ? (Object.hasOwn(size, 2) ? size[2] : undefined) : size[2]
+  return !(s0 < 0 || s1 < 0 || s2 < 0)
 }
 
 /** Numbers of one box: its middle, three half axes, its longest side and its largest coordinate. */
@@ -155,25 +162,30 @@ export class CasterBoxes {
   collect(meshNodes, volumeNodes, boundsOf) {
     this.count = 0
     if (Array.isArray(meshNodes) && typeof boundsOf === 'function') {
-      for (let i = 0; i < meshNodes.length; i++) {
+      const meshCount = meshNodes.length
+      for (let i = 0; i < meshCount; i++) {
         if (!Object.hasOwn(meshNodes, i)) continue
         const node = meshNodes[i]
         const bounds = node && casterBounds(boundsOf(node), node.deform)
         if (!bounds || !keepsFace(node, bounds.half)) continue
         const matrix = node.getWorldMatrix()
-        if (!Array.isArray(node.instances)) {
+        const instances = node.instances
+        if (!Array.isArray(instances)) {
           this._add(node, bounds, matrix)
           continue
         }
-        for (let k = 0; k < node.instances.length; k++) {
-          const record = instanceRecordAt(node.instances, k, node.id)
-          composeWorldMatrix(this._world, matrix, record, node.id, record.indexPath ?? [k])
+        const nodeId = node.id
+        const instanceCount = instances.length
+        for (let k = 0; k < instanceCount; k++) {
+          const record = instanceRecordAt(instances, k, nodeId)
+          composeWorldMatrix(this._world, matrix, record, nodeId, record.indexPath ?? [k])
           this._add(node, bounds, this._world)
         }
       }
     }
     if (Array.isArray(volumeNodes)) {
-      for (let i = 0; i < volumeNodes.length; i++) {
+      const volumeCount = volumeNodes.length
+      for (let i = 0; i < volumeCount; i++) {
         if (!Object.hasOwn(volumeNodes, i)) continue
         const node = volumeNodes[i]
         if (node && keepsFace(node, CUBE.half)) this._add(node, CUBE, node.getWorldMatrix())
