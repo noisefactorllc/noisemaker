@@ -2469,8 +2469,9 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
                         ? { type: 'Number', value, _varRef: componentRef } : { type: 'Number', value })
                 } else if ((inlineRanges || ((scalarInput || signalInput || aliasInput) && singleWholeRange)) && (!componentRef || typeof componentRef === 'string') && ownProp(component, 'type') === 'Call'
                     && isNumericReturnSignal(component, safeArrayLength(ownProp(component, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                    if ((!inlineRanges || aliasInput || componentRef) && !hasNumericMapArguments(component, allowMissing && !componentRef)) return null
-                    appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, _varRef: componentRef, args: inlineReturnArguments(component, null, false) })
+                    if ((!inlineRanges || aliasInput || componentRef) && !hasNumericMapArguments(component, allowMissing && !componentRef, !componentRef)) return null
+                    appendOwnArrayItem(rangeArgs, { type: 'Call', name: component.name, _varRef: componentRef,
+                        args: inlineReturnArguments(component, null, !componentRef && 'alias', localLets) })
                 } else {
                     return null
                 }
@@ -2584,7 +2585,7 @@ function numericReturnComponents(call, resolved, count, prior, allowKwargs = fal
                 : isNestedReturnSignal(call, count, arg, innerCount, SIGNAL_PARAMETERS, MATH_ARITY)
             if (innerAllowed && (!prior || Array.isArray(priorVal))) {
                 const componentSignal = allowNestedMath === true && (isReturnVectorCall(call, count) || isReturnColorCall(call, count))
-                const aliases = (mapInputMath && i === 0) || componentSignal
+                const aliases = (mapInputMath && i === 0) || componentSignal || allowNestedMath === 'mapRange'
                 appendOwnArrayItem(components, numericReturnComponents(arg, component, innerCount, priorVal, false, aliases && 'signalAlias'))
                 continue
             }
