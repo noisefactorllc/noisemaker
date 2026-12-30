@@ -35,6 +35,18 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')?.get
+
+function isArrayBuffer(value) {
+    if (!value || typeof value !== 'object' || !arrayBufferByteLength) return false
+    try {
+        arrayBufferByteLength.call(value)
+        return true
+    } catch {
+        return false
+    }
+}
+
 function isZip(url) {
     return url.pathname.toLowerCase().endsWith('.zip')
 }
@@ -61,11 +73,11 @@ async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
         throw new TypeError(`Invalid response for ${path}`)
     }
     const raw = await response.arrayBuffer()
-    if (raw instanceof ArrayBuffer) {
+    if (isArrayBuffer(raw)) {
         if (raw.detached) {
             throw new TypeError(`Invalid response for ${path}`)
         }
-        files.set(path, raw)
+        files.set(path, new Uint8Array(raw).slice().buffer)
     } else if (ArrayBuffer.isView(raw)) {
         if (raw.buffer?.detached) {
             throw new TypeError(`Invalid response for ${path}`)
@@ -109,7 +121,8 @@ export async function readPackage(url, fetchImpl = fetch) {
 }
 
 export function resolvePackageChildUrl(packageUrl, relativePath) {
-    if (!packageUrl || typeof packageUrl !== 'object' || typeof packageUrl.href !== 'string') {
+    const href = packageUrl && typeof packageUrl === 'object' ? packageUrl.href : undefined
+    if (typeof href !== 'string') {
         return null
     }
     if (typeof relativePath !== 'string' || !relativePath || relativePath.includes('\0') || relativePath.includes('\\')) {
@@ -121,7 +134,7 @@ export function resolvePackageChildUrl(packageUrl, relativePath) {
     }
     let baseUrl
     try {
-        baseUrl = new URL(packageUrl.href)
+        baseUrl = new URL(href)
     } catch {
         return null
     }
@@ -152,39 +165,39 @@ function declaredPrograms(declaredObj) {
 }
 
 async function readFiles(url, files, read, fetchImpl = fetch) {
+    const href = url && typeof url === 'object' ? url.href : undefined
+    const pathname = url && typeof url === 'object' ? url.pathname : undefined
     if (
-        !url ||
-        typeof url !== 'object' ||
-        typeof url.href !== 'string' ||
-        typeof url.pathname !== 'string' ||
-        url.href.includes('\0') ||
-        url.pathname.includes('\0')
+        typeof href !== 'string' ||
+        typeof pathname !== 'string' ||
+        href.includes('\0') ||
+        pathname.includes('\0')
     ) {
         throw new TypeError('readPackage requires a URL object')
     }
     if (typeof fetchImpl !== 'function') {
         throw new TypeError('readPackage requires a fetch function')
     }
-    if (isZip(url)) {
-        read.set(url.href, null)
+    if (pathname.toLowerCase().endsWith('.zip')) {
+        read.set(href, null)
         const response = await fetchImpl(url, { cache: 'no-store' })
-        read.set(url.href, validator(response))
-        if (!response || !response.ok) throw new Error(`Failed to load ${url.pathname} (${safeString(response?.status ?? 'unknown')})`)
-        if (typeof response.arrayBuffer !== 'function') throw new TypeError(`Invalid response for ${url.pathname}`)
+        read.set(href, validator(response))
+        if (!response || !response.ok) throw new Error(`Failed to load ${pathname} (${safeString(response?.status ?? 'unknown')})`)
+        if (typeof response.arrayBuffer !== 'function') throw new TypeError(`Invalid response for ${pathname}`)
         const raw = await response.arrayBuffer()
         let zipBytes = null
-        if (raw instanceof ArrayBuffer) {
-            if (!raw.detached) zipBytes = new Uint8Array(raw)
+        if (isArrayBuffer(raw)) {
+            if (!raw.detached) zipBytes = new Uint8Array(raw).slice()
         } else if (ArrayBuffer.isView(raw) && !raw.buffer?.detached) {
             zipBytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice()
         }
-        if (!zipBytes) throw new TypeError(`Invalid response for ${url.pathname}`)
+        if (!zipBytes) throw new TypeError(`Invalid response for ${pathname}`)
         const archive = await fileMapFromZip(zipBytes)
         if (!archive.files) throw Object.assign(new Error('the archive does not read'), { diagnostics: archive.diagnostics })
         for (const [path, bytes] of archive.files) files.set(path, bytes.slice().buffer)
         return
     }
-    const baseUrl = new URL(url.href)
+    const baseUrl = new URL(href)
     if (!baseUrl.pathname.endsWith('/')) {
         baseUrl.pathname += '/'
     }
@@ -542,10 +555,9 @@ if (typeof window.addEventListener === 'function') {
         const visibleSource = visible?.frame?.contentWindow
         if (!visibleSource || event.origin !== location.origin || event.source !== visibleSource) return
         const message = event.data
+        if (ownProp(message, 'source') !== SOURCE || ownProp(message, 'type') !== 'edit') return
         const editName = ownProp(message, 'name')
         if (
-            ownProp(message, 'source') === SOURCE &&
-            ownProp(message, 'type') === 'edit' &&
             typeof editName === 'string' &&
             editName !== '__proto__' &&
             editName !== 'constructor' &&

@@ -31,8 +31,9 @@ export function* chainPlans(plans) {
     for (let index = 0; index < plans.length; index++) {
         if (!Object.hasOwn(plans, index)) continue
         const plan = plans[index]
-        if (Array.isArray(ownProp(plan, 'chain'))) {
-            yield { plan, plans, index }
+        const chain = ownProp(plan, 'chain')
+        if (Array.isArray(chain)) {
+            yield { plan, chain, plans, index }
         } else if (ownProp(plan, 'type') === 'Branch') {
             yield* chainPlans(ownProp(plan, 'then'))
             const alternatives = ownProp(plan, 'elif')
@@ -87,8 +88,7 @@ export function extractEffectsFromDsl(dsl) {
         if (!Array.isArray(plans)) return effects
 
         let globalStepIndex = 0
-        for (const { plan } of chainPlans(plans)) {
-            const chain = plan.chain
+        for (const { chain } of chainPlans(plans)) {
             for (let s = 0; s < chain.length; s++) {
                 if (!Object.hasOwn(chain, s)) continue
                 const step = chain[s]

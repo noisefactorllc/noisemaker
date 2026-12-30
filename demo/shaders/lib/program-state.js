@@ -149,14 +149,35 @@ function isRoute(value) {
     return typeof value === 'string' && value.trim().length > 0
 }
 
+const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+)?.get
+
 function isVector(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && typeof value.length === 'number' && typeof value[0] !== 'bigint')
+    if (Array.isArray(value)) return true
+    if (!ArrayBuffer.isView(value) || !typedArrayToStringTag) return false
+    const tag = typedArrayToStringTag.call(value)
+    return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array' && !value.buffer?.detached
 }
 
 function valuesDeepEqual(a, b, seen = new WeakMap()) {
     if (Object.is(a, b)) return true
     if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
     if (Array.isArray(a) !== Array.isArray(b)) return false
+    if (ArrayBuffer.isView(a) !== ArrayBuffer.isView(b)) return false
+    const tagA = ArrayBuffer.isView(a) && typedArrayToStringTag ? typedArrayToStringTag.call(a) : undefined
+    const tagB = ArrayBuffer.isView(b) && typedArrayToStringTag ? typedArrayToStringTag.call(b) : undefined
+    if (tagA !== undefined || tagB !== undefined) {
+        if (tagA !== tagB) return false
+        if (Boolean(a.buffer?.detached) !== Boolean(b.buffer?.detached)) return false
+        if (a.length !== b.length) return false
+        for (let i = 0; i < a.length; i++) {
+            if (!Object.is(a[i], b[i])) return false
+        }
+        return true
+    }
+    if (ArrayBuffer.isView(a)) return false
     let pair = seen.get(a)
     if (pair?.has(b)) return true
     if (!pair) {
@@ -178,7 +199,12 @@ function valuesDeepEqual(a, b, seen = new WeakMap()) {
     const keysB = Object.keys(b)
     if (keysA.length !== keysB.length) return false
     for (const key of keysA) {
-        if (!Object.hasOwn(b, key)) return false
+        if (
+            !Object.prototype.propertyIsEnumerable.call(a, key) ||
+            !Object.prototype.propertyIsEnumerable.call(b, key)
+        ) {
+            return false
+        }
         if (!valuesDeepEqual(a[key], b[key], seen)) return false
     }
     return true
@@ -1861,6 +1887,12 @@ export class ProgramState extends Emitter {
     _cloneValue(value) {
         if (Array.isArray(value)) {
             return Array.from({ length: value.length }, (_, i) => Object.hasOwn(value, i) ? value[i] : undefined)
+        }
+        if (ArrayBuffer.isView(value) && typedArrayToStringTag) {
+            const tag = typedArrayToStringTag.call(value)
+            if (tag !== undefined && !value.buffer?.detached) {
+                return value.slice()
+            }
         }
         if (value && typeof value === 'object') return { ...value }
         return value
