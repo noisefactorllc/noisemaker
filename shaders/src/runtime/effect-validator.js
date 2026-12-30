@@ -39,6 +39,8 @@ import {
 const SET_ADD = Set.prototype.add
 const SET_HAS = Set.prototype.has
 const SET_DELETE = Set.prototype.delete
+const MAP_GET = Map.prototype.get
+const MAP_SET = Map.prototype.set
 
 function safeArrayLength(value, errors, label) {
     const length = value.length
@@ -995,11 +997,11 @@ function validateGlobals(globals, errors, context, preReadEntries) {
         if (specUniform !== undefined && (typeof specUniform !== 'string' || !specUniform)) {
             errors.push(`${label}: "uniform" must be a non-empty string`)
         } else if (typeof specUniform === 'string' && specUniform) {
-            const owner = uniformOwners.get(specUniform)
+            const owner = MAP_GET.call(uniformOwners, specUniform)
             if (owner) {
                 errors.push(`${label}: uniform '${specUniform}' conflicts with global '${owner}'`)
             } else {
-                uniformOwners.set(specUniform, key)
+                MAP_SET.call(uniformOwners, specUniform, key)
             }
         }
 
