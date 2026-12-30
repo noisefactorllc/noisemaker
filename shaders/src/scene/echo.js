@@ -4,6 +4,18 @@ import { isVectorLike, ownOption } from './node.js'
 import { REPLICATE_CURVES } from './replicate.js'
 import { isAnimationDescriptor, isSceneSignal } from './signals.js'
 
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype)
+const typedArrayAt = typedArrayPrototype.at
+const typedArrayLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length').get
+
+function vectorLength(values) {
+  if (!isVectorLike(values)) return -1
+  if (Array.isArray(values)) return values.length
+  // A detached or out-of-bounds view must not masquerade as an empty capture.
+  typedArrayAt.call(values, 0)
+  return typedArrayLength.call(values)
+}
+
 function finite(value, name, min = -Infinity, max = Infinity) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)) || value < min || value > max) {
     throw new RangeError('Invalid echo ' + name)
@@ -17,7 +29,7 @@ function component(values, index, name, min, max) {
 
 function decay(options, name, max) {
   const pair = ownOption(options, name, [1, 1])
-  if (!isVectorLike(pair) || pair.length !== 2) throw new RangeError('Expected [start, end] for echo ' + name)
+  if (vectorLength(pair) !== 2) throw new RangeError('Expected [start, end] for echo ' + name)
   const start = component(pair, 0, name, 0, max)
   const end = component(pair, 1, name, 0, max)
   return t => Math.fround(start * (1 - t) + end * t)
@@ -38,9 +50,10 @@ function samplePhase(phase, lag, boundary, wrappedLag) {
 
 function snapshot(capture) {
   const values = capture()
-  if (!isVectorLike(values)) throw new TypeError('Echo capture must return a numeric vector')
-  const result = new Float32Array(values.length)
-  for (let i = 0; i < result.length; i++) result[i] = component(values, i, 'binding value')
+  const length = vectorLength(values)
+  if (!Number.isSafeInteger(length) || length < 0) throw new TypeError('Echo capture must return a numeric vector')
+  const result = new Float32Array(length)
+  for (let i = 0; i < length; i++) result[i] = component(values, i, 'binding value')
   return result
 }
 
@@ -68,6 +81,36 @@ export function echoParameters(options) {
   return { copies, phase, step, span, boundary, order, ease, opacity, scale }
 }
 
+// Keep plain records by identity. For accessor-backed records, read only
+// fields the evaluator uses, once across all copies and shared bindings.
+function stableRecord(record, cache, vectorTarget = false) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return record
+  if (cache.has(record)) return cache.get(record)
+  const fields = Object.getOwnPropertyDescriptors(record)
+  let changed = false
+  for (const key of Object.keys(fields)) {
+    const getter = ownOption(fields[key], 'get')
+    if (!getter) continue
+    changed = true
+    fields[key].get = function () {
+      const value = getter.call(record)
+      Object.defineProperty(this, key, { value })
+      return value
+    }
+    fields[key].configurable = true
+  }
+  if (changed && vectorTarget) {
+    // Dirty propagation belongs to the real node, not its read view.
+    fields._markDirty = { value() {
+      const mark = record._markDirty
+      if (typeof mark === 'function') mark.call(record)
+    } }
+  }
+  const result = changed ? Object.create(Object.getPrototypeOf(record), fields) : record
+  cache.set(record, result)
+  return result
+}
+
 // Expand one frame in draw order. Ordinal zero is the current copy. The
 // caller supplies the same bindings as the scene and a synchronous reader
 // for the numeric attributes it needs. Each sample owns its snapshot.
@@ -76,20 +119,25 @@ export function expandEcho(options = {}, capture) {
   const bindings = ownOption(options, 'bindings', [])
   if (!Array.isArray(bindings)) throw new TypeError('Expected scene bindings')
   const snappedBindings = []
+  const descriptors = new Map()
+  const targets = new Map()
   const bindingCount = bindings.length
   for (let i = 0; i < bindingCount; i++) {
     const binding = Object.hasOwn(bindings, i) ? bindings[i] : undefined
-    const descriptor = ownOption(binding, 'descriptor')
+    const descriptor = stableRecord(ownOption(binding, 'descriptor'), descriptors)
     if (!isSceneSignal(descriptor) && !(isAnimationDescriptor(descriptor) && ownOption(descriptor, 'type') === 'Oscillator')) {
       throw new TypeError('Echo requires deterministic scene bindings')
     }
-    snappedBindings.push(binding)
+    const saved = { __proto__: null, descriptor }
+    for (const key of ['target', 'channel', 'kind', 'index', 'range', 'scope', 'field', 'min', 'max', 'nonNegative']) {
+      if (Object.hasOwn(binding, key)) saved[key] = binding[key]
+    }
+    if (Number.isInteger(saved.index)) saved.target = stableRecord(saved.target, targets, true)
+    if (saved.range) saved.range = stableRecord(saved.range, descriptors)
+    snappedBindings.push(saved)
   }
-  if (Object.hasOwn(bindings, 'signalClock')) {
-    Object.defineProperty(snappedBindings, 'signalClock', { value: bindings.signalClock })
-  }
-  if (Object.hasOwn(bindings, 'sampleSignals')) {
-    Object.defineProperty(snappedBindings, 'sampleSignals', { value: bindings.sampleSignals })
+  for (const key of ['signalClock', 'sampleSignals']) {
+    Object.defineProperty(snappedBindings, key, { value: Object.hasOwn(bindings, key) ? bindings[key] : undefined })
   }
   if ((snappedBindings.length || capture !== undefined) && typeof capture !== 'function') {
     throw new TypeError('Expected a numeric echo capture function')

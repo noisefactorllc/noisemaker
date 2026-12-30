@@ -4,6 +4,8 @@ import { isVectorLike, ownOption } from './node.js'
 import { buildPathFrames, samplePathKnot } from './path-frame.js'
 import { REPLICATE_CURVES } from './replicate.js'
 
+const typedArrayLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'length').get
+
 function checkId(id) {
   if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {
     throw new TypeError('Missing or invalid trail _id')
@@ -18,7 +20,9 @@ function finite(value, min = -Infinity, max = Infinity) {
 }
 
 function snapshot(vector, size, min, max) {
-  if (!isVectorLike(vector) || vector.length !== size) throw new TypeError('Invalid trail vector')
+  if (!isVectorLike(vector) || (Array.isArray(vector) ? vector.length : typedArrayLength.call(vector)) !== size) {
+    throw new TypeError('Invalid trail vector')
+  }
   const result = []
   for (let i = 0; i < size; i++) {
     if (!Object.hasOwn(vector, i)) throw new TypeError('Missing trail component')
@@ -30,11 +34,15 @@ function snapshot(vector, size, min, max) {
 // Partial updates retain the settings of this id, including across silent ticks.
 function settings(options, previous) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('Invalid trail settings')
-  const maxSamples = ownOption(options, 'maxSamples', previous?.maxSamples ?? STEPS_PER_SECOND + 1)
-  const lifetime = finite(ownOption(options, 'lifetime', previous?.lifetime ?? 1))
-  const minStepDistance = finite(ownOption(options, 'minStepDistance', previous?.minStepDistance ?? 0), 0)
-  const curve = ownOption(options, 'curve', previous?.curve ?? 'linear')
-  const occlusion = ownOption(options, 'occlusion', previous?.occlusion ?? 'depth')
+  const setting = (key, fallback) => {
+    const value = ownOption(options, key)
+    return value === undefined ? ownOption(previous, key) ?? fallback : value
+  }
+  const maxSamples = setting('maxSamples', STEPS_PER_SECOND + 1)
+  const lifetime = finite(setting('lifetime', 1))
+  const minStepDistance = finite(setting('minStepDistance', 0), 0)
+  const curve = setting('curve', 'linear')
+  const occlusion = setting('occlusion', 'depth')
   if (!Number.isInteger(maxSamples) || maxSamples < 1 || maxSamples > MAX_INSTANCES_PER_SCENE) {
     throw new RangeError('Invalid trail capacity')
   }
@@ -43,13 +51,37 @@ function settings(options, previous) {
     throw new RangeError('Invalid trail curve')
   }
   if (occlusion !== 'depth' && occlusion !== 'none') throw new RangeError('Invalid trail occlusion')
-  const opacity = snapshot(ownOption(options, 'opacity', previous?.opacity ?? [1, 0]), 2, 0, 1)
-  const width = snapshot(ownOption(options, 'width', previous?.width ?? [1, 1]), 2, 0)
+  const opacity = snapshot(setting('opacity', [1, 0]), 2, 0, 1)
+  const width = snapshot(setting('width', [1, 1]), 2, 0)
   return { maxSamples, lifetime, minStepDistance, curve, occlusion, opacity, width }
 }
 
+function readHistory(store, id) {
+  const history = store.get(id)
+  if (history == null) return null
+  const ring = ownOption(history, 'ring')
+  const capacity = Array.isArray(ring) ? ring.length : 0
+  const head = ownOption(history, 'head')
+  const size = ownOption(history, 'size')
+  if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > MAX_INSTANCES_PER_SCENE ||
+      !Number.isSafeInteger(size) || size < 0 || size > capacity ||
+      !Number.isSafeInteger(head) || head < 0 || head >= capacity) {
+    throw new TypeError('Invalid trail history')
+  }
+  return {
+    ring, capacity, head, size, tick: ownOption(history, 'tick'),
+    config: ownOption(history, 'config'), maxSpan: ownOption(history, 'maxSpan')
+  }
+}
+
 function entry(history, index) {
-  return history.ring[(history.head + index) % history.ring.length]
+  const slot = (history.head + index) % history.capacity
+  if (!Object.hasOwn(history.ring, slot)) throw new TypeError('Missing trail sample')
+  const sample = history.ring[slot]
+  const tick = ownOption(sample, 'tick')
+  const position = ownOption(sample, 'position')
+  if (!Number.isSafeInteger(tick) || !Array.isArray(position)) throw new TypeError('Invalid trail sample')
+  return { tick, position }
 }
 
 function elapsed(tick, sample, lifetime) {
@@ -65,19 +97,26 @@ function elapsed(tick, sample, lifetime) {
  */
 export function stepTrail(store, id, position, options = {}) {
   checkId(id)
-  const previous = store.get(id)
+  const previous = readHistory(store, id)
   const config = settings(options, previous?.config)
   const point = position === null ? null : snapshot(position, 3)
   const tick = (previous?.tick ?? -1) + 1
   if (!Number.isSafeInteger(tick)) throw new RangeError('Trail tick overflow')
   const capacity = config.maxSamples
   const count = previous?.size ?? 0
+  // Expiry, distance and capacity changes may consult the same slot.
+  // Read only the samples needed by this step, even for a long trail.
+  const inspected = new Map()
+  const sampleAt = index => {
+    if (!inspected.has(index)) inspected.set(index, entry(previous, index))
+    return inspected.get(index)
+  }
   let drop = Math.max(0, count - capacity)
-  while (drop < count && elapsed(tick, entry(previous, drop), config.lifetime) > config.lifetime) drop++
+  while (drop < count && elapsed(tick, sampleAt(drop), config.lifetime) > config.lifetime) drop++
   let emit = point !== null
   let distance = 0
   if (emit && drop < count) {
-    const last = entry(previous, count - 1).position
+    const last = sampleAt(count - 1).position
     distance = Math.hypot(point[0] - last[0], point[1] - last[1], point[2] - last[2])
     emit = distance >= config.minStepDistance
   }
@@ -91,16 +130,16 @@ export function stepTrail(store, id, position, options = {}) {
     // own arc-length checks reject overflow or lost spans before committing.
     const bound = maxSpan * size
     if (!Number.isFinite(Math.fround(bound)) || distance <= bound * Number.EPSILON) {
-      const path = Array.from({ length: size }, (_, i) => entry(previous, drop + i).position)
+      const path = Array.from({ length: size }, (_, i) => sampleAt(drop + i).position)
       path.push(point)
       buildPathFrames(path)
     }
   }
   let ring = previous?.ring
   let head = 0
-  if (ring?.length !== capacity) {
+  if (previous?.capacity !== capacity) {
     ring = new Array(capacity)
-    for (let i = 0; i < size; i++) ring[i] = entry(previous, drop + i)
+    for (let i = 0; i < size; i++) ring[i] = sampleAt(drop + i)
   } else {
     for (let i = 0; i < drop; i++) ring[(previous.head + i) % capacity] = undefined
     head = (previous.head + drop) % capacity
@@ -126,18 +165,19 @@ function blend([start, end], t) {
 /** Read oldest first. Age zero uses the start of each style range. */
 export function readTrailPoints(store, id) {
   checkId(id)
-  const history = store.get(id)
+  const history = readHistory(store, id)
   if (!history?.size) return Object.freeze([])
   const { tick, size, config } = history
-  const ease = REPLICATE_CURVES[config.curve]
+  const { lifetime, curve, opacity, width, occlusion } = settings(config)
+  const ease = REPLICATE_CURVES[curve]
   const points = []
   for (let i = 0; i < size; i++) {
     const sample = entry(history, i)
-    const age = elapsed(tick, sample, config.lifetime) / config.lifetime
+    const age = elapsed(tick, sample, lifetime) / lifetime
     const t = ease(age)
     points.push(Object.freeze({
-      position: sample.position, age, opacity: blend(config.opacity, t),
-      width: blend(config.width, t), occlusion: config.occlusion
+      position: sample.position, age, opacity: blend(opacity, t),
+      width: blend(width, t), occlusion
     }))
   }
   return Object.freeze(points)

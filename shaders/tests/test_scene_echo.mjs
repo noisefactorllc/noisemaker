@@ -13,6 +13,54 @@ function timeBinding() {
   return { target, channel: 'position', kind: 'transform', index: 0, descriptor }
 }
 
+test('echo evaluates and restores the same binding target and descriptor', () => {
+  const binding = timeBinding()
+  const { target, descriptor } = binding
+  const alternate = { _position: [55, 0, 0] }
+  let targets = 0, descriptors = 0
+  Object.defineProperties(binding, {
+    target: { get() { return ++targets === 1 ? target : alternate } },
+    descriptor: { get() { descriptors++; return descriptor } },
+  })
+  const records = expandEcho({ ...options, bindings: [binding] }, () => target._position)
+  assert.deepEqual(records.map(r => r.values[0]), phases(options))
+  assert.equal(target._position[0], 41)
+  assert.equal(alternate._position[0], 55)
+  assert.deepEqual([targets, descriptors], [1, 1])
+})
+
+test('echo writes and restores the same vector across shared bindings', () => {
+  const binding = timeBinding()
+  const first = [41, 0, 0], other = [55, 0, 0]
+  let reads = 0
+  binding.target = {
+    get _position() { return ++reads === 1 ? first : other },
+    _markDirty() { assert.equal(this, binding.target) },
+  }
+  const bindings = [binding, { ...binding, index: 1 }]
+  const records = expandEcho({ ...options, bindings }, () => first)
+  assert.deepEqual(records.map(r => [...r.values]), phases(options).map(t => [t, t, 0]))
+  assert.deepEqual(first, [41, 0, 0])
+  assert.deepEqual(other, [55, 0, 0])
+  assert.equal(reads, 1)
+})
+
+test('echo validates the signal type it evaluates for every copy', () => {
+  const binding = timeBinding()
+  let reads = 0
+  Object.defineProperty(binding.descriptor, 'type', { get() { return ++reads === 1 ? 'SceneSignal' : 'Audio' } })
+  const records = expandEcho({ ...options, bindings: [binding] }, () => binding.target._position)
+  assert.deepEqual(records.map(r => r.values[0]), phases(options))
+  assert.equal(reads, 1)
+})
+
+test('echo uses the intrinsic length of captured typed vectors', () => {
+  const values = new Float32Array([4, 5])
+  Object.defineProperty(values, 'length', { get() { throw Error('shadow length') } })
+  const [frame] = expandEcho({ opacity: values.map(() => 1) }, () => values)
+  assert.deepEqual(Array.from(frame.values), [4, 5])
+})
+
 test('order affects only draw sequence, including across a wrap', () => {
   const oldest = expandEcho({ ...options, order: 'oldestFirst' })
   const newest = expandEcho({ ...options, order: 'newestFirst' })

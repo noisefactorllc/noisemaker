@@ -9,6 +9,69 @@ const origin = [0, 0, 0]
 const x = [1, 0, 0]
 const xs = store => readTrailPoints(store, 'a').map(point => point.position[0])
 
+test('trail steps retain the checked sample across expiry and distance checks', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  const { ring } = store.get('a')
+  const sample = ring[0]
+  let reads = 0
+  Object.defineProperty(ring, 0, { configurable: true, get() {
+    return ++reads === 1 ? sample : { tick: 0, position: x }
+  } })
+  stepTrail(store, 'a', x, { minStepDistance: 0.5, maxSamples: 2 })
+  assert.equal(reads, 1)
+  assert.deepEqual(xs(store), [0, 1])
+})
+
+test('a partial trail update ignores inherited settings on stored history', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  const { config } = store.get('a')
+  delete config.minStepDistance
+  Object.setPrototypeOf(config, { minStepDistance: 5 })
+  stepTrail(store, 'a', x)
+  assert.deepEqual(xs(store), [0, 1])
+})
+
+test('trail readers compute every age with the same lifetime', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  stepTrail(store, 'a', x)
+  let reads = 0
+  Object.defineProperty(store.get('a').config, 'lifetime', { get() { return ++reads === 1 ? 1 : 2 } })
+  assert.deepEqual(readTrailPoints(store, 'a').map(point => point.age), [dt, 0])
+  assert.equal(reads, 1)
+})
+
+test('trail readers take a single snapshot of the ring and its bounds', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  stepTrail(store, 'a', x)
+  const history = store.get('a')
+  const { ring, head, size } = history
+  let rings = 0, heads = 0, sizes = 0
+  Object.defineProperties(history, {
+    ring: { get() { rings++; return ring } },
+    head: { get() { heads++; return head } },
+    size: { get() { sizes++; return size } },
+  })
+  assert.deepEqual(xs(store), [0, 1])
+  assert.deepEqual([rings, heads, sizes], [1, 1, 1])
+})
+
+test('trail readers reject missing samples without consulting inherited ring slots', () => {
+  const store = new Map()
+  stepTrail(store, 'a', origin)
+  const { ring } = store.get('a')
+  const proto = Object.create(Array.prototype)
+  let reads = 0
+  Object.defineProperty(proto, 0, { get() { reads++; return { tick: 0, position: x } } })
+  Object.setPrototypeOf(ring, proto)
+  delete ring[0]
+  assert.throws(() => readTrailPoints(store, 'a'), TypeError)
+  assert.equal(reads, 0)
+})
+
 test('points and stroke preserve every aged position, including stops and reversals', () => {
   const store = new Map()
   assert.deepEqual(readTrailStroke(store, 'a'), [])
