@@ -2370,7 +2370,9 @@ function formatSourceStatement(node, options = {}, indent = '') {
         const add = (value, prefix, before) => {
             const fallback = safeMapGet(edit?.argumentFallbacks, value)
             let text
-            if (fallback?.kind === 'midiAst') {
+            if (fallback?.kind === 'oscAst') {
+                text = formatOscillatorAst(fallback.ast, options)
+            } else if (fallback?.kind === 'midiAst') {
                 const visibleLets = ownProp(options, 'visibleLets')
                 const hasVisibleLets = isNativeSet(visibleLets)
                 const detachedMidi = hasVisibleLets && (
@@ -2781,7 +2783,13 @@ function filterArgumentFallbacks(entries, source, options) {
         }
         if (!bound || arg?.type !== 'Ident') continue
         let text
-        if (isRecord(value) && value.kind && value.kind !== 'temp' && typeof value.name === 'string') {
+        if (control === 'Oscillator' && step.from != null && !key.startsWith('_')) {
+            const ast = ownProp(value, '_ast')
+            if (ownProp(ast, 'type') !== 'Oscillator' || ownProp(ast, '_varRef') !== arg.name) continue
+            const original = ownProp(step.sourceArgValues, key)
+            if (!arrayEvery(entries, e => e.stepIndex !== null && argValueKey(ownProp(e.step.args, key)) === original)) continue
+            text = { kind: 'oscAst', ast }
+        } else if (isRecord(value) && value.kind && value.kind !== 'temp' && typeof value.name === 'string') {
             if (!arrayEvery(entries, entry => {
                 const target = ownProp(entry.step.args, key)
                 return target?.kind === value.kind && target.name === value.name

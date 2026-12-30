@@ -677,3 +677,54 @@ render(o0)`)
     assert.equal(values(saved.replace('maybe(0)', 'maybe(1)'))[0].amount.channel, 3)
     assert.equal(unparse(program(saved)), saved)
 })
+
+for (const [form, arg] of [['named', 'amount: f'], ['positional', 'f']]) {
+    const filter = `.diagFilter(/* control */ ${arg} /* end */)`
+    const chain = `read(o1)${filter}.write(o0)`
+    const part = `part layer { ${chain} }\nuse(layer, _id: "first")`
+    for (const [scope, body] of [
+        ['part', part],
+        ['shared', part + '\nuse(layer, _id: "second")'],
+        ['maybe', `maybe(1) { ${chain} }`],
+        ['nested', `maybe(1) { maybe(1) { ${chain} } }`],
+        ['tail', `read(o1) maybe(1) { ${filter} }.write(o0)`]
+    ]) {
+        test(`${scope} restores a detached ${form} oscillator alias in a direct filter`, () => {
+            const compiled = program(`search synth
+let f = osc(speed: 2, offset: 0.25)
+scene(mesh("box")).write(o1)
+${body}
+render(o0)`)
+            const expected = value => scope === 'shared' ? [value, value] : [value]
+            const controls = source => values(source).map(({ amount }) =>
+                typeof amount === 'number' ? amount : [amount.type, amount.speed, amount.offset])
+            const live = unparse(compiled)
+            assert.deepEqual(controls(live.replace('speed: 2', 'speed: 3')), expected(['Oscillator', 3, 0.25]))
+            const detached = { ...compiled, vars: [] }
+            const saved = unparse(detached)
+            const original = ['Oscillator', 2, 0.25]
+            assert.deepEqual(controls(saved), expected(original))
+            for (const mark of ['/* control */', '/* end */']) assert.equal(saved.split(mark).length, 2)
+            assert.equal(unparse(program(saved)), saved)
+            const edited = unparse(detached, { 3: { amount: 0.75 } })
+            assert.deepEqual(controls(edited), expected(scope === 'shared' ? original : 0.75))
+            assert.match(unparse(detached, {}, { visibleLets: ['f'] }), /\bf\b/)
+            assert.equal(unparse(compiled), live)
+        })
+    }
+}
+
+test('detaching an outer oscillator leaves the local filter alias editable', () => {
+    const compiled = program(`search synth
+let f = osc(speed: 2)
+scene(mesh("box")).write(o1)
+maybe(1) {
+    let f = osc(speed: 3)
+    read(o1).diagFilter(amount: f).write(o0)
+}
+render(o0)`)
+    const saved = unparse({ ...compiled, vars: [] })
+    assert.match(saved, /amount: f\b/)
+    assert.equal(values(saved.replace('speed: 3', 'speed: 4'))[0].amount.speed, 4)
+    assert.equal(unparse(program(saved)), saved)
+})
