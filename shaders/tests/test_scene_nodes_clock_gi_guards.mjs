@@ -3,7 +3,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 import { expandEcho } from '../src/scene/echo.js'
-import { countGlowing } from '../src/scene/gi.js'
+import { countCopies, countGlowing } from '../src/scene/gi.js'
 import { mapFieldToInstances, sampleField2D } from '../src/scene/instance-sample.js'
 
 test('instance-sample accepts cross-realm field buffers, rejects detached buffers, and reads instance fields once', () => {
@@ -94,6 +94,18 @@ test('instance-sample accepts cross-realm field buffers, rejects detached buffer
         }),
         TypeError,
     )
+})
+
+test('GI counts the same mesh and replicas used for ancestry', () => {
+    for (const count of [countCopies, countGlowing]) {
+        let reads = 0
+        const nodes = [{ type: 'replicate', copies: 3, children: [1] }]
+        Object.defineProperty(nodes, 1, { get() {
+            return ++reads === 1 ? { type: 'mesh', meshType: 'box', material: 0 } : { type: 'group' }
+        } })
+        assert.equal(count({ nodes, materials: [{ emission: 1 }] }, () => true), 3)
+        assert.equal(reads, 1)
+    }
 })
 
 test('gi.countGlowing tolerates null-prototype, symbol, and non-string/non-integer material ids without throwing', () => {

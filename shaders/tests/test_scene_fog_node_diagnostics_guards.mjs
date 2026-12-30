@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { FogNode, FOG_MODE_CODE, FOG_DISTANCE_CODE, computeFogDistance, computeFogWeight, applyFogLinear } from '../src/scene/fog.js'
 import { SceneNode, isVectorLike } from '../src/scene/node.js'
@@ -11,6 +12,30 @@ import {
     parseWebGPUCompilationMessages,
     toDiagnostic,
 } from '../src/runtime/backends/diagnostics.js'
+
+test('fog ignores foreign DataView fields and honors the true extent of typed vectors', () => {
+    const view = runInNewContext('new DataView(new ArrayBuffer(8))')
+    Object.assign(view, { length: 3, 0: 3, 1: 4, 2: 0 })
+    assert.equal(computeFogDistance(view), 0)
+    assert.deepEqual(new FogNode({ color: view }).color, [0, 0, 0])
+    assert.deepEqual(applyFogLinear(view, [0, 0, 0], 0), [0, 0, 0])
+    const xyz = runInNewContext('new Float32Array([3, 4, 0])')
+    Object.defineProperty(xyz, 'length', { get() { throw new Error('shadow length') } })
+    assert.equal(computeFogDistance(xyz), 5)
+    assert.deepEqual(new FogNode({ color: xyz }).color, [3, 4, 0])
+    assert.deepEqual(applyFogLinear(xyz, null, 0), [3, 4, 0])
+})
+
+test('fog reads descriptor type once and checks ownership at each component read', () => {
+    let reads = 0
+    const near = { get type() { reads++; return 'Audio' } }
+    assert.equal(new FogNode({ near }).near, near)
+    assert.equal(reads, 1)
+    const xyz = [3, 4, 0]
+    Object.setPrototypeOf(xyz, { 1: 4 })
+    Object.defineProperty(xyz, 0, { get() { delete xyz[1]; return 3 } })
+    assert.equal(computeFogDistance(xyz), 0)
+})
 
 test('exponential fog defaults to the node density and honors explicit zero', () => {
     for (const mode of ['exp', 'exp2']) {

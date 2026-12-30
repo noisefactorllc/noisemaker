@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { inferEffectTilingRestrictions } from '../src/portable/tiling-spec.js'
 import { mat4, quat } from '../src/scene/linalg.js'
@@ -51,6 +52,25 @@ test('mat4.getRotation returns identity quaternion on sparse matrix under Array.
         const out = mat4.getRotation(quat.create(), sparseMat)
         assert.deepEqual(Array.from(out), [0, 0, 0, 1])
     })
+})
+
+test('scene colors use the intrinsic extent of foreign numeric views', () => {
+    const rgb = runInNewContext('new Float32Array([0, 0.5, 1])')
+    Object.defineProperties(rgb, {
+        buffer: { get() { throw new Error('shadow buffer') } },
+        length: { get() { throw new Error('shadow length') } },
+    })
+    assert.deepEqual(hexRgb(rgb), hexRgb([0, 0.5, 1]))
+    assert.deepEqual(colorMix(rgb, [1, 0.5, 0], 0.5, 'linear'), [0.5, 0.5, 0.5])
+})
+
+test('scene colors distinguish empty views from invalidated views', () => {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 8 })
+    const rgb = new Uint8Array(buffer, 2, 3)
+    buffer.resize(1)
+    assert.throws(() => hexRgb(rgb), TypeError)
+    assert.throws(() => colorMix(rgb, [0, 0, 0], 0, 'linear'), TypeError)
+    assert.deepEqual(hexRgb(new Uint8Array(0)), [])
 })
 
 test('scene colors colorMix and hexRgb do not pull Array.prototype entries on sparse color arrays', () => {

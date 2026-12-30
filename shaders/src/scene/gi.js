@@ -51,6 +51,17 @@ export function strengthVaries(value) {
     return Boolean(value && typeof value === 'object') && (!isSceneSignal(value) || hasTimeSignal(value))
 }
 
+// Keep ancestry and mesh counting on the same nodes even for accessor-backed IR.
+function snapshotNodes(ir) {
+    const nodes = ownOption(ir, 'nodes')
+    if (!Array.isArray(nodes)) return nodes
+    const snapshot = new Array(nodes.length)
+    for (let i = 0; i < snapshot.length; i++) {
+        if (Object.hasOwn(nodes, i)) snapshot[i] = nodes[i]
+    }
+    return snapshot
+}
+
 function meshCopies(nodes, ancestry, index, scopes = null) {
     let copies = 1
     for (const i of ancestry(index)) {
@@ -81,7 +92,7 @@ function countsMesh(node, counts) {
  * @returns {number}
  */
 export function countGlowing(ir, counts) {
-    const nodes = ownOption(ir, 'nodes')
+    const nodes = snapshotNodes(ir)
     const ancestry = sceneAncestry(nodes, 'countGlowing')
     const rawMaterials = ownOption(ir, 'materials')
     const materials = rawMaterials && typeof rawMaterials === 'object' ? rawMaterials : null
@@ -126,7 +137,7 @@ export function countGlowing(ir, counts) {
  * @returns {number}
  */
 export function countCopies(ir, counts) {
-    const nodes = ownOption(ir, 'nodes')
+    const nodes = snapshotNodes(ir)
     const ancestry = sceneAncestry(nodes, 'countCopies')
     let total = 0
     for (let index = 0; index < nodes.length; index++) {

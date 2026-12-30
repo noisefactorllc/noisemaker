@@ -1,6 +1,8 @@
 import { decodeSrgb, encodeSrgb } from '../runtime/display-p3-conversion.js'
+import { numericViewLength } from './linalg.js'
 import { isVectorLike } from './node.js'
 
+const typedArrayAt = Object.getPrototypeOf(Uint8Array.prototype).at
 const unit = v => Math.max(0, Math.min(1, v))
 const turn = h => h - Math.floor(h)
 
@@ -32,10 +34,13 @@ function rgbHsl([r, g, b]) {
 
 function ownChannels(color, maxLen) {
     const isArray = Array.isArray(color)
-    if (!isArray && (!isVectorLike(color) || color.buffer?.detached)) {
+    if (!isArray && !isVectorLike(color)) {
         throw new TypeError('scene colors require an array or numeric typed array')
     }
-    const len = maxLen === undefined ? color.length : Math.min(color.length, maxLen)
+    const length = isArray ? color.length : numericViewLength(color)
+    // Invalidated views also report zero length, but reject indexed operations.
+    if (!isArray && length === 0) typedArrayAt.call(color, 0)
+    const len = maxLen === undefined ? length : Math.min(length, maxLen)
     const out = new Array(len)
     for (let i = 0; i < len; i++) {
         out[i] = (!isArray || Object.hasOwn(color, i)) ? color[i] : undefined

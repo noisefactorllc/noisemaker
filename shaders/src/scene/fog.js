@@ -8,6 +8,8 @@
  *       near: 0, far: 100, density: 0.01)
  */
 
+import { numericViewLength } from './linalg.js'
+
 export const FOG_MODES = Object.freeze(['linear', 'exp', 'exp2'])
 export const FOG_DISTANCE_MODES = Object.freeze(['radial', 'plane', 'planeAbs'])
 
@@ -43,13 +45,9 @@ export const FOG_KEYWORD_ORDER = Object.freeze([
 ])
 
 function isAnimationDescriptor(value) {
-    return Boolean(
-        value &&
-        typeof value === 'object' &&
-        !Array.isArray(value) &&
-        Object.hasOwn(value, 'type') &&
-        (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio' || value.type === 'SceneSignal')
-    )
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const type = ownProp(value, 'type')
+    return type === 'Oscillator' || type === 'Midi' || type === 'Audio' || type === 'SceneSignal'
 }
 
 function cloneColorComponent(value, fallback) {
@@ -62,13 +60,8 @@ function cloneScalarOrDescriptor(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function isNumericVectorLike(v) {
-    return Array.isArray(v) || (
-        ArrayBuffer.isView(v) &&
-        !(v instanceof DataView) &&
-        !(v instanceof BigInt64Array) &&
-        !(v instanceof BigUint64Array)
-    )
+function vectorLength(v) {
+    return Array.isArray(v) ? v.length : numericViewLength(v)
 }
 
 function toFiniteComponent(value) {
@@ -105,7 +98,7 @@ export class FogNode {
             ? distance
             : FOG_DEFAULTS.distance
         const color = ownProp(opts, 'color')
-        const rawColor = isNumericVectorLike(color) && color.length >= 3
+        const rawColor = vectorLength(color) >= 3
             ? color
             : FOG_DEFAULTS.color
         this.color = [
@@ -120,7 +113,7 @@ export class FogNode {
 }
 
 function readRgbComponent(color, index, fallback) {
-    if (!isNumericVectorLike(color) || color.length <= index) {
+    if (vectorLength(color) <= index) {
         return fallback
     }
     if (!ArrayBuffer.isView(color) && !Object.hasOwn(color, index)) {
@@ -139,13 +132,10 @@ function readRgbComponent(color, index, fallback) {
  * @returns {number}
  */
 export function computeFogDistance(viewPos, distanceMode = 'radial') {
-    if (!isNumericVectorLike(viewPos) || viewPos.length < 3) return 0
-    if (!ArrayBuffer.isView(viewPos) && (!Object.hasOwn(viewPos, 0) || !Object.hasOwn(viewPos, 1) || !Object.hasOwn(viewPos, 2))) {
-        return 0
-    }
-    const vx = toFiniteComponent(viewPos[0])
-    const vy = toFiniteComponent(viewPos[1])
-    const vz = toFiniteComponent(viewPos[2])
+    if (vectorLength(viewPos) < 3) return 0
+    const vx = toFiniteComponent(readOwnVectorElement(viewPos, 0))
+    const vy = toFiniteComponent(readOwnVectorElement(viewPos, 1))
+    const vz = toFiniteComponent(readOwnVectorElement(viewPos, 2))
     if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) return 0
     if (distanceMode === 'plane') return Math.max(-vz, 0)
     if (distanceMode === 'planeAbs') return Math.abs(vz)
