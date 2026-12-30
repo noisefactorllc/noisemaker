@@ -309,13 +309,16 @@ export class WebGPUFrameExportAdapter {
         if (!handle || !view) {
             throw new Error(`WebGPU frame export texture ${formatValue(textureId)} not found`)
         }
-        if (source.cube || source.is3D) {
+        if (ownProp(source, 'cube') || ownProp(source, 'is3D')) {
             throw new TypeError('Frame export requires a 2D texture')
         }
-        if (source.width !== slot.width || source.height !== slot.height) {
+        const sourceWidth = ownProp(source, 'width')
+        const sourceHeight = ownProp(source, 'height')
+        const { width, height } = slot
+        if (sourceWidth !== width || sourceHeight !== height) {
             throw new Error(
-                `WebGPU frame export source extent ${formatValue(source.width)}x${formatValue(source.height)} ` +
-                `does not match configured extent ${slot.width}x${slot.height}`
+                `WebGPU frame export source extent ${formatValue(sourceWidth)}x${formatValue(sourceHeight)} ` +
+                `does not match configured extent ${width}x${height}`
             )
         }
         if (typeof handle !== 'object' && typeof handle !== 'function') {
@@ -335,7 +338,8 @@ export class WebGPUFrameExportAdapter {
         // A display-p3 slot reads the current program's gamut directive, frame by frame.
         const displayP3 = slot.colorSpace === 'display-p3'
         const variant = displayP3 && this.backend.gamutOf?.() === 'p3' ? 'unclamped' : 'clamped'
-        const pipeline = slot.pipelines ? slot.pipelines[variant]
+        const pipelines = slot.pipelines
+        const pipeline = pipelines ? pipelines[variant]
             : displayP3 ? this._shared.displayP3[slot.alphaMode][variant] : this._shared.pipelines[slot.alphaMode]
         renderPass.setPipeline(pipeline)
         renderPass.setBindGroup(0, bindGroup)
@@ -346,11 +350,11 @@ export class WebGPUFrameExportAdapter {
             {
                 buffer: slot.buffer,
                 bytesPerRow: slot.bytesPerRow,
-                rowsPerImage: slot.height
+                rowsPerImage: height
             },
             {
-                width: slot.width,
-                height: slot.height,
+                width,
+                height,
                 depthOrArrayLayers: 1
             }
         )
@@ -360,14 +364,14 @@ export class WebGPUFrameExportAdapter {
         const token = ++slot.generation
         slot.state = 'pending'
         slot.error = null
-        let mapPromise
         try {
-            mapPromise = slot.buffer.mapAsync(this._getConstants().GPUMapMode.READ)
-            if (!mapPromise || typeof mapPromise.then !== 'function') {
+            const mapPromise = slot.buffer.mapAsync(this._getConstants().GPUMapMode.READ)
+            const then = mapPromise?.then
+            if (typeof then !== 'function') {
                 throw new TypeError('WebGPU frame export mapAsync must return a promise')
             }
             slot.mapPromise = mapPromise
-            mapPromise.then(
+            Reflect.apply(then, mapPromise, [
                 () => {
                     if (slot.destroyed || slot.generation !== token || slot.state !== 'pending') return
                     slot.mapPromise = null
@@ -379,7 +383,7 @@ export class WebGPUFrameExportAdapter {
                     slot.error = error instanceof Error ? error : new Error(formatValue(error))
                     slot.state = 'failed'
                 }
-            )
+            ])
         } catch (error) {
             slot.generation++
             slot.state = 'idle'
@@ -414,17 +418,19 @@ export class WebGPUFrameExportAdapter {
             if (mappedRange.byteLength !== slot.bufferSize) {
                 throw new RangeError('WebGPU frame export mapped size does not match the staging buffer')
             }
-            if (slot.bytesPerRow === slot.rowStride) {
+            const { bytesPerRow, rowStride } = slot
+            if (bytesPerRow === rowStride) {
                 slot.data.set(new Uint8Array(mappedRange))
             } else {
                 // Both pixel formats are word-aligned. Copy into the packed
                 // frame without writing to MAP_READ or creating per-row views.
                 const source = new Uint32Array(mappedRange)
                 const packed = new Uint32Array(slot.data.buffer)
-                const stride = slot.bytesPerRow / 4
-                const width = slot.rowStride / 4
+                const stride = bytesPerRow / 4
+                const width = rowStride / 4
+                const height = slot.height
                 let dest = 0
-                for (let row = 0; row < slot.height; row++) {
+                for (let row = 0; row < height; row++) {
                     const start = row * stride
                     for (let i = 0; i < width; i++) packed[dest++] = source[start + i]
                 }

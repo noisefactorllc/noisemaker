@@ -602,6 +602,58 @@ test('a completed slot reuses all GPU and CPU resources for the next submission'
     assert.equal(slot.buffer.unmapCount, 2)
 })
 
+test('begin validates own source extents and reports the dimensions it checked', () => {
+    const { adapter, backend } = makeHarness()
+    const slot = adapter.createSlot(0, DESCRIPTOR)
+    const source = backend.textures.get('source')
+    let reads = 0
+    backend.textures.set('changing', {
+        ...source,
+        get width() { return ++reads === 1 ? 0 : source.width }
+    })
+    assert.throws(() => adapter.begin(slot, 'changing'), /source extent 0x/)
+    assert.equal(reads, 1)
+    const inherited = Object.assign(Object.create({ height: source.height }), source)
+    delete inherited.height
+    backend.textures.set('inherited-size', inherited)
+    assert.throws(() => adapter.begin(slot, 'inherited-size'), /extent/)
+    adapter.destroySlot(slot)
+})
+
+test('begin invokes the validated map continuation with its original receiver', () => {
+    const { adapter } = makeHarness()
+    const slot = adapter.createSlot(0, DESCRIPTOR)
+    let reads = 0
+    const pending = {
+        get then() {
+            assert.equal(++reads, 1)
+            return function (resolve) {
+                assert.equal(this, pending)
+                resolve()
+            }
+        }
+    }
+    slot.buffer.mapAsync = () => pending
+    adapter.begin(slot, 'source')
+    assert.equal(adapter.poll(slot), true)
+    adapter.destroySlot(slot)
+})
+
+test('read captures the padded row count once', async () => {
+    const descriptor = { ...DESCRIPTOR, width: 2, height: 2 }
+    const { adapter } = makeHarness(descriptor)
+    const slot = adapter.createSlot(0, descriptor)
+    adapter.begin(slot, 'source')
+    slot.buffer.bytes.set([1, 2, 3, 4], 256)
+    await fulfillLastMap(slot)
+    let reads = 0
+    Object.defineProperty(slot, 'height', { get() { return ++reads === 1 ? 2 : 1 } })
+    adapter.read(slot)
+    assert.deepEqual([...slot.data.slice(8, 12)], [1, 2, 3, 4])
+    assert.equal(reads, 1)
+    adapter.destroySlot(slot)
+})
+
 test('missing or mismatched source textures fail before command encoding and remain reusable', () => {
     const { device, backend, adapter } = makeHarness()
     const slot = adapter.createSlot(0, DESCRIPTOR)

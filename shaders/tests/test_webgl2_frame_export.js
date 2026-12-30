@@ -419,6 +419,36 @@ test('missing textures and injected begin failures leave a slot reusable without
     assert.doesNotThrow(() => adapter.read(slot))
 })
 
+test('begin validates own source extents and reports the dimensions it checked', () => {
+    const { adapter, backend } = makeHarness()
+    const slot = adapter.createSlot(0, DESCRIPTOR)
+    const source = backend.textures.get('source')
+    let reads = 0
+    backend.textures.set('changing', {
+        ...source,
+        get width() { return ++reads === 1 ? 0 : source.width }
+    })
+    assert.throws(() => adapter.begin(slot, 'changing'), /source extent 0x/)
+    assert.equal(reads, 1)
+    const inherited = Object.assign(Object.create({ height: source.height }), source)
+    delete inherited.height
+    backend.textures.set('inherited-size', inherited)
+    assert.throws(() => adapter.begin(slot, 'inherited-size'), /extent/)
+    adapter.destroySlot(slot)
+})
+
+test('begin binds the fullscreen vertex array it validated', () => {
+    const { adapter, backend, gl } = makeHarness()
+    const slot = adapter.createSlot(0, DESCRIPTOR)
+    const vao = backend.fullscreenVAO
+    let reads = 0
+    Object.defineProperty(backend, 'fullscreenVAO', { get() { return ++reads === 1 ? vao : null } })
+    adapter.begin(slot, 'source')
+    assert.equal(callsNamed(gl, 'bindVertexArray').some(call => call[1] === vao), true)
+    assert.equal(reads, 1)
+    adapter.destroySlot(slot)
+})
+
 test('begin rejects source extent mismatch before GPU work and keeps the slot reusable', () => {
     const { gl, backend, adapter } = makeHarness()
     const slot = adapter.createSlot(0, DESCRIPTOR)

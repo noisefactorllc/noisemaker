@@ -299,26 +299,31 @@ export class WebGL2FrameExportAdapter {
         if (!handle) {
             throw new Error(`WebGL2 frame export texture ${formatValue(textureId)} not found`)
         }
-        if (source.cube || source.is3D) {
+        if (ownProp(source, 'cube') || ownProp(source, 'is3D')) {
             throw new TypeError('Frame export requires a 2D texture')
         }
-        if (source.width !== slot.width || source.height !== slot.height) {
+        const sourceWidth = ownProp(source, 'width')
+        const sourceHeight = ownProp(source, 'height')
+        const { width, height } = slot
+        if (sourceWidth !== width || sourceHeight !== height) {
             throw new Error(
-                `WebGL2 frame export source extent ${formatValue(source.width)}x${formatValue(source.height)} ` +
-                `does not match configured extent ${slot.width}x${slot.height}`
+                `WebGL2 frame export source extent ${formatValue(sourceWidth)}x${formatValue(sourceHeight)} ` +
+                `does not match configured extent ${width}x${height}`
             )
         }
-        if (!this.backend.fullscreenVAO) {
+        const fullscreenVAO = this.backend.fullscreenVAO
+        if (!fullscreenVAO) {
             throw new Error('WebGL2 frame export fullscreen geometry is unavailable')
         }
 
         const gl = this.gl
+        const { half, readWidth } = slot
         const displayP3 = slot.colorSpace === 'display-p3'
-        const program = slot.half ? this._floatProgram : displayP3 ? this._displayP3Program : this._program
+        const program = half ? this._floatProgram : displayP3 ? this._displayP3Program : this._program
         slot.ready = false
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, slot.framebuffer)
-            gl.viewport(0, 0, slot.readWidth, slot.height)
+            gl.viewport(0, 0, readWidth, height)
             gl.disable(gl.BLEND)
             gl.disable(gl.DEPTH_TEST)
             gl.disable(gl.SCISSOR_TEST)
@@ -328,18 +333,18 @@ export class WebGL2FrameExportAdapter {
             gl.bindTexture(gl.TEXTURE_2D, handle)
             gl.uniform1i(program.textureLocation, 0)
             gl.uniform1i(program.alphaModeLocation, slot.alphaMode)
-            if (slot.half) gl.uniform1i(program.displayP3Location, displayP3 ? 1 : 0)
+            if (half) gl.uniform1i(program.displayP3Location, displayP3 ? 1 : 0)
             // The current program's gamut directive, read frame by frame.
             if (displayP3) gl.uniform1i(program.clampToSrgbLocation, this.backend.gamutOf?.() === 'p3' ? 0 : 1)
-            gl.bindVertexArray(this.backend.fullscreenVAO)
+            gl.bindVertexArray(fullscreenVAO)
             gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_TRIANGLE_VERTEX_COUNT)
 
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.pbo)
             // Orphan the PBO before packing so Chromium resets any fenced
             // READ-usage shadow state across completed or concurrent queues.
             gl.bufferData(gl.PIXEL_PACK_BUFFER, slot.byteLength, gl.STREAM_READ)
-            if (slot.half) gl.readPixels(0, 0, slot.readWidth, slot.height, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0)
-            else gl.readPixels(0, 0, slot.width, slot.height, gl.RGBA, gl.UNSIGNED_BYTE, 0)
+            if (half) gl.readPixels(0, 0, readWidth, height, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0)
+            else gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0)
             slot.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
             if (!slot.fence) throw new Error('Failed to create WebGL2 frame export fence')
             gl.flush()

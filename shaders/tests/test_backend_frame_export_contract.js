@@ -648,12 +648,14 @@ test('adapter source preserves the non-blocking, top-down, product-neutral bound
 
     assert.doesNotMatch(gpuBegin, /\basync\b|\bawait\b|getMappedRange|new Uint8Array|createTexture|createBuffer/)
     assert.match(gpuBegin, /mapAsync/)
-    assert.match(gpuBegin, /mapPromise\.then\s*\(/)
+    assert.match(gpuBegin, /const then = mapPromise\?\.then/)
+    assert.match(gpuBegin, /Reflect\.apply\(then, mapPromise, \[/)
     assert.match(gpuSource, /new WeakMap\s*\(\s*\)/)
     assert.match(gpuSource, /this\._bindGroups\s*=\s*new WeakMap\s*\(\s*\)/)
     assert.match(gpuRead, /new Uint32Array\(mappedRange\)/)
     assert.match(gpuRead, /new Uint32Array\(slot\.data\.buffer\)/)
-    assert.match(gpuRead, /for\s*\(let row = 0; row < slot\.height; row\+\+\)/)
+    assert.match(gpuRead, /const height = slot\.height/)
+    assert.match(gpuRead, /for\s*\(let row = 0; row < height; row\+\+\)/)
     assert.match(gpuRead, /packed\[dest\+\+\] = source\[start \+ i\]/)
     assert.doesNotMatch(gpuRead, /\.(copyWithin|subarray)\s*\(/)
 
