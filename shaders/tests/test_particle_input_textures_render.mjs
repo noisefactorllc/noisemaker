@@ -691,6 +691,8 @@ render(o0)`)
                 ['flow()', 'hydraulic()', 0],
                 ['flock()', 'life(matrixSeed: 42)', 0.8],
                 ['physarum()', 'lenia()', 0.8],
+                ['life(matrixSeed: 42)', 'lenia()', 0],
+                ['life(matrixSeed: 42)', 'lenia()', 0.8],
                 ['flow()', 'physarum()', 0],
             ]) {
                 const chains = [a, b, a + '.' + b, b + '.' + a]
@@ -714,6 +716,24 @@ render(o0)`)
                     if (!mixed.some((value, j) => Math.abs(value - solo[j]) > 1e-5)) {
                         results.push([a, b, 'ignored behavior', chains[1 - i]])
                     }
+                }
+                if (a.startsWith('life(') && b === 'lenia()') {
+                    const origin = await read(0, 'outXYZ')
+                    const life = await read(0, 'outVel')
+                    const combined = await read(2, 'outXYZ')
+                    // Recover the common tick origin from the standalone Life step.
+                    // Density adds travel without amplifying carried momentum.
+                    let travel = 0
+                    let momentum = 0
+                    for (let j = 0; j < mixed.length; j++) {
+                        if (j % 4 === 3 || (j % 4 === 2 && !depth)) continue
+                        const period = j % 4 === 2 ? depth : 1
+                        const d = combined[j] - origin[j] + life[j] / 60
+                        travel += ((d - Math.round(d / period) * period) * 60) ** 2
+                        momentum += mixed[j] ** 2
+                    }
+                    const ratio = Math.sqrt(travel / momentum)
+                    if (!(ratio > 1.1 && ratio <= Math.SQRT2 + 0.001)) results.push([a, b, 'density travel', ratio])
                 }
                 for (let tick = 1; tick <= 8; tick++) await r.render(tick / 600)
                 for (const key of ['outXYZ', 'outVel']) {

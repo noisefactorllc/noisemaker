@@ -144,6 +144,29 @@ test('motion composition follows the emitter through image filters and ends at a
     assert.equal(deposit.inputs.xyzTex, merge.outputs.outXYZ)
 })
 
+test('density displacement is combined once, after reducing each kind of motion', () => {
+    for (const names of [
+        ['life', 'lenia'], ['lenia', 'life'], ['life', 'lenia', 'lenia', 'physical'],
+        ['lenia', 'lenia'], ['life', 'physical']
+    ]) {
+        const passes = names.map((name, i) => ({ ...solver('node_' + i), effectKey: 'points.' + name }))
+        composePointMotion(passes, {}, {}, [])
+        const merges = passes.slice(names.length)
+        assert.equal(merges.length, names.length - 1)
+        const density = names.filter(name => name === 'lenia').length
+        const combined = density > 0 && density < names.length
+        assert.equal(merges.filter(pass => pass.uniforms.densityStep).length, Number(combined))
+        assert.ok(passes.slice(0, names.length).every(pass => pass.motionWeight))
+        if (combined) {
+            const last = merges.at(-1)
+            assert.equal(last.uniforms.densityStep, 1)
+            assert.equal(last.uniforms.accumulated, Number(names.length - density > 1))
+            assert.equal(last.uniforms.accumulatedB, Number(density > 1))
+            assert.equal(last.outputs.outXYZ, 'xyz')
+        }
+    }
+})
+
 test('all motion candidates share the displacement consumed before their group', () => {
     const { passes } = compileGraph([
         'search synth, points, render',

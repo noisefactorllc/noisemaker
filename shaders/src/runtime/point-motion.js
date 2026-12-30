@@ -78,7 +78,7 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D xyzTex, velTex, positionA, positionB, velocityA, velocityB;
 uniform float weightA, weightB, particleDepth;
-uniform int accumulated, finalStep, boundaryA, boundaryB, alreadyAdvanced;
+uniform int accumulated, accumulatedB, densityStep, finalStep, boundaryA, boundaryB, alreadyAdvanced;
 layout(location = 0) out vec4 outXYZ;
 layout(location = 1) out vec4 outVel;
 
@@ -94,7 +94,7 @@ void main() {
     vec4 a = texelFetch(velocityA, at, 0);
     vec4 b = texelFetch(velocityB, at, 0);
     float wa = accumulated != 0 ? a.w : influence(a.xyz - vel.xyz, weightA);
-    float wb = influence(b.xyz - vel.xyz, weightB);
+    float wb = accumulatedB != 0 ? b.w : influence(b.xyz - vel.xyz, weightB);
     float total = wa + wb;
     vec3 v = vel.xyz;
     if (wa > 0.0 && wb > 0.0) v = (a.xyz * wa + b.xyz * wb) / total;
@@ -112,7 +112,8 @@ void main() {
         outXYZ.xyz = texelFetch(positionB, at, 0).xyz;
     } else {
         vec3 consumed = alreadyAdvanced != 0 ? vel.xyz : vec3(0.0);
-        vec3 next = xyz.xyz + (v - consumed) / ${STEPS_PER_SECOND}.0;
+        float stride = densityStep != 0 && wa > 0.0 && wb > 0.0 ? total / sqrt(wa * wa + wb * wb) : 1.0;
+        vec3 next = xyz.xyz + (v - consumed) * stride / ${STEPS_PER_SECOND}.0;
         if (wa > 0.0 && wb == 0.0) next = pa.xyz;
         if (wb > 0.0 && wa == 0.0) next = texelFetch(positionB, at, 0).xyz;
         float depth = particleDepth;
@@ -136,6 +137,8 @@ struct Uniforms {
     weightB: f32,
     particleDepth: f32,
     accumulated: i32,
+    accumulatedB: i32,
+    densityStep: i32,
     finalStep: i32,
     boundaryA: i32,
     boundaryB: i32,
@@ -166,7 +169,7 @@ fn main(@builtin(position) pixel: vec4f) -> Outputs {
     let a = textureLoad(velocityA, at, 0);
     let b = textureLoad(velocityB, at, 0);
     let wa = select(influence(a.xyz - vel.xyz, u.weightA), a.w, u.accumulated != 0);
-    let wb = influence(b.xyz - vel.xyz, u.weightB);
+    let wb = select(influence(b.xyz - vel.xyz, u.weightB), b.w, u.accumulatedB != 0);
     let total = wa + wb;
     var v = vel.xyz;
     if (wa > 0.0 && wb > 0.0) { v = (a.xyz * wa + b.xyz * wb) / total; }
@@ -182,7 +185,9 @@ fn main(@builtin(position) pixel: vec4f) -> Outputs {
     if (wa > 0.0 && wb == 0.0 && mode != 2) { return Outputs(vec4f(pa.xyz, w), result); }
     if (wb > 0.0 && wa == 0.0 && mode != 2) { return Outputs(vec4f(textureLoad(positionB, at, 0).xyz, w), result); }
     let consumed = select(vec3f(0.0), vel.xyz, u.alreadyAdvanced != 0);
-    var next = xyz.xyz + (v - consumed) / ${STEPS_PER_SECOND}.0;
+    var stride = 1.0;
+    if (u.densityStep != 0 && wa > 0.0 && wb > 0.0) { stride = total / sqrt(wa * wa + wb * wb); }
+    var next = xyz.xyz + (v - consumed) * stride / ${STEPS_PER_SECOND}.0;
     if (wa > 0.0 && wb == 0.0) { next = pa.xyz; }
     if (wb > 0.0 && wa == 0.0) { next = textureLoad(positionB, at, 0).xyz; }
     let depth = u.particleDepth;
@@ -226,13 +231,17 @@ function combine(agents, programs, specs) {
         agent.uniforms.particleAdvanced = alreadyAdvanced
     }
     agents.sort((a, b) => a.effectKey < b.effectKey ? -1 : a.effectKey > b.effectKey ? 1 : 0)
-    let left = agents[0].targets
     const reducers = []
-    for (let i = 1; i < agents.length; i++) {
-        const agent = agents[i]
-        const last = i === agents.length - 1
+    // Lenia supplies a density-gradient displacement independent of advection.
+    // Keep the mean for momentum, but normalize the two displacement weights
+    // by their Euclidean norm so independent steps retain their combined energy.
+    // Fold each family first so repeated fields never compound this correction.
+    const merge = (left, right, densityStep = 0) => {
+        const agent = agents[reducers.length + 1]
+        const last = reducers.length === agents.length - 2
         const uniforms = {
-            weightA: 1, weightB: 1, accumulated: Number(i > 1), finalStep: Number(last),
+            weightA: 1, weightB: 1, finalStep: Number(last), densityStep,
+            accumulated: Number(!Object.hasOwn(left, 'pass')), accumulatedB: Number(!Object.hasOwn(right, 'pass')),
             alreadyAdvanced, boundaryA: 0, boundaryB: 0, particleDepth, [depth]: scopedDepth
         }
         // The strongest active boundary rule wins: wrap, wall, then exit.
@@ -241,20 +250,25 @@ function combine(agents, programs, specs) {
             if (source.effectKey === 'points.physical') uniforms[boundary] = 2
             source.pass.motionWeight = { uniforms, weight, boundary }
         }
-        if (i === 1) bind(agents[0], 'weightA', 'boundaryA')
-        bind(agent, 'weightB', 'boundaryB')
+        if (!uniforms.accumulated) bind(left, 'weightA', 'boundaryA')
+        if (!uniforms.accumulatedB) bind(right, 'weightB', 'boundaryB')
         const outputs = last ? { outXYZ, outVel } : pair(agent.nodeId + '_partial')
         reducers.push({
             id: ownProp(agent.pass, 'id') + '_motion', program: 'pointMotion', type: 'render', drawBuffers: 2,
             inputs: {
                 xyzTex: outXYZ, velTex: outVel,
-                positionA: left.outXYZ, positionB: agent.targets.outXYZ,
-                velocityA: left.outVel, velocityB: agent.targets.outVel
+                positionA: left.targets.outXYZ, positionB: right.targets.outXYZ,
+                velocityA: left.targets.outVel, velocityB: right.targets.outVel
             },
             outputs, uniforms, scopedParams: { particleDepth: depth }
         })
-        left = outputs
+        return { targets: outputs }
     }
+    const density = agents.filter(agent => agent.effectKey === 'points.lenia')
+    const motion = agents.filter(agent => agent.effectKey !== 'points.lenia')
+    const fold = group => group.reduce((left, right) => merge(left, right))
+    if (density.length && motion.length) merge(fold(motion), fold(density), 1)
+    else fold(agents)
     return reducers
 }
 
