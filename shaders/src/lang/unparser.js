@@ -2389,7 +2389,8 @@ function resolvedReturnColorMix(resolved, inline = false, visibleLets = null, lo
     const signal = inline && !ref && ownProp(args[2], 'type') === 'Call'
         && isNumericReturnSignal(args[2], safeArrayLength(ownProp(args[2], 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
     const colors = inline && [resolvedMixColorCall(args[0]), resolvedMixColorCall(args[1])]
-    const nested = inline && (colors[0] || colors[1] || alias || (visibleLets !== null && args[2] === null))
+    const nested = inline && (colors[0] || colors[1] || alias
+        || (visibleLets !== null && (args[0] === null || args[1] === null || args[2] === null)))
     // Shared part uses leave null in slots with conflicting values.
     if (!alias && !signal && !(nested && args[2] === null) && (ownProp(args[2], 'type') !== 'Number' || !Number.isFinite(amount))) return null
     for (let i = 0; i < 2; i++) {
@@ -2398,7 +2399,7 @@ function resolvedReturnColorMix(resolved, inline = false, visibleLets = null, lo
             continue
         }
         const colorRef = ownProp(args[i], '_varRef')
-        if (colorRef && (!inline || (ref && !nested) || typeof colorRef !== 'string')) return null
+        if (colorRef && (!inline || typeof colorRef !== 'string')) return null
         const value = returnColorComponents(ownProp(args[i], 'value'))
         if (ownProp(args[i], 'type') !== 'Color' || !value) return null
         args[i] = colorRef ? { type: 'Color', value, _varRef: colorRef } : { type: 'Color', value }
@@ -4263,6 +4264,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
                         } else if (direct && ownProp(field, 'type') === 'Call' && !ownProp(field, '_varRef')
                             && ownProp(previous, 'type') === 'Call' && !ownProp(previous, '_varRef')
                             && (ownProp(field, 'name') !== 'colorMix' || field.args[0]?.type === 'Call' || field.args[1]?.type === 'Call'
+                                || (typeof ownProp(field.args[2], '_varRef') === 'string' && (field.args[0]?.type === 'Color' || field.args[1]?.type === 'Color'))
                                 || (field.args[2]?.type === 'Call' && (ownProp(field.args[2], '_varRef')
                                     || arraySome(field.args[2].args, item => item?.type === 'Call' && ownProp(item, '_varRef')))))
                             && ownProp(field, 'name') === ownProp(previous, 'name')) {

@@ -522,8 +522,11 @@ describe('detached color operands in inline colorMix properties', () => {
     })
 
     it('keeps unsupported shapes and nonliteral amounts unchanged', () => {
+        const scalarAmount = compile('search synth\nlet v = #123456\nlet t = 0.25\nreturn {c: colorMix(v, #778899, t)}\nrender(o0)')
+        assert.deepEqual(scalarAmount.diagnostics, [])
+        assert.match(unparse({ ...scalarAmount, vars: [] }), /colorMix\(#123456, #778899, 0\.25\)/)
         for (const expr of ['colorMix(v, #778899, amount: 0.25)', 'colorMix(v, #778899, 0.25, rgb)',
-            'colorMix(v, #778899, t)', 'colorMix(v, #778899, midi(channel: 3))', 'colorMix(v, #778899, 1 / 0)', '{d: colorMix(v, #778899, 0.25)}']) {
+            'colorMix(v, #778899, sin(cos(sin(t))))', 'colorMix(v, #778899, midi(channel: 3))', 'colorMix(v, #778899, 1 / 0)', '{d: colorMix(v, #778899, 0.25)}']) {
             const compiled = compile('search synth\nlet v = #123456\nlet t = 0.25\nreturn {c: ' + expr + '}\nrender(o0)')
             assert.deepEqual(compiled.diagnostics, [])
             assert.equal(unparse({ ...compiled, vars: [] }).split('return ')[1], unparse(compiled).split('return ')[1])
