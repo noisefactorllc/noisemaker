@@ -390,3 +390,62 @@ test('scene-renderer: _renderFrame collectPreviousSurfaces ignores Object.protot
     }
   }
 })
+
+test('scene probe state and attachment budget reporting ignore array methods', () => {
+  const backend = stubBackend({ capabilities: { maxColorBytesPerSample: 1 } })
+  const fail = () => { throw new Error('unexpected array method') }
+  const renderer = withPrototypePollution(Array.prototype, { map: fail }, () => new SceneRenderer(backend, null))
+  assert.equal(renderer._probeLightingPassStates.length, 6)
+  assert.throws(() => withPrototypePollution(Array.prototype, { map: fail, join: fail },
+    () => renderer._assertColorBudget()), /colour attachments .*rgba16f \+ rgba16f/)
+})
+
+test('indirect lighting uses only own instances and bounded lengths', () => {
+  const renderer = new SceneRenderer(stubBackend(), null)
+  const means = []
+  const gi = { plan(...args) { means[means.length] = args.at(-1) } }
+  const plan = nodes => renderer._planGi({}, gi, {}, nodes, true, () => false, 1, false, false)
+  const instances = Object.setPrototypeOf(new Array(1), Object.create(Array.prototype, {
+    0: { get() { throw new Error('inherited emission') } },
+  }))
+  plan([{ instances }])
+  const invalid = new Proxy([], {
+    get(target, key) { return key === 'length' ? Infinity : target[key] },
+    has() { throw new Error('unexpected index access') },
+  })
+  plan([{ instances: invalid }])
+  withPrototypePollution(Array.prototype, { some() { throw new Error('unexpected some') } },
+    () => plan([{ instances: [{ emission: 1 }] }]))
+  assert.deepEqual(means, [false, false, true])
+})
+
+test('winding target collection keeps the requested modes without array filtering', () => {
+  const renderer = new SceneRenderer(stubBackend({ prepareGeometryTargets() {} }), null)
+  const spec = {}
+  const batch = { specs: new Map([['scene_mesh_gbuf', spec]]), accept: [], extend: [] }
+  withPrototypePollution(Array.prototype, { filter() { throw new Error('unexpected filter') } }, () => {
+    renderer._applyWinding(batch, new Set(['back']), new Set(), null)
+    renderer._applyWinding(batch, new Set(['front']), new Set(), null)
+  })
+  assert.deepEqual(spec.targets.map(target => target.cullMode).sort(), ['back', 'front'])
+})
+
+test('scene disposal releases forward and deform variants without array iteration', () => {
+  const renderer = new SceneRenderer(stubBackend(), null)
+  renderer._basePrograms = new Set(['scene_forward_test', 'mesh_deform_test', 'foreign'])
+  const released = new Set()
+  renderer._releaseProgram = id => released.add(id)
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator)
+  try {
+    Object.defineProperty(Array.prototype, Symbol.iterator, {
+      configurable: true,
+      get() { throw new Error('unexpected iterator') },
+    })
+    renderer.dispose()
+  } finally {
+    Object.defineProperty(Array.prototype, Symbol.iterator, original)
+  }
+  assert.ok(released.has('scene_forward_test'))
+  assert.ok(released.has('mesh_deform_test'))
+  assert.ok(!released.has('foreign'))
+})

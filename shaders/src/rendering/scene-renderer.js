@@ -73,7 +73,8 @@ function isObjectPrototype(proto) {
 function readObjectProperty(obj, key) {
   if (!isPlainObject(obj)) return undefined
   if (Object.hasOwn(obj, key)) return obj[key]
-  const seen = new Set([obj])
+  const seen = new Set()
+  seen.add(obj)
   let cur = obj
   for (let depth = 0; depth < MAX_PROTO_DEPTH; depth++) {
     let next
@@ -138,6 +139,33 @@ function setOwnProperty(target, key, value) {
 
 function appendOwnArrayItem(arr, value) {
   setOwnProperty(arr, arr.length, value)
+}
+
+function* ownItems(list) {
+  for (let i = 0, count = safeArrayLength(list); i < count; i++) {
+    if (Object.hasOwn(list, i)) yield list[i]
+  }
+}
+
+function mapItems(list, transform) {
+  const result = []
+  for (let i = 0, count = safeArrayLength(list); i < count; i++) {
+    if (Object.hasOwn(list, i)) appendOwnArrayItem(result, transform(list[i], i))
+  }
+  return result
+}
+
+function someItem(list, predicate) {
+  for (const item of ownItems(list)) if (predicate(item)) return true
+  return false
+}
+
+function windingTargets(shadowed, modes) {
+  const result = []
+  for (const target of ownItems(geometryTargets(shadowed))) {
+    if (modes.has(target.cullMode)) appendOwnArrayItem(result, target)
+  }
+  return result
 }
 
 function readTable(backend, field) {
@@ -220,7 +248,7 @@ const PLANAR_GBUFFER_PASS_ID = 'scene_planar_gbuf_pass'
  * per frame, since the probe re-renders a face on every frame it is active.
  */
 const PROBE_GBUFFER_PASS_IDS = Object.freeze(
-  CUBE_FACES.map((_, face) => `scene_probe_gbuf_face_${face}`)
+  mapItems(CUBE_FACES, (_, face) => `scene_probe_gbuf_face_${face}`)
 )
 
 const PROBE_GBUF_TEXTURES = [
@@ -260,7 +288,7 @@ const SCENE_PROGRAM_IDS = [
  * @param {object} outputs - colorN -> texture id map for the G-buffer
  */
 function clearGBuffer(backend, outputs) {
-  for (const id of Object.values(outputs)) {
+  for (const id of ownItems(Object.values(outputs))) {
     backend.clearTexture(id)
   }
 }
@@ -611,10 +639,14 @@ function hasAnyShadowCaster(lights) {
 const FORMAT_BYTES_PER_SAMPLE = Object.freeze({ rgba16f: 8, r32f: 4 })
 
 /** What one G-buffer sample costs across its four colour attachments. */
-const GBUF_BYTES_PER_SAMPLE = GBUF_TEXTURES.reduce(
-  (total, tex) => total + FORMAT_BYTES_PER_SAMPLE[tex.format], 0)
+function gbufferBytesPerSample() {
+  let total = 0
+  for (const tex of ownItems(GBUF_TEXTURES)) total += FORMAT_BYTES_PER_SAMPLE[tex.format]
+  return total
+}
 
-const ALL_TEXTURES = [...GBUF_TEXTURES, ...PLANAR_GBUF_TEXTURES, ...WORK_TEXTURES]
+const GBUF_BYTES_PER_SAMPLE = gbufferBytesPerSample()
+const ALL_TEXTURES = [...ownItems(GBUF_TEXTURES), ...ownItems(PLANAR_GBUF_TEXTURES), ...ownItems(WORK_TEXTURES)]
 
 /**
  * The createTexture() spec of one of ALL_TEXTURES. On WebGPU a fullscreen
@@ -1000,7 +1032,7 @@ export class SceneRenderer {
       'scene_lighting', GBUF_OUTPUTS, 'scene_lit_color')
     this._planarLightingPassState = lightingPassState(
       'scene_planar_lighting', PLANAR_GBUF_OUTPUTS, 'scene_planar_lit')
-    this._probeLightingPassStates = CUBE_FACES.map((_, face) => lightingPassState(
+    this._probeLightingPassStates = mapItems(CUBE_FACES, (_, face) => lightingPassState(
       `scene_probe_lighting_face_${face}`,
       PROBE_GBUF_OUTPUTS,
       REFLECTION_PROBE_TEXTURE,
@@ -1074,7 +1106,8 @@ export class SceneRenderer {
   _assertColorBudget() {
     const budget = this.backend?.capabilities?.maxColorBytesPerSample
     if (typeof budget !== 'number' || budget >= GBUF_BYTES_PER_SAMPLE) return
-    const formats = GBUF_TEXTURES.map(tex => tex.format).join(' + ')
+    let formats = ''
+    for (const tex of ownItems(GBUF_TEXTURES)) formats += (formats ? ' + ' : '') + tex.format
     throw new Error(
       `Scene G-buffer pass '${SCENE_GBUFFER_PASS_ID}' needs ` +
       `${GBUF_BYTES_PER_SAMPLE} bytes per sample across ${GBUF_TEXTURES.length} ` +
@@ -1108,7 +1141,7 @@ export class SceneRenderer {
     try {
       // Create G-buffer and work textures
       this._holdsShares = false
-      for (const tex of ALL_TEXTURES) {
+      for (const tex of ownItems(ALL_TEXTURES)) {
         createSceneTexture(this.backend, createdTextures, tex.id, textureSpec(tex, width, height, this._shaderLang, false))
       }
       if (typeof this.backend.createCubeTexture === 'function') {
@@ -1137,10 +1170,10 @@ export class SceneRenderer {
 
       if (epoch !== this._lifecycleEpoch) {
         if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
-          for (const id of compiledPrograms) {
+          for (const id of ownItems(compiledPrograms)) {
             try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
           }
-          for (const id of createdTextures) {
+          for (const id of ownItems(createdTextures)) {
             try { this.backend.destroyTexture(id) } catch { /* best-effort cleanup */ }
           }
         }
@@ -1153,10 +1186,10 @@ export class SceneRenderer {
       this._initialized = true
     } catch (error) {
       this._initialized = false
-      for (const id of compiledPrograms) {
+      for (const id of ownItems(compiledPrograms)) {
         try { this._releaseProgram(id) } catch { /* preserve original init error */ }
       }
-      for (const id of createdTextures) {
+      for (const id of ownItems(createdTextures)) {
         try { this.backend.destroyTexture(id) } catch { /* preserve original init error */ }
       }
       throw error
@@ -1181,7 +1214,7 @@ export class SceneRenderer {
     // Recreate textures at new size
     this._clearAlternateDepths()
     try {
-      for (const tex of ALL_TEXTURES) {
+      for (const tex of ownItems(ALL_TEXTURES)) {
         this.backend.destroyTexture(tex.id)
         this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, this._holdsShares))
       }
@@ -1336,7 +1369,8 @@ export class SceneRenderer {
     if (!cameraOverride && tile && ((settings.ssao ?? 1) > 0 || reflStrength > 0) &&
         (meshNodes.length > 0 || volumeNodes.length > 0)) {
       const { x, y, fullWidth, fullHeight } = tile
-      if ([x, y, fullWidth, fullHeight].every(Number.isSafeInteger) &&
+      if (Number.isSafeInteger(x) && Number.isSafeInteger(y) &&
+          Number.isSafeInteger(fullWidth) && Number.isSafeInteger(fullHeight) &&
           x >= 0 && y >= 0 && x + width <= fullWidth && y + height <= fullHeight) {
         const limit = this.backend.capabilities?.maxTextureSize ?? 4096
         const margin = 64
@@ -1939,7 +1973,7 @@ export class SceneRenderer {
         if (!instanced) pass.uniforms.u_opacity = ownProp(blend, 'opacity')
         pass.uniforms.u_extendedColor = frameState.globalUniforms.u_extendedColor
         if (fog) {
-          for (const key of ['u_fogMode', 'u_fogDistanceMode', 'u_fogColor', 'u_fogNear', 'u_fogFar', 'u_fogDensity']) {
+          for (const key of ownItems(['u_fogMode', 'u_fogDistanceMode', 'u_fogColor', 'u_fogNear', 'u_fogFar', 'u_fogDensity'])) {
             pass.uniforms[key] = lighting.pass.uniforms[key]
           }
         }
@@ -1963,11 +1997,11 @@ export class SceneRenderer {
     if (gi.cube) {
       for (let i = 0; i < CUBE_DIRECTIONS; i++) {
         gi.turn(i)
-        this._lightGuide(frameState, gi, ...scene)
+        this._lightGuide(frameState, gi, ...ownItems(scene))
         gi.keep(i, frameState)
       }
-    } else this._lightGuide(frameState, gi, ...scene)
-    if (gi.world) this._lightHits(frameState, gi, ...scene)
+    } else this._lightGuide(frameState, gi, ...ownItems(scene))
+    if (gi.world) this._lightHits(frameState, gi, ...ownItems(scene))
     gi.drawBounce(frameState)
   }
 
@@ -2032,7 +2066,7 @@ export class SceneRenderer {
     return {
       main: state('scene_lighting', GBUF_OUTPUTS, 'scene_lit_color'),
       planar: state('scene_planar_lighting', PLANAR_GBUF_OUTPUTS, 'scene_planar_lit'),
-      probes: CUBE_FACES.map((_, face) => state(
+      probes: mapItems(CUBE_FACES, (_, face) => state(
         `scene_probe_lighting_face_${face}`, PROBE_GBUF_OUTPUTS, REFLECTION_PROBE_TEXTURE, face)),
       source: state('scene_gi_source', GUIDE_GBUF_OUTPUTS, this._gi.source),
       hits: world && state('scene_world_lighting', HIT_OUTPUTS, HIT_LIGHT, undefined, world.lightingProgram)
@@ -2121,7 +2155,10 @@ export class SceneRenderer {
     const shadowed = Boolean(shadows)
     const windingPlans = this._windingPlans ?? (this._windingPlans = new WeakMap())
     let plans = windingPlans.get(batch)
-    for (const [name, modes] of [['scene_mesh_gbuf', mesh], [this._instancedMeshProgram, copies]]) {
+    for (const { name, modes } of ownItems([
+      { name: 'scene_mesh_gbuf', modes: mesh },
+      { name: this._instancedMeshProgram, modes: copies }
+    ])) {
       if (!modes.size) continue
       const id = shadows ? shadows.receiverFor(name === this._instancedMeshProgram ? INSTANCED_MESH_PROGRAM : name) : name
       let entry = plans?.get(id)
@@ -2135,7 +2172,7 @@ export class SceneRenderer {
           if (!ready?.has(mode)) planned.add(mode)
         }
         if (!planned.size) continue
-        const needed = geometryTargets(shadowed).filter(t => planned.has(t.cullMode))
+        const needed = windingTargets(shadowed, planned)
         if (!needed.length) continue
         if (!plans) {
           plans = new Map()
@@ -2153,7 +2190,9 @@ export class SceneRenderer {
         appendOwnArrayItem(batch.accept, () => {
           const target = this.backend.programs.get(id)
           if (target && (spec || target === program)) {
-            this._winding.set(target, new Set([...(this._winding.get(target) || ready || []), ...entry.modes]))
+            const merged = new Set(this._winding.get(target) || ready)
+            for (const mode of entry.modes) merged.add(mode)
+            this._winding.set(target, merged)
           }
         })
         continue
@@ -2169,7 +2208,7 @@ export class SceneRenderer {
         }
       }
       if (!added) continue
-      const needed = geometryTargets(shadowed).filter(t => entry.modes.has(t.cullMode))
+      const needed = windingTargets(shadowed, entry.modes)
       if (entry.spec) entry.spec.targets = needed
       else entry.extendEntry[2] = needed
     }
@@ -2266,8 +2305,8 @@ export class SceneRenderer {
     }
     const epoch = this._lifecycleEpoch
     const batch = this._planSequence(validated, extended, cube)
-    const sequenceTokens = validated.some(entry => Boolean(entry.tree.environment))
-      ? new Set(validated.map(entry => this._probeTokenFor(entry.tree)))
+    const sequenceTokens = someItem(validated, entry => Boolean(entry.tree.environment))
+      ? new Set(ownItems(mapItems(validated, entry => this._probeTokenFor(entry.tree))))
       : null
     batch.onInstall = () => {
       this._giSequenceTrees = batch.giTrees
@@ -2339,7 +2378,7 @@ export class SceneRenderer {
         specs.set(id, {
           ...shader[this._shaderLang],
           ...(deform && deformVertexStage(this._shaderLang, deform, instanced, false, true)),
-          targets: ['back', 'front', 'none'].map(cullMode => ({
+          targets: mapItems(['back', 'front', 'none'], cullMode => ({
             formats: ['rgba16f'], cullMode, blend: shader.blend, depthWrite: shader.depthWrite
           }))
         })
@@ -2362,9 +2401,9 @@ export class SceneRenderer {
   }
 
   _planGi(batch, gi, tree, nodes, copies, driven, count, cube, shadowed) {
-    const mean = Object.values(tree.materials || {}).some(m =>
+    const mean = someItem(Object.values(tree.materials || {}), m =>
       m?.albedoSurface && (gi.world || m.emissionVaries || m.emission > 0 || driven(m, 'emission'))) ||
-      (copies && nodes.some(n => n?.instances?.some(r => r?.albedoSurface || r?.emission > 0)))
+      (copies && someItem(nodes, n => someItem(n?.instances, r => r?.albedoSurface || r?.emission > 0)))
     gi.plan(this.gbufferConfig, count, cube, shadowed, batch, mean)
   }
 
@@ -2381,7 +2420,7 @@ export class SceneRenderer {
     const plans = []
     const distinctLightCounts = new Set()
     let layout = null
-    for (const { tree, bindings } of entries) {
+    for (const { tree, bindings } of ownItems(entries)) {
       const rawNodes = tree.getMeshNodes() || []
       const volumeNodes = tree.getVolumeNodes() || []
       const lights = Array.isArray(tree.lights) ? tree.lights : []
@@ -2412,7 +2451,7 @@ export class SceneRenderer {
     let plannedInstances = false
 
     // Collect and validate all non-lighting specs before allocating generation IDs.
-    for (const plan of plans) {
+    for (const plan of ownItems(plans)) {
       const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
         plan.tree, plan.bindings, extended, plan.opaqueNodes, plan.split, plan.volumeNodes, plan.shadowed
       )
@@ -2441,7 +2480,7 @@ export class SceneRenderer {
     }
 
     // Each lighting owner reserves the counts required by all of its trees.
-    for (const plan of plans) {
+    for (const plan of ownItems(plans)) {
       if (plan.shadowed) {
         shadows ??= this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
         shadows.plan(this.gbufferConfig, plan.shadowNeeds, batch)
@@ -2486,15 +2525,15 @@ export class SceneRenderer {
     }
     if (layout) {
       const gi = this._giFor(layout.mode, layout.active, layout.shadowed)
-      for (const plan of plans) {
+      for (const plan of ownItems(plans)) {
         if (plan.needs.useGi) this._planGi(batch, gi, plan.tree, plan.opaqueNodes, plan.copies,
           plan.needs.driven, plan.lightCount, cube, plan.shadowed)
       }
       this._installGi(batch, gi)
     }
-    const trees = shadows || layout ? new WeakSet(entries.map(entry => entry.tree)) : null
+    const trees = shadows || layout ? new WeakSet(ownItems(mapItems(entries, entry => entry.tree))) : null
     batch.shadowTrees = shadows ? trees : null
-    batch.mixedShadows = Boolean(shadows) && plans.some(plan => !plan.shadowed)
+    batch.mixedShadows = Boolean(shadows) && someItem(plans, plan => !plan.shadowed)
     batch.giTrees = layout ? trees : null
     return batch
   }
@@ -2535,15 +2574,16 @@ export class SceneRenderer {
 
   _accept(changes) {
     if (changes.length) this._programRevision++
-    for (const change of changes) change()
+    for (const change of ownItems(changes)) change()
   }
 
   async _stage({ specs, accept, extend, onInstall }) {
     const revision = this._programRevision
     let staged
     if (extend.length) {
-      const installs = await Promise.all(extend.map(args => this.backend.prepareGeometryTargets(...args)))
-      for (const install of installs) appendOwnArrayItem(accept, install)
+      const pending = mapItems(extend, args => this.backend.prepareGeometryTargets(args[0], args[1], args[2]))
+      const installs = await Promise.all(ownItems(pending))
+      for (const install of ownItems(installs)) appendOwnArrayItem(accept, install)
     }
     if (specs.size) {
       if (this.pipeline?.preparePrograms) {
@@ -2555,7 +2595,7 @@ export class SceneRenderer {
         const built = []
         const discard = () => {
           if (this._discardBuilding === discard) this._discardBuilding = null
-          for (const id of built.splice(0)) this._releaseProgram(id)
+          for (const id of ownItems(built.splice(0))) this._releaseProgram(id)
         }
         this._discardBuilding = discard
         const epoch = this._lifecycleEpoch
@@ -2610,10 +2650,15 @@ export class SceneRenderer {
       this._shadows = null
     }
     const gi = this._giLighting
-    for (const lighting of [
-      this._lightingPassState, this._planarLightingPassState, ...this._probeLightingPassStates,
-      ...(gi ? [gi.main, gi.planar, gi.source, ...(gi.hits ? [gi.hits] : []), ...gi.probes] : [])
-    ]) shadows.unlight(lighting.pass)
+    const states = [this._lightingPassState, this._planarLightingPassState, ...ownItems(this._probeLightingPassStates)]
+    if (gi) {
+      appendOwnArrayItem(states, gi.main)
+      appendOwnArrayItem(states, gi.planar)
+      appendOwnArrayItem(states, gi.source)
+      if (gi.hits) appendOwnArrayItem(states, gi.hits)
+      for (const probe of ownItems(gi.probes)) appendOwnArrayItem(states, probe)
+    }
+    for (const lighting of ownItems(states)) shadows.unlight(lighting.pass)
     // The passes that filled a G-buffer hold its maps and programs.
     this.meshRenderer.forgetPasses()
     this.volumeRenderer.forgetPasses()
@@ -2717,7 +2762,7 @@ export class SceneRenderer {
     if (this._probeSize === size) return
     if (this._probeSize > 0) {
       this._clearAlternateDepths()
-      for (const tex of PROBE_GBUF_TEXTURES) this.backend.destroyTexture(tex.id)
+      for (const tex of ownItems(PROBE_GBUF_TEXTURES)) this.backend.destroyTexture(tex.id)
       this.backend.destroyTexture(REFLECTION_PROBE_TEXTURE)
       this._probeSize = 0
       this._probeInitialized = false
@@ -2726,7 +2771,7 @@ export class SceneRenderer {
     }
     const created = []
     try {
-      for (const tex of PROBE_GBUF_TEXTURES) {
+      for (const tex of ownItems(PROBE_GBUF_TEXTURES)) {
         createSceneTexture(this.backend, created, tex.id, { ...textureSpec(tex, size, size, this._shaderLang, this._holdsShares), ...PROBE_GBUF_USAGE })
       }
       createSceneTexture(this.backend, created, REFLECTION_PROBE_TEXTURE, {
@@ -2736,7 +2781,7 @@ export class SceneRenderer {
         usage: ['render', 'sample']
       }, true)
     } catch (error) {
-      for (const id of created) {
+      for (const id of ownItems(created)) {
         try { this.backend.destroyTexture(id) } catch { /* preserve original error */ }
       }
       this._probeSize = 0
@@ -3416,17 +3461,20 @@ export class SceneRenderer {
         // Best-effort cleanup during disposal.
       }
     }
-    for (const tex of ALL_TEXTURES) {
+    for (const tex of ownItems(ALL_TEXTURES)) {
       destroySafe(tex.id)
     }
-    for (const tex of PROBE_GBUF_TEXTURES) {
+    for (const tex of ownItems(PROBE_GBUF_TEXTURES)) {
       destroySafe(tex.id)
     }
     destroySafe(REFLECTION_PROBE_TEXTURE)
     destroySafe(REFLECTION_PROBE_FALLBACK)
     destroySafe(FILTERED_ENV_TEXTURE)
-    const variants = [...(this._basePrograms ?? [])].filter(id => id.startsWith('scene_forward_') || id.includes('_deform_'))
-    for (const id of [...SCENE_PROGRAM_IDS, ...variants]) {
+    const programs = [...ownItems(SCENE_PROGRAM_IDS)]
+    this._basePrograms?.forEach(id => {
+      if (id.startsWith('scene_forward_') || id.includes('_deform_')) appendOwnArrayItem(programs, id)
+    })
+    for (const id of ownItems(programs)) {
       try {
         this._releaseProgram(id)
       } catch {
