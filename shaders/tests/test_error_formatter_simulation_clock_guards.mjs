@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
 
+test('clock ignores stopped properties on buffer views', () => {
+    const clock = new SimulationClock()
+    const control = new SimulationClock()
+    for (const view of [new Uint8Array(1), new DataView(new ArrayBuffer(4))]) {
+        Object.defineProperty(view, 'stopped', { get() { throw new Error('view stopped') } })
+        assert.deepEqual(clock.advance(0.5, view), control.advance(0.5))
+    }
+})
+
 test('unreadable syntax messages cannot change during fallback string conversion', () => {
     const error = new SyntaxError('parse')
     let reads = 0

@@ -5,7 +5,7 @@ import { validateProgramCamera } from '../scene/camera-contract.js'
 let nextView = 0
 
 function isPlainOptionsObject(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {

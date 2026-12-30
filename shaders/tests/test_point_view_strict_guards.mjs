@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { createPointView, unchargedBytes } from '../src/renderer/point-view.js'
 import { GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
 import { MidiState } from '../src/runtime/external-input.js'
@@ -69,6 +70,15 @@ function mockPipelineAndResource() {
     }
     return { pipeline, resource, budget }
 }
+
+test('point view and budget reject view options before reading properties', () => {
+    const options = runInNewContext('new Uint8Array(8)')
+    Object.defineProperty(options, 'step', { get() { throw new Error('view step') } })
+    assert.throws(() => createPointView({}, {}, options), /createPointView options must be an object/)
+    const budget = new DataView(new ArrayBuffer(4))
+    Object.defineProperty(budget, 'entries', { get() { throw new Error('view entries') } })
+    assert.throws(() => unchargedBytes({}, budget), /requires a budget/)
+})
 
 test('point views bind the step selected on the first consumer read', () => {
     const { pipeline, resource } = mockPipelineAndResource()
