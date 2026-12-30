@@ -182,6 +182,58 @@ test('software-rendering requires own properties on probe and detect report obje
     assert.equal(resolved.active, false)
 })
 
+test('tiling bounds sampling and diagnostics to the original entries', () => {
+    const growing = (first, extra) => {
+        const list = []
+        Object.defineProperty(list, 0, { get() { list.push(extra); return first } })
+        return list
+    }
+    for (const kind of ['sum', 'max', 'prod']) {
+        assert.equal(evaluateSamplingRadius({ [kind]: growing(2, 7) }), 2)
+    }
+    const compiled = { plans: [], diagnostics: growing({ severity: 'info' }, 'late') }
+    assert.deepEqual(computeProgramOverlap(compiled), computeProgramOverlap({ plans: [] }))
+})
+
+test('tiling reads step arguments and source once per step', () => {
+    let argReads = 0, fromReads = 0
+    const step = {
+        temp: 0, op: 'mock',
+        get args() { argReads++; return {} },
+        get from() { fromReads++; return 99 },
+    }
+    const result = computeProgramOverlap({
+        plans: [{ chain: [step], write: 'o0' }], render: 'o0',
+    }, { getEffect: () => ({ tiling: 'none', passes: [] }) })
+    assert.equal(result.canTile, false)
+    assert.deepEqual([argReads, fromReads], [1, 1])
+})
+
+test('tiling keeps validated plan entries and avoids unused metadata getters', () => {
+    let planReads = 0, opReads = 0
+    const args = { get _id() { throw new Error('unused metadata') } }
+    const step = { temp: 0, get op() { opReads++; return 'mock' }, args }
+    const plan = { chain: [step], write: 'o0' }
+    const plans = []
+    Object.defineProperty(plans, 0, { get() { planReads++; return plan } })
+    const result = computeProgramOverlap({ plans, render: 'o0' }, { getEffect: () => ({ tiling: 'none', passes: [] }) })
+    assert.equal(result.canTile, false)
+    assert.deepEqual([planReads, opReads], [1, 1])
+})
+
+test('tiling uses the value read during input collection for sampling radius', () => {
+    let reads = 0
+    const args = { get radius() { return ++reads === 1 ? 4 : 21 } }
+    const step = { temp: 0, op: 'mock', args }
+    const overlap = () => computeProgramOverlap({
+        plans: [{ chain: [step], write: 'o0' }], render: 'o0',
+    }, { getEffect: () => ({ tiling: 'overlap', samplingRadius: { param: 'radius' }, passes: [] }) })
+    assert.equal(overlap().overlap, 4)
+    assert.equal(reads, 1)
+    Object.defineProperty(args, 'radius', { value: 7, enumerable: false })
+    assert.equal(overlap().overlap, 7)
+})
+
 test('tiling keeps full-frame restrictions when the skip flag is inherited', () => {
     const overlap = args => computeProgramOverlap({
         plans: [{ chain: [{ temp: 0, op: 'mock', args }], write: 'o0' }], render: 'o0',

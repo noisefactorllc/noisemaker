@@ -57,17 +57,17 @@ function formatValue(value) {
 }
 
 function toIdSet(value) {
-    if (value == null || typeof value === 'string' || typeof value[Symbol.iterator] !== 'function') {
-        return new Set()
-    }
     if (Array.isArray(value)) {
         const set = new Set()
-        for (let i = 0; i < value.length; i++) {
+        const length = value.length
+        for (let i = 0; i < length; i++) {
             if (Object.hasOwn(value, i)) set.add(value[i])
         }
         return set
     }
-    return new Set(value)
+    const iterator = typeof value === 'function' ? value[Symbol.iterator] : readInstanceProp(value, Symbol.iterator)
+    if (typeof iterator !== 'function') return new Set()
+    return new Set({ [Symbol.iterator]: () => Reflect.apply(iterator, value, []) })
 }
 
 function assertNonNegativeSafeInteger(value, label) {
@@ -339,7 +339,8 @@ export class GpuMemoryBudget {
         const seenIds = new Set()
         let additionalBytes = 0
 
-        for (let i = 0; i < list.length; i++) {
+        const length = list.length
+        for (let i = 0; i < length; i++) {
             const raw = Object.hasOwn(list, i) ? list[i] : undefined
             const entry = normalizeAllocationRecord(raw)
             if (seenIds.has(entry.id) || this._allocations.has(entry.id) || this._pendingIds.has(entry.id)) {
@@ -405,7 +406,8 @@ export class GpuMemoryBudget {
         const seenFinalIds = new Set()
         let additionalBytes = 0
 
-        for (let i = 0; i < list.length; i++) {
+        const length = list.length
+        for (let i = 0; i < length; i++) {
             const raw = Object.hasOwn(list, i) ? list[i] : undefined
             const entry = normalizeAllocationRecord(raw)
             if (seenFinalIds.has(entry.id)) {
@@ -658,7 +660,7 @@ export function measurePipelineBytes(pipeline, options = {}) {
     const seenHandles = new Set()
     let totalBytes = 0
 
-    for (const [id, record] of entriesFn.call(texturesMap)) {
+    for (const [id, record] of Reflect.apply(entriesFn, texturesMap, [])) {
         if (!record || typeof record !== 'object' || Array.isArray(record)) continue
         const handle = ownProp(record, 'handle')
         if (handle != null) {

@@ -120,12 +120,18 @@ function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
     }
 }
 
-function resolveParamBounds(paramName, paramValues, globals) {
+function resolveParamBounds(paramName, paramValues, globals, inputs) {
     if (typeof paramName !== 'string') return [0, 0]
     const spec = ownProp(globals, paramName)
-    const raw = isRecord(paramValues) && Object.hasOwn(paramValues, paramName)
-        ? paramValues[paramName]
-        : ownProp(spec, 'default')
+    let raw
+    if (inputs.has(paramName)) {
+        raw = inputs.get(paramName)
+    } else {
+        raw = isRecord(paramValues) && Object.hasOwn(paramValues, paramName)
+            ? paramValues[paramName]
+            : ownProp(spec, 'default')
+        inputs.set(paramName, raw)
+    }
 
     if (typeof raw === 'number' && Number.isFinite(raw)) {
         return [raw, raw]
@@ -191,7 +197,7 @@ function resolveParamBounds(paramName, paramValues, globals) {
     return [0, 0]
 }
 
-function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, depth, seen) {
+function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, depth, seen, inputs = new Map()) {
     if (typeof spec === 'number') {
         return Number.isFinite(spec) && spec > 0 ? spec : 0
     }
@@ -204,7 +210,7 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     }
 
     if (Object.hasOwn(spec, 'param')) {
-        const [lo, hi] = resolveParamBounds(spec.param, paramValues, globals)
+        const [lo, hi] = resolveParamBounds(spec.param, paramValues, globals, inputs)
         const rawScale = ownProp(spec, 'scale')
         const rawAdd = ownProp(spec, 'add')
         const rawAbs = ownProp(spec, 'abs')
@@ -232,32 +238,35 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
         const maxItems = ownProp(spec, 'max')
         if (Array.isArray(maxItems)) {
             let maxVal = 0
-            for (let i = 0; i < maxItems.length; i++) {
+            const length = maxItems.length
+            for (let i = 0; i < length; i++) {
                 if (!Object.hasOwn(maxItems, i)) continue
-                maxVal = Math.max(maxVal, evaluateSamplingRadiusInner(maxItems[i], paramValues, renderScale, globals, depth + 1, seen))
+                maxVal = Math.max(maxVal, evaluateSamplingRadiusInner(maxItems[i], paramValues, renderScale, globals, depth + 1, seen, inputs))
             }
             return maxVal
         }
         const sumItems = ownProp(spec, 'sum')
         if (Array.isArray(sumItems)) {
             let sumVal = 0
-            for (let i = 0; i < sumItems.length; i++) {
+            const length = sumItems.length
+            for (let i = 0; i < length; i++) {
                 if (!Object.hasOwn(sumItems, i)) continue
-                sumVal += evaluateSamplingRadiusInner(sumItems[i], paramValues, renderScale, globals, depth + 1, seen)
+                sumVal += evaluateSamplingRadiusInner(sumItems[i], paramValues, renderScale, globals, depth + 1, seen, inputs)
             }
             return sumVal
         }
         const prodItems = ownProp(spec, 'prod')
         if (Array.isArray(prodItems)) {
-            if (prodItems.length === 0) return 0
+            const length = prodItems.length
+            if (length === 0) return 0
             let product = 1
             let sawOwnItem = false
             let sawZero = false
             let sawNonFinite = false
-            for (let i = 0; i < prodItems.length; i++) {
+            for (let i = 0; i < length; i++) {
                 if (!Object.hasOwn(prodItems, i)) continue
                 sawOwnItem = true
-                const value = evaluateSamplingRadiusInner(prodItems[i], paramValues, renderScale, globals, depth + 1, seen)
+                const value = evaluateSamplingRadiusInner(prodItems[i], paramValues, renderScale, globals, depth + 1, seen, inputs)
                 if (!Number.isFinite(value)) {
                     sawNonFinite = true
                 } else if (value === 0) {
@@ -370,7 +379,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     const rawDiagnostics = ownProp(compiled, 'diagnostics')
     const diagnostics = Array.isArray(rawDiagnostics) ? rawDiagnostics : []
     const errorDiagnostics = []
-    for (let i = 0; i < diagnostics.length; i++) {
+    const diagnosticCount = diagnostics.length
+    for (let i = 0; i < diagnosticCount; i++) {
         if (!Object.hasOwn(diagnostics, i)) continue
         const d = diagnostics[i]
         if (typeof d === 'string' && d.length > 0) {
@@ -442,7 +452,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         const tempRadius = new Map()
         const tempBlockers = new Map()
 
-        const collectInputState = (step, prevTemp) => {
+        const collectInputState = (temp, op, args, fromIdx, inputs) => {
             let maxUpstream = 0
             const inheritedBlockers = []
 
@@ -453,14 +463,16 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 }
             }
 
-            const fromIdx = step.from !== undefined ? step.from : prevTemp
             if (fromIdx !== null && fromIdx !== undefined && tempRadius.has(fromIdx)) {
                 mergeSource(tempRadius.get(fromIdx), tempBlockers.get(fromIdx))
             }
 
-            if (isRecord(step.args)) {
-                for (const [argName, arg] of Object.entries(step.args)) {
+            if (isRecord(args)) {
+                for (const argName of Object.keys(args)) {
                     if (argName === '_id' || argName === '_seed' || argName === '_skip' || argName === '_drawOp') continue
+                    if (!Object.hasOwn(args, argName)) continue
+                    const arg = args[argName]
+                    inputs?.set(argName, arg)
                     const ownArgKind = isRecord(arg) && Object.hasOwn(arg, 'kind') ? arg.kind : undefined
                     const ownArgIndex = isRecord(arg) && Object.hasOwn(arg, 'index') ? arg.index : undefined
                     if (ownArgKind === 'temp' && typeof ownArgIndex === 'number') {
@@ -473,8 +485,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     if (!surfKey) continue
                     if (surfKey.startsWith('feedback:')) {
                         addBlocker(inheritedBlockers, {
-                            step: step.temp ?? null,
-                            op: step.op || '_read',
+                            step: temp ?? null,
+                            op: op || '_read',
                             reason: `reads previous-frame feedback surface '${surfKey.slice('feedback:'.length)}'`
                         })
                         continue
@@ -483,8 +495,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                         mergeSource(surfaceRadius.get(surfKey), surfaceBlockers.get(surfKey))
                     } else {
                         addBlocker(inheritedBlockers, {
-                            step: step.temp ?? null,
-                            op: step.op || '_read',
+                            step: temp ?? null,
+                            op: op || '_read',
                             reason: `reads surface '${surfKey}' before it is written in the current frame`
                         })
                     }
@@ -497,14 +509,17 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         let prevTemp = null
         let chainFinalTemp = null
 
-        for (let stepIdx = 0; stepIdx < chain.length; stepIdx++) {
+        const stepCount = chain.length
+        for (let stepIdx = 0; stepIdx < stepCount; stepIdx++) {
             if (!Object.hasOwn(chain, stepIdx)) continue
             const step = chain[stepIdx]
             if (!isRecord(step)) continue
-            const temp = step.temp
-            const srcTemp = step.from !== undefined ? step.from : prevTemp
+            const temp = ownProp(step, 'temp')
+            const from = ownProp(step, 'from')
+            const srcTemp = from !== undefined ? from : prevTemp
+            const args = ownProp(step, 'args')
 
-            if (ownProp(ownProp(step, 'args'), '_skip') === true) {
+            if (ownProp(args, '_skip') === true) {
                 const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
                 const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
                 tempRadius.set(temp, upstream)
@@ -514,26 +529,27 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 continue
             }
 
-            if (step.builtin) {
-                if (step.op === '_read' || step.op === '_read3d') {
-                    const { maxUpstream, inheritedBlockers } = collectInputState(step, null)
+            const op = ownProp(step, 'op')
+            if (ownProp(step, 'builtin')) {
+                if (op === '_read' || op === '_read3d') {
+                    const { maxUpstream, inheritedBlockers } = collectInputState(temp, op, args, from)
                     tempRadius.set(temp, maxUpstream)
                     tempBlockers.set(temp, inheritedBlockers)
-                } else if (step.op === '_write') {
+                } else if (op === '_write') {
                     const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
                     const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
-                    const targetKey = surfaceKeyForRef(step.args?.tex)
+                    const targetKey = surfaceKeyForRef(ownProp(args, 'tex'))
                     if (targetKey && !targetKey.startsWith('feedback:')) {
                         surfaceRadius.set(targetKey, upstream)
                         surfaceBlockers.set(targetKey, [...upstreamB])
                     }
                     tempRadius.set(temp, upstream)
                     tempBlockers.set(temp, upstreamB)
-                } else if (step.op === '_write3d') {
+                } else if (op === '_write3d') {
                     const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
                     const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
                     for (const field of ['tex3d', 'geo']) {
-                        const targetKey = surfaceKeyForRef(step.args?.[field])
+                        const targetKey = surfaceKeyForRef(ownProp(args, field))
                         if (targetKey && !targetKey.startsWith('feedback:')) {
                             surfaceRadius.set(targetKey, upstream)
                             surfaceBlockers.set(targetKey, [...upstreamB])
@@ -552,10 +568,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 continue
             }
 
-            if (step.scene) {
-                const { maxUpstream: baseUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
+            if (ownProp(step, 'scene')) {
+                const { maxUpstream: baseUpstream, inheritedBlockers } = collectInputState(temp, op, args, srcTemp)
                 let maxUpstream = baseUpstream
-                const stepOp = step.op || '_scene.scene'
+                const stepOp = op || '_scene.scene'
 
                 state.scenes += 1
                 if (state.scenes > 1) {
@@ -575,7 +591,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                     }
                     addBlocker(inheritedBlockers, unknownBlocker)
                     addBlocker(blockers, unknownBlocker)
-                } else if (!isRecord(step.args?._ast)) {
+                } else if (!isRecord(ownProp(args, '_ast'))) {
                     const missingAstBlocker = {
                         step: temp ?? null,
                         op: stepOp,
@@ -672,13 +688,14 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 continue
             }
 
-            const { maxUpstream, inheritedBlockers } = collectInputState(step, prevTemp)
-            const opLabel = formatDiagnosticValue(step.op)
-            const effectDef = lookupEffect(step.op)
+            const inputs = new Map()
+            const { maxUpstream, inheritedBlockers } = collectInputState(temp, op, args, srcTemp, inputs)
+            const opLabel = formatDiagnosticValue(op)
+            const effectDef = lookupEffect(op)
             if (!effectDef) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
-                    op: step.op,
+                    op,
                     reason: `unknown effect '${opLabel}'`
                 })
                 tempRadius.set(temp, maxUpstream)
@@ -695,30 +712,30 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             if (mode === undefined) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
-                    op: step.op,
+                    op,
                     reason: `effect '${opLabel}' does not declare tiling`
                 })
             } else if (mode === 'none') {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
-                    op: step.op,
+                    op,
                     reason: ownProp(effectDef, 'tilingReason') || `effect '${opLabel}' declares tiling: "none"`
                 })
             } else if (inferred.requiresNone) {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
-                    op: step.op,
+                    op,
                     reason: `effect '${opLabel}' declares tiling: "${formatDiagnosticValue(mode)}" but ${inferred.reasons.join('; ')}`
                 })
             } else if (mode === 'overlap') {
-                ownRadius = evaluateSamplingRadius(ownProp(effectDef, 'samplingRadius'), ownProp(step, 'args') || {}, {
-                    renderScale,
-                    globals: ownProp(effectDef, 'globals')
-                })
+                ownRadius = evaluateSamplingRadiusInner(
+                    ownProp(effectDef, 'samplingRadius'), args, renderScale,
+                    ownProp(effectDef, 'globals'), 0, new Set(), inputs
+                )
                 if (!Number.isFinite(ownRadius)) {
                     addBlocker(inheritedBlockers, {
                         step: temp ?? null,
-                        op: step.op,
+                        op,
                         reason: `effect '${opLabel}' evaluated a non-finite sampling radius`
                     })
                     ownRadius = Number.NaN
@@ -728,7 +745,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             } else {
                 addBlocker(inheritedBlockers, {
                     step: temp ?? null,
-                    op: step.op,
+                    op,
                     reason: `effect '${opLabel}' has invalid tiling mode '${formatDiagnosticValue(mode)}'`
                 })
             }
@@ -739,7 +756,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 if (!Number.isFinite(nextRadius)) {
                     addBlocker(inheritedBlockers, {
                         step: temp ?? null,
-                        op: step.op,
+                        op,
                         reason: `effect '${opLabel}' overflowed accumulated overlap radius`
                     })
                     tempRadius.set(temp, maxUpstream)
@@ -787,8 +804,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         const arms = [plan]
         const elif = ownProp(plan, 'elif')
         if (Array.isArray(elif)) {
-            for (let i = 0; i < elif.length; i++) {
-                if (Object.hasOwn(elif, i) && isRecord(elif[i])) arms.push(elif[i])
+            const branchCount = elif.length
+            for (let i = 0; i < branchCount; i++) {
+                const arm = Object.hasOwn(elif, i) ? elif[i] : undefined
+                if (isRecord(arm)) arms.push(arm)
             }
         }
         arms.push({ cond: true, then: ownProp(plan, 'else') })
@@ -835,9 +854,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     function visitPlans(list, state, topIndex) {
         if (!Array.isArray(list) || active.has(list)) return
         active.add(list)
-        for (let i = 0; i < list.length; i++) {
-            if (!Object.hasOwn(list, i) || !isRecord(list[i])) continue
-            const plan = list[i]
+        const planCount = list.length
+        for (let i = 0; i < planCount; i++) {
+            const plan = Object.hasOwn(list, i) ? list[i] : undefined
+            if (!isRecord(plan)) continue
             if (ownProp(plan, 'type') === 'Branch') visitBranch(plan, topIndex ?? i, state)
             else visitChain(plan, topIndex ?? i, state)
         }

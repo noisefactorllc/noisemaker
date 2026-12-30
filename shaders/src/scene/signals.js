@@ -2,18 +2,16 @@ import { colorMix, hexRgb, hsl } from './colors.js'
 import { snoise } from './signal-noise.js'
 import { SIGNAL_PARAMETERS, MATH_ARITY, STATEFUL_PARAMETERS, isStatefulSignalCall } from './signal-specs.js'
 
+function signalFields(value) {
+    if (ownProp(value, 'type') !== 'SceneSignal') return null
+    const op = ownProp(value, 'op')
+    if (typeof op !== 'string') return null
+    const args = ownProp(value, 'args')
+    return Array.isArray(args) ? { op, args } : null
+}
+
 export function isSceneSignal(value) {
-    return Boolean(
-        value &&
-        typeof value === 'object' &&
-        !Array.isArray(value) &&
-        Object.hasOwn(value, 'type') &&
-        value.type === 'SceneSignal' &&
-        Object.hasOwn(value, 'op') &&
-        typeof value.op === 'string' &&
-        Object.hasOwn(value, 'args') &&
-        Array.isArray(value.args)
-    )
+    return signalFields(value) !== null
 }
 
 /** The canonical field each descriptor kind is identified by once compiled. */
@@ -113,30 +111,34 @@ function compute(op, args, loc) {
 }
 
 function hasOwnFiniteNumbers(arr) {
-    for (let i = 0; i < arr.length; i++) {
+    const length = arr.length
+    for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(arr, i) || !Number.isFinite(arr[i])) return false
     }
     return true
 }
 
 function someOwnElement(arr, predicate) {
-    for (let i = 0; i < arr.length; i++) {
+    const length = arr.length
+    for (let i = 0; i < length; i++) {
         if (Object.hasOwn(arr, i) && predicate(arr[i])) return true
     }
     return false
 }
 
 function mapOwnElements(arr, fn) {
-    const out = new Array(arr.length)
-    for (let i = 0; i < arr.length; i++) {
+    const length = arr.length
+    const out = new Array(length)
+    for (let i = 0; i < length; i++) {
         out[i] = Object.hasOwn(arr, i) ? fn(arr[i]) : undefined
     }
     return out
 }
 
 function mapDense(arr, fn) {
-    const out = new Array(arr.length)
-    for (let i = 0; i < arr.length; i++) {
+    const length = arr.length
+    const out = new Array(length)
+    for (let i = 0; i < length; i++) {
         out[i] = fn(Object.hasOwn(arr, i) ? arr[i] : undefined)
     }
     return out
@@ -170,12 +172,13 @@ export function binderSignal(name, prop, loc) {
 
 function containsSignal(value, op, path) {
     const array = Array.isArray(value)
-    if (!array && !isSceneSignal(value)) return false
-    if (!array && value.op === op) return true
+    const fields = array ? null : signalFields(value)
+    if (!array && !fields) return false
+    if (fields && fields.op === op) return true
     if (!path) path = new Set()
     if (path.has(value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
     path.add(value)
-    const found = someOwnElement(array ? value : value.args, child => containsSignal(child, op, path))
+    const found = someOwnElement(array ? value : fields.args, child => containsSignal(child, op, path))
     path.delete(value)
     return found
 }
@@ -211,15 +214,25 @@ const HISTORY = Symbol('signal history')
 export function statefulNodes(values) {
     const nodes = new Map()
     const path = new Set()
-    function visit(value) {
-        if (!Array.isArray(value) && !isSceneSignal(value)) return
+    function visit(value, stateful = null) {
+        const array = Array.isArray(value)
+        const fields = array ? null : signalFields(value)
+        if (!array && !fields) return
         if (path.has(value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
         path.add(value)
-        if (Array.isArray(value)) {
-            for (let i = 0; i < value.length; i++) if (Object.hasOwn(value, i)) visit(value[i])
+        if (array) {
+            const length = value.length
+            let id
+            for (let i = 0; i < length; i++) {
+                if (!Object.hasOwn(value, i)) continue
+                const item = value[i]
+                if (i === 0) id = item
+                visit(item)
+            }
+            if (stateful && id !== undefined) nodes.set(id, stateful)
         } else {
-            visit(value.args)
-            if (value.op === 'stateful') nodes.set(value.args[0], value)
+            const { op, args } = fields
+            visit(args, op === 'stateful' ? value : null)
         }
         path.delete(value)
     }

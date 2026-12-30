@@ -20,7 +20,9 @@ import {
     binderSignal,
     compileSignal,
     evaluateSignal,
+    hasTimeSignal,
     isSceneSignal,
+    statefulNodes,
 } from '../src/scene/signals.js'
 
 test('shaders-pragma.js rejects array options/providers/effects and inherited provider hooks', () => {
@@ -110,6 +112,79 @@ test('uniform aliases ignore reserved getters and read an own skip callback once
     })
     assert.equal(writeUniformAliases(pass, 'p', 'p', 3), true)
     assert.deepEqual(pass.uniforms, { target: 3 })
+})
+
+test('budget reservation, staging and release use only the initial batch', () => {
+    const growing = (first, extra) => {
+        const list = []
+        Object.defineProperty(list, 0, { get() { list.push(extra); return first } })
+        return list
+    }
+    const a = { id: 'a', category: 'object', bytes: 4 }
+    const b = { ...a, id: 'b' }
+    for (const staged of [false, true]) {
+        const budget = new GpuMemoryBudget()
+        if (staged) budget.transaction(growing(a, b), { allocate() {} })
+        else budget.reserve(growing(a, b))
+        assert.equal(budget.liveBytes, 4)
+        budget.reserve(b)
+        assert.equal(budget.releaseMany(growing('a', 'b')), 4)
+        assert.equal(budget.has('b'), true)
+    }
+})
+
+test('budget release ignores an array iterator and measurement preserves the map receiver', () => {
+    const budget = new GpuMemoryBudget()
+    budget.reserve({ id: 'a', category: 'object', bytes: 4 })
+    const ids = ['a']
+    Object.defineProperty(ids, Symbol.iterator, { get() { throw new Error('not needed') } })
+    assert.equal(budget.releaseMany(ids), 4)
+    const textures = new Map([['a', { handle: {}, width: 2, height: 2, format: 'rgba8' }]])
+    function entries() { return Map.prototype.entries.call(this) }
+    Object.defineProperty(entries, 'call', { value: null })
+    textures.entries = entries
+    assert.equal(measurePipelineBytes({ backend: { textures } }).totalBytes, 16)
+})
+
+test('budget release reads the iterable method only once', () => {
+    const budget = new GpuMemoryBudget()
+    budget.reserve({ id: 'a', category: 'object', bytes: 4 })
+    let reads = 0
+    const ids = { get [Symbol.iterator]() { reads++; return function* () { yield 'a' } } }
+    assert.equal(budget.releaseMany(ids), 4)
+    assert.equal(reads, 1)
+    budget.reserve({ id: 'b', category: 'object', bytes: 4 })
+    const callable = () => {}
+    callable[Symbol.iterator] = function* () { yield 'b' }
+    assert.equal(budget.releaseMany(callable), 4)
+})
+
+test('signal traversal respects original dependency bounds', () => {
+    const values = []
+    Object.defineProperty(values, 0, { get() { values.push({ type: 'SceneSignal', op: 'time', args: [] }); return 1 } })
+    assert.equal(hasTimeSignal(values), false)
+    const nodes = []
+    const state = id => ({ type: 'SceneSignal', op: 'stateful', args: [id] })
+    const first = state('a')
+    Object.defineProperty(nodes, 0, { get() { nodes.push(state('b')); return first } })
+    assert.deepEqual(statefulNodes(nodes), [first])
+})
+
+test('stateful traversal uses the validated arguments for dependencies and id', () => {
+    let reads = 0
+    const signal = { type: 'SceneSignal', op: 'stateful', get args() { reads++; return ['id'] } }
+    assert.deepEqual(statefulNodes([signal]), [signal])
+    assert.equal(reads, 1)
+})
+
+test('stateful traversal retains the first id read during dependency collection', () => {
+    let reads = 0
+    const args = []
+    Object.defineProperty(args, 0, { get() { return ++reads === 1 ? 'a' : 'b' } })
+    const a = { type: 'SceneSignal', op: 'stateful', args }
+    const b = { type: 'SceneSignal', op: 'stateful', args: ['b'] }
+    assert.deepEqual(statefulNodes([a, b]), [a, b])
+    assert.equal(reads, 1)
 })
 
 test('gpu-memory-budget.js rejects array specs/options/records and inherited transaction callbacks', async () => {
