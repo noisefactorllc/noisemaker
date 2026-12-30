@@ -119,6 +119,9 @@ const SET_ADD = Set.prototype.add
 const SET_FOR_EACH = Set.prototype.forEach
 const SET_HAS = Set.prototype.has
 const SET_SIZE = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+const WEAK_MAP_DELETE = WeakMap.prototype.delete
+const WEAK_MAP_GET = WeakMap.prototype.get
+const WEAK_MAP_SET = WeakMap.prototype.set
 
 // Re-export for convenience
 export { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager }
@@ -1382,7 +1385,7 @@ export class CanvasRenderer {
      */
     async setSeed(seed) {
         const scope = this._currentScope
-        const scopeRecord = scope ? this._compositionScopes.get(scope) : null
+        const scopeRecord = scope ? WEAK_MAP_GET.call(this._compositionScopes, scope) : null
         const pragmaVersion = extractShadersPragma(this._currentDsl)
         const legacyEdition = pragmaVersion
             ? await this._ensureLegacyEditionForDsl(pragmaVersion, this._currentDsl)
@@ -4001,7 +4004,7 @@ export class CanvasRenderer {
 
     /** @private Resolve and verify a composition scope handle belongs to this renderer and is live. */
     _resolveCompositionScope(handle) {
-        const store = this._compositionScopes.get(handle)
+        const store = WEAK_MAP_GET.call(this._compositionScopes, handle)
         if (!store || store.disposed) {
             const error = new Error(store?.disposed
                 ? `Composition scope "${handle?.id ?? ''}" has been disposed`
@@ -4015,7 +4018,7 @@ export class CanvasRenderer {
     /** @private Swap the renderer's accepted composition scope refcount. */
     _commitCurrentScope(nextHandle, nextStore) {
         const prevHandle = this._currentScope
-        const prevStore = prevHandle ? this._compositionScopes.get(prevHandle) : null
+        const prevStore = prevHandle ? WEAK_MAP_GET.call(this._compositionScopes, prevHandle) : null
         if (prevStore === nextStore) {
             this._currentScope = nextStore ? nextHandle : null
             return
@@ -4711,10 +4714,10 @@ export class CanvasRenderer {
                     throw error
                 }
                 disposeStore()
-                this._compositionScopes.delete(handle)
+                WEAK_MAP_DELETE.call(this._compositionScopes, handle)
             },
         }
-        this._compositionScopes.set(handle, store)
+        WEAK_MAP_SET.call(this._compositionScopes, handle, store)
         return handle
     }
 
