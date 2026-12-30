@@ -33,7 +33,13 @@ export const ops = new Proxy(defaultOps, {
         return desc.configurable ? desc : { ...desc, configurable: true }
     },
     defineProperty(_target, prop, descriptor) {
+        // A permanent entry on the proxy target cannot disappear in another scope.
+        if (descriptor.configurable === false ||
+            (activeOps === _target && descriptor.configurable === undefined && !Object.hasOwn(activeOps, prop))) return false
         return Reflect.defineProperty(activeOps, prop, descriptor)
+    },
+    preventExtensions() {
+        return false
     },
 })
 

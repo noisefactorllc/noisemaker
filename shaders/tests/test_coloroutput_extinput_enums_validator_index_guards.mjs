@@ -3,13 +3,62 @@ import test from 'node:test'
 
 import { configureWebGPUCanvas, resolveColorOutput } from '../src/runtime/color-output.js'
 import { AudioState, MidiState } from '../src/runtime/external-input.js'
-import {
+import enums, {
     createIsolatedEnumStore,
+    mergeIntoEnums,
     mergeIntoIsolatedEnumStore,
     withEnumsStore,
 } from '../src/lang/enums.js'
 import { isStarterOp, registerStarterOps, withStarterOps } from '../src/lang/validator.js'
 import { createNoisemakerPipeline } from '../src/index.js'
+
+test('enum copies keep the original array extent and skip deleted own entries', () => {
+    const source = () => ({ __proto__: { late: 9 }, get early() { delete this.late; return 1 }, late: 2 })
+    assert.deepEqual(createIsolatedEnumStore(source()).frozen, { early: 1 })
+    assert.deepEqual(mergeIntoIsolatedEnumStore(createIsolatedEnumStore(), source()), { early: 1 })
+    const items = [1, 2]
+    Object.defineProperty(items, 0, { get() { items.length = 1; return 1 } })
+    assert.deepEqual(createIsolatedEnumStore({ items }).frozen.items, [1, undefined])
+})
+
+test('enum namespaces initialized from a shared source remain independent', () => {
+    const store = createIsolatedEnumStore()
+    const shared = { first: 1 }
+    mergeIntoIsolatedEnumStore(store, { left: shared, right: shared })
+    const result = mergeIntoIsolatedEnumStore(store, { left: { extra: 2 } })
+    assert.deepEqual(result.left, { first: 1, extra: 2 })
+    assert.deepEqual(result.right, { first: 1 })
+})
+
+test('throwing enum inputs cannot leave partial choices for the next merge', async () => {
+    const source = { ns: { added: 2 }, get late() { throw new Error('invalid enum') } }
+    const base = { ns: { first: 1 } }
+    const isolated = createIsolatedEnumStore(base)
+    const active = createIsolatedEnumStore(base)
+    assert.throws(() => mergeIntoIsolatedEnumStore(isolated, source), /invalid enum/)
+    await assert.rejects(withEnumsStore(active, () => mergeIntoEnums(source)), /invalid enum/)
+    for (const store of [isolated, active]) {
+        assert.deepEqual(store.mutable, base)
+        assert.deepEqual(store.frozen, base)
+        assert.deepEqual(mergeIntoIsolatedEnumStore(store, { final: 3 }), { ...base, final: 3 })
+    }
+})
+
+test('enum activation and isolated merges use the validated store fields', () => {
+    let mutableReads = 0, frozenReads = 0
+    const base = createIsolatedEnumStore({ ok: 1 })
+    const store = {
+        get mutable() { mutableReads++; return base.mutable },
+        get frozen() { frozenReads++; return base.frozen },
+        set frozen(value) { base.frozen = value }
+    }
+    const before = enums
+    withEnumsStore(store, () => assert.equal(enums, base.frozen))
+    assert.equal(enums, before)
+    assert.deepEqual([mutableReads, frozenReads], [1, 1])
+    assert.equal(mergeIntoIsolatedEnumStore(store, { added: 2 }), base.frozen)
+    assert.deepEqual([mutableReads, frozenReads], [2, 1])
+})
 
 function withArrayPrototypePollution(entries, fn) {
     const previous = new Map()

@@ -3,6 +3,23 @@ import test from 'node:test'
 
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 
+test('ops rejects incompatible descriptors before changing the scoped table', () => {
+    const scoped = {}
+    withOpsMap(scoped, () => {
+        assert.equal(Reflect.defineProperty(ops, 'fixture', { value: {}, configurable: false }), false)
+        assert.equal(Object.hasOwn(scoped, 'fixture'), false)
+        assert.equal(Reflect.defineProperty(ops, 'fixture', { value: {}, configurable: true }), true)
+        assert.equal(Reflect.defineProperty(ops, 'fixture', { configurable: false }), false)
+        assert.equal(Object.getOwnPropertyDescriptor(scoped, 'fixture').configurable, true)
+    })
+})
+
+test('ops remains enumerable across scoped maps after rejected permanent changes', () => {
+    assert.equal(Reflect.defineProperty(ops, 'permanent', { value: {} }), false)
+    assert.equal(Reflect.preventExtensions(ops), false)
+    withOpsMap({ blur: {} }, () => assert.deepEqual(Object.keys(ops), ['blur']))
+})
+
 test('registerOp creates an own entry even over an inherited setter', () => {
     const scoped = Object.create({ set blur(value) { assert.fail(value) } })
     withOpsMap(scoped, () => {
