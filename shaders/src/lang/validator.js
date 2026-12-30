@@ -2119,7 +2119,7 @@ export function validate(ast, options = {}) {
                     for (const { 0: k, 1: v } of ownArrayItems(entries)) defineOwnProp(kw, k, substitute(v, resolving))
                 }
                 const alreadyBound = binderName !== null && sceneBinders.has(binderName)
-                if (binderName !== null && !alreadyBound) sceneBinders.add(binderName)
+                if (binderName !== null && !alreadyBound) SET_ADD.call(sceneBinders, binderName)
                 try {
                     mappedArgs = mapOwnArray(call.args, a => substitute(a, resolving))
                 } finally {

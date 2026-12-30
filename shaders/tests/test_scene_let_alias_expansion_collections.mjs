@@ -137,7 +137,7 @@ render(o0)`)
   assert.throws(() => compileScene(compiled), /Iterate binder 'i' escaped its iterate\(\) scope at line 2 col 75/)
 })
 
-for (const key of ['size', 'has']) {
+for (const key of ['size', 'has', 'add']) {
   test(`an outer let cannot capture an iterate binder after Set.${key} changes`, () => {
     const source = position => `search synth
 let outside = i.index
@@ -147,6 +147,11 @@ render(o0)`
     let outer, local
     try {
       const change = key === 'size' ? { get: () => 0 } : { value: () => false }
+      if (key === 'add') {
+        change.value = function (name) {
+          return name === 'i' ? this : original.value.call(this, name)
+        }
+      }
       Object.defineProperty(Set.prototype, key, { ...original, ...change })
       outer = compile(source('outside'))
       local = compile(source('i.index'))
