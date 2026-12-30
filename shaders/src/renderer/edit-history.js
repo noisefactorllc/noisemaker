@@ -1,8 +1,22 @@
 const routes = new Set(['controls', 'dsl', 'nodes', 'host', 'mcp'])
+const SET_HAS = Set.prototype.has
 const encoder = new TextEncoder()
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+}
+
 function checkRoute(route) {
-    if (!routes.has(route)) throw new TypeError('Unknown edit route')
+    if (!SET_HAS.call(routes, route)) throw new TypeError('Unknown edit route')
 }
 
 function program(dsl) {
@@ -27,15 +41,15 @@ export class EditHistory {
     #pending = Promise.resolve()
 
     constructor(renderer, options = {}) {
-        if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer)) throw new TypeError('Expected a renderer object')
-        const opts = options && typeof options === 'object' && !Array.isArray(options) && !ArrayBuffer.isView(options) ? options : {}
+        if (!isRecord(renderer)) throw new TypeError('Expected a renderer object')
+        const opts = isRecord(options) ? options : {}
         const rawMaxEntries = Object.hasOwn(opts, 'maxEntries') ? opts.maxEntries : undefined
         const rawMaxBytes = Object.hasOwn(opts, 'maxBytes') ? opts.maxBytes : undefined
         const maxEntries = rawMaxEntries === undefined ? 100 : rawMaxEntries
         const maxBytes = rawMaxBytes === undefined ? 8 * 1024 * 1024 : rawMaxBytes
         program(renderer.currentDsl)
         if (typeof renderer.compile !== 'function') throw new TypeError('Expected a renderer with compile()')
-        if (![maxEntries, maxBytes].every(n => Number.isSafeInteger(n) && n > 0)) {
+        if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0 || !Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
             throw new RangeError('History limits must be positive integers')
         }
         this.#renderer = renderer
@@ -45,7 +59,11 @@ export class EditHistory {
 
     /** A snapshot including redo entries. The cursor counts the applied prefix. */
     get entries() {
-        return this.#records.map(record => record.entry)
+        const result = []
+        for (let i = 0; i < this.#records.length; i++) {
+            appendOwnArrayItem(result, this.#records[i].entry)
+        }
+        return result
     }
 
     get cursor() {
@@ -76,11 +94,23 @@ export class EditHistory {
         // An unrelated program opened directly on the renderer starts a new
         // chain. Discard redo only once a new edit has succeeded.
         const keep = this.#cursor > 0 && this.#records[this.#cursor - 1].entry.after === before ? this.#cursor : 0
-        for (const record of this.#records.splice(keep)) this.#bytes -= record.size
-        this.#records.push({ entry, size })
+        for (let i = keep; i < this.#records.length; i++) {
+            this.#bytes -= this.#records[i].size
+        }
+        this.#records.length = keep
+        appendOwnArrayItem(this.#records, { entry, size })
         this.#bytes += size
-        while (this.#records.length > this.#maxEntries || this.#bytes > this.#maxBytes) {
-            this.#bytes -= this.#records.shift().size
+        let drop = 0
+        while (this.#records.length - drop > this.#maxEntries || this.#bytes > this.#maxBytes) {
+            this.#bytes -= this.#records[drop].size
+            drop++
+        }
+        if (drop > 0) {
+            const retained = []
+            for (let i = drop; i < this.#records.length; i++) {
+                appendOwnArrayItem(retained, this.#records[i])
+            }
+            this.#records = retained
         }
         this.#cursor = this.#records.length
         this.#revision = revision
@@ -156,22 +186,26 @@ export class EditHistory {
     /** Validate the entire chain first. A compile failure keeps the accepted prefix. */
     async replay(entries) {
         if (!Array.isArray(entries)) throw new TypeError('Expected an array of edit history entries')
-        const chain = []
         const entryCount = entries.length
+        if (!Number.isSafeInteger(entryCount) || entryCount < 0 || entryCount > 0xffffffff) {
+            throw new RangeError('Invalid edit history entries length')
+        }
+        const chain = []
         for (let i = 0; i < entryCount; i++) {
             const entry = Object.hasOwn(entries, i) ? entries[i] : undefined
-            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('Invalid edit history chain')
+            if (!isRecord(entry)) throw new Error('Invalid edit history chain')
             const revision = Object.hasOwn(entry, 'revision') ? entry.revision : undefined
             const route = Object.hasOwn(entry, 'route') ? entry.route : undefined
             const before = Object.hasOwn(entry, 'before') ? entry.before : undefined
             const after = Object.hasOwn(entry, 'after') ? entry.after : undefined
-            chain.push({ revision, route, before, after })
+            appendOwnArrayItem(chain, { revision, route, before, after })
         }
         return this.#run(async () => {
             if (this.#revision) throw new Error('Replay requires a fresh session')
             let source = this.#renderer.currentDsl
             let previous = 0
-            for (const { revision, route, before, after } of chain) {
+            for (let i = 0; i < chain.length; i++) {
+                const { revision, route, before, after } = chain[i]
                 checkRoute(route)
                 if (!Number.isSafeInteger(revision) || revision <= previous || before !== source || before === after) {
                     throw new Error('Invalid edit history chain')
@@ -179,7 +213,8 @@ export class EditHistory {
                 source = program(after)
                 previous = revision
             }
-            for (const { revision, route, before, after } of chain) {
+            for (let i = 0; i < chain.length; i++) {
+                const { revision, route, before, after } = chain[i]
                 if (!await this.#apply(after)) return null
                 this.#record(route, before, after, revision)
             }

@@ -4,12 +4,32 @@ import { validateProgramCamera } from '../scene/camera-contract.js'
 
 let nextView = 0
 
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+
 function isPlainOptionsObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value) && !ArrayBuffer.isView(value)
 }
 
 function ownProp(obj, key) {
     return isPlainOptionsObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeArrayLength(arr) {
+    const length = arr.length
+    return Number.isSafeInteger(length) && length >= 0 && length <= 0xffffffff ? length : 0
+}
+
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
 }
 
 // Only the read-only billboard consumer may run against committed particles.
@@ -28,13 +48,13 @@ function billboardStep(pipeline, resource, step) {
         throw new RangeError('Point view step must be a non-negative integer')
     }
     const matches = []
-    const consumerCount = consumers.length
+    const consumerCount = safeArrayLength(consumers)
     for (let i = 0; i < consumerCount; i++) {
         if (!Object.hasOwn(consumers, i)) continue
         const consumer = consumers[i]
         if (ownProp(consumer, 'op') === 'render.pointsBillboardRender' &&
             (step === undefined || ownProp(consumer, 'step') === step)) {
-            matches.push(consumer)
+            appendOwnArrayItem(matches, consumer)
         }
     }
     if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
@@ -50,14 +70,24 @@ function billboardStep(pipeline, resource, step) {
     if (!isPlainOptionsObject(shared)) {
         throw new Error('Point views require a read-only billboard consumer')
     }
-    const particles = Object.values(shared).filter(entry => ownProp(entry, 'group') === 'particles')
+    const sharedValues = Object.values(shared)
+    const particles = []
+    for (let i = 0; i < sharedValues.length; i++) {
+        const entry = sharedValues[i]
+        if (ownProp(entry, 'group') === 'particles') {
+            appendOwnArrayItem(particles, entry)
+        }
+    }
     if (!particles.length) {
         throw new Error('Point views require a read-only billboard consumer')
     }
     const ownerStep = resource.ownerStep
-    if (particles.some(entry => ownProp(entry, 'ownerStep') !== ownerStep ||
-        ownProp(entry, 'role') !== 'reader' || ownProp(entry, 'resourceRole') !== 'read')) {
-        throw new Error('Point views require a read-only billboard consumer')
+    for (let i = 0; i < particles.length; i++) {
+        const entry = particles[i]
+        if (ownProp(entry, 'ownerStep') !== ownerStep ||
+            ownProp(entry, 'role') !== 'reader' || ownProp(entry, 'resourceRole') !== 'read') {
+            throw new Error('Point views require a read-only billboard consumer')
+        }
     }
     return index
 }
@@ -68,17 +98,17 @@ function planTargets(frame, resource, step, width, height, owner) {
     const source = []
     const graphPasses = graph.passes
     if (Array.isArray(graphPasses)) {
-        const passCount = graphPasses.length
+        const passCount = safeArrayLength(graphPasses)
         for (let i = 0; i < passCount; i++) {
             if (!Object.hasOwn(graphPasses, i)) continue
             const pass = graphPasses[i]
             if (isPlainOptionsObject(pass) && pass.stepIndex === step && pass.effectFunc === 'pointsBillboardRender') {
-                source.push(pass)
+                appendOwnArrayItem(source, pass)
             }
         }
     }
     const trail = state.global_billboard_trail
-    const output = source.at(-1)?.outputs?.fragColor
+    const output = source.length > 0 ? source[source.length - 1]?.outputs?.fragColor : undefined
     const prefix = `pointCamera${++nextView}`
     const records = []
     const names = new Map()
@@ -90,27 +120,47 @@ function planTargets(frame, resource, step, width, height, owner) {
             height: category === 'order' ? resource.height : frame.resolveDimension(spec.height, height),
         }
         const key = `${prefix}_${name}`
-        records.push({ id: key, category, owner, spec: sized, bytes: computeTextureBytes(sized) })
+        appendOwnArrayItem(records, { id: key, category, owner, spec: sized, bytes: computeTextureBytes(sized) })
         return key
     }
-    for (const pass of source) {
-        for (const id of Object.values(pass.outputs)) {
-            if (id === trail || names.has(id)) continue
+    for (let i = 0; i < source.length; i++) {
+        const outputs = Object.values(source[i].outputs)
+        for (let j = 0; j < outputs.length; j++) {
+            const id = outputs[j]
+            if (id === trail || MAP_HAS.call(names, id)) continue
             if (frame.parseGlobalName(id)) throw new Error('Unexpected point view surface write')
             const order = id === state.depthOrderA || id === state.depthOrderB
             const category = order ? 'order' : id === output ? 'target' : 'view'
-            names.set(id, allocate(id, category, `${category}_${id}`))
+            MAP_SET.call(names, id, allocate(id, category, `${category}_${id}`))
         }
     }
-    const remap = slots => Object.fromEntries(Object.entries(slots).map(([key, id]) => [key, names.get(id) ?? id]))
-    const passes = source.map(pass => ({ ...pass, inputs: remap(pass.inputs), outputs: remap(pass.outputs) }))
+    const remap = slots => {
+        const remapped = {}
+        const keys = Object.keys(slots)
+        for (let i = 0; i < keys.length; i++) {
+            const key = keys[i]
+            const id = slots[key]
+            Object.defineProperty(remapped, key, {
+                value: MAP_GET.call(names, id) ?? id,
+                writable: true,
+                enumerable: true,
+                configurable: true
+            })
+        }
+        return remapped
+    }
+    const passes = []
+    for (let i = 0; i < source.length; i++) {
+        const pass = source[i]
+        appendOwnArrayItem(passes, { ...pass, inputs: remap(pass.inputs), outputs: remap(pass.outputs) })
+    }
     const surface = {
         read: allocate(trail, 'target', 'trailRead'),
         write: allocate(trail, 'target', 'trailWrite'),
     }
     return {
         width, height, records, passes, surface, trail: frame.parseGlobalName(trail),
-        color: names.get(output), order: names.get(state.depthOrderA),
+        color: MAP_GET.call(names, output), order: MAP_GET.call(names, state.depthOrderA),
         pointWidth: resource.width, pointHeight: resource.height,
     }
 }
@@ -126,15 +176,22 @@ export function unchargedBytes(pipeline, budget) {
     const rawEntries = Reflect.apply(entries, budget, [])
     const charged = new Set()
     if (Array.isArray(rawEntries)) {
-        const entryCount = rawEntries.length
+        const entryCount = safeArrayLength(rawEntries)
         for (let i = 0; i < entryCount; i++) {
             if (!Object.hasOwn(rawEntries, i)) continue
             const record = rawEntries[i]
             const handle = ownProp(record, 'handle')
-            if (handle) charged.add(handle)
+            if (handle) SET_ADD.call(charged, handle)
         }
     }
-    return textures.reduce((sum, record) => sum + (charged.has(handleMap.get(record.id)) ? 0 : record.bytes), 0)
+    let total = 0
+    const textureCount = Array.isArray(textures) ? safeArrayLength(textures) : 0
+    for (let i = 0; i < textureCount; i++) {
+        if (!Object.hasOwn(textures, i)) continue
+        const record = textures[i]
+        total += SET_HAS.call(charged, MAP_GET.call(handleMap, record.id)) ? 0 : record.bytes
+    }
+    return total
 }
 
 export function createPointView(pipeline, resource, options = {}) {
@@ -179,7 +236,7 @@ export function createPointView(pipeline, resource, options = {}) {
         frame.viewContext.camera.set(camera)
         frame.updateGlobalUniforms(frame.lastTime, 0, false)
         frame.surfaces.clear()
-        for (const [name, binding] of pipeline.surfaces) frame.surfaces.set(name, binding)
+        pipeline.surfaces.forEach((binding, name) => frame.surfaces.set(name, binding))
         frame.surfaces.set(targets.trail, surface)
         frame.frameReadTextures.clear()
         frame.frameWriteTextures.clear()
@@ -189,7 +246,7 @@ export function createPointView(pipeline, resource, options = {}) {
         backend.clearTexture(surface.write)
         backend.beginFrame(frame.getFrameState())
         try {
-            for (const pass of passes) frame.executeGraphPass(pass, frame.lastTime)
+            for (let i = 0; i < passes.length; i++) frame.executeGraphPass(passes[i], frame.lastTime)
             backend.endFrame()
         } catch (error) {
             backend.abortFrame?.()
@@ -201,7 +258,7 @@ export function createPointView(pipeline, resource, options = {}) {
     function destroy(targets) {
         if (backendLost) return
         const records = Array.isArray(targets?.records) ? targets.records : []
-        const recordCount = records.length
+        const recordCount = safeArrayLength(records)
         for (let i = 0; i < recordCount; i++) {
             if (!Object.hasOwn(records, i)) continue
             const record = records[i]
@@ -225,7 +282,7 @@ export function createPointView(pipeline, resource, options = {}) {
         if (disposed || pipeline.graph !== frame.graph || resource.disposed) throw new Error('Point view is no longer active')
         if (rendering || pipeline._frameOpen || pipeline.isCompiling) throw new Error('Cannot render a point view during a frame or compilation')
         validateProgramCamera(camera)
-        if (![width, height].every(n => Number.isSafeInteger(n) && n > 0)) {
+        if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
             throw new RangeError('Point view dimensions must be positive integers')
         }
         rendering = true
@@ -246,21 +303,30 @@ export function createPointView(pipeline, resource, options = {}) {
         }
 
         const next = planTargets(frame, resource, index, width, height, owner)
-        const bytes = next.records.reduce((sum, entry) => sum + entry.bytes, 0)
+        let bytes = 0
+        for (let i = 0; i < next.records.length; i++) bytes += next.records[i].bytes
         budget.assertCanAdmit(unchargedBytes(pipeline, budget) + bytes, 'point view')
         const created = []
+        let releaseIds
+        if (current) {
+            releaseIds = []
+            for (let i = 0; i < current.records.length; i++) {
+                appendOwnArrayItem(releaseIds, current.records[i].id)
+            }
+        }
         const result = budget.transaction(next.records, {
-            releaseIds: current?.records.map(entry => entry.id),
+            releaseIds,
             allocate() {
-                for (const { id, spec } of next.records) {
+                for (let i = 0; i < next.records.length; i++) {
+                    const { id, spec } = next.records[i]
                     try {
                         backend.createTexture(id, spec)
                     } catch (error) {
                         // A backend can register the target before initialization fails.
-                        if (backend.textures?.has?.(id)) created.push({ id })
+                        if (backend.textures?.has?.(id)) appendOwnArrayItem(created, { id })
                         throw error
                     }
-                    created.push({ id })
+                    appendOwnArrayItem(created, { id })
                 }
                 return draw(next, camera)
             },
@@ -271,7 +337,10 @@ export function createPointView(pipeline, resource, options = {}) {
                 return rendered
             },
         })
-        for (const { id } of next.records) budget.updateHandle(id, backend.textures.get(id)?.handle ?? null)
+        for (let i = 0; i < next.records.length; i++) {
+            const { id } = next.records[i]
+            budget.updateHandle(id, backend.textures.get(id)?.handle ?? null)
+        }
         return result
     }
 

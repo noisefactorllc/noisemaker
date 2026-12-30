@@ -32,6 +32,15 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function appendOwnArrayItem(target, value) {
+    Object.defineProperty(target, target.length, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+}
+
 /**
  * Decide whether WebGL2 runs on a software rasterizer.
  * @param {object} probe
@@ -52,21 +61,28 @@ export function classifySoftwareRendering(probe = {}) {
     const caveatProbe = webgl2 ? (caveatPassed ? 'passed' : 'failed') : null
     const report = { software: false, webgl2: Boolean(webgl2), renderer: rendererStr, caveatProbe, reasons: [] }
     if (!webgl2) {
-        report.reasons.push('WebGL2 is unavailable')
+        appendOwnArrayItem(report.reasons, 'WebGL2 is unavailable')
         return report
     }
-    const rasterizer = SOFTWARE_RASTERIZERS.find(([, pattern]) => pattern.test(name))
+    let rasterizer = null
+    for (let i = 0; i < SOFTWARE_RASTERIZERS.length; i++) {
+        const entry = SOFTWARE_RASTERIZERS[i]
+        if (entry[1].test(name)) {
+            rasterizer = entry
+            break
+        }
+    }
     if (rasterizer) {
         report.software = true
-        report.reasons.push(`renderer is the ${rasterizer[0]} software rasterizer: ${name}`)
+        appendOwnArrayItem(report.reasons, `renderer is the ${rasterizer[0]} software rasterizer: ${name}`)
     } else if (name && !MASKED_RENDERERS.test(name)) {
-        report.reasons.push(`renderer names a GPU: ${name}`)
-        if (!caveatPassed) report.reasons.push('the performance-caveat probe failed, but the named GPU decides')
+        appendOwnArrayItem(report.reasons, `renderer names a GPU: ${name}`)
+        if (!caveatPassed) appendOwnArrayItem(report.reasons, 'the performance-caveat probe failed, but the named GPU decides')
     } else if (!caveatPassed) {
         report.software = true
-        report.reasons.push('the renderer is masked and the browser reports a major performance caveat')
+        appendOwnArrayItem(report.reasons, 'the renderer is masked and the browser reports a major performance caveat')
     } else {
-        report.reasons.push('the renderer is masked and the browser reports no major performance caveat')
+        appendOwnArrayItem(report.reasons, 'the renderer is masked and the browser reports no major performance caveat')
     }
     return report
 }
@@ -132,10 +148,13 @@ function formatMode(value) {
         array = Array.isArray(value)
         if (array) {
             const length = value.length
+            if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) {
+                return '[unformattable]'
+            }
             const entries = []
             for (let i = 0; i < length; i++) {
                 if (!Object.hasOwn(value, i)) return '[sparse array]'
-                entries.push(value[i])
+                appendOwnArrayItem(entries, value[i])
             }
             return JSON.stringify(entries)
         }
