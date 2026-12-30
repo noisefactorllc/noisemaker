@@ -345,7 +345,8 @@ export function parse(tokens, options = {}) {
     function keepComments(node, key, comments) {
         if (!comments.length || !node || typeof node !== 'object') return
         const kept = Object.prototype.hasOwnProperty.call(node, key) ? node[key] : []
-        Object.defineProperty(node, key, { __proto__: null, value: copyItems(kept, comments), enumerable: false, configurable: true, writable: true })
+        const value = key === 'commentsBefore' ? copyItems(comments, kept) : copyItems(kept, comments)
+        Object.defineProperty(node, key, { __proto__: null, value, enumerable: false, configurable: true, writable: true })
     }
 
     // Random constructs. Their names are contextual: only a call of one of
@@ -759,6 +760,19 @@ export function parse(tokens, options = {}) {
             fromOverride: true
         }
         replacement.namespace = overrideNamespace
+        const before = copyItems(
+            ownProp(namespaceArg, 'commentsBefore') ?? [],
+            ownProp(targetArg, 'commentsBefore') ?? []
+        )
+        if (targetCall !== targetArg) {
+            const innerBefore = ownProp(targetCall, 'commentsBefore') ?? []
+            for (let i = 0; i < innerBefore.length; i++) appendOwnArrayItem(before, innerBefore[i])
+        }
+        keepComments(replacement, 'commentsBefore', before)
+        keepComments(replacement, 'commentsAtEnd', copyItems(
+            ownProp(targetCall, 'commentsAtEnd') ?? [],
+            ownProp(call, 'commentsAtEnd') ?? []
+        ))
         return replacement
     }
 
