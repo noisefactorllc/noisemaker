@@ -2684,7 +2684,7 @@ function isLiteralAutomationNode(node, expectedType) {
         if (val === undefined) continue
         if (ownProp(val, '_varRef') || !resolvedAutomationEnumValue(val, enumSpecs[enumFields[i]])) return false
     }
-    if (expectedType === 'Midi') {
+    if (expectedType === 'Midi' || expectedType === 'Audio') {
         for (let i = 0; i < DEVICE_IDENTITY_KEYS.length; i++) {
             const val = ownProp(node, DEVICE_IDENTITY_KEYS[i])
             if (val !== undefined && ownProp(val, '_varRef')) return false
@@ -2694,9 +2694,15 @@ function isLiteralAutomationNode(node, expectedType) {
 }
 
 function isInlineAutomationAlias(ownerType, control, node) {
-    if (control !== 'min' && control !== 'max') return false
-    if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
-    return control === 'min' && (ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')
+    if (control === 'min') {
+        if ((ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')) return true
+        if ((ownerType === 'Midi' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Oscillator')) return true
+        return (ownerType === 'Oscillator' || ownerType === 'Midi') && isLiteralAutomationNode(node, 'Audio')
+    }
+    if (control === 'max') {
+        return (ownerType === 'Oscillator' || ownerType === 'Audio') && isLiteralAutomationNode(node, 'Midi')
+    }
+    return false
 }
 
 function directAutomationReturnExpression(expression, resolved, visibleLets, hasSource, options, sceneFormat = hasSceneComments(expression), allowNested = true) {

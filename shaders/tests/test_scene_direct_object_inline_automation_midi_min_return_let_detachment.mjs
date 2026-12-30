@@ -163,7 +163,7 @@ render(o0)`)
             ['osc speed midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: osc(speed: v)}\nrender(o0)', /speed: v\b/],
             ['midi min midi alias', 'search synth\nlet v = midi(channel: 3)\nreturn {c: midi(channel: 1, min: v)}\nrender(o0)', /min: v\b/],
             ['osc min osc alias', 'search synth\nlet v = osc(speed: 2)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
-            ['osc min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
+            ['osc min audio alias', 'search synth\nlet v = audio(band: mid)\nreturn {c: osc(min: v)}\nrender(o0)', /min: audio\(band: mid\)/],
             ['deeper nested automation inside midi alias', 'search synth\nlet inner = midi(channel: 2)\nlet v = midi(channel: 3, min: inner)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
             ['non-literal channel alias inside midi alias', 'search synth\nlet ch = 3\nlet v = midi(channel: ch)\nreturn {c: osc(min: v)}\nrender(o0)', /min: v\b/],
             ['inline nested midi with detached control', 'search synth\nlet ch = 3\nreturn {c: osc(min: midi(channel: ch))}\nrender(o0)', /channel: ch\b/],

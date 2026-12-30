@@ -4914,8 +4914,8 @@ export function validate(ast, options = {}) {
                         const minRes = ownProp(resField, 'min')
                         const minType = ownProp(minRes, 'type')
                         if (minSrc?.type === 'Ident' && ownProp(minRes, '_varRef') === minSrc.name
-                            && (((field.type === 'Oscillator' || field.type === 'Audio') && minType === 'Midi')
-                                || ((field.type === 'Midi' || field.type === 'Audio') && minType === 'Oscillator'))) {
+                            && minType !== field.type
+                            && (minType === 'Midi' || minType === 'Oscillator' || minType === 'Audio')) {
                             return true
                         }
                         const enumFields = field.type === 'Audio'
