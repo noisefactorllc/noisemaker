@@ -2152,7 +2152,7 @@ export class SceneRenderer {
       const getWorldMatrix = readObjectProperty(node, 'getWorldMatrix')
       const world = typeof getWorldMatrix === 'function' ? Reflect.apply(getWorldMatrix, node, []) : null
       const nodeId = ownProp(node, 'id')
-      for (let i = 0; i < instanceLen && modes.size < 3; i++) {
+      for (let i = 0; i < instanceLen && SET_SIZE.call(modes) < 3; i++) {
         if (!Object.hasOwn(rawInstances, i)) continue
         const instance = rawInstances[i]
         if (!isPlainObject(instance)) continue
@@ -2178,7 +2178,7 @@ export class SceneRenderer {
       { name: 'scene_mesh_gbuf', modes: mesh },
       { name: this._instancedMeshProgram, modes: copies }
     ])) {
-      if (!modes.size) continue
+      if (!SET_SIZE.call(modes)) continue
       const id = shadows ? shadows.receiverFor(name === this._instancedMeshProgram ? INSTANCED_MESH_PROGRAM : name) : name
       let entry = plans?.get(id)
       if (!entry) {
@@ -2190,7 +2190,7 @@ export class SceneRenderer {
         for (const mode of Set.prototype.values.call(modes)) {
           if (!ready?.has(mode)) planned.add(mode)
         }
-        if (!planned.size) continue
+        if (!SET_SIZE.call(planned)) continue
         const needed = windingTargets(shadowed, planned)
         if (!needed.length) continue
         if (!plans) {

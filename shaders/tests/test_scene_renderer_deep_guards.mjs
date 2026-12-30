@@ -427,7 +427,7 @@ test('winding target collection keeps the requested modes without array filterin
     renderer._applyWinding(batch, new Set(['back']), new Set(), null)
     renderer._applyWinding(batch, new Set(['front']), new Set(), null)
   })
-  assert.deepEqual(spec.targets.map(target => target.cullMode).sort(), ['back', 'front'])
+  assert.deepEqual(spec.targets?.map(target => target.cullMode).sort(), ['back', 'front'])
 })
 
 test('scene disposal releases forward and deform variants without array iteration', () => {
@@ -530,3 +530,58 @@ for (const method of ['has', 'add']) {
     assert.equal(copies.size, 0)
   })
 }
+
+test('scene-renderer: instance culling remains visible after animated scale supplies both windings', () => {
+  const sr = new SceneRenderer(stubBackend())
+  const worldMatrix = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+  const node = { instances: [{ worldMatrix, cullMode: 'none' }] }
+  const copies = new Set()
+  const size = Object.getOwnPropertyDescriptor(Set.prototype, 'size')
+  try {
+    Object.defineProperty(Set.prototype, 'size', { ...size, get: () => 3 })
+    sr._collectWindingModes([node], [{ channel: 'scale', target: node }], false, new Set(), copies)
+  } finally {
+    Object.defineProperty(Set.prototype, 'size', size)
+  }
+  assert.deepEqual([...copies], ['front', 'back', 'none'])
+})
+
+test('scene-renderer: winding targets survive a zero Set size on new and existing programs', async () => {
+  const backend = stubBackend({ prepareGeometryTargets() {} })
+  const sr = new SceneRenderer(backend)
+  await sr.initialize(32, 32)
+  const id = 'scene_mesh_gbuf'
+  const program = backend.programs.get(id)
+  const spec = {}
+  const batch = () => ({ specs: new Map(), extend: [], accept: [] })
+  const first = batch()
+  first.specs.set(id, spec)
+  const extension = batch()
+  const ready = batch()
+  const size = Object.getOwnPropertyDescriptor(Set.prototype, 'size')
+  const apply = (target, modes) => {
+    const mesh = new Set(modes)
+    const copies = new Set()
+    try {
+      Object.defineProperty(Set.prototype, 'size', { ...size, get: () => 0 })
+      sr._applyWinding(target, mesh, copies, null)
+    } finally {
+      Object.defineProperty(Set.prototype, 'size', size)
+    }
+  }
+  apply(first, ['front', 'back'])
+  assert.deepEqual(spec.targets.map(target => target.cullMode), ['back', 'front'])
+  assert.equal(first.accept.length, 1)
+  first.accept[0]()
+  apply(extension, ['back', 'none'])
+  assert.equal(extension.extend.length, 1)
+  const [name, existing, targets] = extension.extend[0]
+  assert.equal(name, id)
+  assert.equal(existing, program)
+  assert.deepEqual(targets.map(target => target.cullMode), ['none'])
+  assert.equal(extension.accept.length, 1)
+  extension.accept[0]()
+  apply(ready, ['front', 'back', 'none'])
+  assert.deepEqual(ready.extend, [])
+  assert.deepEqual(ready.accept, [])
+})
