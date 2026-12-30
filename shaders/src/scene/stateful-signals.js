@@ -2,6 +2,37 @@ import { SimulationClock, STEPS_PER_SECOND, stepsPerLoop } from '../runtime/simu
 import { ownOption } from './node.js'
 import { REPLICATE_CURVES } from './replicate.js'
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAP_CLEAR = Map.prototype.clear
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+
+function safeArrayLength(value) {
+  if (!Array.isArray(value)) return -1
+  const len = value.length
+  return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : -1
+}
+
+function defineOwnArraySlot(array, index, value) {
+  Object.defineProperty(array, index, {
+    __proto__: null,
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  })
+}
+
+function cloneMap(source) {
+  const copy = new Map()
+  MAP_FOR_EACH.call(source, (value, key) => {
+    MAP_SET.call(copy, key, value)
+  })
+  return copy
+}
+
 function finite(value, name) {
   if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
     throw new RangeError('Expected a finite signal ' + name)
@@ -122,13 +153,14 @@ function evaluate(node, op, prev, dt) {
     }
     case 'select': {
       const values = ownOption(node, 'values')
-      const count = Array.isArray(values) ? values.length : 0
-      if (!count) throw new TypeError('Expected signal values')
-      const candidates = Array.from({ __proto__: null, length: count }, (_, i) => {
+      const count = safeArrayLength(values)
+      if (count <= 0) throw new TypeError('Expected signal values')
+      const candidates = []
+      for (let i = 0; i < count; i++) {
         if (!Object.hasOwn(values, i)) throw new TypeError('Missing signal candidate')
-        return finite(values[i], 'candidate')
-      })
-      return { value: candidates[clamp(integer(node, 'index'), 0, candidates.length - 1)] }
+        defineOwnArraySlot(candidates, i, finite(values[i], 'candidate'))
+      }
+      return { value: candidates[clamp(integer(node, 'index'), 0, count - 1)] }
     }
     default:
       throw new TypeError('Unknown stateful signal operator')
@@ -156,21 +188,21 @@ export class StatefulSignalStore {
 
   keep() {
     // A step replaces each record, including the prior input and velocity.
-    const states = new Map(this.#states)
+    const states = cloneMap(this.#states)
     const dt = this.#dt
     return () => {
-      this.#states = new Map(states)
+      this.#states = cloneMap(states)
       this.#dt = dt
     }
   }
 
   reset() {
-    this.#states.clear()
+    MAP_CLEAR.call(this.#states)
   }
 
   /** Paused redraws read the last output without sampling or advancing. */
   get(id) {
-    return this.#states.get(id)?.value
+    return MAP_GET.call(this.#states, id)?.value
   }
 
   /**
@@ -179,8 +211,8 @@ export class StatefulSignalStore {
    */
   advance(tick, sample, resolve) {
     const steps = ArrayBuffer.isView(tick) ? undefined : ownOption(tick, 'steps')
-    if (!Array.isArray(steps)) throw new TypeError('Expected signal steps')
-    const count = steps.length
+    const count = safeArrayLength(steps)
+    if (count < 0) throw new TypeError('Expected signal steps')
     for (let i = 0; i < count; i++) {
       if (!Object.hasOwn(steps, i)) throw new TypeError('Expected dense signal steps')
       this.step(sample(steps[i]), resolve)
@@ -189,12 +221,12 @@ export class StatefulSignalStore {
 
   /** Commit one explicit tick atomically, leaving omitted siblings intact. */
   step(nodes, resolve) {
-    if (!Array.isArray(nodes)) throw new TypeError('Expected signal samples')
+    const count = safeArrayLength(nodes)
+    if (count < 0) throw new TypeError('Expected signal samples')
     const next = new Map()
     // A nested signal reads its child's value from this tick, before the
     // complete set is committed. An invalid sibling cannot publish a half tick.
-    const read = id => next.get(id)?.value
-    const count = nodes.length
+    const read = id => MAP_GET.call(next, id)?.value
     for (let i = 0; i < count; i++) {
       if (!Object.hasOwn(nodes, i)) throw new TypeError('Expected dense signal samples')
       const source = nodes[i]
@@ -204,15 +236,17 @@ export class StatefulSignalStore {
       if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {
         throw new TypeError('Missing or invalid signal _id')
       }
-      if (next.has(id)) throw new RangeError('Duplicate signal _id ' + id)
+      if (MAP_HAS.call(next, id)) throw new RangeError('Duplicate signal _id ' + id)
       const op = ownOption(node, 'op')
-      const prev = this.#states.get(id)
+      const prev = MAP_GET.call(this.#states, id)
       if (prev && prev.op !== op) throw new TypeError('Changed operator for signal _id ' + id)
       const state = evaluate(node, op, prev, this.#dt)
       finite(state.value, 'output')
-      next.set(id, { op, ...state })
+      MAP_SET.call(next, id, { op, ...state })
     }
-    next.forEach((state, id) => this.#states.set(id, state))
+    MAP_FOR_EACH.call(next, (state, id) => {
+      MAP_SET.call(this.#states, id, state)
+    })
   }
 }
 

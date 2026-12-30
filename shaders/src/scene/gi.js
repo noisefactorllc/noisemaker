@@ -19,6 +19,23 @@ import { bindSignal, hasBinderSignal, hasTimeSignal, isAnimationDescriptor, isSc
 
 export const GI_MODES = Object.freeze(['screen', 'world', 'full'])
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+
+function includesOwn(list, target) {
+    for (let i = 0, len = list.length; i < len; i++) {
+        if (Object.hasOwn(list, i) && list[i] === target) return true
+    }
+    return false
+}
+
+function safeArrayLength(arr) {
+    const len = arr.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+}
+
 export const GI_DEFAULTS = Object.freeze({ mode: 'screen', intensity: 1, radius: 10 })
 
 export const GI_KEYWORD_ORDER = Object.freeze(['mode', 'intensity', 'radius'])
@@ -62,8 +79,9 @@ export function strengthVaries(value) {
 function snapshotNodes(ir) {
     const nodes = ownOption(ir, 'nodes')
     if (!Array.isArray(nodes)) return nodes
-    const snapshot = new Array(nodes.length)
-    for (let i = 0; i < snapshot.length; i++) {
+    const length = safeArrayLength(nodes)
+    const snapshot = new Array(length)
+    for (let i = 0; i < length; i++) {
         if (Object.hasOwn(nodes, i)) defineOwnProperty(snapshot, i, nodes[i])
     }
     return snapshot
@@ -132,10 +150,10 @@ export function countGlowing(ir, counts) {
         const validId = typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id) && id >= 0)
         if (!materials || !validId) continue
         const key = String(id)
-        if (!emissions.has(key)) {
-            emissions.set(key, Object.hasOwn(materials, key) ? ownOption(materials[key], 'emission') : undefined)
+        if (!MAP_HAS.call(emissions, key)) {
+            MAP_SET.call(emissions, key, Object.hasOwn(materials, key) ? ownOption(materials[key], 'emission') : undefined)
         }
-        const emission = emissions.get(key)
+        const emission = MAP_GET.call(emissions, key)
         if (!emission) continue
         const scopes = []
         const copies = meshCopies(nodes, ancestry, index, read, scopes)
@@ -145,11 +163,11 @@ export function countGlowing(ir, counts) {
         }
         // The strength depends on the copy. Count those that are ever above 0.
         // Ancestry starts at the mesh. Bind the outer scopes first so the nearest name wins.
-        scopes.reverse()
         const env = Object.create(null)
         for (let copy = 0; copy < copies; copy++) {
             let rest = copy
-            for (const { size, binder } of scopes) {
+            for (let s = scopes.length - 1; s >= 0; s--) {
+                const { size, binder } = scopes[s]
                 const index = rest % size
                 rest = Math.floor(rest / size)
                 if (binder) env[binder] = { index, pos: size > 1 ? index / (size - 1) : 0, count: size }
@@ -186,7 +204,7 @@ export class GiNode {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const mode = Object.hasOwn(opts, 'mode') ? opts.mode : undefined
-        this.mode = GI_MODES.includes(mode) ? mode : GI_DEFAULTS.mode
+        this.mode = includesOwn(GI_MODES, mode) ? mode : GI_DEFAULTS.mode
         this.intensity = field(opts, 'intensity')
         this.radius = field(opts, 'radius')
     }

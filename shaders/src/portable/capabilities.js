@@ -37,6 +37,12 @@ import { checkCapabilityDeclarations, normalizeCapabilityDescriptor } from './de
 
 const MAX_SAFE_ARRAY_LENGTH = 0xffffffff
 const MAX_PROTO_DEPTH = 64
+const MAP_FOR_EACH = Map.prototype.forEach
+const MAP_GET = Map.prototype.get
+const MAP_HAS = Map.prototype.has
+const MAP_SET = Map.prototype.set
+const SET_ADD = Set.prototype.add
+const SET_HAS = Set.prototype.has
 
 function isObjectPrototype(proto) {
     if (proto === Object.prototype) return true
@@ -56,10 +62,11 @@ function readObjectProperty(obj, key) {
     if (Object.hasOwn(obj, key)) return obj[key]
     let proto = Object.getPrototypeOf(obj)
     let depth = 0
-    const seen = new Set([obj])
+    const seen = new Set()
+    SET_ADD.call(seen, obj)
     while (proto !== null && !isObjectPrototype(proto) && depth < MAX_PROTO_DEPTH) {
-        if (seen.has(proto)) return undefined
-        seen.add(proto)
+        if (SET_HAS.call(seen, proto)) return undefined
+        SET_ADD.call(seen, proto)
         if (Object.hasOwn(proto, key)) return obj[key]
         proto = Object.getPrototypeOf(proto)
         depth += 1
@@ -75,6 +82,7 @@ function safeArrayLength(value) {
 
 function appendOwnArrayItem(arr, value) {
     Object.defineProperty(arr, arr.length, {
+        __proto__: null,
         value,
         writable: true,
         enumerable: true,
@@ -162,35 +170,31 @@ export function createCapabilityRegistry() {
             }
             if (typeof create !== 'function') appendOwnArrayItem(diagnostics, diagnostic('invalid-provider', 'create', 'create must be a function'))
             const key = keyOf(id, version)
-            if (key !== null && providers.has(key)) {
+            if (key !== null && MAP_HAS.call(providers, key)) {
                 appendOwnArrayItem(diagnostics, diagnostic('duplicate-provider', 'id', `a provider of ${formatValue(id)} version ${formatValue(version)} is already registered`))
             }
             if (diagnostics.length > 0) throw refuse(diagnostics)
             const provider = Object.freeze({ id, version, descriptor: Object.freeze(read.descriptor), create })
-            providers.set(key, provider)
+            MAP_SET.call(providers, key, provider)
             return provider
         },
         get(id, version) {
             const key = keyOf(id, version)
-            return key === null ? null : (providers.get(key) ?? null)
+            return key === null ? null : (MAP_GET.call(providers, key) ?? null)
         },
         versions(id) {
             if (typeof id !== 'string') return []
             const out = []
-            const iter = Map.prototype.values.call(providers)
-            for (let step = iter.next(); !step.done; step = iter.next()) {
-                const provider = step.value
+            MAP_FOR_EACH.call(providers, provider => {
                 if (provider.id === id) appendOwnArrayItem(out, provider.version)
-            }
+            })
             return out
         },
         list() {
             const out = []
-            const iter = Map.prototype.values.call(providers)
-            for (let step = iter.next(); !step.done; step = iter.next()) {
-                const { id, version, descriptor } = step.value
+            MAP_FOR_EACH.call(providers, ({ id, version, descriptor }) => {
                 appendOwnArrayItem(out, { id, version, descriptor })
-            }
+            })
             return out
         },
     })
@@ -245,11 +249,13 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
             const snapshot = { id: declId, version: declVersion }
             if (Object.hasOwn(declaration, 'options')) {
                 Object.defineProperty(snapshot, 'options', {
+                    __proto__: null,
                     value: declaration.options, writable: true, enumerable: true, configurable: true,
                 })
             }
             if (Object.hasOwn(declaration, 'bindings')) {
                 Object.defineProperty(snapshot, 'bindings', {
+                    __proto__: null,
                     value: declaration.bindings, writable: true, enumerable: true, configurable: true,
                 })
             }
@@ -365,6 +371,7 @@ export function markProgramCamera(effect) {
         throw new TypeError('markProgramCamera requires an effect object')
     }
     Object.defineProperty(effect, PROGRAM_CAMERA_SYMBOL, {
+        __proto__: null,
         value: true,
         enumerable: false,
         writable: false,

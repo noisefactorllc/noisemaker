@@ -120,7 +120,7 @@ export function deformVertex(mode, position, normal, options = {}) {
   const k = f(ownOption(options, 'strength') ?? 0)
   const frequency = f(ownOption(options, 'frequency') ?? 1)
   const phase = f(ownOption(options, 'phase') ?? 0)
-  const [x, y, z] = p
+  const x = p[0], y = p[1], z = p[2]
   let q = p, dx = X, dy = Y, dz = Z
 
   if (k !== 0) {
@@ -149,15 +149,15 @@ export function deformVertex(mode, position, normal, options = {}) {
       q = [x, y + k * Math.sin(a), z]
       dx = [1, k * frequency * Math.cos(a), 0]
     } else {
-      const height = ([a, b, c]) => mode === 'noise'
+      const height = (a, b, c) => mode === 'noise'
         ? snoise(a * frequency, b * frequency, c * frequency, seed)
         : f(heightMap(clampUV(a * frequency + 0.5), clampUV(c * frequency + 0.5)))
       const slope = axis => {
-        const hi = height([f(p[0] + axis[0] * step), f(p[1] + axis[1] * step), f(p[2] + axis[2] * step)])
-        const lo = height([f(p[0] - axis[0] * step), f(p[1] - axis[1] * step), f(p[2] - axis[2] * step)])
+        const hi = height(f(p[0] + axis[0] * step), f(p[1] + axis[1] * step), f(p[2] + axis[2] * step))
+        const lo = height(f(p[0] - axis[0] * step), f(p[1] - axis[1] * step), f(p[2] - axis[2] * step))
         return k * (hi - lo) / (2 * step)
       }
-      q = [x, f(y + f(k * height(p))), z]
+      q = [x, f(y + f(k * height(p[0], p[1], p[2]))), z]
       dx = [1, slope(X), 0]
       dy = [0, mode === 'noise' ? 1 + slope(Y) : 1, 0]
       dz = [0, slope(Z), 1]

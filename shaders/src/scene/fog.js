@@ -60,8 +60,22 @@ function cloneScalarOrDescriptor(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
+const MAX_ARRAY_LENGTH = 0xffffffff
+
+function safeArrayLength(v) {
+    const len = v.length
+    return Number.isSafeInteger(len) && len >= 0 && len <= MAX_ARRAY_LENGTH ? len : 0
+}
+
+function includesOwn(list, target) {
+    for (let i = 0, len = list.length; i < len; i++) {
+        if (Object.hasOwn(list, i) && list[i] === target) return true
+    }
+    return false
+}
+
 function vectorLength(v) {
-    return Array.isArray(v) ? v.length : numericViewLength(v)
+    return Array.isArray(v) ? safeArrayLength(v) : numericViewLength(v)
 }
 
 function toFiniteComponent(value) {
@@ -90,11 +104,11 @@ export class FogNode {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const mode = ownProp(opts, 'mode')
-        this.mode = typeof mode === 'string' && FOG_MODES.includes(mode)
+        this.mode = typeof mode === 'string' && includesOwn(FOG_MODES, mode)
             ? mode
             : FOG_DEFAULTS.mode
         const distance = ownProp(opts, 'distance')
-        this.distance = typeof distance === 'string' && FOG_DISTANCE_MODES.includes(distance)
+        this.distance = typeof distance === 'string' && includesOwn(FOG_DISTANCE_MODES, distance)
             ? distance
             : FOG_DEFAULTS.distance
         const color = ownProp(opts, 'color')
