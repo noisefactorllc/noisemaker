@@ -71,6 +71,24 @@ function appendOwnArrayItem(arr, value) {
     })
 }
 
+function* ownItems(items) {
+    if (!Array.isArray(items)) {
+        yield* items
+        return
+    }
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) yield items[i]
+    }
+}
+
+function firstOutput(outputs) {
+    const color = outputs?.color
+    if (color) return color
+    const values = Object.values(outputs || {})
+    return values.length ? values[0] : undefined
+}
+
 function arrayHasString(arr, target) {
     const len = safeArrayLength(arr)
     for (let i = 0; i < len; i++) {
@@ -581,7 +599,7 @@ export class WebGL2Backend extends Backend {
         this.presentProgram = createdPresentProgram
         this.defaultTexture = createdDefaultTexture
         if (this._programCache.size > 0) {
-            for (const program of Array.from(this._programCache.keys())) {
+            for (const program of ownItems(Array.from(this._programCache.keys()))) {
                 this.releaseProgram(program)
             }
             this._programCache.clear()
@@ -613,7 +631,7 @@ export class WebGL2Backend extends Backend {
         }
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-            for (const [bytes, formats] of combos) {
+            for (const { 0: bytes, 1: formats } of ownItems(combos)) {
                 if (formats.length > maxDrawBuffers) continue
                 const textures = []
                 const buffers = []
@@ -646,7 +664,7 @@ export class WebGL2Backend extends Backend {
                     } catch {
                         // Preserve any active probe error.
                     }
-                    for (const texture of textures) {
+                    for (const texture of ownItems(textures)) {
                         try {
                             gl.deleteTexture(texture)
                         } catch {
@@ -1198,7 +1216,7 @@ ${DISPLAY_P3_GLSL}
         if (this.fbos.has(id)) {
             if (attachmentIds && !this.mrtAttachments?.has(id)) {
                 if (!this.mrtAttachments) this.mrtAttachments = new Map()
-                this.mrtAttachments.set(id, new Set(attachmentIds))
+                this.mrtAttachments.set(id, new Set(ownItems(attachmentIds)))
             }
             return this.fbos.get(id)
         }
@@ -1258,7 +1276,7 @@ ${DISPLAY_P3_GLSL}
         this.fbos.set(id, fbo)
         if (attachmentIds) {
             if (!this.mrtAttachments) this.mrtAttachments = new Map()
-            this.mrtAttachments.set(id, new Set(attachmentIds))
+            this.mrtAttachments.set(id, new Set(ownItems(attachmentIds)))
         }
         return fbo
     }
@@ -1831,7 +1849,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const staged = []
         const inPlace = []
         try {
-            for (const [texId, data, internalFormat, formatName] of specs) {
+            for (const { 0: texId, 1: data, 2: internalFormat, 3: formatName } of ownItems(specs)) {
                 const existing = this.textures.get(texId)
                 if (!existing || existing.width !== width || existing.height !== height || existing.format !== formatName) {
                     const entry = this._createFloatTexture(data, width, height, internalFormat, formatName)
@@ -1840,12 +1858,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     appendOwnArrayItem(inPlace, { tex: existing, data })
                 }
             }
-            for (const { tex, data } of inPlace) {
+            for (const { tex, data } of ownItems(inPlace)) {
                 gl.bindTexture(gl.TEXTURE_2D, tex.handle)
                 gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, data)
             }
         } catch (err) {
-            for (const { entry } of staged) {
+            for (const { entry } of ownItems(staged)) {
                 gl.deleteTexture(entry.handle)
             }
             throw err
@@ -1853,7 +1871,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             gl.bindTexture(gl.TEXTURE_2D, null)
         }
 
-        for (const { texId, existing, entry } of staged) {
+        for (const { texId, existing, entry } of ownItems(staged)) {
             if (existing) gl.deleteTexture(existing.handle)
             this.textures.set(texId, entry)
         }
@@ -1978,7 +1996,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 appendOwnArrayItem(mrtToDelete, fboId)
             }
         }
-        for (const mrtId of mrtToDelete) {
+        for (const mrtId of ownItems(mrtToDelete)) {
             const mrtFbo = this.fbos.get(mrtId)
             this.releaseDepthBuffer(mrtFbo)
             gl.deleteFramebuffer(mrtFbo)
@@ -2363,13 +2381,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     _refreshProgramUniformLayouts(program, uniformLayout) {
         if (!uniformLayout || !Array.isArray(program.uniformBlocks)) return
-        for (const block of program.uniformBlocks) {
+        for (const block of ownItems(program.uniformBlocks)) {
             block.layout = uniformLayout
         }
     }
 
     _takeCachedProgram(cacheKey) {
-        for (const [program, key] of this._programCache) {
+        for (const { 0: program, 1: key } of this._programCache) {
             if (key !== cacheKey) continue
             this._programCache.delete(program)
             if (program.handle) {
@@ -2419,7 +2437,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         this._builtPrograms.delete(program)
         this._programCache.delete(program)
         if (Array.isArray(program.uniformBlocks)) {
-            for (const block of program.uniformBlocks) {
+            for (const block of ownItems(program.uniformBlocks)) {
                 if (block?.buffer) {
                     gl.deleteBuffer(block.buffer)
                     block.buffer = null
@@ -2468,7 +2486,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 if (batch.linking?.size) {
                     const queue = this._retiring
                     if (!queue.links.size) setTimeout(retireLinks, 100, gl, status, queue)
-                    for (const { program, vertShader, fragShader } of batch.jobs) {
+                    for (const { program, vertShader, fragShader } of ownItems(batch.jobs)) {
                         if (batch.linking.has(program)) queue.links.add({ program, vertShader, fragShader })
                     }
                 }
@@ -2482,7 +2500,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     this.assertDeviceAlive()
                     if (batch.failure) throw batch.failure
                     if (status !== undefined) {
-                        pending ??= new Set(batch.jobs.flatMap(j => [j.vertShader, j.fragShader]))
+                        if (!pending) {
+                            pending = new Set()
+                            for (const j of ownItems(batch.jobs)) {
+                                pending.add(j.vertShader)
+                                pending.add(j.fragShader)
+                            }
+                        }
                         for (const handle of pending) {
                             const done = shaders
                                 ? gl.getShaderParameter(handle, status)
@@ -2500,13 +2524,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
                         }
                     }
                     if (shaders) {
-                        for (const j of batch.jobs) {
+                        for (const j of ownItems(batch.jobs)) {
                             this._checkShader(j.vertShader, j.vsSource, j.id)
                             this._checkShader(j.fragShader, j.source, j.id)
                         }
                         shaders = false
                         if (status !== undefined) batch.linking = pending
-                        for (const j of batch.jobs) {
+                        for (const j of ownItems(batch.jobs)) {
                             gl.linkProgram(j.program)
                             batch.linking?.add(j.program)
                         }
@@ -2685,7 +2709,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 release(gl.deleteProgram, program)
             }
             if (Array.isArray(uniformBlocks)) {
-                for (const block of uniformBlocks) {
+                for (const block of ownItems(uniformBlocks)) {
                     release(gl.deleteBuffer, block?.buffer)
                 }
             }
@@ -2742,7 +2766,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         let injected = '#version 300 es\nprecision highp float;\nprecision highp int;\n'
 
         const safeDefines = isPlainObject(defines) ? defines : {}
-        for (const [key, value] of Object.entries(safeDefines)) {
+        for (const { 0: key, 1: value } of ownItems(Object.entries(safeDefines))) {
             validateDefineEntry(key, value, 'webgl2')
             injected += `#define ${key} ${value}\n`
         }
@@ -2861,7 +2885,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 })
             }
         } catch (error) {
-            for (const block of blocks) {
+            for (const block of ownItems(blocks)) {
                 if (block?.buffer) {
                     try {
                         gl.deleteBuffer(block.buffer)
@@ -2918,7 +2942,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (!isPlainObject(layout)) return []
 
         const layoutArray = []
-        for (const [name, spec] of Object.entries(layout)) {
+        for (const { 0: name, 1: spec } of ownItems(Object.entries(layout))) {
             if (!isPlainObject(spec)) continue
             appendOwnArrayItem(layoutArray, {
                 name,
@@ -3001,7 +3025,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             const textures = []
             const resolvedOutputIds = []
 
-            for (const outputKey of outputKeys) {
+            for (const outputKey of ownItems(outputKeys)) {
                 let currentOutputId = effectivePass.outputs[outputKey]
 
                 // Resolve global surface to current write buffer
@@ -3041,13 +3065,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
             if (textures.length > 0) {
                 // Create unique ID for this MRT configuration
-                const mrtId = `mrt_${effectivePass.id}_${resolvedOutputIds.join('_')}`
+                let mrtId = `mrt_${effectivePass.id}`
+                for (const id of ownItems(resolvedOutputIds)) mrtId += '_' + (id ?? '')
                 fbo = this.createMRTFBO(mrtId, textures, resolvedOutputIds)
                 mrtAttachmentCount = textures.length
             }
         } else {
             // Single output pass
-            outputId = effectivePass.outputs?.color || Object.values(effectivePass.outputs || {})[0]
+            outputId = firstOutput(effectivePass.outputs)
 
             // Resolve global surface to current write buffer
             const globalName = this.parseGlobalName(outputId)
@@ -3344,8 +3369,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
             let maxErrorLog = 100
             while (error !== gl.NO_ERROR && maxErrorLog-- > 0) {
                 // Build detailed error context
-                const outputId = effectivePass.outputs?.color || Object.values(effectivePass.outputs || {})[0] || 'unknown'
-                const inputIds = effectivePass.inputs ? Object.entries(effectivePass.inputs).map(([k,v]) => `${k}=${v}`).join(', ') : 'none'
+                const outputId = firstOutput(effectivePass.outputs) || 'unknown'
+                let inputIds = effectivePass.inputs ? '' : 'none'
+                for (const { 0: key, 1: value } of ownItems(Object.entries(effectivePass.inputs || {}))) {
+                    if (inputIds) inputIds += ', '
+                    inputIds += `${key}=${value}`
+                }
                 console.error(`WebGL Error ${error} in pass ${effectivePass.id} (effect: ${effectivePass.effectKey || 'unknown'}, program: ${effectivePass.program}, output: ${outputId}, inputs: ${inputIds})`)
                 this.diagnostics.add({
                     code: DIAGNOSTIC_CODES.GL_ERROR,
@@ -3385,7 +3414,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         // For GPGPU, we write to framebuffer color attachments
         renderPass.outputs = {}
         if (pass.storageTextures) {
-            for (const [key, texId] of Object.entries(pass.storageTextures)) {
+            for (const { 0: key, 1: texId } of ownItems(Object.entries(pass.storageTextures))) {
                 // Map storage texture to render output
                 renderPass.outputs[key] = texId
             }
@@ -3393,7 +3422,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // If outputs exist but use compute conventions (outputBuffer -> fragColor)
         if (pass.outputs && Object.keys(pass.outputs).length > 0) {
-            for (const [key, texId] of Object.entries(pass.outputs)) {
+            for (const { 0: key, 1: texId } of ownItems(Object.entries(pass.outputs))) {
                 // Normalize output names
                 const normalizedKey = key === 'outputBuffer' ? 'color' : key
                 renderPass.outputs[normalizedKey] = texId
@@ -3413,7 +3442,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         let unit = 0
         const inputs = pass.inputs || {}
 
-        for (const [samplerName, texId] of Object.entries(inputs)) {
+        for (const { 0: samplerName, 1: texId } of ownItems(Object.entries(inputs))) {
             if (unit >= this.maxTextureUnits) {
                 throw {
                     code: 'ERR_TOO_MANY_TEXTURES',
@@ -3635,7 +3664,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 appendOwnArrayItem(resolvedEntries, { slot, compOff, count: components.length, name })
             }
         } else if (isPlainObject(layout)) {
-            for (const [name, spec] of Object.entries(layout)) {
+            for (const { 0: name, 1: spec } of ownItems(Object.entries(layout))) {
                 if (!isPlainObject(spec)) continue
                 const slot = Object.hasOwn(spec, 'slot') ? spec.slot : undefined
                 if (!this._isValidPackedSlot(slot)) continue
@@ -4046,7 +4075,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
         if (!skipTextures) {
             // Delete textures and associated framebuffers
-            for (const id of Array.from(this.textures.keys())) {
+            for (const id of ownItems(Array.from(this.textures.keys()))) {
                 this.destroyTexture(id)
             }
 
@@ -4059,7 +4088,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
         this.programs.clear()
         for (const program of this._builtPrograms) this.releaseProgram(program)
-        for (const program of Array.from(this._programCache.keys())) {
+        for (const program of ownItems(Array.from(this._programCache.keys()))) {
             this.releaseProgram(program)
         }
         this._programCache.clear()
@@ -4068,7 +4097,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             gl.deleteProgram(this.presentProgram.handle)
         }
         this.presentProgram = null
-        for (const program of Object.values(this._displayP3PresentPrograms ?? {})) {
+        for (const program of ownItems(Object.values(this._displayP3PresentPrograms ?? {}))) {
             if (program?.handle) gl.deleteProgram(program.handle)
         }
         this._displayP3PresentPrograms = {}

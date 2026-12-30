@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {
     Pipeline,
+    graphPrograms,
     assertCubemapSupported,
     sceneHistoryWriters,
 } from '../src/runtime/pipeline.js'
@@ -240,4 +241,65 @@ test('upload snapshots defer new work and ignore overridden map iterators', () =
     assert.deepEqual(seen, ['first', 'second'])
     assert.equal(p._pendingAsyncUploads.size, 1)
     assert.equal(p._pendingAsyncUploads.get('later'), next)
+})
+
+test('scene pass lookup ignores holes and inherited array operations', () => {
+    const passes = new Array(2)
+    passes[1] = { inputs: { source: 'scene_color' }, nodeId: 'n', stateId: 'stable' }
+    Object.setPrototypeOf(passes, Object.create(Array.prototype, {
+        0: { get() { throw new Error('inherited pass') } },
+    }))
+    const pipeline = Object.create(Pipeline.prototype)
+    pipeline.graph = { passes }
+    const fail = () => { throw new Error('inherited pass lookup') }
+    const result = withPrototypePollutionSync(Array.prototype, {
+        findIndex: fail, includes: fail, find: fail, some: fail,
+    }, () => [pipeline.sceneStartIndex(), pipeline.isCurrentKey('scene_color'), pipeline.stateIdOf('n')])
+    assert.deepEqual(result, [1, true, 'stable'])
+})
+
+test('program replacement preserves build order without inherited array methods', async () => {
+    const previous = { previous: true }
+    const next = { next: true }
+    const pipeline = Object.create(Pipeline.prototype)
+    let retired
+    const programs = new Map([['sample', previous], ['scene_view', {}]])
+    pipeline.backend = {
+        programs,
+        buildProgram: () => next,
+        releaseProgram(program) { retired = program },
+    }
+    const fail = () => { throw new Error('inherited build operation') }
+    const specs = [['sample', {}]]
+    specs[Symbol.iterator] = fail
+    const pending = withPrototypePollutionSync(Array.prototype, { map: fail },
+        () => pipeline.preparePrograms(specs))
+    const staged = await pending
+    const installed = withPrototypePollutionSync(Array.prototype, { map: fail, entries: fail, filter: fail }, () => {
+        staged.install(true)
+        return graphPrograms(programs)
+    })
+    assert.deepEqual([...installed.keys()], ['sample'])
+    assert.equal(installed.get('sample'), next)
+    assert.equal(retired, previous)
+})
+
+test('frame uniforms write own slots and skip inherited tile coordinates', () => {
+    const pipeline = Object.create(Pipeline.prototype)
+    const slots = () => Object.setPrototypeOf(new Array(2), Object.create(Array.prototype, {
+        0: { get() { throw new Error('inherited coordinate') }, set() { throw new Error('inherited write') } },
+    }))
+    const globals = { resolution: slots(), tileOffset: slots(), fullResolution: slots() }
+    Object.assign(pipeline, {
+        globalUniforms: globals, width: 32, height: 16, externalState: {},
+        viewContext: { held: true }, writeViewGlobals() {},
+        _tileOffset: slots(), _fullResolution: slots(),
+    })
+    pipeline._tileOffset[1] = 3
+    pipeline._fullResolution[1] = 64
+    pipeline.updateGlobalUniforms(0, 0)
+    assert.deepEqual([...globals.resolution], [32, 16])
+    assert.deepEqual([...globals.tileOffset], [0, 3])
+    assert.deepEqual([...globals.fullResolution], [32, 64])
+    assert.equal(globals.aspect, 0.5)
 })

@@ -250,3 +250,37 @@ test('webgl2: generateMipmaps, createMRTFBO, normalizePackedUniformLayout, and p
   assert.deepEqual(backend.normalizePackedUniformLayout(makeHostileArray(NaN)), [])
   assert.equal(backend.packUniformsWithLayout({}, makeHostileArray(Infinity)).byteLength, 16)
 })
+
+test('WebGL2 link polling collects each shader without inherited array methods', async () => {
+  const backend = Object.create(WebGL2Backend.prototype)
+  const program = {}
+  let linked
+  backend.gl = {
+    getShaderParameter: () => true,
+    getProgramParameter: () => true,
+    linkProgram(handle) { linked = handle },
+  }
+  backend._parallelCompile = { COMPLETION_STATUS_KHR: 1 }
+  backend._linkBatches = new Set()
+  backend.assertDeviceAlive = () => {}
+  backend._checkShader = () => {}
+  const batch = backend.beginBuild()
+  const fail = () => { throw new Error('inherited link operation') }
+  batch.jobs.flatMap = batch.jobs[Symbol.iterator] = fail
+  await backend._linkPrograms(batch, { program, vertShader: {}, fragShader: {} })
+  assert.equal(linked, program)
+  assert.equal(backend._linkBatches.size, 0)
+})
+
+test('WebGL2 define injection reads entries without an inherited array iterator', () => {
+  const backend = Object.create(WebGL2Backend.prototype)
+  const original = Array.prototype[Symbol.iterator]
+  let output
+  try {
+    Array.prototype[Symbol.iterator] = () => { throw new Error('inherited define iterator') }
+    output = backend.injectDefines('void main() {}', { COUNT: 2 })
+  } finally {
+    Array.prototype[Symbol.iterator] = original
+  }
+  assert.match(output, /#define COUNT 2/)
+})

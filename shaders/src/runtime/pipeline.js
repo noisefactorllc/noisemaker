@@ -48,7 +48,7 @@ const SCOPED_PARTICLE_TEXTURE = new RegExp(`^(xyz|vel|rgba|points_trail)_(node_\
 const TAU = Math.PI * 2
 // The program-camera renderers whose rotation parameter is in degrees and whose
 // shaders read radians (_withRotationRadians).
-const RADIAN_ROTATION_RENDERERS = new Set(['renderLandscape3d', 'pointsRender', 'pointsBillboardRender'])
+const RADIAN_ROTATION_RENDERERS = new Set().add('renderLandscape3d').add('pointsRender').add('pointsBillboardRender')
 
 /**
  * Format an arbitrary thrown value for diagnostic logging without throwing on
@@ -126,6 +126,15 @@ function appendOwnArrayItem(array, value) {
     })
 }
 
+function coordinate(pair, index, fallback) {
+    return Object.hasOwn(pair, index) ? pair[index] : fallback
+}
+
+function writeCoordinate(pair, index, value) {
+    if (Object.hasOwn(pair, index)) pair[index] = value
+    else defineOwnIndex(pair, index, value)
+}
+
 function defineOwnIndex(array, index, value) {
     Object.defineProperty(array, index, {
         value,
@@ -139,6 +148,65 @@ function snapshotMap(map, select) {
     const items = []
     MAP_FOR_EACH.call(map, (value, key) => appendOwnArrayItem(items, select(value, key)))
     return items
+}
+
+function* ownItems(items) {
+    if (!Array.isArray(items)) {
+        yield* items
+        return
+    }
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) yield items[i]
+    }
+}
+
+function forEachOwn(items, visit) {
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) visit(items[i], i)
+    }
+}
+
+function mapOwn(items, select) {
+    const length = Math.max(0, safeArrayLength(items))
+    const result = new Array(length)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i)) defineOwnIndex(result, i, select(items[i], i))
+    }
+    return result
+}
+
+function filterOwn(items, match) {
+    const result = []
+    for (const item of ownItems(items)) {
+        if (match(item)) appendOwnArrayItem(result, item)
+    }
+    return result
+}
+
+function findOwn(items, match) {
+    if (!items) return undefined
+    for (const item of ownItems(items)) {
+        if (match(item)) return item
+    }
+    return undefined
+}
+
+function someOwn(items, match) {
+    if (!items) return false
+    for (const item of ownItems(items)) {
+        if (match(item)) return true
+    }
+    return false
+}
+
+function everyOwn(items, match) {
+    const length = safeArrayLength(items)
+    for (let i = 0; i < length; i++) {
+        if (Object.hasOwn(items, i) && !match(items[i], i)) return false
+    }
+    return true
 }
 
 function arrayIncludes(array, target) {
@@ -653,7 +721,7 @@ function hasDynamicAutomationFields(config) {
     const fields = ownType === 'Midi' || ownAstType === 'Midi'
         ? ['min', 'max', 'sensitivity']
         : ['min', 'max']
-    return fields.some(field => isAutomationValue(config[field]))
+    return someOwn(fields, field => isAutomationValue(config[field]))
 }
 
 function oscPrimitive(type, x) {
@@ -681,7 +749,8 @@ function oscPrimitive(type, x) {
 
 function canIntegrateOscillatorExactly(config) {
     return config.oscType >= 0 && config.oscType <= 4 &&
-        [config.min, config.max, config.speed, config.offset, config.seed].every(Number.isFinite)
+        Number.isFinite(config.min) && Number.isFinite(config.max) && Number.isFinite(config.speed) &&
+        Number.isFinite(config.offset) && Number.isFinite(config.seed)
 }
 
 function integrateSimpleOscillator(config, normalizedTime) {
@@ -1059,7 +1128,11 @@ function reportSinkError(error, sink) {
  * @returns {Map<string, object>} A copy without the scene's programs
  */
 export function graphPrograms(programs) {
-    return new Map([...programs].filter(([id]) => !id.startsWith('scene_')))
+    const graph = new Map()
+    MAP_FOR_EACH.call(programs, (program, id) => {
+        if (!id.startsWith('scene_')) graph.set(id, program)
+    })
+    return graph
 }
 
 export class Pipeline {
@@ -1320,7 +1393,7 @@ export class Pipeline {
     resetSimulation(time) {
         const simulation = this._simulation
         if (simulation && this.backend?.clearTexture) {
-            for (const key of simulation.clearKeys) {
+            for (const key of ownItems(simulation.clearKeys)) {
                 const surfaceName = key.startsWith('global:') ? key.slice('global:'.length) : null
                 if (surfaceName) {
                     const surface = this.surfaces.get(surfaceName)
@@ -1400,15 +1473,25 @@ export class Pipeline {
     /** Build graph or scene programs together. Keep the running programs until takeover. */
     async preparePrograms(specs) {
         const backend = this.backend
-        const jobs = [...specs]
-        const accepted = new Set(jobs.map(([id]) => backend.programs.get(id)))
+        const jobs = []
+        for (const pair of ownItems(specs)) {
+            if (!Object.hasOwn(pair, 0) || !Object.hasOwn(pair, 1)) throw new TypeError('Incomplete program specification')
+            appendOwnArrayItem(jobs, { id: pair[0], spec: pair[1] })
+        }
+        const currentPrograms = () => {
+            const current = new Set()
+            for (const { id } of ownItems(jobs)) current.add(backend.programs.get(id))
+            return current
+        }
+        const accepted = currentPrograms()
         const batch = backend.beginBuild?.(jobs.length)
-        const results = await Promise.allSettled(jobs.map(async ([id, spec]) => backend.buildProgram(id, spec, batch)))
+        const builds = mapOwn(jobs, async ({ id, spec }) => backend.buildProgram(id, spec, batch))
+        const results = await Promise.allSettled(ownItems(builds))
         let installed = false
         const discard = (recycle = false) => {
             if (installed) return
             installed = true
-            for (const result of results) {
+            for (const result of ownItems(results)) {
                 if (result.status === 'fulfilled' && result.value && !accepted.has(result.value)) {
                     if (recycle && backend.recycleProgram && !this._disposed) backend.recycleProgram(result.value)
                     else if (backend.discardBuild && !this._disposed) backend.discardBuild(result.value)
@@ -1418,15 +1501,17 @@ export class Pipeline {
         }
         try {
             // allSettled preserves graph order, including when several programs fail.
-            const failure = results.find(result => result.status === 'rejected')
-            if (failure) throw failure.reason
+            for (const result of ownItems(results)) {
+                if (result.status === 'rejected') throw result.reason
+            }
             if (backend.checkBuildDevice) await backend.checkBuildDevice()
             if (this._disposed) return discard()
             const install = (retire = false) => {
                 backend.assertDeviceAlive?.()
                 // A live edit can install another version while this build runs.
-                const replaced = retire ? new Set(jobs.map(([id]) => backend.programs.get(id))) : null
-                for (const [i, [id, spec]] of jobs.entries()) {
+                const replaced = retire ? currentPrograms() : null
+                for (let i = 0; i < jobs.length; i++) {
+                    const { id, spec } = jobs[i]
                     const program = results[i].value
                     backend.prepareProgram?.(program, spec)
                     backend.programs.set(id, program)
@@ -1454,12 +1539,12 @@ export class Pipeline {
      */
     restorePrograms(accepted) {
         const programs = this.backend.programs
-        for (const [id, program] of graphPrograms(programs)) {
+        for (const { 0: id, 1: program } of graphPrograms(programs)) {
             if (accepted.get(id) === program) continue
             programs.delete(id)
             this.backend.releaseProgram?.(program)
         }
-        for (const [id, program] of accepted) programs.set(id, program)
+        for (const { 0: id, 1: program } of accepted) programs.set(id, program)
     }
 
     /**
@@ -1537,15 +1622,19 @@ export class Pipeline {
         // element. The next swap includes these ids in its ownership snapshot
         // and reclaims them when they leave that one-program window.
         const renameKeys = new Set()
-        const currentKeys = Object.values(this.graph?.elementKeys || {})
-            .flatMap(element => Object.values(element.state))
-        for (const step of Object.values(this.previousStepStateKeys || {})) {
-            for (const key of Object.values(step.state)) {
-                if (currentKeys.some(target => this.isRenameOf(key, target))) renameKeys.add(key)
+        const currentKeys = []
+        for (const element of ownItems(Object.values(this.graph?.elementKeys || {}))) {
+            for (const key of ownItems(Object.values(element.state))) appendOwnArrayItem(currentKeys, key)
+        }
+        for (const step of ownItems(Object.values(this.previousStepStateKeys || {}))) {
+            for (const key of ownItems(Object.values(step.state))) {
+                if (someOwn(currentKeys, target => this.isRenameOf(key, target))) renameKeys.add(key)
             }
         }
-        this._renameStateTextureIds = new Set(
-            [...renameKeys].filter(key => backend.textures?.has(key)))
+        this._renameStateTextureIds = new Set()
+        for (const key of renameKeys) {
+            if (backend.textures?.has(key)) this._renameStateTextureIds.add(key)
+        }
 
         // Dynamic surfaces the swapped-out graph declared. The base surfaces
         // (o0-o7, geo0-7, vol0-7) are declared by every graph and mesh
@@ -1579,7 +1668,7 @@ export class Pipeline {
             if (record) activeRecords.add(record)
         }
         const destroyedRecords = new Set()
-        for (const texId of previousTextureIds) {
+        for (const texId of ownItems(previousTextureIds)) {
             if (active.has(texId) || !textures.has(texId)) continue
             const record = textures.get(texId)
             if (activeRecords.has(record) || destroyedRecords.has(record)) {
@@ -1605,10 +1694,10 @@ export class Pipeline {
         const programs = backend?.programs
         if (!(programs instanceof Map)) return
         const referenced = new Set()
-        for (const pass of graph?.passes ?? []) {
+        for (const pass of ownItems(graph?.passes ?? [])) {
             if (typeof pass?.program === 'string') referenced.add(pass.program)
         }
-        for (const [id, program] of graphPrograms(programs)) {
+        for (const { 0: id, 1: program } of graphPrograms(programs)) {
             if (referenced.has(id)) continue
             programs.delete(id)
             if (typeof backend.recycleProgram === 'function') {
@@ -1656,11 +1745,11 @@ export class Pipeline {
      */
     simulationTextureRecords() {
         const records = new Map()
-        for (const key of this._simulation?.clearKeys || []) {
+        for (const key of ownItems(this._simulation?.clearKeys || [])) {
             const ids = key.startsWith('global:')
                 ? [`global_${key.slice('global:'.length)}_read`, `global_${key.slice('global:'.length)}_write`]
                 : [key]
-            for (const id of ids) {
+            for (const id of ownItems(ids)) {
                 const record = this.backend?.textures?.get?.(id)
                 if (record) records.set(id, record)
             }
@@ -1675,7 +1764,7 @@ export class Pipeline {
      * @returns {boolean}
      */
     simulationTexturesRecreated(before) {
-        for (const [id, record] of before) {
+        for (const { 0: id, 1: record } of before) {
             if (this.backend?.textures?.get?.(id) === record) continue
             const surfaceName = this.parseGlobalName(id.replace(/_(read|write)$/, ''))
             const spec = this.graph?.textures?.get?.(surfaceName ? `global_${surfaceName}` : id)
@@ -1706,7 +1795,7 @@ export class Pipeline {
 
     runPendingLifecycleInits(graph) {
         const seen = new Set()
-        for (const pass of graph?.passes ?? []) {
+        for (const pass of ownItems(graph?.passes ?? [])) {
             if (!pass.effectKey) continue
             const effectDef = this._getEffect(pass.effectKey, graph)
             if (!effectDef || seen.has(effectDef)) continue
@@ -1735,7 +1824,7 @@ export class Pipeline {
         this._lifecycleEffects.clear()
         const seen = new Set()
         const acceptedScoped = new Set()
-        for (const pass of this.graph.passes) {
+        for (const pass of ownItems(this.graph.passes)) {
             if (!pass.effectKey || seen.has(pass.effectKey)) continue
             seen.add(pass.effectKey)
 
@@ -1784,7 +1873,7 @@ export class Pipeline {
         this._hasRuntimeUniforms = false
         if (this._runtimeUniforms.size > 0) this._runtimeUniforms.clear()
 
-        for (const [effectKey, effectDef] of this._lifecycleEffects) {
+        for (const { 0: effectKey, 1: effectDef } of this._lifecycleEffects) {
             if (!hasLifecycleHook(effectDef, 'onUpdate')) continue
             this._updateContext.time = time
             this._updateContext.delta = deltaTime
@@ -1808,7 +1897,7 @@ export class Pipeline {
     _withRuntimeUniforms(pass, runtimeUniforms) {
         const merged = Object.assign(Object.create(null), pass.uniforms)
         if (runtimeUniforms && typeof runtimeUniforms === 'object') {
-            for (const key of Object.keys(runtimeUniforms)) {
+            for (const key of ownItems(Object.keys(runtimeUniforms))) {
                 if (!Object.hasOwn(merged, key) || merged[key] === undefined) {
                     merged[key] = runtimeUniforms[key]
                 }
@@ -1883,7 +1972,7 @@ export class Pipeline {
 
         // Find unique effects with asyncInit by scanning passes
         const seen = new Set()
-        for (const pass of this.graph.passes) {
+        for (const pass of ownItems(this.graph.passes)) {
             if (!pass.effectKey || !pass.nodeId || seen.has(pass.nodeId)) continue
             seen.add(pass.nodeId)
 
@@ -1911,7 +2000,7 @@ export class Pipeline {
      */
     _compiledAsyncParams(pass, effectDef) {
         const params = Object.assign(Object.create(null), this.globalUniforms)
-        for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
+        for (const { 0: paramName, 1: spec } of ownItems(Object.entries(effectDef.globals || {}))) {
             const uniform = spec.uniform || paramName
             const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
             const value = passVal ?? spec.default
@@ -1941,7 +2030,7 @@ export class Pipeline {
         // the parameter's default, and a change of automation is not compared.
         const use = capabilityUseOf(effectDef)
         if (use) {
-            for (const paramName of use.dependencies) {
+            for (const paramName of ownItems(use.dependencies)) {
                 const value = Object.hasOwn(stepValues, paramName) ? stepValues[paramName] : undefined
                 if (value === undefined || value === null || isBoundValue(value)) continue
                 const key = dependencyValueKey(value)
@@ -1956,7 +2045,7 @@ export class Pipeline {
         }
 
         // Check if any non-alpha param actually changed
-        for (const [paramName, value] of Object.entries(stepValues)) {
+        for (const { 0: paramName, 1: value } of ownItems(Object.entries(stepValues))) {
             if (paramName === 'alpha' || paramName.startsWith('_')) continue
             if (value === undefined || value === null) continue
             // Automation configs (oscillator/midi/audio) and vector values are
@@ -1985,7 +2074,7 @@ export class Pipeline {
      */
     _regenAsyncForUniform(uniformName) {
         const seen = new Set()
-        for (const pass of this.graph.passes) {
+        for (const pass of ownItems(this.graph.passes)) {
             if (!pass.nodeId || !pass.effectKey || seen.has(pass.nodeId)) continue
             const effectDef = this._getEffect(pass.effectKey)
             if (!effectDef?.globals) continue
@@ -1993,9 +2082,9 @@ export class Pipeline {
             const dependencies = capabilityUseOf(effectDef)?.dependencies
             const params = Object.create(null)
             let reads = false
-            for (const [paramName, spec] of Object.entries(effectDef.globals)) {
+            for (const { 0: paramName, 1: spec } of ownItems(Object.entries(effectDef.globals))) {
                 const uniform = spec.uniform || paramName
-                if (uniform === uniformName && (!dependencies || dependencies.includes(paramName))) reads = true
+                if (uniform === uniformName && (!dependencies || arrayIncludes(dependencies, paramName))) reads = true
                 const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, uniform) ? pass.uniforms[uniform] : undefined
                 const globalVal = this.globalUniforms && Object.hasOwn(this.globalUniforms, uniform) ? this.globalUniforms[uniform] : undefined
                 const value = passVal ?? globalVal
@@ -2009,7 +2098,7 @@ export class Pipeline {
 
     _clearPendingAsyncUploads(nodeId, generation = null) {
         if (!this._pendingAsyncUploads?.size) return
-        for (const [texId, pending] of this._pendingAsyncUploads.entries()) {
+        for (const { 0: texId, 1: pending } of this._pendingAsyncUploads.entries()) {
             if (pending.nodeId !== nodeId) continue
             if (generation !== null && pending.generation !== generation) continue
             this._pendingAsyncUploads.delete(texId)
@@ -2077,7 +2166,7 @@ export class Pipeline {
         const drawParams = params
             ? Object.assign(Object.create(null), params)
             : Object.assign(Object.create(null), this.globalUniforms)
-        for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
+        for (const { 0: paramName, 1: spec } of ownItems(Object.entries(effectDef.globals || {}))) {
             if (Object.hasOwn(drawParams, paramName) && isBoundValue(drawParams[paramName])) {
                 drawParams[paramName] = spec.default
             }
@@ -2091,7 +2180,7 @@ export class Pipeline {
         const use = capabilityUseOf(effectDef)
         if (use) {
             // Declared dependencies are compared by value, whatever their type.
-            for (const paramName of use.dependencies) {
+            for (const paramName of ownItems(use.dependencies)) {
                 const spec = effectDef.globals && Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : undefined
                 const directVal = Object.hasOwn(drawParams, paramName) ? drawParams[paramName] : undefined
                 const aliasVal = spec?.uniform && Object.hasOwn(drawParams, spec.uniform) ? drawParams[spec.uniform] : undefined
@@ -2099,7 +2188,7 @@ export class Pipeline {
                 if (value !== undefined && value !== null && !isBoundValue(value)) drawn[paramName] = dependencyValueKey(value)
             }
         } else {
-            for (const [paramName, spec] of Object.entries(effectDef.globals || {})) {
+            for (const { 0: paramName, 1: spec } of ownItems(Object.entries(effectDef.globals || {}))) {
                 const directVal = Object.hasOwn(drawParams, paramName) ? drawParams[paramName] : undefined
                 const aliasVal = spec?.uniform && Object.hasOwn(drawParams, spec.uniform) ? drawParams[spec.uniform] : undefined
                 const value = directVal ?? aliasVal
@@ -2127,10 +2216,10 @@ export class Pipeline {
             // full-image coordinates uses this instead of the tile canvas
             // size, so each tile samples the same overlay as one pass.
             fullResolution: this._fullResolution
-                ? [this._fullResolution[0], this._fullResolution[1]]
+                ? [coordinate(this._fullResolution, 0, this.width), coordinate(this._fullResolution, 1, this.height)]
                 : [this.width, this.height],
             tileOffset: this._tileOffset
-                ? [this._tileOffset[0], this._tileOffset[1]]
+                ? [coordinate(this._tileOffset, 0, 0), coordinate(this._tileOffset, 1, 0)]
                 : [0, 0],
             params: drawParams,
             isCancelled: () => cancelled,
@@ -2163,7 +2252,7 @@ export class Pipeline {
     async whenAsyncInitsSettled() {
         while (this._asyncInitPromises.size > 0 || (this._asyncDebounceTimers?.size ?? 0) > 0) {
             if (this._asyncInitPromises.size > 0) {
-                await Promise.all([...this._asyncInitPromises.values()])
+                await Promise.all(this._asyncInitPromises.values())
             } else {
                 await new Promise(resolve => setTimeout(resolve, 50))
             }
@@ -2402,9 +2491,9 @@ export class Pipeline {
      */
     clampGraphVolumeSizes() {
         if (!this.graph || !this.graph.passes) return
-        for (const pass of this.graph.passes) {
+        for (const pass of ownItems(this.graph.passes)) {
             if (!pass.uniforms) continue
-            for (const key of Object.keys(pass.uniforms)) {
+            for (const key of ownItems(Object.keys(pass.uniforms))) {
                 if (!this.isVolumeSizeUniform(key)) continue
                 const value = pass.uniforms[key]
                 if (typeof value !== 'number') continue
@@ -2444,7 +2533,7 @@ export class Pipeline {
     preflight(capabilities) {
         const caps = capabilities || this.getCapabilities()
         const shaders = {}
-        for (const pass of this.graph?.passes || []) {
+        for (const pass of ownItems(this.graph?.passes || [])) {
             if (!pass.program) continue
             const spec = this.resolveProgramSpec(pass)
             if (spec) shaders[pass.program] = spec
@@ -2472,12 +2561,12 @@ export class Pipeline {
     applyMrtFormatBudget(graph = this.graph) {
         const budget = this.backend?.capabilities?.maxColorBytesPerSample
         if (!budget || !graph || !graph.passes || !graph.textures) return
-        for (const pass of graph.passes) {
+        for (const pass of ownItems(graph.passes)) {
             if (!pass.outputs) continue
             const texIds = Object.values(pass.outputs)
             if (texIds.length <= 1) continue
-            const entries = texIds.map((texId) => ({ texId, spec: graph.textures.get(texId) }))
-            const sampleBytes = () => mrtAttachmentBytes(entries.map(entry => entry.spec?.format), this.backend?.getName?.())
+            const entries = mapOwn(texIds, (texId) => ({ texId, spec: graph.textures.get(texId) }))
+            const sampleBytes = () => mrtAttachmentBytes(mapOwn(entries, entry => entry.spec?.format), this.backend?.getName?.())
             let total = sampleBytes()
             if (total <= budget) continue
             for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
@@ -2597,9 +2686,9 @@ export class Pipeline {
     resolveGraphTextureSizeFunctions() {
         if (!this.graph || !this.graph.passes) return
         const resolvedByScope = new Map()
-        for (const pass of this.graph.passes) {
+        for (const pass of ownItems(this.graph.passes)) {
             if (!pass?.uniforms || !pass.scopedParams) continue
-            for (const [name, scopedName] of Object.entries(pass.scopedParams)) {
+            for (const { 0: name, 1: scopedName } of ownItems(Object.entries(pass.scopedParams))) {
                 if (!scopedName) continue
                 if (name === 'volumeSize' && pass.inheritsVolumeSize) continue
                 if (name === 'stateSize' && pass.inheritsStateSize) continue
@@ -2638,14 +2727,14 @@ export class Pipeline {
         // before any texture spec is read for allocation.
         this.applyMrtFormatBudget()
 
-        const surfaceNames = new Set(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
+        const surfaceNames = new Set(ownItems(['o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7',
             'geo0', 'geo1', 'geo2', 'geo3', 'geo4', 'geo5', 'geo6', 'geo7',
-            'vol0', 'vol1', 'vol2', 'vol3', 'vol4', 'vol5', 'vol6', 'vol7'])
+            'vol0', 'vol1', 'vol2', 'vol3', 'vol4', 'vol5', 'vol6', 'vol7']))
         const readBeforeWriteSurfaces = new Set()
         const writtenSurfaces = new Set()
 
         // Global mesh surfaces (mesh0-mesh7) - each mesh has 3 linked textures
-        const meshNames = new Set(['mesh0', 'mesh1', 'mesh2', 'mesh3', 'mesh4', 'mesh5', 'mesh6', 'mesh7'])
+        const meshNames = new Set(ownItems(['mesh0', 'mesh1', 'mesh2', 'mesh3', 'mesh4', 'mesh5', 'mesh6', 'mesh7']))
 
         // Collect default uniforms for parameter-based texture sizing
         const defaultUniforms = this.collectDefaultUniforms()
@@ -2655,9 +2744,9 @@ export class Pipeline {
         // These are NOT ping-pong surfaces - they're static data textures uploaded by loadOBJ
         const meshTexturePattern = /^mesh\d+_(positions|normals|uvs)$/
         if (this.graph && this.graph.passes) {
-            for (const pass of this.graph.passes) {
+            for (const pass of ownItems(this.graph.passes)) {
                 if (pass.inputs) {
-                    for (const texId of Object.values(pass.inputs)) {
+                    for (const texId of ownItems(Object.values(pass.inputs))) {
                         const globalName = this.parseGlobalName(texId)
                         if (globalName && !meshTexturePattern.test(globalName)) {
                             surfaceNames.add(globalName)
@@ -2667,7 +2756,7 @@ export class Pipeline {
                         }
                     }
                 }
-                for (const texId of passOutputIds(pass)) {
+                for (const texId of ownItems(passOutputIds(pass))) {
                     const globalName = this.parseGlobalName(texId)
                     if (globalName && !meshTexturePattern.test(globalName)) {
                         surfaceNames.add(globalName)
@@ -2678,8 +2767,10 @@ export class Pipeline {
         }
         // A surface first written and then read is frame-local scratch (such
         // as Lenia's clear/deposit density target), not cross-frame feedback.
-        this._feedbackSurfaces = new Set(
-            [...readBeforeWriteSurfaces].filter(name => writtenSurfaces.has(name)))
+        this._feedbackSurfaces = new Set()
+        for (const name of readBeforeWriteSurfaces) {
+            if (writtenSurfaces.has(name)) this._feedbackSurfaces.add(name)
+        }
 
         // The step and draw passes of the simulation clock. A new graph (a
         // compile or a recompile) is a start.
@@ -2695,9 +2786,9 @@ export class Pipeline {
         // Check if any pass references midiNoteGrid texture
         this._needsMidiNoteGrid = false
         if (this.graph && this.graph.passes) {
-            for (const pass of this.graph.passes) {
+            for (const pass of ownItems(this.graph.passes)) {
                 if (pass.inputs) {
-                    for (const texId of Object.values(pass.inputs)) {
+                    for (const texId of ownItems(Object.values(pass.inputs))) {
                         if (texId === 'midiNoteGrid') { this._needsMidiNoteGrid = true; break }
                     }
                 }
@@ -2873,7 +2964,7 @@ export class Pipeline {
         const width = this.resolveDimension(widthSpec, this.width, scoped)
         const height = this.resolveDimension(heightSpec, this.height, scoped)
         const outputs = passOutputIds(pass)
-        return outputs.length > 0 && outputs.every(id => {
+        return outputs.length > 0 && everyOwn(outputs, id => {
             const spec = this.graph?.textures?.get?.(id)
             if (!spec) return false
             return this.resolveDimension(spec.width, this.width, uniforms) === width &&
@@ -3104,6 +3195,7 @@ export class Pipeline {
     particleCatchUp(passes, stepPasses, stateKeys, reads, writes, definite) {
         let end = passes.length - 1
         while (end >= 0 && !SET_HAS.call(stepPasses, end)) end--
+        if (end < 0) return null
         const tail = passes[end]
         if (tail?.effectKey !== 'render.pointsRender' && tail?.effectKey !== 'render.pointsBillboardRender') return null
         let first = end
@@ -3188,7 +3280,7 @@ export class Pipeline {
         // A texture that a capability declares as a resource dependency, and
         // that this call allocated again, draws its node again. A resize or a
         // recompile, which draws every node, cancels this pending one.
-        for (const { nodeId, effectDef, texId, record, params } of resources) {
+        for (const { nodeId, effectDef, texId, record, params } of ownItems(resources)) {
             if (this.backend?.textures?.get?.(texId) !== record) {
                 this._startAsyncInit(nodeId, effectDef, { debounce: true, params })
             }
@@ -3254,7 +3346,7 @@ export class Pipeline {
         const destroyedRecords = new Set()
         this.releaseRegroupedTextures(previousAliases, this._textureAliases, destroyedRecords)
 
-        for (const [texId, spec] of this.graph.textures.entries()) {
+        for (const { 0: texId, 1: spec } of this.graph.textures.entries()) {
             // Check if this is a global surface (double-buffered)
             // Global surfaces use naming like "global_node_X_caState" in textures map
             // but the surface is stored as "caState" with read/write variants
@@ -3580,7 +3672,7 @@ export class Pipeline {
     _isTextureRecordReferencedElsewhere(record, excludeId) {
         const textures = this.backend?.textures
         if (!textures) return false
-        for (const [id, entry] of textures) {
+        for (const { 0: id, 1: entry } of textures) {
             if (id !== excludeId && entry === record) return true
         }
         return false
@@ -3643,7 +3735,7 @@ export class Pipeline {
     applyTextureAliases(destroyedRecords = new Set()) {
         const textures = this.backend?.textures
         if (!textures) return
-        for (const [member, storage] of this._textureAliases) {
+        for (const { 0: member, 1: storage } of this._textureAliases) {
             if (member === storage) continue
             const record = textures.get(storage)
             if (!record) continue
@@ -3772,8 +3864,8 @@ export class Pipeline {
         // this tile's window, so it depends on the full output size and the
         // tile origin. Redraw it when either changes, so the first tiled pass
         // and every later tile do not keep an earlier overlay.
-        if (!previous || previous[0] !== fullResolution[0] || previous[1] !== fullResolution[1] ||
-            !previousOffset || previousOffset[0] !== offset[0] || previousOffset[1] !== offset[1]) {
+        if (!previous || coordinate(previous, 0, this.width) !== coordinate(fullResolution, 0, this.width) || coordinate(previous, 1, this.height) !== coordinate(fullResolution, 1, this.height) ||
+            !previousOffset || coordinate(previousOffset, 0, 0) !== coordinate(offset, 0, 0) || coordinate(previousOffset, 1, 0) !== coordinate(offset, 1, 0)) {
             this.initAsyncEffects()
         }
     }
@@ -3833,8 +3925,8 @@ export class Pipeline {
         // due step runs only draw passes. A cube-rendering pass that is itself
         // a simulation step would hold face 0 for all six faces.
         const passes = this.graph?.passes || []
-        for (const i of this._simulation?.stepPasses || []) {
-            if (passes[i]?.uniforms && Object.hasOwn(passes[i].uniforms, 'cubeBasis')) {
+        for (const i of ownItems(this._simulation?.stepPasses || [])) {
+            if (Object.hasOwn(passes, i) && passes[i]?.uniforms && Object.hasOwn(passes[i].uniforms, 'cubeBasis')) {
                 throw new Error(`renderCubemap: the cube-rendering pass ${passes[i].id} is a simulation step (it feeds simulation state), so its six faces cannot differ`)
             }
         }
@@ -3913,9 +4005,9 @@ export class Pipeline {
         if (!this.isRenameOf(fromKey, toKey)) return false
         // An uploaded texture (a media step's) is the host's, not the graph's:
         // it moves to the new key.
-        if (this.graph?.mediaSteps?.some(step => step.textureId === toKey)) {
+        if (someOwn(this.graph?.mediaSteps, step => step.textureId === toKey)) {
             // An upload that a step of the program still binds stays with it.
-            if (this.graph.mediaSteps.some(step => step.textureId === fromKey)) return false
+            if (someOwn(this.graph.mediaSteps, step => step.textureId === fromKey)) return false
             if (typeof this.backend?.moveTexture === 'function') return this.backend.moveTexture(fromKey, toKey)
             const record = this.backend?.textures?.get?.(fromKey)
             if (!record) return false
@@ -3955,24 +4047,23 @@ export class Pipeline {
      * @returns {boolean}
      */
     isRenameOf(fromKey, toKey) {
-        for (const element of Object.values(this.graph?.elementKeys || {})) {
-            for (const [name, keyed] of Object.entries(element.state)) {
+        for (const element of ownItems(Object.values(this.graph?.elementKeys || {}))) {
+            for (const { 0: name, 1: keyed } of ownItems(Object.entries(element.state))) {
                 if (keyed !== toKey) continue
                 // The same state of a step of the same op in the previous
                 // program, by its position key or its key under another id,
                 // unless the current program gives that key to another effect
                 // or another state: the texture then holds that state.
                 const previous = Object.values(this.previousStepStateKeys || {})
-                if (previous.some(step => step.op === element.op && step.state[name] === fromKey)) {
-                    return !this.isCurrentKey(fromKey) || Object.values(this.graph.stepStateKeys || {})
-                        .some(step => step.op === element.op && step.state[name] === fromKey)
+                if (someOwn(previous, step => step.op === element.op && step.state[name] === fromKey)) {
+                    return !this.isCurrentKey(fromKey) || someOwn(Object.values(this.graph.stepStateKeys || {}), step => step.op === element.op && step.state[name] === fromKey)
                 }
-                const [prefix, suffix] = keyed === `${name}_${element.key}` ? [`${name}_`, '']
+                const { 0: prefix, 1: suffix } = keyed === `${name}_${element.key}` ? [`${name}_`, '']
                     : keyed === `${element.key}_${name}` ? ['', `_${name}`] : [null, null]
                 if (prefix === null) return false
                 // An uploaded texture's step-numbered id, as an element without
                 // an `_id:` binds it, moves to its key when the element gains one.
-                const uploaded = this.graph?.mediaSteps?.some(step => step.textureId === toKey)
+                const uploaded = someOwn(this.graph?.mediaSteps, step => step.textureId === toKey)
                 if (uploaded && suffix === `_${name}` && fromKey.startsWith(`${name}_step_`) &&
                     /^\d+$/.test(fromKey.slice(`${name}_step_`.length))) return true
                 if (!fromKey.startsWith(prefix) || !fromKey.endsWith(suffix)) return false
@@ -3992,9 +4083,9 @@ export class Pipeline {
      */
     isCurrentKey(key) {
         if (this.graph?.textures?.has?.(key)) return true
-        return (this.graph?.passes || []).some(pass =>
-            Object.values(pass.inputs || {}).includes(key) || Object.values(pass.outputs || {}).includes(key) ||
-            Object.values(pass.storageTextures || {}).includes(key))
+        return someOwn(this.graph?.passes, pass =>
+            arrayIncludes(Object.values(pass.inputs || {}), key) || arrayIncludes(Object.values(pass.outputs || {}), key) ||
+            arrayIncludes(Object.values(pass.storageTextures || {}), key))
     }
 
     /**
@@ -4004,7 +4095,7 @@ export class Pipeline {
      * @returns {string}
      */
     stateIdOf(nodeId) {
-        return this.graph?.passes?.find(pass => pass.nodeId === nodeId)?.stateId ?? nodeId
+        return findOwn(this.graph?.passes, pass => pass.nodeId === nodeId)?.stateId ?? nodeId
     }
 
     /**
@@ -4065,7 +4156,7 @@ export class Pipeline {
         if (name === 'palette' && typeof value === 'number') {
             const expanded = expandPalette(value)
             if (expanded) {
-                for (const [uName, uValue] of Object.entries(expanded)) {
+                for (const { 0: uName, 1: uValue } of ownItems(Object.entries(expanded))) {
                     this.setUniform(uName, uValue)
                 }
             }
@@ -4086,7 +4177,7 @@ export class Pipeline {
         // chain at runtime should use applyStepParameterValues / _applyToPipeline,
         // which write the scoped names directly and never enter this branch.
         if (this.graph && this.graph.passes) {
-            for (const pass of this.graph.passes) {
+            for (const pass of ownItems(this.graph.passes)) {
                 if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) {
                     // Don't overwrite automation configs (oscillators, midi, audio)
                     // These are set by the DSL and should take precedence over UI/defaults
@@ -4111,7 +4202,7 @@ export class Pipeline {
                     shouldSkip: currentValue => this.isAutomationConfig(currentValue)
                 })
                 if (!isScopedUniform && pass.uniforms) {
-                    for (const key of Object.keys(pass.uniforms)) {
+                    for (const key of ownItems(Object.keys(pass.uniforms))) {
                         if (key.startsWith(name + '_node_') || key.startsWith(name + '_chain_') || key.startsWith(name + '_id_')) {
                             const currentValue = pass.uniforms[key]
                             if (!this.isAutomationConfig(currentValue)) {
@@ -4198,7 +4289,7 @@ export class Pipeline {
                 shouldSkip: current => this.isAutomationConfig(current)
             })
         }
-        for (const otherPass of this.graph.passes) {
+        for (const otherPass of ownItems(this.graph.passes)) {
             if (otherPass === sourcePass || !otherPass.uniforms) continue
             if (!Object.hasOwn(otherPass.uniforms, scopedName)) continue
             if (uniformName === 'particleDepth') {
@@ -4450,7 +4541,7 @@ export class Pipeline {
      * @returns {PointResource[]}
      */
     getPointResources() {
-        return [...this._pointResources.values()]
+        return snapshotMap(this._pointResources, value => value)
     }
 
     /**
@@ -4478,22 +4569,22 @@ export class Pipeline {
         const readOnlyConsumerSteps = new Set()
         const consumerTrailSurfacesByStep = new Map()
 
-        for (const [stepKey, rec] of Object.entries(stepStateKeys)) {
+        for (const { 0: stepKey, 1: rec } of ownItems(Object.entries(stepStateKeys))) {
             if (!rec?.shared) continue
-            const particleEntries = Object.values(rec.shared).filter(entry => entry && entry.group === 'particles')
+            const particleEntries = filterOwn(Object.values(rec.shared), entry => entry && entry.group === 'particles')
             if (particleEntries.length === 0) continue
-            const isReadOnlyReader = particleEntries.every(
+            const isReadOnlyReader = everyOwn(particleEntries,
                 entry => entry.role === 'reader' && entry.resourceRole === 'read'
             )
             if (!isReadOnlyReader) continue
-            if (targetOwnerSteps.size > 0 && !particleEntries.some(entry => targetOwnerSteps.has(entry.ownerStep))) {
+            if (targetOwnerSteps.size > 0 && !someOwn(particleEntries, entry => targetOwnerSteps.has(entry.ownerStep))) {
                 continue
             }
             const stepNum = parseCanonicalStepKey(stepKey)
             if (stepNum === null) continue
             readOnlyConsumerSteps.add(stepNum)
             const ownTrails = new Set()
-            for (const virtualId of Object.values(rec.state || {})) {
+            for (const virtualId of ownItems(Object.values(rec.state || {}))) {
                 if (typeof virtualId !== 'string') continue
                 const surfaceName = this.parseGlobalName(virtualId)
                 if (surfaceName && this.surfaces.has(surfaceName)) {
@@ -4565,7 +4656,7 @@ export class Pipeline {
         // state is bit-identical after the frozen draw without exceeding any live
         // GPU memory budget or leaking temporary handles if a copy fails.
         const backupPlan = []
-        for (const surfaceName of trailsToPreserve) {
+        for (const surfaceName of ownItems(trailsToPreserve)) {
             const surface = this.surfaces.get(surfaceName)
             const readTex = surface ? this.backend?.textures?.get?.(surface.read) : null
             if (!surface || !readTex) continue
@@ -4611,7 +4702,7 @@ export class Pipeline {
             if (backupPlan.length > 0 && budgets.size > 0) {
                 const batchSeq = (this._frozenTrailBackupSeq = (this._frozenTrailBackupSeq || 0) + 1)
                 for (const budget of budgets) {
-                    const records = backupPlan.map(plan => ({
+                    const records = mapOwn(backupPlan, plan => ({
                         id: `${plan.backupId}_${batchSeq}`,
                         category: 'target',
                         bytes: plan.bytes,
@@ -4634,7 +4725,7 @@ export class Pipeline {
                     copied: false,
                 }
                 appendOwnArrayItem(trailBackups, backupEntry)
-                for (const { budget, records } of reservedByBudget) {
+                for (const { budget, records } of ownItems(reservedByBudget)) {
                     budget.updateHandle(records[idx].id, createdTex?.handle ?? null)
                 }
                 this.backend.copyTexture(plan.readId, plan.backupId)
@@ -4645,7 +4736,7 @@ export class Pipeline {
             this.updateGlobalUniforms(time, 0)
             this.frameReadTextures.clear()
             this.frameWriteTextures.clear()
-            for (const [name, surface] of this.surfaces.entries()) {
+            for (const { 0: name, 1: surface } of this.surfaces.entries()) {
                 this.frameReadTextures.set(name, surface.read)
                 this.frameWriteTextures.set(name, surface.write)
             }
@@ -4681,7 +4772,7 @@ export class Pipeline {
             this._writtenSurfaces = null
             this.lastPassCount = passCount
         } finally {
-            for (const { readId, backupId, copied } of trailBackups) {
+            for (const { readId, backupId, copied } of ownItems(trailBackups)) {
                 try {
                     if (copied && this.backend?.textures?.has?.(backupId) && this.backend?.textures?.has?.(readId)) {
                         this.backend.copyTexture(backupId, readId)
@@ -4696,8 +4787,8 @@ export class Pipeline {
                     }
                 }
             }
-            for (const { budget, records } of reservedByBudget) {
-                budget.releaseMany(records.map(r => r.id))
+            for (const { budget, records } of ownItems(reservedByBudget)) {
+                budget.releaseMany(mapOwn(records, r => r.id))
             }
         }
         if (restoreError) {
@@ -4768,8 +4859,11 @@ export class Pipeline {
      */
     sceneStartIndex() {
         const passes = this.graph?.passes || []
-        const index = passes.findIndex(pass => Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
-        return index < 0 ? passes.length : index
+        const length = Math.max(0, safeArrayLength(passes))
+        for (let i = 0; i < length; i++) {
+            if (Object.hasOwn(passes, i) && arrayIncludes(Object.values(passes[i].inputs || {}), SCENE_COLOR_TEXTURE)) return i
+        }
+        return length
     }
 
     // Keep each marked output's committed read texture out of the write
@@ -4779,7 +4873,7 @@ export class Pipeline {
         const history = sceneHistoryWriters(draws, passes)
         if (!history) return null
         const textures = this.backend.textures
-        for (const [name, entry] of history) {
+        for (const { 0: name, 1: entry } of history) {
             const surface = this.surfaces.get(name)
             const read = textures.get(surface?.read)
             const write = textures.get(surface?.write)
@@ -4789,7 +4883,7 @@ export class Pipeline {
             }
             Object.assign(entry, { surface, read, write, readId: surface.read, writeId: surface.write })
         }
-        for (const [name, entry] of history) {
+        for (const { 0: name, 1: entry } of history) {
             const { surface, read, readId } = entry
             const saved = (surface.sceneHistory ??= { graph: this.graph })
             if (saved.committed !== read) {
@@ -4843,14 +4937,14 @@ export class Pipeline {
         const history = this._prepareSceneHistory(sceneDraws, passes)
         this._openFrame(time)
         let split = this._runToScene(0, sequence[0].passIndex, time, 0, history)
-        const matches = ({ draw, passIndex }, i) => sceneDraws[i] === draw && draw.passIndex === passIndex
+        const matches = ({ draw, passIndex }, i) => Object.hasOwn(sceneDraws, i) && sceneDraws[i] === draw && draw.passIndex === passIndex
         const current = () => {
             if (this._sceneSplit !== split || this._disposed || this.isCompiling ||
                 this.graph !== split.graph || this.graph.passes !== split.passes ||
                 this.graph.sceneDraws !== graphDraws || sceneDraws.length !== sequence.length) return false
             if (history) {
                 const textures = this.backend.textures
-                for (const [name, entry] of history) {
+                for (const { 0: name, 1: entry } of history) {
                     if (this.surfaces.get(name) !== entry.surface || textures.get(entry.readId) !== entry.read ||
                         textures.get(entry.writeId) !== entry.write ||
                         (entry.spare && textures.get(entry.surface.sceneHistory?.spare) !== entry.spare)) return false
@@ -4866,7 +4960,7 @@ export class Pipeline {
                 if (await drawScene(entry.draw, previousSurface) === false || !current() || !matches(entry, i)) return false
                 const next = i + 1 < sequence.length ? sequence[i + 1] : undefined
                 if (!next) {
-                    if (!sequence.every(matches)) return false
+                    if (!everyOwn(sequence, matches)) return false
                     const presented = this._finishSceneSplit(split, presentationTimestamp)
                     if (presented && history) {
                         for (const entry of history.values()) entry.surface.sceneHistory.committed = entry.write
@@ -4922,7 +5016,7 @@ export class Pipeline {
         // Publish this frame's writes so far, and keep the frame-start
         // bindings so the frame ends as an unsplit render does.
         const frameStart = new Map()
-        for (const [name, surface] of this.surfaces.entries()) {
+        for (const { 0: name, 1: surface } of this.surfaces.entries()) {
             const written = this.frameReadTextures.get(name)
             if (written && written !== surface.read) {
                 frameStart.set(name, { surface, read: surface.read, write: surface.write })
@@ -4995,7 +5089,7 @@ export class Pipeline {
         if (split && split !== this._sceneSplit) return null
         const open = this._sceneSplit
         this._sceneSplit = null
-        for (const [name, bindings] of open?.frameStart ?? []) {
+        for (const { 0: name, 1: bindings } of ownItems(open?.frameStart ?? [])) {
             if (this.surfaces.get(name) === bindings.surface) {
                 bindings.surface.read = bindings.read
                 bindings.surface.write = bindings.write
@@ -5027,7 +5121,7 @@ export class Pipeline {
         // Clear and reuse Maps to avoid per-frame allocation
         this.frameReadTextures.clear()
         this.frameWriteTextures.clear()
-        for (const [name, surface] of this.surfaces.entries()) {
+        for (const { 0: name, 1: surface } of this.surfaces.entries()) {
             this.frameReadTextures.set(name, surface.read)
             this.frameWriteTextures.set(name, surface.write)  // Start by writing to write buffer
         }
@@ -5052,6 +5146,7 @@ export class Pipeline {
         const passes = this.graph?.passes || []
         try {
             for (let i = start; i < end; i++) {
+                if (!Object.hasOwn(passes, i)) continue
                 passCount += this.executeGraphPass(passes[i], time, undefined, false, history)
             }
         } catch (loopErr) {
@@ -5104,7 +5199,7 @@ export class Pipeline {
         let prior = this._particleTrailViews.get(pass)
         if (!prior) {
             // Only the deposit programs need viewMode on the point renderer.
-            const deposit = this.graph.passes.find(p => p.nodeId === pass.nodeId && p.uniforms?.viewMode !== undefined)
+            const deposit = findOwn(this.graph.passes, p => p.nodeId === pass.nodeId && p.uniforms?.viewMode !== undefined)
             if (!deposit) return false
             prior = { deposit, matrix: new Float64Array(16), mode: undefined }
             this._particleTrailViews.set(pass, prior)
@@ -5182,8 +5277,8 @@ export class Pipeline {
 
         // Determine iteration count (repeat N times per frame)
         const repeatCount = this.resolveRepeatCount(pass)
-        const protectedWrites = history && passOutputIds(pass).map(id => this.parseGlobalName(id))
-            .filter(name => history.has(name))
+        const protectedWrites = history && filterOwn(mapOwn(passOutputIds(pass), id => this.parseGlobalName(id)),
+            name => history.has(name))
 
         let count = 0
         for (let iter = 0; iter < repeatCount; iter++) {
@@ -5191,7 +5286,7 @@ export class Pipeline {
             try {
                 const state = this.getFrameState()
                 if (protectedWrites) {
-                    for (const name of protectedWrites) {
+                    for (const name of ownItems(protectedWrites)) {
                         const entry = history.get(name)
                         if (entry.remaining < 1) throw new RangeError(`Unexpected write to previous(${name})`)
                         state.writeSurfaces[name] = entry.remaining-- % 2 ? entry.writeId : entry.surface.sceneHistory.spare
@@ -5201,7 +5296,7 @@ export class Pipeline {
                 count++
                 this.updateFrameSurfaceBindings(pass, state)
                 if (protectedWrites) {
-                    for (const name of protectedWrites) {
+                    for (const name of ownItems(protectedWrites)) {
                         const entry = history.get(name)
                         if (!entry.remaining) this.frameWriteTextures.set(name, entry.readId)
                     }
@@ -5219,7 +5314,7 @@ export class Pipeline {
             }
         }
         if (writtenSurfaces && count > 0) {
-            for (const id of passOutputIds(pass)) {
+            for (const id of ownItems(passOutputIds(pass))) {
                 const name = this.parseGlobalName(id)
                 if (name) writtenSurfaces.add(name)
             }
@@ -5284,7 +5379,7 @@ export class Pipeline {
 
         this.frameReadTextures.clear()
         this.frameWriteTextures.clear()
-        for (const [name, surface] of this.surfaces.entries()) {
+        for (const { 0: name, 1: surface } of this.surfaces.entries()) {
             this.frameReadTextures.set(name, surface.read)
             this.frameWriteTextures.set(name, surface.write)
         }
@@ -5344,7 +5439,7 @@ export class Pipeline {
             else if (draw.gridFadeSteps > 0) draw.gridFadeSteps--
         }
         for (let i = 0; i < end; i++) {
-            if (!plan.simulation.stepPasses.has(i)) continue
+            if (!plan.simulation.stepPasses.has(i) || !Object.hasOwn(plan.passes, i)) continue
             let pass = plan.passes[i]
             // Host reset buttons pulse resetState directly on passes. Sample
             // the owner on the simulation tick, including the release edge.
@@ -5369,7 +5464,7 @@ export class Pipeline {
         g.deltaTime = plan.result.deltaTime
         g.frame = this.frameIndex
         for (let i = 0; i < plan.passes.length; i++) {
-            if (plan.simulation.stepPasses.has(i) || plan.simulation.sceneDrawPasses.has(i)) continue
+            if (!Object.hasOwn(plan.passes, i) || plan.simulation.stepPasses.has(i) || plan.simulation.sceneDrawPasses.has(i)) continue
             this._passCount += this.executeGraphPass(plan.passes[i], plan.time, this._writtenSurfaces)
         }
     }
@@ -5404,7 +5499,7 @@ export class Pipeline {
         this.backend.beginFrame(this.getFrameState())
         try {
             this._flushPendingAsyncUploads()
-            plan.result.steps.forEach((step, index) => {
+            forEachOwn(plan.result.steps, (step, index) => {
                 this._runSimulationStep(plan, step, index)
             })
             // Draw passes see the render time and the time since the previous render.
@@ -5431,7 +5526,7 @@ export class Pipeline {
             this.backend.beginFrame(this.getFrameState())
             try {
                 this._flushPendingAsyncUploads()
-                plan.result.steps.forEach((step, index) => {
+                forEachOwn(plan.result.steps, (step, index) => {
                     this._runSimulationStep(plan, step, index)
                 })
                 this._runSimulationDrawPasses(plan)
@@ -5459,7 +5554,9 @@ export class Pipeline {
             if (steps.length > maxInFlight && !this._rebuildsParticleGrid(plan)) {
                 await this.backend.waitForSubmittedWork()
             }
-            for (let index = 0; index < steps.length; index++) {
+            const stepCount = safeArrayLength(steps)
+            for (let index = 0; index < stepCount; index++) {
+                if (!Object.hasOwn(steps, index)) continue
                 // Advance the clock and buffer bindings for a dead grid tick
                 // without queuing an empty command buffer and a GPU fence.
                 if (plan.rebuildGrid && index > 0 && index < steps.length - 1) {
@@ -5467,7 +5564,10 @@ export class Pipeline {
                     continue
                 }
                 if (inFlight.length >= maxInFlight) {
-                    await inFlight.shift()
+                    const oldest = inFlight[0]
+                    for (let i = 1; i < inFlight.length; i++) defineOwnIndex(inFlight, i - 1, inFlight[i])
+                    inFlight.length--
+                    await oldest
                 }
                 if (this._disposed || this.backend?.isContextLost || this.graph !== graph) {
                     this._frameOpen = false
@@ -5576,7 +5676,8 @@ export class Pipeline {
                 this._frameOpen = true
             }
             try {
-                for (const i of simulation.sceneDrawPasses) {
+                for (const i of ownItems(simulation.sceneDrawPasses)) {
+                    if (!Object.hasOwn(passes, i)) continue
                     this._passCount += this.executeGraphPass(passes[i], this.lastTime, this._writtenSurfaces)
                 }
             } catch (loopErr) {
@@ -5615,7 +5716,7 @@ export class Pipeline {
      * that no pass wrote keeps its bindings.
      */
     publishWrittenSurfaces() {
-        for (const name of this._writtenSurfaces || []) {
+        for (const name of ownItems(this._writtenSurfaces || [])) {
             const surface = this.surfaces.get(name)
             const finalRead = this.frameReadTextures.get(name)
             const finalWrite = this.frameWriteTextures.get(name)
@@ -5644,8 +5745,8 @@ export class Pipeline {
         if (!g.resolution) {
             g.resolution = [this.width, this.height]
         } else {
-            g.resolution[0] = this.width
-            g.resolution[1] = this.height
+            writeCoordinate(g.resolution, 0, this.width)
+            writeCoordinate(g.resolution, 1, this.height)
         }
         // Tile region uniforms for tiled large-resolution export
         // Defaults (tileOffset=0, fullResolution=resolution) are no-ops
@@ -5655,20 +5756,17 @@ export class Pipeline {
         if (!g.fullResolution) {
             g.fullResolution = [this.width, this.height]
         }
-        if (this._tileOffset) {
-            g.tileOffset[0] = this._tileOffset[0]
-            g.tileOffset[1] = this._tileOffset[1]
-        } else {
-            g.tileOffset[0] = 0
-            g.tileOffset[1] = 0
-        }
+        writeCoordinate(g.tileOffset, 0, this._tileOffset ? coordinate(this._tileOffset, 0, 0) : 0)
+        writeCoordinate(g.tileOffset, 1, this._tileOffset ? coordinate(this._tileOffset, 1, 0) : 0)
         if (this._fullResolution) {
-            g.fullResolution[0] = this._fullResolution[0]
-            g.fullResolution[1] = this._fullResolution[1]
-            const fullW = (typeof this._fullResolution[0] === 'number' && Number.isFinite(this._fullResolution[0]) && this._fullResolution[0] > 0)
-                ? this._fullResolution[0] : safeWidth
-            const fullH = (typeof this._fullResolution[1] === 'number' && Number.isFinite(this._fullResolution[1]) && this._fullResolution[1] > 0)
-                ? this._fullResolution[1] : safeHeight
+            const tileW = coordinate(this._fullResolution, 0, this.width)
+            writeCoordinate(g.fullResolution, 0, tileW)
+            const tileH = coordinate(this._fullResolution, 1, this.height)
+            writeCoordinate(g.fullResolution, 1, tileH)
+            const fullW = (typeof tileW === 'number' && Number.isFinite(tileW) && tileW > 0)
+                ? tileW : safeWidth
+            const fullH = (typeof tileH === 'number' && Number.isFinite(tileH) && tileH > 0)
+                ? tileH : safeHeight
             // When tiling, aspect ratio uses full image dimensions
             const rawFullAspect = fullW / fullH
             const fullAspect = (Number.isFinite(rawFullAspect) && rawFullAspect > 0) ? rawFullAspect : 1.0
@@ -5692,8 +5790,8 @@ export class Pipeline {
                 Number.isFinite(invH) ? invH : 0,
             ]
         } else {
-            g.fullResolution[0] = this.width
-            g.fullResolution[1] = this.height
+            writeCoordinate(g.fullResolution, 0, this.width)
+            writeCoordinate(g.fullResolution, 1, this.height)
             const aspectInv = 1.0 / aspectValue
             const invW = 1.0 / safeWidth
             const invH = 1.0 / safeHeight
@@ -5762,7 +5860,7 @@ export class Pipeline {
             // Each bound component selects within its own component's range;
             // number components pass through. A new array each frame: the
             // compiled vector keeps its descriptors for later frames and seeks.
-            return value.map((component, index) => isAutomationValue(component)
+            return mapOwn(value, (component, index) => isAutomationValue(component)
                 ? evaluateAutomation(component, time, componentRange(paramSpec, index), this.externalState)
                 : component)
         }
@@ -5850,7 +5948,7 @@ export class Pipeline {
 
         // Check skipIf conditions - skip if ANY condition matches
         if (Array.isArray(skipIf)) {
-            for (const condition of skipIf) {
+            for (const condition of ownItems(skipIf)) {
                 if (!condition || typeof condition !== 'object') continue
                 const value = readUniform(condition.uniform)
                 if (value === condition.equals) {
@@ -5862,7 +5960,7 @@ export class Pipeline {
         // Check runIf conditions - skip if ANY condition doesn't match
         if (Array.isArray(runIf)) {
             let shouldRun = true
-            for (const condition of runIf) {
+            for (const condition of ownItems(runIf)) {
                 if (!condition || typeof condition !== 'object') continue
                 const value = readUniform(condition.uniform)
                 if (value !== condition.equals) {
@@ -5968,7 +6066,7 @@ export class Pipeline {
      * @param {Object} pass - The pass that just executed
      */
     adoptIterationBindings(pass, history) {
-        for (const outputName of passOutputIds(pass)) {
+        for (const outputName of ownItems(passOutputIds(pass))) {
 
             // Only affects global surfaces (not feedback surfaces)
             const globalName = this.parseGlobalName(outputName)
@@ -6004,7 +6102,7 @@ export class Pipeline {
      * For display surfaces (o0-o7), we swap so the next frame renders fresh.
      */
     swapBuffers() {
-        for (const [name, surface] of this.surfaces.entries()) {
+        for (const { 0: name, 1: surface } of this.surfaces.entries()) {
             surface.currentFrame = this.frameIndex
 
             if (this.keepsFinalBindings(name)) {
@@ -6053,7 +6151,7 @@ export class Pipeline {
      */
     swapPhaseSurfaces(names, previous) {
         const start = new Map()
-        for (const name of names) {
+        for (const name of ownItems(names)) {
             if (this.keepsFinalBindings(name)) continue
             const prior = previous?.get(name)
             const read = this.frameReadTextures.get(name)
@@ -6095,7 +6193,7 @@ export class Pipeline {
         oldWriteSurfaceKeys.length = 0
 
         // Build surfaces map with current read textures
-        for (const [name, surface] of this.surfaces.entries()) {
+        for (const { 0: name, 1: surface } of this.surfaces.entries()) {
             const readTextureId = this.frameReadTextures.get(name) ?? surface.read
             const tex = this.backend.textures.get(readTextureId)
             if (tex) {
@@ -6157,7 +6255,7 @@ export class Pipeline {
      * subsequent passes will read from that write buffer, and write to the other buffer.
      */
     updateFrameSurfaceBindings(pass, state) {
-        for (const outputName of passOutputIds(pass)) {
+        for (const outputName of ownItems(passOutputIds(pass))) {
 
             // Handle global surface writes (both global_ and globalName patterns)
             const surfaceName = this.parseGlobalName(outputName)
