@@ -136,25 +136,19 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
             percentage = evaluateOscillator(descriptor, normalizedTime)
     }
     const range = ownBindingProp(binding, 'range')
-    const hasRange = Boolean(
-        range &&
-        typeof range === 'object' &&
-        !Array.isArray(range) &&
-        Object.hasOwn(range, 'min') &&
-        Object.hasOwn(range, 'max') &&
-        typeof range.min === 'number' &&
-        typeof range.max === 'number' &&
-        Number.isFinite(range.min) &&
-        Number.isFinite(range.max)
-    )
-    if (!hasRange) {
+    if (!range || typeof range !== 'object' || Array.isArray(range) ||
+        !Object.hasOwn(range, 'min') || !Object.hasOwn(range, 'max')) {
         return percentage
     }
-    const span = range.max - range.min
+    const min = range.min
+    if (!Number.isFinite(min)) return percentage
+    const max = ownBindingProp(range, 'max')
+    if (!Number.isFinite(max)) return percentage
+    const span = max - min
     if (!Number.isFinite(span)) {
-        return range.min * (1 - percentage) + range.max * percentage
+        return min * (1 - percentage) + max * percentage
     }
-    return range.min + percentage * span
+    return min + percentage * span
 }
 
 function hoistScalar(bindings, target, channel, range, meta, now) {

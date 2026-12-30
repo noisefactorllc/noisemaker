@@ -6,6 +6,23 @@ import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { mat4 } from '../src/scene/math.js'
 
+test('transform interpolation uses the exact range endpoints validated for this frame', () => {
+    const descriptor = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+    for (const [min, max, expected] of [[2, 10, 4], [-1e308, 1e308, -5e307]]) {
+        let minReads = 0
+        let maxReads = 0
+        const range = {
+            get min() { return ++minReads === 1 ? min : NaN },
+            get max() { return ++maxReads === 1 ? max : NaN },
+        }
+        const target = { _position: [0, 0, 0] }
+        evaluateBindings([{ target, channel: 'position', index: 0, kind: 'transform', descriptor, range }], 0.25)
+        assert.equal(target._position[0], expected)
+        assert.equal(minReads, 1)
+        assert.equal(maxReads, 1)
+    }
+})
+
 test('transform binding restores every write when dirty callbacks throw during evaluation and rollback', () => {
     const failure = new Error('dirty during write')
     let calls = 0
