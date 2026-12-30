@@ -254,14 +254,24 @@ export class GiRenderer {
     const giRadius = readObjectProperty(gi, 'radius')
     let reach = giRadius
     if (this.world) {
-      const worldScene = { meshNodes, materials, emitters: this.emitters }
+      const worldScene = {}
       if (scene !== null && typeof scene === 'object') {
         for (const key of Object.keys(scene)) {
-          if (key === 'lightCount') continue
-          if (Object.prototype.propertyIsEnumerable.call(scene, key)) worldScene[key] = scene[key]
+          if (key === 'lightCount' || key === 'meshNodes' || key === 'materials' || key === 'emitters') continue
+          if (Object.prototype.propertyIsEnumerable.call(scene, key)) {
+            Object.defineProperty(worldScene, key, {
+              value: scene[key],
+              enumerable: true,
+              writable: true,
+              configurable: true
+            })
+          }
         }
       }
       if (lightCount !== undefined) worldScene.lightCount = lightCount
+      worldScene.meshNodes = meshNodes
+      worldScene.materials = materials
+      worldScene.emitters = this.emitters
       reach = this.world.prepare(worldScene, giRadius)
     }
     this.gatherPass.uniforms.u_giRadius = this.cubePass.uniforms.u_giRadius = reach

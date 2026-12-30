@@ -264,4 +264,63 @@ test('gi-renderer.js guards backend.textures.get and single-read getters in _cre
   giReentrant._hasTables = true
   giReentrant.release(() => {})
   assert.equal(destroyed.length, new Set(destroyed).size)
+
+  // GiRenderer.prepare must preserve explicit meshNodes, materials, and emitters over stale scene fields
+  // while reading scene.lightCount once.
+  const worldBackend = {
+    textures: new Map(),
+    createTexture() {},
+    destroyTexture() {},
+    uploadDataTexture() {}
+  }
+  const giWorld = new GiRenderer(worldBackend, 'glsl', 'world')
+  let preparedScene = null
+  let preparedRadius = null
+  giWorld.world = {
+    prepare(sceneArg, radius) {
+      preparedScene = sceneArg
+      preparedRadius = radius
+      return radius
+    },
+    release() {}
+  }
+  let lightCountReads = 0
+  const explicitMeshes = []
+  const explicitMaterials = new Map()
+  const staleScene = {
+    meshNodes: [{ stale: true }],
+    materials: new Map([['stale', {}]]),
+    emitters: { stale: true },
+    extra: 'kept',
+    get lightCount() {
+      lightCountReads += 1
+      return 2
+    }
+  }
+  Object.defineProperty(staleScene, '__proto__', {
+    value: { polluted: true },
+    enumerable: true,
+    configurable: true
+  })
+  const camera = {
+    tile: null,
+    near: 0.1,
+    far: 100,
+    _position: [0, 0, 5],
+    target: [0, 0, 0],
+    up: [0, 1, 0],
+    projection: 'perspective',
+    fov: 45,
+    getViewMatrix: () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -5, 1])
+  }
+  giWorld.prepare({ intensity: 1, radius: 4 }, explicitMeshes, explicitMaterials, camera, 64, 64, false, staleScene)
+  assert.equal(lightCountReads, 1)
+  assert.equal(preparedRadius, 4)
+  assert.equal(preparedScene.extra, 'kept')
+  assert.equal(preparedScene.lightCount, 2)
+  assert.equal(preparedScene.meshNodes, explicitMeshes)
+  assert.equal(preparedScene.materials, explicitMaterials)
+  assert.equal(preparedScene.emitters, giWorld.emitters)
+  assert.equal(Object.getPrototypeOf(preparedScene), Object.prototype)
+  assert.equal(preparedScene.polluted, undefined)
 })
