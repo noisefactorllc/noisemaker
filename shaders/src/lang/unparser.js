@@ -2309,22 +2309,40 @@ function directAutomationReturnExpression(expression, resolved, visibleLets, has
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
 }
 
-function structuredAutomationReturnExpression(source, options) {
-    const expression = source.value
-    const controls = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnControls
+function applyStructuredAutomationControls(expression, controls, visible, options, sceneFormat) {
     if (!controls) return expression
     const exprType = ownProp(expression, 'type')
     if (typeof exprType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, exprType)) return expression
-    const visible = ownProp(options, 'visibleLets')
     const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[exprType]
     let next = expression
     for (let i = 0; i < fields.length; i++) {
         const field = fields[i]
-        const num = ownProp(controls, field)
+        const entry = ownProp(controls, field)
         const srcField = ownProp(expression, field)
-        if (num === undefined || ownProp(srcField, 'type') !== 'Ident' || safeSetHas(visible, ownProp(srcField, 'name'))) continue
-        if (next === expression) next = { ...expression }
-        next[field] = { type: 'Number', value: num, commentsBefore: commentsBefore(srcField) }
+        if (typeof entry === 'number') {
+            if (ownProp(srcField, 'type') !== 'Ident' || safeSetHas(visible, ownProp(srcField, 'name'))) continue
+            if (next === expression) next = { ...expression }
+            next[field] = { type: 'Number', value: entry, commentsBefore: commentsBefore(srcField) }
+        } else if (entry && entry.kind === 'automation') {
+            if (ownProp(srcField, 'type') !== 'Ident' || safeSetHas(visible, ownProp(srcField, 'name'))) continue
+            if (sceneFormat) {
+                const stripped = { ...entry.node, _varRef: undefined, commentsBefore: commentsBefore(srcField) }
+                if (next === expression) next = { ...expression }
+                next[field] = directAutomationReturnExpression(stripped, entry.node, visible, false, options, true)
+            } else {
+                const text = formatResolvedAutomation(entry.node, options)
+                if (typeof text !== 'string') continue
+                if (next === expression) next = { ...expression }
+                next[field] = { [TRUSTED_RAW_DSL]: text, commentsBefore: commentsBefore(srcField) }
+            }
+        } else if (entry && entry.kind === 'nested') {
+            if (!isAutomationNodeType(ownProp(srcField, 'type'))) continue
+            const updated = applyStructuredAutomationControls(srcField, entry.controls, visible, options, sceneFormat)
+            if (updated !== srcField) {
+                if (next === expression) next = { ...expression }
+                next[field] = updated
+            }
+        }
     }
     const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[exprType]
     const enumFields = Object.keys(enumSpecs)
@@ -2337,6 +2355,14 @@ function structuredAutomationReturnExpression(source, options) {
         next[field] = { ...enumVal, commentsBefore: commentsBefore(srcField) }
     }
     return next === expression ? expression : { ...next, commentsAtEnd: commentsAtEnd(expression) }
+}
+
+function structuredAutomationReturnExpression(source, options) {
+    const expression = source.value
+    const controls = safeMapGet(ownProp(options, 'sourceCallEdits'), source)?.returnControls
+    if (!controls) return expression
+    const visible = ownProp(options, 'visibleLets')
+    return applyStructuredAutomationControls(expression, controls, visible, options, hasSceneComments(expression))
 }
 
 function formatLetBinding(expr, options, indent = '', formatPlain) {
@@ -3328,26 +3354,38 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
         MAP_SET.call(editsByCall, source, { returnValue: undefined })
     }
-    const recordAutomationReturnControls = plan => {
-        const source = ownProp(plan, 'source')
-        const expr = source?.value
+    const mergeAutomationReturnControls = (expr, resolved, prior) => {
         const exprType = ownProp(expr, 'type')
-        if (typeof exprType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, exprType)) return false
-        const resolved = ownProp(plan, 'value')
+        if (typeof exprType !== 'string' || !Object.hasOwn(AUTOMATION_NUMERIC_CONTROL_FIELDS, exprType)) return null
         const sameNode = ownProp(resolved, 'type') === exprType
         const fields = AUTOMATION_NUMERIC_CONTROL_FIELDS[exprType]
-        const prior = MAP_GET.call(editsByCall, source)?.returnControls
         const controls = Object.create(null)
         for (let i = 0; i < fields.length; i++) {
             const field = fields[i]
             const srcField = ownProp(expr, field)
             const resField = ownProp(resolved, field)
-            const num = ownProp(resField, 'value')
-            const matches = sameNode && ownProp(srcField, 'type') === 'Ident'
-                && ownProp(resField, '_varRef') === ownProp(srcField, 'name')
-                && ownProp(resField, 'type') === 'Number' && Number.isFinite(num)
-                && (!prior || Object.is(ownProp(prior, field), num))
-            controls[field] = matches ? num : undefined
+            const resFieldType = ownProp(resField, 'type')
+            const priorVal = prior ? ownProp(prior, field) : undefined
+            if (sameNode && ownProp(srcField, 'type') === 'Ident' && ownProp(resField, '_varRef') === ownProp(srcField, 'name')) {
+                if (resFieldType === 'Number') {
+                    const num = ownProp(resField, 'value')
+                    const matches = Number.isFinite(num) && (!prior || Object.is(priorVal, num))
+                    controls[field] = matches ? num : undefined
+                } else if (isAutomationNodeType(resFieldType)) {
+                    const key = automationReturnKey(resField, resFieldType)
+                    const matches = key !== null && (!prior || (priorVal && priorVal.kind === 'automation' && priorVal.key === key))
+                    controls[field] = matches ? { kind: 'automation', node: resField, key } : undefined
+                } else {
+                    controls[field] = undefined
+                }
+            } else if (sameNode && isAutomationNodeType(resFieldType) && ownProp(srcField, 'type') === resFieldType) {
+                const nestedPrior = priorVal && priorVal.kind === 'nested' ? priorVal.controls : undefined
+                const nestedControls = (!prior || nestedPrior)
+                    ? mergeAutomationReturnControls(srcField, resField, nestedPrior) : null
+                controls[field] = nestedControls ? { kind: 'nested', controls: nestedControls } : undefined
+            } else {
+                controls[field] = undefined
+            }
         }
         const enumSpecs = AUTOMATION_ENUM_CONTROL_FIELDS[exprType]
         const enumFields = Object.keys(enumSpecs)
@@ -3362,6 +3400,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             const matches = candidate !== null && (!prior || (priorVal && argValueKey(priorVal) === argValueKey(candidate)))
             controls[field] = matches ? candidate : undefined
         }
+        return controls
+    }
+    const recordAutomationReturnControls = plan => {
+        const source = ownProp(plan, 'source')
+        const expr = source?.value
+        const prior = MAP_GET.call(editsByCall, source)?.returnControls
+        const controls = mergeAutomationReturnControls(expr, ownProp(plan, 'value'), prior)
+        if (!controls) return false
         MAP_SET.call(editsByCall, source, { returnControls: controls })
         return true
     }

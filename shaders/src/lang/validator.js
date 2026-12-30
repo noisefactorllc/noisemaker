@@ -4878,44 +4878,47 @@ export function validate(ast, options = {}) {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             } else if (skippingMaybe && stmt.value && (stmt.value.type === 'Audio' || stmt.value.type === 'Oscillator' || stmt.value.type === 'Midi')) {
-                const resolvedType = ownProp(node.value, 'type')
-                if (resolvedType === stmt.value.type) {
+                const hasDetachedAutomationControl = (srcNode, resNode) => {
+                    const resolvedType = ownProp(resNode, 'type')
+                    if (resolvedType !== srcNode?.type) return false
                     const fields = resolvedType === 'Audio'
                         ? ['min', 'max', 'channel']
                         : resolvedType === 'Oscillator'
                             ? ['min', 'max', 'speed', 'offset', 'seed']
                             : ['channel', 'min', 'max', 'sensitivity', 'cc', 'nrpn', 'members']
-                    let recorded = false
                     for (let fi = 0; fi < fields.length; fi++) {
                         const field = fields[fi]
-                        const srcField = ownProp(stmt.value, field)
-                        const resField = ownProp(node.value, field)
-                        if (srcField?.type === 'Ident' && ownProp(resField, 'type') === 'Number'
-                            && ownProp(resField, '_varRef') === srcField.name && Number.isFinite(ownProp(resField, 'value'))) {
-                            appendOwnArrayItem(skippedAliases ??= [], compiled)
-                            recorded = true
-                            break
+                        const srcField = ownProp(srcNode, field)
+                        const resField = ownProp(resNode, field)
+                        const resFieldType = ownProp(resField, 'type')
+                        if (srcField?.type === 'Ident' && ownProp(resField, '_varRef') === srcField.name) {
+                            if (resFieldType === 'Number' && Number.isFinite(ownProp(resField, 'value'))) return true
+                            if (resFieldType === 'Audio' || resFieldType === 'Oscillator' || resFieldType === 'Midi') return true
+                        } else if ((resFieldType === 'Audio' || resFieldType === 'Oscillator' || resFieldType === 'Midi')
+                            && srcField?.type === resFieldType && hasDetachedAutomationControl(srcField, resField)) {
+                            return true
                         }
                     }
-                    if (!recorded) {
-                        const enumFields = resolvedType === 'Audio'
-                            ? ['band']
-                            : resolvedType === 'Oscillator'
-                                ? ['oscType']
-                                : ['mode', 'zone']
-                        for (let fi = 0; fi < enumFields.length; fi++) {
-                            const field = enumFields[fi]
-                            const srcField = ownProp(stmt.value, field)
-                            const resField = ownProp(node.value, field)
-                            const resType = ownProp(resField, 'type')
-                            if (srcField?.type === 'Ident' && ownProp(resField, '_varRef') === srcField.name
-                                && ((resType === 'Number' && Number.isFinite(ownProp(resField, 'value')))
-                                    || resType === 'Member' || resType === 'Ident')) {
-                                appendOwnArrayItem(skippedAliases ??= [], compiled)
-                                break
-                            }
+                    const enumFields = resolvedType === 'Audio'
+                        ? ['band']
+                        : resolvedType === 'Oscillator'
+                            ? ['oscType']
+                            : ['mode', 'zone']
+                    for (let fi = 0; fi < enumFields.length; fi++) {
+                        const field = enumFields[fi]
+                        const srcField = ownProp(srcNode, field)
+                        const resField = ownProp(resNode, field)
+                        const resType = ownProp(resField, 'type')
+                        if (srcField?.type === 'Ident' && ownProp(resField, '_varRef') === srcField.name
+                            && ((resType === 'Number' && Number.isFinite(ownProp(resField, 'value')))
+                                || resType === 'Member' || resType === 'Ident')) {
+                            return true
                         }
                     }
+                    return false
+                }
+                if (hasDetachedAutomationControl(stmt.value, node.value)) {
+                    appendOwnArrayItem(skippedAliases ??= [], compiled)
                 }
             }
             return compiled

@@ -201,7 +201,7 @@ describe('detached nested automation controls in direct automation returns in co
         })
     }
 
-    it('preserves multi-level nesting, partial visibility, inline nested controls, comments, scope, and excludes structured bodies', () => {
+    it('preserves multi-level nesting, partial visibility, inline nested controls, comments, and scope', () => {
         // Multi-level nesting: keep inner visible or detach all
         const multi = program([
             'search synth',
@@ -298,14 +298,5 @@ describe('detached nested automation controls in direct automation returns in co
         const strippedSaved = unparse(stripped)
         assert.match(strippedSaved, /return osc\(type: sine, speed: midi\(channel: 3\)\)/)
         assert.equal(findReturn(program(strippedSaved))?.value?.speed?.channel?.value, 3)
-
-        // Structured bodies remain excluded from this compiled-only change
-        const structured = program([
-            'search synth',
-            'let m = midi(channel: 3)',
-            'maybe(1) { return osc(speed: m) }',
-            'render(o0)'
-        ].join('\n'))
-        assert.match(unparse({ ...structured, vars: [] }), /return osc\(type: sine, speed: m\)/)
     })
 })
