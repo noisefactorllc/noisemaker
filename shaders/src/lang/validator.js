@@ -4628,7 +4628,9 @@ export function validate(ast, options = {}) {
                         if (!Object.hasOwn(step.sourceArgValues, key)) return false
                         if (SET_HAS.call(SAVED_ARG_VALUE_TYPES, def.type)) return true
                         const value = ownProp(args, key)
-                        return typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))
+                        if (typeof ownProp(value, '_varRef') === 'string' && Number.isFinite(ownProp(value, 'value'))) return true
+                        const isEnumDef = ownProp(def, 'type') === 'member' || Boolean(ownProp(def, 'enum')) || Boolean(ownProp(def, 'choices'))
+                        return isEnumDef && (typeof value === 'number' || typeof value === 'string' || ownProp(value, 'type') === 'Member')
                     })
                     if (step.letCall || boundValue) appendOwnArrayItem(skippedAliases ??= [], step)
                 }
