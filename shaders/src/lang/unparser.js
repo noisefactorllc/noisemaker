@@ -3345,7 +3345,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         const allowAlias = !whole
         let hasComponentSignal = false
         let aliasComponent
-        let aliasSide
+        let repeatedComponent = false
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {
                 appendOwnArrayItem(nextArgs, signal || aliasAmount)
@@ -3370,10 +3370,10 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     continue
                 }
                 if (aliasComponent) {
-                    if (!signal || amountRef !== undefined || aliasSide === i) return null
+                    if (!signal || amountRef !== undefined || repeatedComponent) return null
                     const repeated = resolvedSignalAlias(c, null, null, true)
                     if (!repeated || argValueKey(repeated) !== argValueKey(aliasComponent)) return null
-                    aliasSide = i
+                    repeatedComponent = true
                     appendOwnArrayItem(nextChildArgs, repeated)
                     continue
                 }
@@ -3392,7 +3392,6 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                         if (!arrayEvery(aliasAmount.args, sameSignal) || !key || !arrayEvery(cSig.args, sameSignal)) return null
                     }
                     aliasComponent = cSig
-                    aliasSide = i
                 }
                 if (!cSig) return null
                 hasComponentSignal = true
