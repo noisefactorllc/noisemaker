@@ -1175,6 +1175,8 @@ export function validate(ast, options = {}) {
     const programCameraStatements = filterOwnArray(snapshotOwnArray(rawCameraStatements), s => s && typeof s === 'object')
 
     const symbols = new Map()
+    const returnBindings = new WeakMap()
+    const scalarDeclarations = new WeakMap()
 
     // Seeded randomization. A program without a seed directive draws from 0.
     const programSeed = ast.seed ? ast.seed.value : 0
@@ -2783,6 +2785,31 @@ export function validate(ast, options = {}) {
             }
         } else {
             MAP_SET.call(symbols, v.name, expr)
+        }
+        // Keep the exact declaration used by a return across shadowing and
+        // rebindings. Array elements stay as written outside scene(), so
+        // remember scalar inputs here without evaluating the array.
+        if (expr.type === 'Number') WEAK_MAP_SET.call(scalarDeclarations, expr, v)
+        const arrayInput = expr.type === 'ArrayLiteral' && someOwnArray(expr.elements, item => item?.type === 'Ident')
+        if (expr.type === v.expr?.type && (expr.type === 'Call' || expr.type === 'Object' || arrayInput)) {
+            const inputs = new Map()
+            const children = arrayInput ? v.expr.elements : expr.type === 'Call' ? v.expr.args : OBJECT_VALUES(v.expr.properties ?? {})
+            for (const child of ownArrayItems(children)) {
+                if (child?.type !== 'Ident') continue
+                const scalar = MAP_GET.call(symbols, child.name)
+                const dependency = WEAK_MAP_GET.call(scalarDeclarations, scalar)
+                if (dependency) MAP_SET.call(inputs, child.name, dependency)
+            }
+            const binding = { declaration: v, inputs }
+            if (arrayInput) {
+                binding.elements = mapOwnArray(expr.elements, item => {
+                    if (item?.type !== 'Ident' || item.name === v.name) return item
+                    const scalar = MAP_GET.call(symbols, item.name)
+                    return scalar?.type === 'Number' && Number.isFinite(scalar.value)
+                        ? { type: 'Number', value: scalar.value, _varRef: item.name } : item
+                })
+            }
+            if (inputs.size) WEAK_MAP_SET.call(returnBindings, expr, binding)
         }
         if (resolveArrays) storedSize(MAP_GET.call(symbols, v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
@@ -4882,6 +4909,8 @@ export function validate(ast, options = {}) {
                 node.value = evalExpr(stmt.value)
             }
             const compiled = withSource(node, stmt)
+            const binding = stmt.value?.type === 'Ident' && WEAK_MAP_GET.call(returnBindings, MAP_GET.call(symbols, stmt.value.name))
+            if (binding) Object.defineProperty(compiled, 'returnBinding', { __proto__: null, value: binding })
             if (skippingMaybe && stmt.value?.type === 'Ident') {
                 const resolvedType = ownProp(node.value, 'type')
                 const name = resolvedType === 'Call' && ownProp(node.value, 'name')
@@ -4894,7 +4923,7 @@ export function validate(ast, options = {}) {
                             && someOwnArray(node.value.args, arg => arg?.type === 'Call'
                                 && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY))))
                 const automation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
-                const numericArray = resolvedType === 'ArrayLiteral' && Boolean(storedSavedArgValue(null, node.value))
+                const numericArray = resolvedType === 'ArrayLiteral' && (binding?.elements || storedSavedArgValue(null, node.value))
                 if (resolvedType === 'Number' || resolvedType === 'Boolean' || resolvedType === 'String' || resolvedType === 'Color'
                     || vector || numericCall || automation || numericArray || resolvedType === 'Object') {
                     appendOwnArrayItem(skippedAliases ??= [], compiled)

@@ -3173,6 +3173,59 @@ function structuredAutomationReturnExpression(source, options) {
     return applyStructuredAutomationControls(expression, controls, visible, options, hasSceneComments(expression))
 }
 
+function returnedLetExpression(declaration, edit, visibleLets, visibleDeclarations) {
+    const expr = declaration.expr
+    const value = edit?.value
+    if (!value) return expr
+    const type = ownProp(expr, 'type')
+    if (ownProp(value, 'type') !== type) return expr
+    const object = type === 'Object'
+    const array = type === 'ArrayLiteral'
+    if (!object && !array && (type !== 'Call' || ownProp(expr, 'kwargs') || ownProp(expr, 'name') !== ownProp(value, 'name')
+        || !resolvedReturnNumericCall(value, true, declaration.name))) return expr
+    const field = object ? 'properties' : array ? 'elements' : 'args'
+    const written = ownProp(expr, field)
+    const resolved = array ? ownProp(edit.binding, 'elements') : ownProp(value, field)
+    if (object ? !isRecord(written) || !isRecord(resolved) : !Array.isArray(written) || !Array.isArray(resolved)) return expr
+    const keys = Object.keys(written)
+    if (keys.length !== Object.keys(resolved).length || (!object && (keys.length !== safeArrayLength(written)
+        || keys.length !== safeArrayLength(resolved)))) return expr
+    const elements = array && ownProp(value, 'elements')
+    if (array && safeArrayLength(elements) !== keys.length) return expr
+    const next = object ? Object.create(null) : []
+    let changed = false
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]
+        if (!object && key !== String(i)) return expr
+        const input = object ? ownProp(written, key) : ownArrayItem(written, i)
+        const scalar = object ? ownProp(resolved, key) : ownArrayItem(resolved, i)
+        if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return expr
+        let item = input
+        if (ownProp(input, 'type') === 'Ident') {
+            const name = ownProp(input, 'name')
+            if (typeof name !== 'string' || ownProp(scalar, '_varRef') !== name) return expr
+            if (array) {
+                const element = ownArrayItem(elements, i)
+                if (ownProp(element, 'type') !== 'Ident' || ownProp(element, 'name') !== name) return expr
+            }
+            const dependency = safeMapGet(ownProp(edit.binding, 'inputs'), name)
+            if (!dependency) return expr
+            const active = MAP_GET.call(visibleDeclarations, name)
+            const currentLoc = ownProp(ownProp(active, 'expr'), 'loc')
+            const originalLoc = ownProp(ownProp(dependency, 'expr'), 'loc')
+            const rebound = active !== dependency && currentLoc && originalLoc
+                && (currentLoc.line !== originalLoc.line || currentLoc.col !== originalLoc.col)
+            if (!safeSetHas(visibleLets, name) || rebound) {
+                item = { type: 'Number', value: scalar.value, commentsBefore: commentsBefore(input) }
+                changed = true
+            }
+        } else if (ownProp(input, 'type') !== 'Number') return expr
+        if (object) next[key] = item
+        else appendOwnArrayItem(next, item)
+    }
+    return changed ? { ...expr, [field]: next, commentsBefore: commentsBefore(expr), commentsAtEnd: commentsAtEnd(expr) } : expr
+}
+
 function formatLetBinding(expr, options, indent = '', formatPlain) {
     const snapped = new WeakMap()
     if (hasSceneComments(expr, new Set(), snapped)) {
@@ -4115,6 +4168,18 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         }
     }
     const recordAliasReturn = plan => {
+        const binding = ownProp(plan, 'returnBinding')
+        const declaration = ownProp(binding, 'declaration')
+        if (declaration) {
+            const value = ownProp(plan, 'value')
+            const prior = MAP_GET.call(editsByCall, declaration)
+            const key = node => argValueKey(ownProp(node, 'type') === 'Call' ? resolvedReturnNumericCall(node, true) : node)
+            const written = ownProp(ownProp(plan, 'source'), 'value')
+            const matches = (!written || (ownProp(written, 'type') === 'Ident' && ownProp(written, 'name') === ownProp(declaration, 'name')))
+                && ownProp(value, '_varRef') === ownProp(declaration, 'name')
+                && (!prior || (prior.value && key(prior.value) === key(value)))
+            MAP_SET.call(editsByCall, declaration, { value: matches ? value : undefined, binding })
+        }
         const source = ownProp(plan, 'source')
         if (source?.value?.type !== 'Ident') return
         const resolved = ownProp(plan, 'value')
@@ -4970,7 +5035,7 @@ function unparsePlans(compiled, overrides, options, cursor, topLevel = false) {
                 appendOwnArrayItem(lines, formatSourceStatement({ ...v, leadingComments: [] }, options))
                 continue
             }
-            const exprStr = formatLetBinding(v.expr, options)
+            const exprStr = formatLetBinding(returnedLetExpression(v, MAP_GET.call(sourceCallEdits, v), visibleLets, visibleDeclarations), options)
             SET_ADD.call(visibleLets, v.name)
             const parent = MAP_GET.call(letBindings, v.expr?.name)
             if (v.expr?.type === 'Call' && Array.isArray(v.expr.args)) {
