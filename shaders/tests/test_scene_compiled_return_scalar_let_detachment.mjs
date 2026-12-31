@@ -5147,7 +5147,11 @@ describe('signal aliases inside retained inline range and endpoint components', 
                             ['snoise(v, x)', 'snoise(0.4, 0.7)'],
                             ['cos(x)', 'cos(0.7)', 'w'], ['cos(v)', 'cos(0.4)', 'w'],
                             ['sin(1)', 'sin(1)', 'w'], ['sin(x)', 'sin(0.7)', 'w'],
-                            ['snoise(x, v)', 'snoise(0.7, 0.4)', 'w']
+                            ['snoise(x, v)', 'snoise(0.7, 0.4)', 'w'],
+                            ...(value === 'snoise(s, t)' ? [] : [
+                                ['cos(s)', 'cos(sin(0.4))'], ['snoise(s, x)', 'snoise(sin(0.4), 0.7)'],
+                                ['snoise(x, s)', 'snoise(0.7, sin(0.4))'], ['max(s, s)', 'max(sin(0.4), sin(0.4))']
+                            ])
                         ]) {
                             const expr = call(side, 'u', ref || amount)
                             for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
@@ -5170,6 +5174,57 @@ describe('signal aliases inside retained inline range and endpoint components', 
                 }
             }
         }
+        it('retains one shared signal in the amount and named component of ' + name, () => {
+            const expr = call(0, 'u', 'cos(s)')
+            const p = named(expr, 'return a')
+            const expanded = call(0, 'cos(sin(0.4))', 'cos(sin(0.4))')
+            assert.ok(save(p, 'v', 's').includes(call(0, 'cos(s)', 'cos(s)')))
+            assert.ok(save(p, 'v', 's', 'u').includes(expr))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s'] })
+            assert.ok(visible.includes(call(0, 'cos(s)', 'cos(s)')), visible)
+            const edited = program(save(p, 'v').replace('v = 0.4', 'v = 0.8'))
+            assert.equal(componentOf(edited).args[0].args[0].value, 0.8)
+            assert.equal(argsOf(edited)[offset ? 0 : 2].args[0].args[0].value, 0.8)
+            const local = save(named(expr, 'if (true) { let s = sin(1)\nreturn a }'))
+            assert.ok(local.includes(expanded), local)
+            const rebound = named(expr, 'let s = cos(1)\nlet u = sin(1)\nreturn a')
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
+            assert.ok(text.includes(expanded), text)
+            assert.equal(unparse(program(text)), text)
+            const annotated = named(call(1, '/* comp */ u', 'cos(/* amount */ s)'), 'return a',
+                'cos(/* input */ s)', 'snoise(v, x)')
+            const saved = save(annotated)
+            for (const tag of ['/* comp */', '/* input */', '/* amount */']) assert.equal(saved.split(tag).length, 2)
+            assert.equal(componentOf(program(saved), 1).args[0].name, 'snoise')
+            assert.equal(unparse(program(saved)), saved)
+        })
+        it('keeps mismatched or unsupported shared signals in ' + name, () => {
+            const expr = call(0, 'u', 'cos(s)')
+            const shared = named(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            componentOf(shared).args[0].args[0].value = 0.9
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                node => { node._varRef = 'other' },
+                node => { node.args[0]._varRef = 'changed' },
+                node => { node.args[0].args[0].value = 0.8 },
+                node => { delete node.args[0].args[0] },
+                node => { node.kwargs = { x: 1 } }
+            ]) {
+                const damaged = named(expr, 'return a')
+                change(componentOf(damaged))
+                assert.ok(save(damaged).includes(expr))
+            }
+            for (const [value, signal] of [
+                ['cos(t)', 'sin(v)'], ['cos(z)', 'sin(v)\nlet z = sin(v)'],
+                ['snoise(s, t)', 'sin(v)'], ['cos(z)', 'sin(v)\nlet z = cos(s)'],
+                ['snoise(x: s)', 'sin(v)'], ['cos(s)', 'midi(channel: 1)']
+            ]) assert.ok(save(named(expr, 'return a', value, signal)).includes(expr))
+            for (const unsupported of [
+                call(0, 'u', 'max(t, s)'), call(0, 'u', 'w'), call(0, 'u', 'snoise(x: s)'),
+                expr.replace('u, 1', 'u, cos(x)'),
+                expr.replace(offset ? 'vec2(1, 2)' : 'rgb(1, 0, 2)', offset ? 'vec2(1, u)' : 'rgb(1, 0, u)')
+            ]) assert.ok(save(named(unsupported, 'return a', 'cos(s)\nlet w = cos(s)')).includes(unsupported))
+        })
         it('retains the correct names for a signal component with a named amount in ' + name, () => {
             const expr = call(0, 'u', 'w')
             const value = 'cos(s)\nlet w = snoise(x, v)'
@@ -5262,7 +5317,7 @@ describe('signal aliases inside retained inline range and endpoint components', 
                 ['cos(s)', 'midi(channel: 1)'], ['cos(z)', 'sin(v)\nlet z = cos(s)']
             ]) assert.ok(save(named(expr, 'return a', value, signal)).includes(expr))
             for (const unsupported of [
-                call(0, 'u', 'cos(s)'), call(0, 'u', 'snoise(x: x)'), call(0, 'u', 'cos(sin(x))'),
+                call(0, 'u', 'snoise(x: x)'), call(0, 'u', 'cos(sin(x))'),
                 expr.replace('u, 1', 'u, sin(x)'),
                 expr.replace(offset ? 'vec2(1, 2)' : 'rgb(1, 0, 2)', offset ? 'vec2(1, u)' : 'rgb(1, 0, u)')
             ]) assert.ok(save(named(unsupported, 'return a')).includes(unsupported))

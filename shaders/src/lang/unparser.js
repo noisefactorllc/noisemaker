@@ -3372,7 +3372,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 let cSig = allowDeps && retainedNumericSignal(c)
                 if (!cSig && allowDeps && allowAlias && !hasComponentSignal) {
                     cSig = retainedInlineSignalWithAliases(c)
-                    if (!cSig && signal) cSig = resolvedSignalAlias(c, null, null, true)
+                    if (!cSig) cSig = resolvedSignalAlias(c, null, null, true)
                     if (cSig && aliasAmount) {
                         let key
                         const sameSignal = arg => {

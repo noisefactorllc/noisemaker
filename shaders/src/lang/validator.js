@@ -2894,17 +2894,19 @@ export function validate(ast, options = {}) {
                     const inlinePair = childItems.length === 3 && !v.expr.kwargs
                         && opposite?.type === 'Call' && opposite.name === child.name && !opposite.kwargs
                     const numericAmount = amount?.type === 'Number'
-                    const signalAmount = amount?.type === 'Call'
+                    const amountCall = amount?.type === 'Call'
                         && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                    const signalAmount = amountCall
                         && !someOwnArray(amount.args, item => item?.type !== 'Number'
                             && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
                     const allowComponent = inlinePair && (numericAmount || signalAmount)
+                    const allowNamed = allowComponent || (inlinePair && amountCall && inputAmount === amount)
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'
                             && isNumericReturnSignal(bound, safeArrayLength(bound.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
                             const allowInput = allowComponent && !bound.kwargs
                             for (const input of ownArrayItems(bound.args)) recordInput(input, allowInput)
-                        } else recordInput(bound, true, allowComponent)
+                        } else recordInput(bound, true, allowNamed)
                     }
                 } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
