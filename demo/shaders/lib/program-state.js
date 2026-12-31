@@ -359,17 +359,54 @@ export class ProgramState extends Emitter {
         }
 
         // A slider can send both input and change with the same value.
-        const reseed = this._shouldReseed(spec, previousValue, value)
-        this._applyToPipeline(reseed ? stepKey : null)
+        const reseed = this._shouldReseed(globals, spec, previousValue, value)
+        this._applyToPipeline(reseed ? [stepKey] : null)
 
         // Emit change event (or batch)
         this._emitChange({ stepKey, paramName, value, previousValue })
     }
 
-    _shouldReseed(spec, previous, value) {
-        const ui = ownProp(spec, 'ui')
-        return ownProp(ui, 'category') === 'position' && ownProp(ui, 'resetOnChange') === true &&
-            !this._valuesEqual(previous, value)
+    _hasPositionControls(globals) {
+        return isPlainRecord(globals) && Object.values(globals).some(spec => {
+            const ui = ownProp(spec, 'ui')
+            return ownProp(ui, 'category') === 'position' && ownProp(ui, 'resetOnChange') === true
+        })
+    }
+
+    _shouldReseed(globals, spec, previous, value) {
+        // Some birth parameters, like species count, belong to another group.
+        return ownProp(ownProp(spec, 'ui'), 'resetOnChange') === true &&
+            !this._valuesEqual(previous, value) && !isAutomationDescriptor(value) &&
+            this._hasPositionControls(globals)
+    }
+
+    _positionOwner(stepKey) {
+        const step = this._stepStates.get(stepKey)
+        const globals = ownProp(step?.effectDef, 'globals')
+        const passes = this._renderer?.pipeline?.graph?.passes
+        if (!passes || !Number.isInteger(step?.stepIndex) || !this._hasPositionControls(globals)) return
+        const prefix = `node_${step.stepIndex}_`
+        const local = pass => pass.id?.startsWith(prefix)
+        if (ownProp(globals, 'resetState')) {
+            return passes.find(pass => local(pass) && Object.hasOwn(pass.uniforms ?? {}, 'resetState'))
+        }
+        // A behavior inherits its emitter's reset scope. A copied uniform alone
+        // does not establish ownership.
+        const scope = passes.find(pass => local(pass) && pass.scopedParams?.particleReset)?.scopedParams.particleReset
+        if (scope) return passes.find(pass => pass.outputs?.outXYZ && pass.scopedParams?.resetState === scope)
+    }
+
+    /**
+     * Request a single restart of the selected simulation on its next step.
+     * @param {string} stepKey - Step identifier
+     * @returns {boolean} Whether the pipeline accepted the request
+     */
+    requestPositionReset(stepKey) {
+        const owner = this._positionOwner(stepKey)
+        const pipeline = this._renderer?.pipeline
+        if (!owner || !pipeline?.hasSimulation || typeof pipeline.markEdit !== 'function') return false
+        pipeline.markEdit(owner)
+        return true
     }
 
     /**
@@ -522,11 +559,16 @@ export class ProgramState extends Emitter {
      * @param {string} dslText - DSL program text
      */
     fromDsl(dslText) {
+        this._loadDsl(dslText)
+    }
+
+    _loadDsl(dslText, savedSteps = null) {
         const previousStructure = [...this._structure]
         const previousShaders = this._compiled?.shaders ?? null
 
         let effects = null
         let structureChanged = false
+        let reseedSteps
 
         this._withEditionForDsl(dslText, () => {
             // Cache compiled program for getCompiled()
@@ -563,7 +605,7 @@ export class ProgramState extends Emitter {
                 this._rebuildStepStates(effects, preservedValues)
             } else {
                 // Just update values from DSL args
-                this._updateValuesFromDsl(effects)
+                reseedSteps = this._updateValuesFromDsl(effects, savedSteps)
             }
         })
 
@@ -573,8 +615,9 @@ export class ProgramState extends Emitter {
             this.emit('structurechange', { structure: effects, previousStructure })
         }
 
-        // Apply to pipeline
-        this._applyToPipeline()
+        // A snapshot applies once, after restoring all step values.
+        if (savedSteps) return reseedSteps
+        this._applyToPipeline(reseedSteps)
 
         this.emit('load', { structure: effects })
     }
@@ -908,7 +951,7 @@ export class ProgramState extends Emitter {
             const specDefault = ownProp(spec, 'default')
             if (specDefault !== undefined) {
                 defineOwn(newValues, paramName, this._cloneValue(specDefault))
-                reseed ||= this._shouldReseed(spec, this.getValue(stepKey, paramName), specDefault)
+                reseed ||= this._shouldReseed(globals, spec, this.getValue(stepKey, paramName), specDefault)
             }
         }
 
@@ -920,7 +963,7 @@ export class ProgramState extends Emitter {
         stepState.values = newValues
         const defineChanged = this._defineValues() !== definesBefore
 
-        this._applyToPipeline(reseed ? stepKey : null)
+        this._applyToPipeline(reseed ? [stepKey] : null)
         this.emit('reset', { stepKey })
         if (defineChanged) {
             this.emit('recompileNeeded')
@@ -1520,11 +1563,10 @@ export class ProgramState extends Emitter {
      * Internal: Apply state to pipeline
      * @private
      */
-    _applyToPipeline(reseedStep = null) {
+    _applyToPipeline(reseedSteps = null) {
         if (!this._renderer?.pipeline?.graph?.passes) return
 
         const pipeline = this._renderer.pipeline
-        let resetOwner
 
         // Track whether any chain-scoped param changed so we know to re-resolve
         // texture dimensions (e.g. screenDivide:'zoom' → zoom_chain_N).
@@ -1546,18 +1588,6 @@ export class ProgramState extends Emitter {
             if (stepPasses.length === 0) continue
 
             const effectDef = stepState.effectDef
-
-            if (stepKey === reseedStep) {
-                // A behavior with no local reset inherits the emitter's reset
-                // scope. A copied uniform alone does not establish ownership.
-                if (ownProp(ownProp(effectDef, 'globals'), 'resetState')) {
-                    resetOwner = stepPasses.find(pass => Object.hasOwn(pass.uniforms ?? {}, 'resetState'))
-                } else {
-                    const scope = stepPasses.find(pass => pass.scopedParams?.particleReset)?.scopedParams.particleReset
-                    if (scope) resetOwner = pipeline.graph.passes.find(pass =>
-                        pass.outputs?.outXYZ && pass.scopedParams?.resetState === scope)
-                }
-            }
 
             for (const pass of stepPasses) {
                 if (!pass.uniforms) continue
@@ -1648,7 +1678,15 @@ export class ProgramState extends Emitter {
         }
 
         // An edit steps a paused simulation once, after the new values are installed.
-        pipeline.markEdit?.(resetOwner)
+        const owners = new Set()
+        if (reseedSteps) {
+            for (const key of reseedSteps) {
+                const owner = this._positionOwner(key)
+                if (owner) owners.add(owner)
+            }
+        }
+        if (!owners.size) pipeline.markEdit?.()
+        for (const owner of owners) pipeline.markEdit?.(owner)
 
         // A chain-scoped param (e.g. zoom_chain_N) drives screenDivide-sized
         // simulation buffers. When any changes, recompute affected texture
@@ -1765,23 +1803,25 @@ export class ProgramState extends Emitter {
         // renderer's current program, so toDsl(), serialize() and getSeed()
         // describe it, and ask the host to recompile once the state is
         // restored when its structure or a compile-time define differs.
+        const rawStepStates = ownProp(data, 'stepStates')
+        const stepStates = isPlainRecord(rawStepStates) ? rawStepStates : {}
+        let reseedSteps
         let programChanged = false
         if (typeof dataDsl === 'string' && dataDsl) {
             if (changingDsl) {
                 if (recompileKeyBefore === null) programChanged = this.wouldChangeStructure(dataDsl)
                 this._renderer.currentDsl = dataDsl
             }
-            this.fromDsl(dataDsl)
+            reseedSteps = this._loadDsl(dataDsl, stepStates)
         }
 
         // Override stepState values from serialized data
-        const rawStepStates = ownProp(data, 'stepStates')
-        const stepStates = isPlainRecord(rawStepStates) ? rawStepStates : {}
+        reseedSteps ??= new Set()
         for (const [key, savedState] of Object.entries(stepStates)) {
             const stepState = this._stepStates.get(key)
             const savedValues = ownProp(savedState, 'values')
             if (stepState && isPlainRecord(savedValues)) {
-                stepState.values = { ...stepState.values, ...savedValues }
+                this._updateResolvedValues(key, stepState, savedValues, reseedSteps)
             }
         }
 
@@ -1791,7 +1831,7 @@ export class ProgramState extends Emitter {
             if (recompileKeyAfter !== recompileKeyBefore) programChanged = true
         }
 
-        this._applyToPipeline()
+        this._applyToPipeline(reseedSteps)
         this.emit('load', { structure: this._structure })
         if (programChanged) this.emit('recompileNeeded')
     }
@@ -2061,25 +2101,34 @@ export class ProgramState extends Emitter {
      * @param {Array} effects - Effect info array from DSL parsing
      * @private
      */
-    _updateValuesFromDsl(effects) {
+    _updateValuesFromDsl(effects, savedSteps = null) {
+        const reseedSteps = new Set()
         for (const effect of effects) {
             const stepKey = `step_${effect.stepIndex}`
             const stepState = this._stepStates.get(stepKey)
             if (!stepState) continue
 
             const args = isPlainRecord(effect.args) ? effect.args : null
-            if (args) {
-                for (const [paramName, value] of Object.entries(args)) {
-                    // Only update if different (avoid unnecessary events)
-                    const hasCurrent = Object.hasOwn(stepState.values, paramName)
-                    const currentValue = hasCurrent ? stepState.values[paramName] : undefined
-                    if (!hasCurrent || !valuesDeepEqual(currentValue, value)) {
-                        defineOwn(stepState.values, paramName, this._cloneValue(value))
-                    }
-                }
-            }
+            // Undo can restore a slider override that differs from the DSL.
+            // Never schedule a restart for the intermediate DSL value.
+            const saved = ownProp(ownProp(savedSteps, stepKey), 'values')
+            const resolved = isPlainRecord(saved) ? { ...args, ...saved } : args
+            if (resolved) this._updateResolvedValues(stepKey, stepState, resolved, reseedSteps)
             if (!args || !Object.hasOwn(args, '_skip')) {
                 delete stepState.values._skip
+            }
+        }
+        return reseedSteps
+    }
+
+    _updateResolvedValues(stepKey, stepState, args, reseedSteps) {
+        const globals = ownProp(stepState.effectDef, 'globals')
+        for (const [name, value] of Object.entries(args)) {
+            if (Object.hasOwn(stepState.values, name) && valuesDeepEqual(stepState.values[name], value)) continue
+            const previous = this.getValue(stepKey, name)
+            defineOwn(stepState.values, name, this._cloneValue(value))
+            if (this._shouldReseed(globals, ownProp(globals, name), previous, this.getValue(stepKey, name))) {
+                reseedSteps.add(stepKey)
             }
         }
     }

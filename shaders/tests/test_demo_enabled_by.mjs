@@ -50,6 +50,19 @@ ui._updateDependentControls()
 assert.equal(element.classList.has('disabled'), true, 'aperture 0 closes focal dist')
 assert.equal(element.inert, true)
 
+// Particle maps can be inherited even when the argument says "none".
+const none = { kind: 'output', name: 'none' }
+const binding = { stepIndex: 1, effectNamespace: 'points', inputs: { diffuseTex: 'global_o1' }, uniforms: { diffuseActive: 0 } }
+states.step_1 = { diffuseTex: none }
+ui._renderer = { pipeline: { graph: { passes: [binding] } } }
+ui._dependentControls = [{ element, effectKey: 'step_1', enabledBy: { param: 'diffuseTex', neq: 'none' } }]
+for (const active of [0, 1, 0]) {
+    binding.uniforms.diffuseActive = active
+    ui._updateDependentControls()
+    assert.equal(element.inert, !active)
+    assert.equal(states.step_1.diffuseTex, none)
+}
+
 // Prototype isolation, null params, non-string condition.param, and cycle safety (GAP-358)
 const np = Object.create(null)
 assert.equal(enabled('toString', {}), false, 'inherited Object.prototype.toString must not satisfy string condition')

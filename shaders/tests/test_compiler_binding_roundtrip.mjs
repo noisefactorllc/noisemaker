@@ -241,3 +241,31 @@ test('saving a let-bound texture preserves both feedback state keys', () => {
         'render(o0)',
     ].join('\n'))
 })
+
+test('undo compares final position values after snapshot overrides', () => {
+    const source = 'search synth\nnoise(seed: 5).write(o0)\nrender(o0)'
+    const graph = compileGraph(source)
+    const owners = []
+    const pipeline = { graph, markEdit(owner) { if (owner) owners.push(owner) } }
+    const state = new ProgramState({ renderer: { currentDsl: source, enums: stdEnums, pipeline } })
+    state.fromDsl(source)
+    // Supply a simulation reset on the fixture without changing its registry entry.
+    const step = state._stepStates.get('step_0')
+    const globals = step.effectDef.globals
+    step.effectDef = { ...step.effectDef, globals: {
+        ...globals, seed: { ...globals.seed, ui: { category: 'position', resetOnChange: true } },
+        resetState: { type: 'boolean', default: false },
+    } }
+    const owner = graph.passes.find(pass => pass.stepIndex === 0)
+    owner.uniforms.resetState = false
+    state.setValue('step_0', 'seed', 7)
+    assert.deepEqual(owners.splice(0), [owner])
+    const saved = state.serialize()
+    state.setValue('step_0', 'scaleX', 42)
+    state.deserialize(saved)
+    assert.equal(state.getValue('step_0', 'seed'), 7)
+    assert.deepEqual(owners, [], 'the intermediate DSL seed must not restart a simulation')
+    saved.stepStates.step_0.values.seed = 9
+    state.deserialize(saved)
+    assert.deepEqual(owners, [owner])
+})

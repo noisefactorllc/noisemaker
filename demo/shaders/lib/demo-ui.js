@@ -4885,11 +4885,20 @@ render(o1)`
         // tells a condition the parameter is automated.
         const allValues = this._programState?.getAllStepValues?.()
         const hasAllValues = Boolean(allValues && typeof allValues === 'object')
+        // A particle behavior may inherit a map or explicitly clear it.
+        // Only the compiled binding tells us which one the shader reads.
+        const diffuseMaps = new Map()
+        for (const pass of this._renderer?.pipeline?.graph?.passes ?? []) {
+            if (pass.effectNamespace !== 'points' || pass.uniforms?.diffuseActive === undefined ||
+                !Object.hasOwn(pass.inputs ?? {}, 'diffuseTex')) continue
+            diffuseMaps.set(`step_${pass.stepIndex}`, pass.uniforms.diffuseActive ? pass.inputs.diffuseTex : 'none')
+        }
         for (const dep of this._dependentControls) {
             if (!dep || !dep.element) continue
             const { element, effectKey, enabledBy } = dep
             const rawParams = hasAllValues && Object.hasOwn(allValues, effectKey) ? allValues[effectKey] : null
-            const params = rawParams && typeof rawParams === 'object' ? rawParams : {}
+            let params = rawParams && typeof rawParams === 'object' ? rawParams : {}
+            if (diffuseMaps.has(effectKey)) params = { ...params, diffuseTex: diffuseMaps.get(effectKey) }
 
             const isEnabled = this._evaluateEnableCondition(enabledBy, params)
             element.inert = !isEnabled

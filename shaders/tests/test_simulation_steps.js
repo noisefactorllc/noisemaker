@@ -512,6 +512,7 @@ test('a changed seed pulses just its solver on the next tick, including a paused
     assert.equal(graph.passes[0].uniforms.resetState, true, 'the host still owns the button')
     graph.passes[0].uniforms.resetState = false
     delete state._stepStates.get('step_0').effectDef.globals.seed.ui.category
+    assert.equal(state.requestPositionReset('step_0'), false)
     state.setValue('step_0', 'seed', 6)
     pipeline.render(3 / 600)
     assert.equal(resets.length, 4, 'unrelated controls do not change the simulation start')
@@ -582,6 +583,33 @@ test('a particle behavior reseeds its emitter and only its own chain', async () 
     state.setValue('step_0', 'seed', 11)
     pipeline.render(0)
     assert.deepEqual(pulses.slice(2), ['node_0_agent', 'node_1_agent'])
+
+    const life = state._stepStates.get('step_3')
+    life.effectDef.globals.typeCount = {
+        type: 'int', default: 6, min: 1, max: 32, ui: { category: 'types', resetOnChange: true },
+    }
+    life.values.typeCount = 6
+    state.setValue('step_3', 'typeCount', 8)
+    pipeline.render(0)
+    assert.deepEqual(pulses.splice(4), ['node_2_agent', 'node_3_agent'], 'new species are assigned at birth')
+
+    // Same structure as before, with new resolved program seeds. The last
+    // behavior drops its authored seed and inherits the default again.
+    const effects = [12, 27, 1, 1].map((seed, stepIndex) => ({ stepIndex, args: { seed } }))
+    state._applyToPipeline(state._updateValuesFromDsl(effects))
+    pipeline.render(0)
+    assert.deepEqual(pulses.splice(4), graph.passes.map(pass => pass.id))
+    assert.equal(state.getValue('step_3', 'seed'), 1)
+    state._applyToPipeline(state._updateValuesFromDsl(effects))
+    pipeline.render(0)
+    assert.equal(pulses.length, 4, 'the same resolved seed must not restart the simulation')
+
+    assert.equal(state.requestPositionReset('step_2'), true)
+    assert.equal(state.requestPositionReset('step_99'), false)
+    pipeline.render(0)
+    assert.deepEqual(pulses.splice(4), ['node_2_agent', 'node_3_agent'])
+    pipeline.render(0)
+    assert.equal(pulses.length, 4, 'a manual reset while paused lasts one step')
 })
 
 test('consecutive paused edits clear only the owning emitter trails', async () => {
