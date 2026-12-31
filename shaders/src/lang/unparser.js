@@ -3349,9 +3349,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     continue
                 }
                 const opposite = args[name === 'map' ? 3 - i : 1 - i]
-                const literalSibling = ownProp(opposite, '_varRef') === undefined && arrayEvery(ownArrayEntries(ownProp(opposite, 'args')),
-                    arg => ownProp(arg, 'type') === 'Number' && ownProp(arg, '_varRef') === undefined)
-                const cSig = whole && (ref === undefined || literalSibling) && retainedNumericSignal(c)
+                const cSig = whole && (ref === undefined || ownProp(opposite, '_varRef') === undefined) && retainedNumericSignal(c)
                 if (!cSig || ++siblingSignals > 1) return null
                 appendOwnArrayItem(nextChildArgs, cSig)
             }
@@ -3461,10 +3459,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             if (!allowed || ownProp(input, '_varRef')) return null
             const oppositeIndex = map ? 3 - i : 1 - i
             const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(ownArrayItem(written, oppositeIndex), 'name'))
-            const numericOpposite = opposite && (!signalCall || !ownProp(opposite, 'inputs')
-                || hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false))
             let signalSibling = false
-            if (numericOpposite && !hasNumericMapArguments(scalar, false)) {
+            if (opposite && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
                     let count = 0
@@ -3477,7 +3473,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                     }) && count === 1
                 }
             }
-            const allowRefs = !!wholeCalls && (inline || (numericOpposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
+            const allowRefs = !!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
             const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations,
                 (signalCall || !!wholeCalls) && !allowRefs, whole || allowRefs)
             if (!nested) return null

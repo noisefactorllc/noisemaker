@@ -238,13 +238,27 @@ describe('signal components of removed whole ranges and endpoints alongside sibl
         }
     })
 
-    it('excludes signal amounts, nested signals, automation, keywords, rgba, and malformed plans', () => {
+    it('restores signal amounts with a signal in the removed operand', () => {
+        for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+            const supported = [
+                ['named signal amount with signal whole map', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, s)\nlet a = map(s, w, vec2(x, 1))', 'map(sin(0.4), vec2(0, sin(0.4)), vec2(0.2, 1))'],
+                ['inline signal amount with signal whole map', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, s)\nlet a = map(sin(v), w, vec2(x, 1))', 'map(sin(0.4), vec2(0, sin(0.4)), vec2(0.2, 1))'],
+                ['named signal amount with signal whole colorMix', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(1, s, 0)\nlet a = colorMix(w, rgb(x, 1, 0), s)', 'colorMix(rgb(1, sin(0.4), 0), rgb(0.2, 1, 0), sin(0.4))'],
+                ['inline signal amount with signal whole colorMix', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(1, s, 0)\nlet a = colorMix(w, rgb(x, 1, 0), sin(v))', 'colorMix(rgb(1, sin(0.4), 0), rgb(0.2, 1, 0), sin(0.4))'],
+            ]
+            for (const [label, body, expected] of supported) {
+                const p = compile(`search synth\n${body}\n${stmt}\nrender(o0)`)
+                assert.deepEqual(p.diagnostics, [], label)
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), `${inline ? 'inline' : 'direct'} ${label}: ${saved}`)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes nested signals, automation, keywords, rgba, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['named signal amount with signal whole map', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, s)\nlet a = map(s, w, vec2(x, 1))'],
-                ['inline signal amount with signal whole map', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, s)\nlet a = map(sin(v), w, vec2(x, 1))'],
-                ['named signal amount with signal whole colorMix', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(1, s, 0)\nlet a = colorMix(w, rgb(x, 1, 0), s)'],
-                ['inline signal amount with signal whole colorMix', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(1, s, 0)\nlet a = colorMix(w, rgb(x, 1, 0), sin(v))'],
                 ['nested signal in whole map range', 'let x = 0.2\nlet v = 0.4\nlet w = vec2(0, sin(cos(v)))\nlet a = map(0.5, w, vec2(x, 1))'],
                 ['nested signal in sibling colorMix endpoint', 'let v = 0.4\nlet s = sin(v)\nlet w = rgb(1, s, 0)\nlet a = colorMix(w, rgb(sin(cos(v)), 1, 0), 0.4)'],
                 ['automation in whole signal', 'let x = 0.2\nlet m = midi(channel: 1)\nlet w = vec2(0, sin(m))\nlet a = map(0.5, w, vec2(x, 1))'],

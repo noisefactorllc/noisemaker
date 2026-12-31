@@ -2864,12 +2864,12 @@ export function validate(ast, options = {}) {
                     const namedAmount = amount?.type === 'Ident' && MAP_GET.call(symbols, amount.name)
                     const opposite = childItems[expr.name === 'map' ? 3 - i : 1 - i]
                     const signalAmount = inlineArg(namedAmount) || inlineArg(amount)
-                    const literalSibling = opposite?.type === 'Call' && opposite.name === (expr.name === 'map' ? 'vec2' : 'rgb')
-                        && !opposite.kwargs && !someOwnArray(opposite.args, arg => arg?.type !== 'Number')
+                    const inlineSibling = opposite?.type === 'Call' && opposite.name === (expr.name === 'map' ? 'vec2' : 'rgb')
+                        && !opposite.kwargs
                     const scalarInputs = signalAmount
                         && written?.type === 'Call' && !target.signals && !someOwnArray(written.args, inlineArg)
                     if ((amount?.type === 'Number' || namedAmount?.type === 'Number'
-                        || (literal && (amount?.type === 'Ident' || inlineArg(amount))) || scalarInputs || (signalAmount && literalSibling))
+                        || (literal && (amount?.type === 'Ident' || inlineArg(amount))) || scalarInputs || (signalAmount && inlineSibling))
                         && written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
                         && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident' && !inlineArg(arg))
                         && (!target.signals || (!someOwnArray(written.args, inlineArg) && filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1))) {
