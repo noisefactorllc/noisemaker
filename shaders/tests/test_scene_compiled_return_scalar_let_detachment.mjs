@@ -3111,7 +3111,12 @@ describe('retained named signal with whole ranges and endpoints', () => {
                 const conflict = build('sin(v)', call('s', 'w'), shared, bound)
                 read(conflict)[side].args[1].value = 0.2
                 assert.ok(save(conflict).includes(call('s', 'w')))
-                for (const component of ['sin(x)', 's', 'midi(channel: 1)']) {
+                for (const [component, expected] of [['sin(x)', 'sin(0.7)'], ['s', 'sin(0.4)']]) {
+                    const saved = save(build('sin(v)', call('s', 'w'), stmt, bound.replace('x', component)))
+                    assert.ok(saved.includes(call('sin(0.4)', bound.replace('x', expected))), saved)
+                    assert.equal(unparse(compile(saved)), saved)
+                }
+                for (const component of ['sin(cos(x))', 'midi(channel: 1)']) {
                     const operand = bound.replace('x', component)
                     assert.ok(save(build('sin(v)', call('s', 'w'), stmt, operand)).includes(call('s', 'w')))
                 }
@@ -3797,6 +3802,97 @@ describe('scalar components in removed ranges and endpoints opposite sibling dep
                                     assert.deepEqual(component.args.map(arg => arg.value), signal === 's' ? [0.4] : [0.4, 0.7])
                                 }
                                 assert.deepEqual(args[offset + 1 - side].args.map(arg => arg.value), offset ? [0, 0.7] : [1, 0.7, 0], text)
+                                assert.ok(text.includes(stmt))
+                                assert.equal(unparse(reopened), text)
+                                assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                assert.equal(unparse(p), live)
+                            }
+                        })
+                    }
+                }
+            }
+        }
+    }
+})
+
+describe('signal inputs with a signal component inside a removed range or endpoint and a literal sibling', () => {
+    const program = source => {
+        const p = compile(source)
+        assert.deepEqual(p.diagnostics, [])
+        return p
+    }
+    const save = (p, ...names) => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a' || names.includes(v.name)) })
+    const argsOf = p => {
+        const result = findReturnPlan(p).value
+        return (result.properties?.c ?? result).args
+    }
+    for (const [name, whole, offset] of [['map', 'vec2(0, s)', 1], ['colorMix', 'rgb(1, s, 0)', 0]]) {
+        const bound = signal => offset ? 'vec2(' + signal + ', 1)' : 'rgb(' + signal + ', 1, 0)'
+        const call = (l, r, amount) => offset ? 'map(' + amount + ', ' + l + ', ' + r + ')' : 'colorMix(' + l + ', ' + r + ', ' + amount + ')'
+        const build = (expr, body, w = whole) => program('search synth\nlet x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = ' + w
+            + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+        it('retains partial, visible and rebound dependencies in ' + name, () => {
+            const expr = call('w', bound('0'), 's')
+            const p = build(expr, 'return a')
+            assert.ok(save(p, 'v').includes(call(whole.replace('s', 'sin(v)'), bound('0'), 'sin(v)')))
+            assert.ok(save(p, 'v', 's').includes(call(whole, bound('0'), 's')))
+            assert.ok(save(p, 'w').includes(call('w', bound('0'), 'sin(0.4)')))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['w', 'v'] })
+            assert.ok(visible.includes(call('w', bound('0'), 'sin(v)')))
+            const rebound = build(expr, 'let v = 0.2\nlet s = cos(v)\nlet w = ' + bound('0') + '\nreturn a')
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(4) })
+            assert.ok(text.includes(call(whole.replace('s', 'sin(0.4)'), bound('0'), 'sin(0.4)')), text)
+            assert.equal(unparse(program(text)), text)
+            p.vars[1].expr.value = 0.8
+            const args = argsOf(program(unparse(p)))
+            assert.equal(args[offset ? 0 : 2].args[0].value, 0.8)
+            assert.equal(args[offset].args[1].args[0].value, 0.8)
+            const annotated = save(build(call('/* ref */ w', bound('/* component */ 0'), '/* amount */ s'), 'return a'))
+            for (const comment of ['/* ref */', '/* amount */', '/* component */']) assert.equal(annotated.split(comment).length, 2)
+            assert.equal(unparse(program(annotated)), annotated)
+        })
+        it('rejects changed, shared-conflicting or unsupported combinations in ' + name, () => {
+            const expr = call('w', bound('0'), 's')
+            const shared = build(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            argsOf(shared)[offset].args[1].args[0].value = 0.8
+            assert.ok(save(shared).includes(expr))
+            const p = build(expr, 'return a')
+            argsOf(p)[offset ? 0 : 2]._varRef = 'changed'
+            assert.ok(save(p).includes(expr))
+            for (const signal of ['sin(cos(v))', 'midi(channel: 1)']) {
+                assert.ok(save(build(expr, 'return a', bound(signal))).includes(expr))
+            }
+            for (const sibling of ['sin(cos(v))', 'midi(channel: 1)']) {
+                const other = call('w', bound(sibling), 's')
+                assert.ok(save(build(other, 'return a')).includes(other))
+            }
+            for (const amount of ['sin(cos(v))', 'midi(channel: 1)']) {
+                const other = call('w', bound('0'), amount)
+                assert.ok(save(build(other, 'return a')).includes(other))
+            }
+        })
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (const side of [0, 1]) {
+                for (const signal of ['s', 'sin(x)', 'snoise(v, x)']) {
+                    for (const amount of ['s', 'cos(x)', 'snoise(x, v)']) {
+                        const expr = side ? call('w', bound('0'), amount) : call(bound('0'), 'w', amount)
+                        it(expr + ' containing ' + signal + ' saved with ' + stmt, () => {
+                            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                                const p = build(expr, body, whole.replace('s', signal))
+                                const live = unparse(p)
+                                assert.ok(live.includes('let a = ' + expr))
+                                const text = save(p)
+                                const reopened = program(text)
+                                const args = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))
+                                assert.equal(args[offset + 1 - side].type, 'Call', text)
+                                const component = args[offset + 1 - side].args[1]
+                                const input = args[offset ? 0 : 2]
+                                assert.equal(input.name, amount === 's' ? 'sin' : amount.startsWith('cos') ? 'cos' : 'snoise', text)
+                                assert.deepEqual(input.args.map(arg => arg.value), amount === 's' ? [0.4] : amount.startsWith('cos') ? [0.7] : [0.7, 0.4])
+                                assert.equal(component.name, signal.startsWith('snoise') ? 'snoise' : 'sin', text)
+                                assert.deepEqual(component.args.map(arg => arg.value), signal === 's' ? [0.4] : signal.startsWith('sin') ? [0.7] : [0.4, 0.7])
+                                assert.deepEqual(args[offset + side].args.map(arg => arg.value), offset ? [0, 1] : [0, 1, 0])
                                 assert.ok(text.includes(stmt))
                                 assert.equal(unparse(reopened), text)
                                 assert.deepEqual(reopened.compileDecisions, p.compileDecisions)

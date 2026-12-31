@@ -284,13 +284,26 @@ describe('inline numeric amounts with scalar components inside removed whole ran
         }
     })
 
-    it('excludes signal components inside w, deeper signals, unsupported siblings, automation, keywords, and malformed plans', () => {
+    it('restores named and inline signals in a whole operand opposite a literal sibling', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [body, expected] of [
+                ['let x = 0.2\nlet v = 0.4\nlet w = vec2(0, sin(x))\nlet a = map(sin(v), w, vec2(0, 1))', 'map(sin(0.4), vec2(0, sin(0.2)), vec2(0, 1))'],
+                ['let x = 0.2\nlet v = 0.4\nlet w = rgb(1, sin(x), 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))', 'colorMix(rgb(1, sin(0.2), 0), rgb(0, 1, 0), sin(0.4))'],
+                ['let x = 0.2\nlet v = 0.4\nlet t = cos(x)\nlet w = vec2(0, t)\nlet a = map(sin(v), w, vec2(0, 1))', 'map(sin(0.4), vec2(0, cos(0.2)), vec2(0, 1))'],
+                ['let x = 0.2\nlet v = 0.4\nlet t = cos(x)\nlet w = rgb(1, t, 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))', 'colorMix(rgb(1, cos(0.2), 0), rgb(0, 1, 0), sin(0.4))']
+            ]) {
+                const p = compile('search synth\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes deeper signals, unsupported siblings, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['inline signal component inside map w', 'let x = 0.2\nlet v = 0.4\nlet w = vec2(0, sin(x))\nlet a = map(sin(v), w, vec2(0, 1))'],
-                ['inline signal component inside colorMix w', 'let x = 0.2\nlet v = 0.4\nlet w = rgb(1, sin(x), 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],
-                ['named signal component inside map w', 'let x = 0.2\nlet v = 0.4\nlet t = cos(x)\nlet w = vec2(0, t)\nlet a = map(sin(v), w, vec2(0, 1))'],
-                ['named signal component inside colorMix w', 'let x = 0.2\nlet v = 0.4\nlet t = cos(x)\nlet w = rgb(1, t, 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],
                 ['nested inline signal in map input', 'let x = 0.2\nlet v = 0.4\nlet w = vec2(0, x)\nlet a = map(sin(cos(v)), w, vec2(0, 1))'],
                 ['nested inline signal in colorMix amount', 'let x = 0.2\nlet v = 0.4\nlet w = rgb(1, x, 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(cos(v)))'],
                 ['hex sibling endpoint', 'let x = 0.2\nlet v = 0.4\nlet w = rgb(1, x, 0)\nlet a = colorMix(w, #00ff00, sin(v))'],
