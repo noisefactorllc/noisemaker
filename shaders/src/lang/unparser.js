@@ -3583,8 +3583,9 @@ function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const rightExpr = second === binding ? ownArrayItem(written, 2) : second.declaration.expr
     const hasLiteral = expr => arraySome(ownArrayEntries(ownProp(expr, 'args')), arg => ownProp(arg, 'type') === 'Number')
     const sharedScalar = hasSharedRangeScalar(left, right)
-    const allowAdjacent = (expr, range) => numeric && (sharedScalar || hasLiteral(expr)
-        || arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'))
+    const allowAdjacent = (expr, range) => numeric
+        ? sharedScalar || hasLiteral(expr) || arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call')
+        : first !== binding && second !== binding && hasLiteral(expr)
     const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second, allowAdjacent(rightExpr, right))
     return !!key && key === sharedRangeSignalKey(right, ownProp(rightExpr, 'args'), second, null, first, allowAdjacent(leftExpr, left))
 }
