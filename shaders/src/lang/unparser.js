@@ -2425,12 +2425,11 @@ function resolvedMixColorCall(node) {
     const call = { type: 'Call', name: node.name, args }
     if (!ref) return call
     if (typeof ref === 'string' && arrayEvery(args, arg => arg?.type === 'Number')) return { ...call, _varRef: ref }
-    const isDependentSignal = item => item?.type === 'Call' && ownProp(item, '_varRef')
-        && arraySome(item.args, child => child?.type === 'Call' && ownProp(child, '_varRef'))
+    const isAliasedSignal = item => item?.type === 'Call' && ownProp(item, '_varRef')
     const validArg = arg => arg && (arg.type === 'Number'
         || (ownProp(arg, '_varRef') ? hasNumericMapArguments(arg, false, true)
             : hasNumericMapArguments(arg, false, 'positional')
-                && arrayEvery(arg.args, item => item?.type === 'Number' || isDependentSignal(item))))
+                && arrayEvery(arg.args, item => item?.type === 'Number' || isAliasedSignal(item))))
     return typeof ref === 'string' && arrayEvery(args, validArg)
         ? { ...call, _varRef: ref } : null
 }

@@ -331,9 +331,9 @@ describe('detached whole colorMix endpoint aliases with dependent signal aliases
         assert.match(unparse({ ...sparse, vars: [] }), /colorMix\(a, #000000, 0\.5\)/)
 
         const excluded = [
-            ['bare cos(w) component in whole rgb alias direct', 'let v = 0.4\nlet w = sin(v)\nlet a = rgb(cos(w), 1, 0)\nreturn colorMix(a, #000000, 0.5)', /colorMix\(a, #000000, 0\.5\)/],
-            ['bare cos(w) component in whole rgb alias inline', 'let v = 0.4\nlet w = sin(v)\nlet a = rgb(cos(w), 1, 0)\nreturn { c: colorMix(a, #000000, 0.5) }', /colorMix\(a, #000000, 0\.5\)/],
-            ['mixed u and bare cos(w) in whole rgb alias', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet a = rgb(u, cos(w), 0)\nreturn colorMix(a, #000000, 0.5)', /colorMix\(a, #000000, 0\.5\)/],
+            ['unaliased nested component in whole rgb alias direct', 'let v = 0.4\nlet a = rgb(cos(sin(v)), 1, 0)\nreturn colorMix(a, #000000, 0.5)', /colorMix\(a, #000000, 0\.5\)/],
+            ['unaliased nested component in whole rgb alias inline', 'let v = 0.4\nlet a = rgb(cos(sin(v)), 1, 0)\nreturn { c: colorMix(a, #000000, 0.5) }', /colorMix\(a, #000000, 0\.5\)/],
+            ['mixed u and unaliased nested component in whole rgb alias', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet a = rgb(u, cos(sin(v)), 0)\nreturn colorMix(a, #000000, 0.5)', /colorMix\(a, #000000, 0\.5\)/],
             ['two-layer signal alias chain direct', 'let v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet u = abs(t)\nlet a = rgb(u, 1, 0)\nreturn colorMix(a, #000000, 0.5)', /colorMix\(a, #000000, 0\.5\)/],
             ['two-layer signal alias chain inline', 'let v = 0.4\nlet w = sin(v)\nlet t = cos(w)\nlet u = abs(t)\nlet a = rgb(u, 1, 0)\nreturn { c: colorMix(a, #000000, 0.5) }', /colorMix\(a, #000000, 0\.5\)/],
             ['unaliased deeper call in u', 'let v = 0.4\nlet u = cos(sin(v))\nlet a = rgb(u, 1, 0)\nreturn colorMix(a, #000000, 0.5)', /colorMix\(a, #000000, 0\.5\)/],
