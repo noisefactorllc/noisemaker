@@ -208,12 +208,25 @@ describe('removed named signal in retained map input and colorMix amount declara
         }
     })
 
-    it('excludes named bounds or colors, deeper nesting, automation, keywords, and malformed plans', () => {
+    it('restores named signal inputs alongside whole literal bounds or colors', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [body, expected] of [
+                ['let r = vec2(0, 1)\nlet a = map(w, r, vec2(0, 1))', 'map(sin(0.4), vec2(0, 1), vec2(0, 1))'],
+                ['let c1 = rgb(1, 0, 0)\nlet a = colorMix(c1, rgb(0, 1, 0), w)', 'colorMix(rgb(1, 0, 0), rgb(0, 1, 0), sin(0.4))']
+            ]) {
+                const compiled = compile('search synth\nlet v = 0.4\nlet w = sin(v)\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes dependent bounds or colors, deeper nesting, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['named vec2 bound in map', 'let v = 0.4\nlet w = sin(v)\nlet r = vec2(0, 1)\nlet a = map(w, r, vec2(0, 1))'],
                 ['scalar ref bound in map', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet a = map(w, vec2(x, 1), vec2(0, 1))'],
-                ['named rgb endpoint in colorMix', 'let v = 0.4\nlet w = sin(v)\nlet c1 = rgb(1, 0, 0)\nlet a = colorMix(c1, rgb(0, 1, 0), w)'],
                 ['scalar ref rgb endpoint in colorMix', 'let x = 0.8\nlet v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(x, 0, 0), rgb(0, 1, 0), w)'],
                 ['hex endpoint in colorMix', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(#ff0000, rgb(0, 1, 0), w)'],
                 ['dependent signal alias in map', 'let v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = map(w, vec2(0, 1), vec2(0, 1))'],

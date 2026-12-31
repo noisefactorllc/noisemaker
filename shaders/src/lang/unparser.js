@@ -3321,6 +3321,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     }
     const signal = retainedNumericSignal(input)
     if (signal) {
+        const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
+            || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
+        if (whole && typeof ownProp(signal, '_varRef') !== 'string') return null
         const nextArgs = []
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {
@@ -3330,12 +3333,17 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             const child = args[i]
             const childRaw = ownProp(child, 'args')
             const childCount = safeArrayLength(childRaw)
-            const allowed = name === 'map' ? ownProp(child, 'name') === 'vec2' && childCount === 2 : isReturnColorCall(child, childCount)
-            if (ownProp(child, 'type') !== 'Call' || ownProp(child, 'kwargs') || ownProp(child, '_varRef') || !allowed) return null
+            const allowed = name === 'map' ? ownProp(child, 'name') === 'vec2' && childCount === 2
+                : whole ? ownProp(child, 'name') === 'rgb' && childCount === 3 : isReturnColorCall(child, childCount)
+            const ref = ownProp(child, '_varRef')
+            if (ownProp(child, 'type') !== 'Call' || ownProp(child, 'kwargs') || !allowed
+                || (ref !== undefined && typeof ref !== 'string')) return null
             const childArgs = ownArrayEntries(childRaw)
             if (childArgs.length !== childCount || !arrayEvery(childArgs, c =>
                 ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value')) && !ownProp(c, '_varRef'))) return null
-            appendOwnArrayItem(nextArgs, { type: 'Call', name: child.name, args: childArgs })
+            const item = { type: 'Call', name: child.name, args: childArgs }
+            if (ref !== undefined) item._varRef = ref
+            appendOwnArrayItem(nextArgs, item)
         }
         return { type: 'Call', name, args: nextArgs }
     }

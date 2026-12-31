@@ -2989,3 +2989,99 @@ describe('retained return declarations with scalar amounts alongside removed lit
         }
     }
 })
+
+describe('retained named signal with whole literal ranges and endpoints', () => {
+    const save = (p, keep = ['a']) => unparse({ ...p, vars: p.vars.filter(v => keep.includes(v.name)) })
+    for (const property of [false, true]) {
+        const stmt = property ? 'return { c: /* value */ a }' : 'return /* value */ a'
+        const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }'
+        const shared = part + '\nuse(p, _id: "last")'
+        for (const map of [true, false]) {
+            const mode = (property ? 'property ' : 'direct ') + (map ? 'map' : 'colorMix')
+            const index = map ? 0 : 2
+            const side = map ? 1 : 0
+            const whole = map ? 'vec2(0, 2)' : 'rgb(1, 0.2, 0)'
+            const other = map ? 'vec2(0, 1)' : 'rgb(0, 1, 0)'
+            const call = (s, w, r = other) => map ? 'map(' + s + ', ' + w + ', ' + r + ')' : 'colorMix(' + w + ', ' + r + ', ' + s + ')'
+            const build = (signal, expr = call('s', 'w'), body = stmt, bound = whole) => {
+                const p = compile('search synth\nlet v = 0.4\nlet x = 0.7\nlet s = ' + signal + '\nlet w = ' + bound
+                    + '\nlet r = ' + other + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                return p
+            }
+            const read = p => {
+                const value = findReturnPlan(p).value
+                return (property ? value.properties.c : value).args
+            }
+            for (const signal of ['sin(v)', 'snoise(x, v)', 'max(v, 0.4)', 'cos(0.4)']) {
+                it('restores ' + signal + ' and the literal operands in ' + mode, () => {
+                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, shared]) {
+                        const p = build(signal, call('/* signal */ s', '/* bound */ w'), body)
+                        const original = unparse(p)
+                        const saved = save(p)
+                        const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                        assert.deepEqual(active.diagnostics, [])
+                        const args = read(active)
+                        assert.equal(args[index].type, 'Call', saved)
+                        assert.equal(args[index].name, signal.split('(')[0])
+                        assert.equal(args[index].args.at(-1).value, 0.4)
+                        assert.equal(args[side].type, 'Call')
+                        assert.equal(args[side].name, map ? 'vec2' : 'rgb')
+                        assert.equal(args[side].args[1].value, map ? 2 : 0.2)
+                        for (const tag of ['/* value */', '/* signal */', '/* bound */']) assert.equal(saved.split(tag).length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        assert.equal(unparse(p), original)
+                    }
+                })
+            }
+            it('preserves partial dependencies, shadowing and live edits in ' + mode, () => {
+                const p = build('snoise(x, v)', call('s', 'w', 'r'))
+                assert.ok(save(p).includes(call('snoise(0.7, 0.4)', whole)))
+                assert.ok(save(p, ['v', 'a', 'w']).includes(call('snoise(0.7, v)', 'w')))
+                assert.ok(save(p, ['s', 'a', 'r', 'v', 'x']).includes(call('s', whole, 'r')))
+                assert.ok(save(p, ['a', 'w', 'r']).includes(call('snoise(0.7, 0.4)', 'w', 'r')))
+                assert.match(save(p, []), property ? /c:\s*a\b/ : /return a\b/)
+                const edited = compile(save(p, ['v', 'a']).replace('v = 0.4', 'v = 0.6'))
+                assert.equal(read(edited)[index].args[1].value, 0.6)
+                const shadow = build('sin(v)', call('s', other, 'w'), 'if (true) { let s = cos(x)\n' + stmt + ' }')
+                assert.ok(save(shadow).includes(call('sin(0.4)', other, whole)))
+                const rebound = build('sin(v)', call('s', 'w') + '\nlet s = cos(x)\nlet w = ' + other)
+                const saved = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
+                assert.ok(saved.includes(call('sin(0.4)', whole)))
+                p.vars.at(-1).expr.args[index].name = 'edited'
+                assert.ok(save(p).includes(call('edited', 'w', 'r')))
+            })
+            it('rejects mismatched and unsupported declarations in ' + mode, () => {
+                for (const change of [
+                    args => { args[index].name = 'cos' },
+                    args => { args[index].args[0].value = Infinity },
+                    args => { delete args[index].args[0] },
+                    args => { args[index]._varRef = 'x' },
+                    args => { args[side].args[0].value = 0.2 },
+                    args => { args[side].args[0]._varRef = 'v' },
+                    args => { args[side].kwargs = { x: 0 } }
+                ]) {
+                    const p = build('sin(v)')
+                    change(read(p))
+                    assert.ok(save(p).includes(call('s', 'w')))
+                }
+                for (const i of [index, side]) {
+                    const p = build('sin(v)', call('s', 'w'), shared)
+                    read(p)[i].args[0].value = 0.3
+                    assert.ok(save(p).includes(call('s', 'w')))
+                }
+                for (const signal of ['sin(cos(v))', 'snoise(x: v)', 'sin(midi(channel: 1))']) {
+                    assert.ok(save(build(signal)).includes(call('s', 'w')))
+                }
+                for (const sibling of map ? ['vec2(x, 2)', 'vec3(0, 1, 2)'] : ['rgb(x, 0, 1)', 'rgba(1, 0, 0, 1)', 'hsl(0, 1, 1)']) {
+                    const expr = call('s', 'w', sibling)
+                    assert.ok(save(build('sin(v)', expr)).includes(expr), expr)
+                }
+                const mixed = build('sin(v)', call('s', 'w'), stmt, map ? 'vec2(v, 2)' : 'rgb(v, 0.2, 0)')
+                assert.ok(save(mixed).includes(call('s', 'w')))
+            })
+        }
+    }
+})

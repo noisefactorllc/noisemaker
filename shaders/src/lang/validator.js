@@ -5040,8 +5040,9 @@ export function validate(ast, options = {}) {
                     || (name === 'colorMix' && count === 3 && !node.value.kwargs && binding?.wholeCalls
                         && Object.hasOwn(node.value.args, 0) && literalMixEndpoint(node.value.args[0])
                         && Object.hasOwn(node.value.args, 1) && literalMixEndpoint(node.value.args[1])
-                        && Object.hasOwn(node.value.args, 2) && ownProp(node.value.args[2], 'type') === 'Number'
-                        && (!ownProp(node.value.args[2], '_varRef') || typeof ownProp(node.value.args[2], '_varRef') === 'string'))
+                        && Object.hasOwn(node.value.args, 2) && ((ownProp(node.value.args[2], 'type') === 'Number'
+                            && (!ownProp(node.value.args[2], '_varRef') || typeof ownProp(node.value.args[2], '_varRef') === 'string'))
+                            || (binding.signals && retainedSignal(node.value.args[2]))))
                     || (name === 'colorMix' && count === 3 && !node.value.kwargs
                         && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Call' && !ownProp(node.value.args[0], '_varRef')
                         && isReturnColorCall(node.value.args[0], safeArrayLength(ownProp(node.value.args[0], 'args')))
