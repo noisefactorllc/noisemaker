@@ -4891,7 +4891,7 @@ export function validate(ast, options = {}) {
                 const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
                     && (storedSavedArgValue(name, node.value)
                         || (isReturnVectorCall(node.value, count)
-                            && someOwnArray(node.value.args, arg => arg?.type === 'Call' && !arg._varRef
+                            && someOwnArray(node.value.args, arg => arg?.type === 'Call'
                                 && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY))))
                 const automation = resolvedType === 'Audio' || resolvedType === 'Oscillator' || resolvedType === 'Midi'
                 const numericArray = resolvedType === 'ArrayLiteral' && Boolean(storedSavedArgValue(null, node.value))

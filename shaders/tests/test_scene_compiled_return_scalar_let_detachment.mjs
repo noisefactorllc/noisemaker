@@ -1620,14 +1620,20 @@ describe('whole vector return aliases with scalar signal components', () => {
             const value = findReturnPlan(compiled).value
             return inline ? value.properties.c : value
         }
-        for (const [expr, literal] of [
+        for (const [expr, literal, extra = ''] of [
             ['vec2(sin(x), v)', 'vec2(sin(0.8), 0.4)'],
             ['vec3(x, snoise(v), 1)', 'vec3(0.8, snoise(0.4), 1)'],
-            ['vec4(x, v, cos(x), 1)', 'vec4(0.8, 0.4, cos(0.8), 1)']
+            ['vec4(x, v, cos(x), 1)', 'vec4(0.8, 0.4, cos(0.8), 1)'],
+            ['vec2(w, v)', 'vec2(sin(0.4), 0.4)', 'let w = sin(v)\n'],
+            ['vec3(x, w, 1)', 'vec3(0.8, sin(0.4), 1)', 'let w = sin(v)\n'],
+            ['vec4(x, v, w, 1)', 'vec4(0.8, 0.4, sin(0.4), 1)', 'let w = sin(v)\n'],
+            ['vec2(w, v)', 'vec2(sin(0.8), 0.4)', 'let w = sin(x)\n'],
+            ['vec2(v, w)', 'vec2(0.4, snoise(1, 0.8))', 'let w = snoise(1, x)\n']
         ]) {
-            it('reopens ' + mode + ' ' + expr + ' from active, skipped and source-free returns', () => {
+            const label = extra ? extra.trim() + ' ' + expr : expr
+            it('reopens ' + mode + ' ' + label + ' from active, skipped and source-free returns', () => {
                 for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
-                    const original = program(body, expr)
+                    const original = program(body, expr, extra)
                     const saved = unparse({ ...original, vars: [] })
                     const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
                     assert.deepEqual(active.diagnostics, [])
@@ -1668,12 +1674,33 @@ describe('whole vector return aliases with scalar signal components', () => {
             assert.ok(share('vec2(sin(x), v)').includes('vec2(sin(0.8), 0.4)'))
             assert.match(share('vec2(sin(v), v)'), inline ? /c:\s*a\b/ : /return a\b/)
         })
-        it('rejects malformed, nested and aliased inputs in ' + mode + ' vectors', () => {
+        it('preserves named ' + mode + ' vector inputs and excludes local shadows', () => {
+            const build = body => program(body, 'vec2(w, v)', 'let w = sin(x)\n')
+            const original = build(stmt)
+            const keep = names => unparse({ ...original, vars: original.vars.filter(item => names.includes(item.name)) })
+            assert.ok(keep(['x', 'w']).includes('vec2(w, 0.4)'))
+            assert.ok(keep(['x']).includes('vec2(sin(x), 0.4)'))
+            const edited = compile(keep(['x', 'w']).replace('sin(x)', 'cos(x)'))
+            assert.equal(vectorOf(edited).args[0].name, 'cos')
+            const shadow = build('if (true) { let w = cos(1)\nlet x = 0.2\n' + stmt + ' }')
+            const saved = unparse({ ...shadow, vars: shadow.vars.filter(item => item.name !== 'a') })
+            assert.ok(saved.includes('vec2(sin(0.8), v)'), saved)
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const shared = arg => unparse({ ...build(part + 'let w = sin(' + arg + ')\nlet a = vec2(w, v)\nuse(p, _id: "last")'), vars: [] })
+            assert.ok(shared('x').includes('vec2(sin(0.8), 0.4)'))
+            assert.match(shared('v'), inline ? /c:\s*a\b/ : /return a\b/)
+        })
+        it('rejects malformed, nested and dependent inputs in ' + mode + ' vectors', () => {
             const check = compiled => assert.match(unparse({ ...compiled, vars: [] }), inline ? /c:\s*a\b/ : /return a\b/)
             for (const arg of ['sin(x: x)', 'sin(x, 1)', 'sin(cos(x))', 'sin(1 / 0)']) {
                 check(program(stmt, 'vec2(' + arg + ', v)'))
             }
-            check(program(stmt, 'vec2(w, v)', 'let w = sin(x)\n'))
+            for (const call of ['sin(x: x)', 'sin(x, 1)', 'sin(cos(x))', 'sin(1 / 0)', 'cos(u)']) {
+                check(program(stmt, 'vec2(w, v)', 'let u = sin(x)\nlet w = ' + call + '\n'))
+            }
+            const named = program(stmt, 'vec2(w, v)', 'let w = sin(x)\n')
+            delete vectorOf(named).args[0].args[0]
+            check(named)
             const mismatch = program(stmt)
             vectorOf(mismatch)._varRef = 'other'
             check(mismatch)

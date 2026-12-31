@@ -326,6 +326,14 @@ describe('detached positional math and snoise component aliases in vector and co
         }
     })
 
+    it('restores a named signal in a detached vec3 alias', () => {
+        const compiled = compile('search synth\nlet v = 0.4\nlet w = sin(v)\nlet m = vec3(w, 0, 1)\nreturn m\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const saved = unparse({ ...compiled, vars: [] })
+        assert.match(saved, /return vec3\(sin\(0\.4\), 0, 1\)/)
+        assert.equal(unparse(compile(saved)), saved)
+    })
+
     it('requires matching bindings on tampered plans and preserves exclusions', () => {
         const tampered = compile('search synth\nlet v = 0.4\nlet w = sin(v)\nreturn vec3(w, 0, 1)\nrender(o0)')
         assert.deepEqual(tampered.diagnostics, [])
@@ -356,7 +364,7 @@ describe('detached positional math and snoise component aliases in vector and co
             ['keyword hsl direct', 'let v = 0.4\nlet w = sin(v)\nreturn hsl(h: w, s: 0.5, l: 0.5)', /hsl\(\s*h: w/],
             ['mixed hsl direct', 'let v = 0.4\nlet w = sin(v)\nreturn hsl(w, s: 0.5, l: 0.5)', /hsl\(\s*s: 0\.5,\s*l: 0\.5,\s*w\s*\)/],
             ['nested object vec3', 'let v = 0.4\nlet w = sin(v)\nreturn { outer: { c: vec3(w, 0, 1) } }', /c: vec3\(w, 0, 1\)/],
-            ['whole aliased vec3 direct', 'let v = 0.4\nlet w = sin(v)\nlet m = vec3(w, 0, 1)\nreturn m', /return m/],
+            ['dependent signal in whole aliased vec3 direct', 'let v = 0.4\nlet w = sin(v)\nlet u = cos(w)\nlet m = vec3(u, 0, 1)\nreturn m', /return m/],
             ['whole aliased rgb inline', 'let v = 0.4\nlet w = sin(v)\nlet m = rgb(w, 0, 1)\nreturn { c: m }', /c: m/]
         ]
 

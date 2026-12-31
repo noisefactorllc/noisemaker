@@ -2365,7 +2365,7 @@ function resolvedReturnNumericCall(resolved, allowDirectCall = false, expectedRe
             const signal = resolvedSignalAlias(resolved, null, null, true)
             return signal ? { type: 'Call', name, args: signal.args } : null
         }
-        const components = inlineReturnArguments(resolved, null, true)
+        const components = inlineReturnArguments(resolved, null, vector ? 'component' : true)
         return arrayEvery(components, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false)))
             ? { type: 'Call', name, args: components } : null
     }
