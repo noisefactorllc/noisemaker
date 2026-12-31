@@ -2893,7 +2893,11 @@ export function validate(ast, options = {}) {
                             const opposite = childItems[mapRange ? 3 - i : 1 - i]
                             const numericAmount = amount?.type === 'Number'
                                 || (amount?.type === 'Ident' && MAP_GET.call(symbols, amount.name)?.type === 'Number')
-                            const inlinePair = numericAmount && childItems.length === 3 && !v.expr.kwargs && !bound.kwargs
+                            const signalAmount = amount?.type === 'Call'
+                                && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                                && !someOwnArray(amount.args, item => item?.type !== 'Number'
+                                    && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
+                            const inlinePair = (numericAmount || signalAmount) && childItems.length === 3 && !v.expr.kwargs && !bound.kwargs
                                 && opposite?.type === 'Call' && opposite.name === child.name && !opposite.kwargs
                             for (const input of ownArrayItems(bound.args)) recordInput(input, inlinePair)
                         } else recordInput(bound, true)

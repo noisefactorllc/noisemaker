@@ -3342,6 +3342,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
                 && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
         const nextArgs = []
+        const allowAlias = !whole && amountRef === undefined && !!signal
+        let hasComponentSignal = false
+        let hasAliasComponent = false
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {
                 appendOwnArrayItem(nextArgs, signal || aliasAmount)
@@ -3365,8 +3368,14 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     appendOwnArrayItem(nextChildArgs, c)
                     continue
                 }
-                const cSig = allowDeps && retainedNumericSignal(c)
+                if (hasAliasComponent) return null
+                let cSig = allowDeps && retainedNumericSignal(c)
+                if (!cSig && allowDeps && allowAlias && !hasComponentSignal) {
+                    cSig = retainedInlineSignalWithAliases(c)
+                    hasAliasComponent = true
+                }
                 if (!cSig) return null
+                hasComponentSignal = true
                 appendOwnArrayItem(nextChildArgs, cSig)
             }
             const item = { type: 'Call', name: child.name, args: nextChildArgs }
@@ -3492,7 +3501,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
                     signalSibling = arrayEvery(scalarArgs, arg => {
-                        if (retainedNumericSignal(arg)) return true
+                        if (retainedNumericSignal(arg) || (inlinePair && retainedInlineSignalWithAliases(arg))) return true
                         const ref = ownProp(arg, '_varRef')
                         return ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value'))
                             && (ref === undefined || typeof ref === 'string')
@@ -3508,7 +3517,9 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
-        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || inlineAmount || (!whole && (declName === 'vec2' || declName === 'rgb' || declName === 'map' || declName === 'colorMix')))
+        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || inlineAmount
+            || (!whole && (declName === 'vec2' || declName === 'rgb'))
+            || ((declName === 'map' || declName === 'colorMix') && (!whole || !ownProp(binding, 'wholeCalls'))))
             && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
