@@ -3222,113 +3222,124 @@ describe('retained named signal with whole ranges and endpoints', () => {
             const pair = (a, b) => map ? 'vec2(' + a + ', ' + b + ')' : 'rgb(' + a + ', ' + b + ', 0)'
             const named = (amount, expr, body = stmt, signal = 'sin(v)', left = pair('x', '1'), right = pair('t', '0')) =>
                 build(signal + '\nlet t = cos(x)\nlet u = ' + amount, expr, body, left, right)
-            for (const [component, pos] of [
-                ['cos(s)', 0], ['snoise(s, x)', 0], ['snoise(x, s)', 1],
-                ['max(s, t)', 0], ['max(t, s)', 1], ['max(s, s)', 0], ['snoise(t, s, t)', 1]
-            ]) {
-                for (const [signal, literal] of [['sin(v)', 'sin(0.4)'], ['snoise(v, x)', 'snoise(0.4, 0.7)']]) {
-                    it('restores component ' + component + ' using ' + signal + ' with an inline amount in ' + mode, () => {
-                        const expanded = component.replace(/\bx\b/g, '0.7').replace(/\bt\b/g, 'cos(0.7)').replace(/\bs\b/g, literal)
-                        const visible = component.replace(/\bt\b/g, 'cos(x)').replace(/\bs\b/g, signal)
-                        const plain = map ? 'vec2(1, 2)' : 'rgb(1, 0, 0)'
-                        for (const [amount, resolved] of [
-                            ['sin(x)', 'sin(0.7)'], ['cos(v)', 'cos(0.4)'], ['snoise(v, x)', 'snoise(0.4, 0.7)'], ['sin(1)', 'sin(1)']
-                        ]) {
-                            for (const reverse of [false, true]) {
-                                const order = (u, c) => reverse
-                                    ? call(u, plain, map ? pair('1', c) : 'rgb(0, 0, ' + c + ')')
-                                    : call(u, pair(c, map ? '1' : '0'), plain)
-                                const expr = order(amount, component)
-                                const original = build(signal + '\nlet t = cos(x)', expr)
-                                const saved = save(original)
-                                const reopened = compile(saved)
-                                assert.deepEqual(reopened.diagnostics, [])
-                                const operandArgs = read(reopened)[side + Number(reverse)].args
-                                assert.equal(operandArgs.at(reverse ? -1 : 0).args[pos].type, 'Call', saved)
-                                assert.ok(saved.includes(order(resolved, expanded)), saved)
-                                assert.equal(unparse(reopened), saved)
-                                assert.ok(unparse(original).includes(expr))
-                                assert.ok(save(original, ['v', 'x', 's', 't', 'a']).includes(order(amount, component)))
-                                assert.ok(save(original, ['v', 'x', 'a']).includes(order(amount, visible)))
-                            }
-                        }
-                    })
-                }
-            }
-            it('preserves the scope of inline component arguments and the inline amount in ' + mode, () => {
-                const expr = call('cos(x)', pair('snoise(x, s)', '1'))
-                const p = build('sin(v)', expr)
-                const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s', 'x'] })
-                assert.ok(visible.includes(call('cos(x)', pair('snoise(x, s)', '1'))), visible)
-                const mixed = build('sin(v)\nlet t = cos(x)', call('cos(x)', pair('0', 'max(t, s)')))
-                const vars = mixed.vars.filter(v => v.name === 't' || v.name === 'a')
-                const scoped = unparse({ ...mixed, vars }, {}, { visibleLets: new Set(['x']) })
-                assert.ok(scoped.includes(call('cos(x)', pair('0', 'max(t, sin(0.4))'))), scoped)
-                const restored = compile(scoped.replace('search synth', 'search synth\nlet x = 0.8'))
-                assert.deepEqual(restored.diagnostics, [])
-                const operands = read(restored)[side].args[1].args
-                assert.equal(operands[0].args[0].value, 0.8)
-                assert.equal(operands[1].args[0].value, 0.4)
-                const partial = save(p, ['x', 'v', 'a'])
-                assert.ok(partial.includes(call('cos(x)', pair('snoise(x, sin(v))', '1'))), partial)
-                const edited = compile(partial.replace('x = 0.7', 'x = 0.6').replace('v = 0.4', 'v = 0.9'))
-                assert.equal(read(edited)[index].args[0].value, 0.6)
-                const args = read(edited)[side].args[0].args
-                assert.equal(args[0].value, 0.6)
-                assert.equal(args[1].args[0].value, 0.9)
-                const rebound = build('sin(v)', expr + '\nlet s = cos(x)\nlet x = 1')
-                const saved = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
-                assert.ok(saved.includes(call('cos(0.7)', pair('snoise(0.7, sin(0.4))', '1'))), saved)
-                for (const body of [part, shared, 'maybe(0) { ' + stmt + ' }', 'if (true) { let s = sin(1)\n' + stmt + ' }']) {
-                    const original = build('sin(v)', call('/* amount */ cos(x)', pair('/* first */ cos(/* input */ s)', '1')), body)
-                    const text = save(original)
-                    for (const tag of ['/* first */', '/* input */', '/* amount */', '/* value */']) {
-                        assert.equal(text.split(tag).length, 2, text)
-                    }
-                    const reopened = compile(text)
-                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
-                    assert.equal(unparse(reopened), text)
-                    const active = compile(text.replace('maybe(0)', 'maybe(1)'))
-                    assert.deepEqual(active.diagnostics, [])
-                    assert.equal(read(active)[side].args[0].args[0].args[0].value, 0.4)
-                }
-                p.vars.at(-1).expr.args[side].args[0].args[1].name = 'edited'
-                assert.ok(save(p).includes(call('cos(x)', pair('snoise(x, edited)', '1'))))
-            })
-            it('keeps conflicting and unsupported components with an inline amount intact in ' + mode, () => {
-                const expr = call('cos(x)', pair('cos(s)', '1'))
-                for (const mutate of [
-                    a => { a[index]._varRef = 'other' },
-                    a => { a[side].args[0].args[0]._varRef = 'other' },
-                    a => { delete a[side].args[0].args[0] },
-                    a => { a[side].args[0].args[0].name = 'cos' },
-                    a => { a[side].args[0].args[0].args[0].value = Infinity },
-                    a => { a[side].args[0].args[0].args[0].value = 0.6 },
-                    a => { a[side].args[0].args[0].kwargs = { x: 1 } },
-                    a => { delete a[side + 1].args[0] }
+            for (const namedInput of [false, true]) {
+                const kind = namedInput ? 'named' : 'inline'
+                const amount = value => namedInput ? 'u' : value
+                const make = (value, expr, body = stmt, signal = 'sin(v)') => namedInput
+                    ? named(value, expr, body, signal)
+                    : build(signal + '\nlet t = cos(x)', expr, body)
+                for (const [component, pos] of [
+                    ['cos(s)', 0], ['snoise(s, x)', 0], ['snoise(x, s)', 1],
+                    ['max(s, t)', 0], ['max(t, s)', 1], ['max(s, s)', 0], ['snoise(t, s, t)', 1]
                 ]) {
-                    const original = build('sin(v)', expr, shared)
-                    mutate(read(original))
-                    assert.ok(save(original).includes(expr))
+                    for (const [signal, literal] of [['sin(v)', 'sin(0.4)'], ['snoise(v, x)', 'snoise(0.4, 0.7)']]) {
+                        it('restores component ' + component + ' using ' + signal + ' with ' + kind + ' amount in ' + mode, () => {
+                            const expanded = component.replace(/\bx\b/g, '0.7').replace(/\bt\b/g, 'cos(0.7)').replace(/\bs\b/g, literal)
+                            const visible = component.replace(/\bt\b/g, 'cos(x)').replace(/\bs\b/g, signal)
+                            const plain = map ? 'vec2(1, 2)' : 'rgb(1, 0, 0)'
+                            for (const [value, resolved] of [
+                                ['sin(x)', 'sin(0.7)'], ['cos(v)', 'cos(0.4)'], ['cos(x)', 'cos(0.7)'],
+                                ['snoise(v, x)', 'snoise(0.4, 0.7)'], ['sin(1)', 'sin(1)']
+                            ]) {
+                                for (const reverse of [false, true]) {
+                                    const order = (u, c) => reverse
+                                        ? call(u, plain, map ? pair('1', c) : 'rgb(0, 0, ' + c + ')')
+                                        : call(u, pair(c, map ? '1' : '0'), plain)
+                                    const expr = order(amount(value), component)
+                                    const original = make(value, expr, stmt, signal)
+                                    const saved = save(original)
+                                    const reopened = compile(saved)
+                                    assert.deepEqual(reopened.diagnostics, [])
+                                    const args = read(reopened)
+                                    assert.equal(args[index].type, 'Call', saved)
+                                    const operandArgs = args[side + Number(reverse)].args
+                                    assert.equal(operandArgs.at(reverse ? -1 : 0).args[pos].type, 'Call', saved)
+                                    assert.ok(saved.includes(order(resolved, expanded)), saved)
+                                    assert.equal(unparse(reopened), saved)
+                                    assert.ok(unparse(original).includes(expr))
+                                    assert.ok(save(original, ['v', 'x', 's', 't', 'a']).includes(order(value, component)))
+                                    assert.ok(save(original, ['v', 'x', 'u', 'a']).includes(order(amount(value), visible)))
+                                }
+                            }
+                        })
+                    }
                 }
-                const both = call('cos(x)', pair('cos(s)', '1'), pair('1', 'sin(s)'))
-                assert.ok(save(build('sin(v)', both)).includes(both))
-                const same = call('cos(x)', pair('cos(s)', 'sin(s)'))
-                assert.ok(save(build('sin(v)', same)).includes(same))
-                for (const mixed of [
-                    call('cos(x)', pair('sin(x)', 'cos(s)')),
-                    call('cos(x)', pair('cos(s)', '1'), pair('sin(0.4)', '1'))
-                ]) assert.ok(save(build('sin(v)', mixed)).includes(mixed))
-                for (const amount of ['cos(s)', 'snoise(x, s)', 'u']) {
-                    const unsupported = call(amount, pair('cos(s)', '1'))
-                    assert.ok(save(build('sin(v)\nlet u = cos(s)', unsupported)).includes(unsupported))
-                }
-                for (const signal of ['sin(cos(v))', 'midi(channel: 1)']) assert.ok(save(build(signal, expr)).includes(expr))
-                for (const component of ['sin(cos(s))', 'snoise(x: s)']) {
-                    const unsupported = call('cos(x)', pair(component, '1'))
-                    assert.ok(save(build('sin(v)\nlet u = cos(s)', unsupported)).includes(unsupported))
-                }
-            })
+                const input = amount('cos(x)')
+                it('preserves scope, comments and edits with ' + kind + ' amount in ' + mode, () => {
+                    const expr = call(input, pair('snoise(x, s)', '1'))
+                    const p = make('cos(x)', expr)
+                    const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s', 'u'] })
+                    assert.ok(visible.includes(call(amount('cos(0.7)'), pair('snoise(0.7, s)', '1'))), visible)
+                    const mixed = make('cos(x)', call(input, pair('0', 'max(t, s)')))
+                    const vars = mixed.vars.filter(v => v.name === 't' || v.name === 'a')
+                    const scoped = unparse({ ...mixed, vars }, {}, { visibleLets: new Set(['x']) })
+                    assert.ok(scoped.includes(call('cos(x)', pair('0', 'max(t, sin(0.4))'))), scoped)
+                    const restored = compile(scoped.replace('search synth', 'search synth\nlet x = 0.8'))
+                    assert.deepEqual(restored.diagnostics, [])
+                    const operands = read(restored)[side].args[1].args
+                    assert.equal(operands[0].args[0].value, 0.8)
+                    assert.equal(operands[1].args[0].value, 0.4)
+                    const partial = save(p, ['x', 'v', 'a'])
+                    assert.ok(partial.includes(call('cos(x)', pair('snoise(x, sin(v))', '1'))), partial)
+                    const edited = compile(partial.replace('x = 0.7', 'x = 0.6').replace('v = 0.4', 'v = 0.9'))
+                    assert.equal(read(edited)[index].args[0].value, 0.6)
+                    const args = read(edited)[side].args[0].args
+                    assert.equal(args[0].value, 0.6)
+                    assert.equal(args[1].args[0].value, 0.9)
+                    const rebound = make('cos(x)', expr + '\nlet s = cos(x)\nlet x = 1\nlet u = sin(1)')
+                    const saved = unparse({ ...rebound, vars: rebound.vars.slice(-4) })
+                    assert.ok(saved.includes(call('cos(0.7)', pair('snoise(0.7, sin(0.4))', '1'))), saved)
+                    for (const body of [part, shared, 'maybe(0) { ' + stmt + ' }', 'if (true) { let s = sin(1)\n' + stmt + ' }']) {
+                        const original = make('cos(x)', call('/* amount */ ' + input, pair('/* first */ cos(/* input */ s)', '1')), body)
+                        const text = save(original)
+                        for (const tag of ['/* first */', '/* input */', '/* amount */', '/* value */']) {
+                            assert.equal(text.split(tag).length, 2, text)
+                        }
+                        const reopened = compile(text)
+                        assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                        assert.equal(unparse(reopened), text)
+                        const active = compile(text.replace('maybe(0)', 'maybe(1)'))
+                        assert.deepEqual(active.diagnostics, [])
+                        assert.equal(read(active)[side].args[0].args[0].args[0].value, 0.4)
+                    }
+                    p.vars.at(-1).expr.args[side].args[0].args[1].name = 'edited'
+                    assert.ok(save(p).includes(call(input, pair('snoise(x, edited)', '1'))))
+                })
+                it('preserves conflicting and unsupported components with ' + kind + ' amount in ' + mode, () => {
+                    const expr = call(input, pair('cos(s)', '1'))
+                    for (const mutate of [
+                        a => { a[index]._varRef = 'other' },
+                        a => { a[side].args[0].args[0]._varRef = 'other' },
+                        a => { delete a[side].args[0].args[0] },
+                        a => { a[side].args[0].args[0].name = 'cos' },
+                        a => { a[side].args[0].args[0].args[0].value = Infinity },
+                        a => { a[side].args[0].args[0].args[0].value = 0.6 },
+                        a => { a[side].args[0].args[0].kwargs = { x: 1 } },
+                        a => { delete a[side + 1].args[0] }
+                    ]) {
+                        const original = make('cos(x)', expr, shared)
+                        mutate(read(original))
+                        assert.ok(save(original).includes(expr))
+                    }
+                    const both = call(input, pair('cos(s)', '1'), pair('1', 'sin(s)'))
+                    assert.ok(save(make('cos(x)', both)).includes(both))
+                    const same = call(input, pair('cos(s)', 'sin(s)'))
+                    assert.ok(save(make('cos(x)', same)).includes(same))
+                    for (const mixed of [
+                        call(input, pair('sin(x)', 'cos(s)')),
+                        call(input, pair('cos(s)', '1'), pair('sin(0.4)', '1'))
+                    ]) assert.ok(save(make('cos(x)', mixed)).includes(mixed))
+                    for (const value of ['cos(s)', 'snoise(x, s)']) {
+                        const unsupported = call(amount(value), pair('cos(s)', '1'))
+                        assert.ok(save(make(value, unsupported)).includes(unsupported))
+                    }
+                    for (const signal of ['sin(cos(v))', 'midi(channel: 1)']) assert.ok(save(make('cos(x)', expr, stmt, signal)).includes(expr))
+                    for (const component of ['sin(cos(s))', 'snoise(x: s)']) {
+                        const unsupported = call(input, pair(component, '1'))
+                        assert.ok(save(make('cos(x)', unsupported)).includes(unsupported))
+                    }
+                })
+            }
             for (const amount of ['cos(s)', 'snoise(s, x)', 'snoise(x, s)', 'max(s, t)', 'max(t, s)', 'max(s, s)', 'snoise(t, s, t)']) {
                 for (const [signal, literal] of [['sin(v)', 'sin(0.4)'], ['snoise(v, x)', 'snoise(0.4, 0.7)']]) {
                     it('restores named ' + amount + ' using ' + signal + ' with whole operands in ' + mode, () => {

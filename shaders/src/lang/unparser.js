@@ -3342,7 +3342,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
                 && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
         const nextArgs = []
-        const allowAlias = !whole && amountRef === undefined && !!signal
+        const allowAlias = !whole && !!signal
         let hasComponentSignal = false
         let hasAliasComponent = false
         for (let i = 0; i < 3; i++) {

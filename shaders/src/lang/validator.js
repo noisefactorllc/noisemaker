@@ -2889,10 +2889,10 @@ export function validate(ast, options = {}) {
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'
                             && isNumericReturnSignal(bound, safeArrayLength(bound.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                            const amount = childItems[mapRange ? 0 : 2]
+                            const inputAmount = childItems[mapRange ? 0 : 2]
+                            const amount = inputAmount?.type === 'Ident' ? MAP_GET.call(symbols, inputAmount.name) : inputAmount
                             const opposite = childItems[mapRange ? 3 - i : 1 - i]
                             const numericAmount = amount?.type === 'Number'
-                                || (amount?.type === 'Ident' && MAP_GET.call(symbols, amount.name)?.type === 'Number')
                             const signalAmount = amount?.type === 'Call'
                                 && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
                                 && !someOwnArray(amount.args, item => item?.type !== 'Number'
