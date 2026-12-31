@@ -2893,7 +2893,6 @@ export function validate(ast, options = {}) {
                     if ((expr.name === 'vec2' || expr.name === 'rgb') && !v.expr.kwargs && !child.kwargs
                         && !someOwnArray(child.args, arg => arg?.type !== 'Number')) hasInlineSignal = true
                     const signalComponent = (expr.name === 'vec2' || expr.name === 'rgb') && !v.expr.kwargs
-                        && !someOwnArray(childItems, item => item !== child && item?.type !== 'Number')
                     for (const bound of ownArrayItems(child.args)) recordInput(bound, signalComponent)
                 } else {
                     const allowSignal = expr.type === 'Call'

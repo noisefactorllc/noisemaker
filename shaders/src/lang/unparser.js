@@ -3276,15 +3276,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const rawArgs = ownProp(value, 'args')
     if ((name === 'vec2' && safeArrayLength(rawArgs) === 2) || (name === 'rgb' && safeArrayLength(rawArgs) === 3)) {
         const args = inlineReturnArguments(value, null, 'component', null, true)
-        let component = false
-        for (let i = 0; i < args.length; i++) {
-            const arg = args[i]
-            if (!arg || ownProp(arg, '_varRef') !== undefined) return null
-            if (arg.type === 'Number') continue
-            if (component || !hasNumericMapArguments(arg, false, true)) return null
-            component = true
-        }
-        return component ? { type: 'Call', name, args } : null
+        return arrayEvery(args, arg => arg && (arg.type === 'Number'
+            || hasNumericMapArguments(arg, false, ownProp(arg, '_varRef') === undefined)))
+            ? { type: 'Call', name, args } : null
     }
     if (name !== 'map' && name !== 'colorMix') {
         const count = safeArrayLength(rawArgs)

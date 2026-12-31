@@ -4426,3 +4426,110 @@ describe('multiple dependent components within removed ranges and endpoints oppo
 
     }
 })
+
+describe('retained vector and color signal arguments with dependent siblings', () => {
+    const program = source => {
+        const p = compile(source)
+        assert.deepEqual(p.diagnostics, [])
+        return p
+    }
+    const save = (p, ...names) => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a' || names.includes(v.name)) })
+    const argsOf = p => {
+        const result = findReturnPlan(p).value
+        return (result.properties?.c ?? result).args
+    }
+    const build = (expr, body, signal = 'sin(v)') => program('search synth\nlet x = 0.7\nlet v = 0.4\nlet s = ' + signal
+        + '\nlet t = cos(x)\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+    for (const name of ['vec2', 'rgb']) {
+        const count = name === 'vec2' ? 2 : 3
+        const call = (index, a, b) => {
+            const components = Array(count).fill('0')
+            components[index] = a
+            components[(index + 1) % count] = b
+            return name + '(' + components.join(', ') + ')'
+        }
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (let index = 0; index < count; index++) {
+                for (const [arg, resolved] of [
+                    ['cos(s)', 'cos(sin(0.4))'],
+                    ['snoise(s, x)', 'snoise(sin(0.4), 0.7)'],
+                    ['snoise(x, s)', 'snoise(0.7, sin(0.4))']
+                ]) {
+                    for (const [sibling, expected] of [['x', '0.7'], ['t', 'cos(0.7)'], ['sin(x)', 'sin(0.7)']]) {
+                        const expr = call(index, arg, sibling)
+                        const restored = call(index, resolved, expected)
+                        it(expr + ' saved with ' + stmt, () => {
+                            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                                const p = build(expr, body)
+                                const live = unparse(p)
+                                assert.ok(live.includes('let a = ' + expr))
+                                const text = save(p)
+                                assert.ok(text.includes('let a = ' + restored), text)
+                                const reopened = program(text)
+                                const args = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))
+                                const inner = args[index].args[arg.startsWith('snoise(x') ? 1 : 0]
+                                assert.equal(inner.type, 'Call')
+                                assert.equal(inner.name, 'sin')
+                                assert.equal(inner.args[0].value, 0.4)
+                                assert.ok(text.includes(stmt))
+                                assert.equal(unparse(reopened), text)
+                                assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                assert.equal(unparse(p), live)
+                            }
+                        })
+                    }
+                }
+            }
+        }
+        it('preserves visible, rebound, partial and edited inputs in ' + name, () => {
+            const expr = call(0, 'cos(s)', 't')
+            const p = build(expr, 'return a')
+            assert.ok(save(p, 'v').includes(call(0, 'cos(sin(v))', 'cos(0.7)')))
+            assert.ok(save(p, 'v', 's', 'x').includes(call(0, 'cos(s)', 'cos(x)')))
+            assert.ok(save(p, 'x', 't').includes(call(0, 'cos(sin(0.4))', 't')))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s', 'x'] })
+            assert.ok(visible.includes(call(0, 'cos(s)', 'cos(x)')))
+            const rebound = build(expr, 'let v = 0.1\nlet s = cos(v)\nlet t = sin(v)\nreturn a')
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(4) })
+            assert.ok(text.includes(call(0, 'cos(sin(0.4))', 'cos(0.7)')), text)
+            assert.equal(unparse(program(text)), text)
+            p.vars[1].expr.value = 0.8
+            assert.equal(argsOf(program(unparse(p)))[0].args[0].args[0].value, 0.8)
+            const annotated = save(build(call(0, 'cos(/* inner */ s)', '/* sibling */ t'), 'return a'))
+            for (const comment of ['/* inner */', '/* sibling */']) assert.equal(annotated.split(comment).length, 2)
+            assert.equal(unparse(program(annotated)), annotated)
+        })
+        it('restores repeated inputs and dependent noise aliases in ' + name, () => {
+            for (const [a, b, left, right] of [
+                ['cos(s)', 's', 'cos(snoise(0.4, 0.7))', 'snoise(0.4, 0.7)'],
+                ['snoise(s, s)', 'x', 'snoise(snoise(0.4, 0.7), snoise(0.4, 0.7))', '0.7'],
+                ['snoise(t, s)', 'v', 'snoise(cos(0.7), snoise(0.4, 0.7))', '0.4']
+            ]) {
+                const text = save(build(call(0, a, b), 'return a', 'snoise(v, x)'))
+                assert.ok(text.includes(call(0, left, right)), text)
+                assert.equal(unparse(program(text)), text)
+            }
+        })
+        it('rejects conflicting, malformed or unsupported inputs in ' + name, () => {
+            const expr = call(0, 'cos(s)', 't')
+            const shared = build(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            argsOf(shared)[0].args[0].args[0].value = 0.9
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                args => { args[0].args[0]._varRef = 'changed' },
+                args => { args[0].args[0].args[0].value = Infinity },
+                args => { delete args[0].args[0].args[0] },
+                args => { args[0].kwargs = { x: 1 } },
+                args => { args[1]._varRef = 'other' }
+            ]) {
+                const p = build(expr, 'return a')
+                change(argsOf(p))
+                assert.ok(save(p).includes(expr))
+            }
+            for (const signal of ['sin(cos(v))', 'midi(channel: 1)']) {
+                assert.ok(save(build(expr, 'return a', signal)).includes(expr))
+            }
+        })
+    }
+})
