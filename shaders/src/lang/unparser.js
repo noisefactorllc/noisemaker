@@ -3668,7 +3668,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const scalarFed = map && opposite && scalarFedMapRange(resolved) === scalar
                 && matchesRangeScalar(ownArrayItem(resolved, 0), binding)
                 && arrayEvery(ownArrayEntries(ownProp(ownArrayItem(resolved, oppositeIndex), 'args')), arg => matchesRangeScalar(arg, opposite))
-                && !!sharedRangeSignalKey(scalar, ownProp(input, 'args'), binding, null, binding)
+                && !!sharedRangeSignalKey(scalar, ownProp(input, 'args'), binding, null, binding,
+                    hasNumericMapArguments(ownProp(ownProp(opposite, 'declaration'), 'expr'), false))
             const dependentRange = repeated || scalarFed || map && opposite && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false)
                 && arraySome(ownArrayEntries(ownProp(ownProp(ownProp(opposite, 'declaration'), 'expr'), 'args')), arg => ownProp(arg, 'type') === 'Number')
