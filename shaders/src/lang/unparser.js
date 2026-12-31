@@ -3275,10 +3275,28 @@ function retainedInlineSignalWithAliases(input) {
         ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, 'alias') } : null
 }
 
-function scalarFedMapRange(args) {
+function hasScalarFedMapAmount(args) {
     const amount = ownArrayItem(args, 0)
-    if (ownProp(amount, '_varRef') !== undefined || !retainedNumericSignal(amount)
-        || !arraySome(ownArrayEntries(ownProp(amount, 'args')), arg => typeof ownProp(arg, '_varRef') === 'string')) return null
+    return ownProp(amount, '_varRef') === undefined && !!retainedNumericSignal(amount)
+        && arraySome(ownArrayEntries(ownProp(amount, 'args')), arg => typeof ownProp(arg, '_varRef') === 'string')
+}
+
+function hasDependentRangeSignal(range) {
+    return arraySome(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'
+        && arraySome(ownArrayEntries(ownProp(arg, 'args')), input => ownProp(input, 'type') === 'Call'))
+}
+
+function hasScalarFedSignalPair(args) {
+    const left = ownArrayItem(args, 1)
+    const right = ownArrayItem(args, 2)
+    const first = ownProp(left, '_varRef')
+    const second = ownProp(right, '_varRef')
+    return typeof first === 'string' && typeof second === 'string' && first !== second
+        && hasScalarFedMapAmount(args) && hasDependentRangeSignal(left) && hasDependentRangeSignal(right)
+}
+
+function scalarFedMapRange(args) {
+    if (!hasScalarFedMapAmount(args)) return null
     const left = ownArrayItem(args, 1)
     const right = ownArrayItem(args, 2)
     const first = ownProp(left, '_varRef')
@@ -3290,8 +3308,7 @@ function scalarFedMapRange(args) {
     if (!hasNumericMapArguments(opposite, false)) return null
     const components = ownArrayEntries(ownProp(opposite, 'args'))
     if (!arraySome(components, arg => ownProp(arg, '_varRef') === undefined)) return null
-    return arraySome(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'
-        && arraySome(ownArrayEntries(ownProp(arg, 'args')), input => ownProp(input, 'type') === 'Call')) ? range : null
+    return hasDependentRangeSignal(range) ? range : null
 }
 
 function resolvedRetainedSignalCall(value, expectedRef) {
@@ -3322,7 +3339,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const amountRef = ownProp(input, '_varRef')
     const numericAmount = ownProp(input, 'type') === 'Number' && Number.isFinite(ownProp(input, 'value'))
         && (amountRef === undefined || typeof amountRef === 'string')
-    if (name === 'map' && (numericAmount || scalarFedMapRange(args))
+    if (name === 'map' && (numericAmount || scalarFedMapRange(args) || hasScalarFedSignalPair(args))
         && (typeof ownProp(args[1], '_varRef') === 'string' || typeof ownProp(args[2], '_varRef') === 'string')) {
         return resolvedReturnMap(value, true, null, true)
     }
@@ -3545,7 +3562,8 @@ function hasSharedRangeScalar(left, right) {
 
 function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const amount = ownArrayItem(resolved, 0)
-    if (ownProp(amount, 'type') !== 'Number' || !matchesRangeScalar(amount, binding)) return false
+    const numeric = ownProp(amount, 'type') === 'Number'
+    if ((!numeric && !hasScalarFedSignalPair(resolved)) || !matchesRangeScalar(amount, binding)) return false
     const left = ownArrayItem(resolved, 1)
     const right = ownArrayItem(resolved, 2)
     const first = ownProp(left, '_varRef') === undefined ? binding : safeMapGet(wholeCalls, ownProp(left, '_varRef'))
@@ -3563,8 +3581,8 @@ function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const rightExpr = second === binding ? ownArrayItem(written, 2) : second.declaration.expr
     const hasLiteral = expr => arraySome(ownArrayEntries(ownProp(expr, 'args')), arg => ownProp(arg, 'type') === 'Number')
     const sharedScalar = hasSharedRangeScalar(left, right)
-    const allowAdjacent = (expr, range) => sharedScalar || hasLiteral(expr)
-        || arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call')
+    const allowAdjacent = (expr, range) => numeric && (sharedScalar || hasLiteral(expr)
+        || arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'))
     const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second, allowAdjacent(rightExpr, right))
     return !!key && key === sharedRangeSignalKey(right, ownProp(rightExpr, 'args'), second, null, first, allowAdjacent(leftExpr, left))
 }
