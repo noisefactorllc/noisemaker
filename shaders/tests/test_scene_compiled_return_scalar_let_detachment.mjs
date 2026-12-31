@@ -5160,6 +5160,10 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                                     repeat(false), slot, adjacent(slot, expected, '0.7')],
                                 [adjacent(slot, item, 'x'), paired(side, amount), value + '\nlet y = ' + vector(1 - side, item, true),
                                     repeat(true), slot, adjacent(slot, expected, '0.7')],
+                                [adjacent(slot, item, 'x'), opposite(1 - side, vector(1 - side, item, true), amount), value,
+                                    repeat(true), slot, adjacent(slot, expected, '0.7')],
+                                [vector(1 - side, item, true), opposite(side, adjacent(slot, item, 'x'), amount), value,
+                                    repeat(true), slot, adjacent(slot, expected, '0.7')],
                                 [adjacent(slot, item, 'x'), paired(side, amount), value + '\nlet y = ' + adjacent(1 - side, item, 'x'),
                                     repeat(false, '0.7'), slot, adjacent(slot, expected, '0.7')],
                                 [adjacent(slot, item, 'x'), opposite(1 - side, adjacent(1 - side, item, 'x'), amount), value,
@@ -5702,21 +5706,22 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.equal(marked.split('/* second */').length, 2)
             assert.equal(unparse(program(marked)), marked)
         })
+        const tripleConflicts = [
+            args => { args[0].value = 42 },
+            args => { args[1].args[1].value = 42 },
+            args => { args[1].args[0].args[1].value = 42 },
+            args => { args[2].args[0].args[1].value = 42 },
+            args => { args[2].args[1].args[1].value = 42 },
+            args => { delete args[2].args[1] },
+            args => {
+                for (const input of [args[1].args[0], ...args[2].args]) input.args[0].args[0].value = 2
+            }
+        ]
         it('checks every copy of ' + item + ' against both retained range captures', () => {
             const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', repeatedSource)
             argsOf(shared)[2].args[1].args[1].value = 42
             assert.ok(save(shared).includes(expr))
-            for (const change of [
-                args => { args[0].value = 42 },
-                args => { args[1].args[1].value = 42 },
-                args => { args[1].args[0].args[1].value = 42 },
-                args => { args[2].args[0].args[1].value = 42 },
-                args => { args[2].args[1].args[1].value = 42 },
-                args => { delete args[2].args[1] },
-                args => {
-                    for (const call of [args[1].args[0], ...args[2].args]) call.args[0].args[0].value = 2
-                }
-            ]) {
+            for (const change of tripleConflicts) {
                 const p = build(range, expr, 'return {c: a}', repeatedSource, 'sin(1)')
                 change(argsOf(p))
                 assert.ok(save(p).includes(expr))
@@ -5726,10 +5731,51 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 const mixed = 'snoise(s, x)\nlet w = snoise(s, x)\nlet y = vec2(' + item + ', ' + other + ')'
                 assert.ok(save(build(range, expr, 'return a', mixed)).includes(expr))
             }
-            for (const excluded of [opposite(1, duplicate, 'x'), paired(0, 'sin(x)'), 'map(x, r, r)']) {
+            for (const excluded of [paired(0, 'sin(x)'), 'map(x, r, r)']) {
                 assert.ok(save(build(range, excluded, 'return a', repeatedSource)).includes(excluded))
             }
         })
+        for (const inlineDuplicate of [true, false]) {
+            const removed = inlineDuplicate ? range : duplicate
+            const inline = inlineDuplicate ? duplicate : range
+            const call = opposite(inlineDuplicate ? 1 : 0, inline, 'x')
+            const value = 'snoise(s, x)'
+            const signal = 'snoise(sin(0.4), 0.7)'
+            const expanded = amount => 'map(' + amount + ', ' + adjacent(0, signal, inlineDuplicate ? '0.7' : amount)
+                + ', ' + vector(1, signal, true) + ')'
+            it('preserves three signal captures across a removed range and ' + call, () => {
+                const p = build(removed, call, 'return a', value)
+                assert.ok(save(p).includes(expanded('0.7')))
+                assert.ok(save(p, 'x', 'v', 's', 'u').includes('map(x, ' + range + ', ' + duplicate + ')'))
+                const local = build(removed, call, 'if (true) { let u = sin(v)\nreturn a }', value)
+                assert.ok(save(local).includes(expanded('0.7')))
+                for (const amount of ['0.2', '0.7']) {
+                    const rebound = save(build(removed + '\nlet x = ' + amount, call, 'return a', value))
+                    assert.ok(rebound.includes(item === 'u' ? expanded(amount) : call), rebound)
+                }
+                const marked = save(build(removed, call.replace('r', '/* ref */ r'), 'return a', value))
+                assert.equal(marked.split('/* ref */').length, 2)
+                assert.equal(unparse(program(marked)), marked)
+            })
+            it('validates each of three signal slots in ' + call, () => {
+                const shared = build(removed, call, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
+                argsOf(shared)[2].args[1].args[1].value = 42
+                assert.ok(save(shared).includes(call))
+                for (const change of tripleConflicts) {
+                    const p = build(removed, call, 'return {c: a}', value, 'sin(1)')
+                    change(argsOf(p))
+                    assert.ok(save(p).includes(call))
+                    assert.ok(save(p, 'x', 's', 'u').includes(call))
+                }
+                for (const other of [item === 'u' ? value : 'u', 'sin(s)', 'w']) {
+                    const mixed = 'vec2(' + item + ', ' + other + ')'
+                    const expr = inlineDuplicate ? opposite(1, mixed, 'x') : call
+                    assert.ok(save(build(inlineDuplicate ? range : mixed, expr, 'return a', value + '\nlet w = ' + value)).includes(expr))
+                }
+                const amount = opposite(inlineDuplicate ? 1 : 0, inline, 'sin(x)')
+                assert.ok(save(build(removed, amount, 'return a', value)).includes(amount))
+            })
+        }
     }
     for (const item of ['u', 'snoise(s, x)']) {
         const range = adjacent(0, item, 'x')
