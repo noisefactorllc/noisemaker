@@ -3526,7 +3526,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 || ownProp(scalar, 'name') !== expectedName || safeArrayLength(ownProp(scalar, 'args')) !== expectedCount) return null
             const opposite = map && ownArrayItem(written, 3 - i)
             const sibling = ownProp(opposite, 'type') === 'Ident' && safeMapGet(wholeCalls, ownProp(opposite, 'name'))
-            const oppositeRange = sibling ? ownProp(ownProp(sibling, 'declaration'), 'expr') : opposite
+            const oppositeRange = sibling ? ownProp(ownProp(sibling, 'declaration'), 'expr') : map && ownArrayItem(resolved, 3 - i)
             const dependentRange = map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
                 && hasSharedRangeSignal(scalar, ownProp(target.expr, 'args'))

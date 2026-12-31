@@ -5130,6 +5130,8 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
     const opposite = (side, range, amount) => side ? 'map(' + amount + ', r, ' + range + ')' : 'map(' + amount + ', ' + range + ', r)'
     const paired = (side, amount) => side ? 'map(' + amount + ', y, r)' : 'map(' + amount + ', r, y)'
     const withLiteral = (value, side) => value + '\nlet y = ' + literal(side)
+    const scalarRange = (side, range, amount, ref = 'x') => side ? 'map(' + amount + ', vec2(' + ref + ', 1), ' + range + ')'
+        : 'map(' + amount + ', ' + range + ', vec2(1, ' + ref + '))'
     for (const stmt of ['return a', 'return {c: a}']) {
         for (const [value, expected] of [
             ['cos(s)', 'cos(sin(0.4))'],
@@ -5142,10 +5144,11 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                     for (const item of ['u', value]) {
                         const range = vector(side, item, both)
                         for (const amount of ['0.5', 'x']) {
-                            for (const [removed, expr, source = value] of [
+                            for (const [removed, expr, source = value, restored = call] of [
                                 [range, call(side, 'r', amount)],
                                 [literal(side), opposite(side, range, amount)],
-                                [range, paired(side, amount), withLiteral(value, side)]
+                                [range, paired(side, amount), withLiteral(value, side)],
+                                [range, scalarRange(side, 'r', amount), value, scalarRange]
                             ]) {
                                 it('restores ' + range + ' in ' + expr + ' for ' + value + ' and ' + stmt, () => {
                                     const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
@@ -5159,7 +5162,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                                         assert.equal(node.type, 'Call', text)
                                         assert.equal(node.args[side].type, 'Call', text)
                                         assert.equal(node.args[side].args[0].name, 'sin')
-                                        assert.ok(text.includes(call(side, vector(side, expected, both), amount === 'x' ? '0.7' : amount)), text)
+                                        assert.ok(text.includes(restored(side, vector(side, expected, both), amount === 'x' ? '0.7' : amount, '0.7')), text)
                                         assert.equal(unparse(reopened), text)
                                         assert.equal(unparse(p), live)
                                         assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
@@ -5217,8 +5220,12 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 }
                 const signal = opposite(0, range, 'sin(x)')
                 assert.ok(save(build(removed, signal, 'return a')).includes(signal))
-            } else for (const unsupported of ['map(x, r, r)', 'map(x, r, vec2(x, 2))', call(0, 'r', 'sin(x)')]) {
-                assert.ok(save(build(removed, unsupported, 'return a')).includes(unsupported))
+            } else {
+                const alias = 'map(x, r, vec2(x, 2))'
+                assert.ok(save(build(removed, alias, 'return a')).includes(expanded.replace('vec2(1, 2)', 'vec2(0.7, 2)')))
+                for (const unsupported of ['map(x, r, r)', 'map(x, r, vec2(s, 2))', call(0, 'r', 'sin(x)')]) {
+                    assert.ok(save(build(removed, unsupported, 'return a')).includes(unsupported))
+                }
             }
         })
     }
@@ -5266,6 +5273,46 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(build(range, signal, 'return a', source)).includes(signal))
         })
     }
+    for (const item of ['u', 'snoise(s, x)']) {
+        const range = vector(0, item, false)
+        const expr = scalarRange(0, 'r', 'x')
+        const value = 'snoise(s, x)'
+        const expanded = scalarRange(0, 'vec2(snoise(sin(0.4), 0.7), 1)', '0.7', '0.7')
+        it('preserves visible and shadowed scalar aliases opposite ' + range, () => {
+            const p = build(range, expr, 'return a', value)
+            assert.ok(save(p, 'x', 's', 'v').includes(scalarRange(0, 'vec2(snoise(s, x), 1)', 'x')))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['r', 'x'] })
+            assert.ok(visible.includes(expr), visible)
+            const local = save(build(range, expr, 'if (true) { let x = 0.2\nreturn a }', value))
+            assert.ok(local.includes(expanded), local)
+            const rebound = build(range, expr, 'let x = 0.7\nlet r = vec2(1, 1)\nreturn a', value)
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
+            assert.ok(text.includes(expanded), text)
+            assert.equal(unparse(program(text)), text)
+            const marked = build(range, scalarRange(0, '/* range */ r', 'x', '/* child */ x'), 'return a', value)
+            const saved = save(marked)
+            for (const tag of ['/* range */', '/* child */']) assert.equal(saved.split(tag).length, 2)
+            assert.equal(unparse(program(saved)), saved)
+        })
+        it('preserves the original map for conflicting scalar ranges opposite ' + range, () => {
+            const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
+            argsOf(shared)[2].args[1].value = 0.2
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                args => { args[2].args[1]._varRef = 'v' },
+                args => { args[2].args[0].value = 3 },
+                args => { args[1].args[0].args[0]._varRef = 't' },
+                args => { delete args[2].args[1] }
+            ]) {
+                const p = build(range, expr, 'return a', value)
+                change(argsOf(p))
+                assert.ok(save(p).includes(expr))
+            }
+            for (const excluded of [scalarRange(0, 'r', 'sin(x)'), scalarRange(0, 'r', 'x', 'cos(x)')]) {
+                assert.ok(save(build(range, excluded, 'return a', value)).includes(excluded))
+            }
+        })
+    }
     it('rejects a changed literal inside a dependent range signal', () => {
         const expr = call(0, 'r', 'x')
         for (const item of ['u', 'snoise(s, 1)']) {
@@ -5279,6 +5326,10 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             const pair = build(vector(0, item, false), paired(0, 'x'), 'return a', withLiteral('snoise(s, 1)', 0))
             argsOf(pair)[1].args[0].args[1].value = 2
             assert.ok(save(pair).includes(paired(0, 'x')))
+            const alias = scalarRange(0, 'r', 'x')
+            const scalar = build(vector(0, item, false), alias, 'return a', 'snoise(s, 1)')
+            argsOf(scalar)[1].args[0].args[1].value = 2
+            assert.ok(save(scalar).includes(alias))
         }
     })
     it('keeps distinct signals and unsupported dependencies in their original ranges', () => {
@@ -5289,6 +5340,8 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(build(literal(0), inline, 'return a', 'cos(s)\nlet w = cos(s)\nlet z = sin(v)')).includes(inline))
             const source = withLiteral('cos(s)\nlet w = cos(s)\nlet z = sin(v)', 0)
             assert.ok(save(build(range, paired(0, '0.5'), 'return a', source)).includes(paired(0, '0.5')))
+            const alias = scalarRange(0, 'r', '0.5')
+            assert.ok(save(build(range, alias, 'return a', source)).includes(alias))
         }
         for (const value of ['sin(cos(s))', 'snoise(x: s)', 'midi(channel: 1)']) {
             assert.ok(save(build('vec2(u, 1)', expr, 'return a', value)).includes(expr))
