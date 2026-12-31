@@ -3124,6 +3124,81 @@ describe('retained named signal with whole ranges and endpoints', () => {
                     assert.ok(save(build(signal, call('s', 'w'), stmt, bound)).includes(call('s', 'w')))
                 }
             })
+            const operand = value => map ? 'vec2(0, ' + value + ')' : 'rgb(1, ' + value + ', 0)'
+            const pair = (a, b) => map ? 'vec2(' + a + ', ' + b + ')' : 'rgb(' + a + ', ' + b + ', 0)'
+            const withPair = (value, expr, body = stmt) => build('sin(v)\nlet t = cos(x)', expr, body, operand(value))
+            for (const value of ['x', 's', 'sin(v)']) {
+                const wholeValue = value === 'x' ? '0.7' : 'sin(0.4)'
+                for (const [input, amount] of [['0.5', '0.5'], ['v', '0.4'], ['s', 'sin(0.4)'], ['sin(x)', 'sin(0.7)']]) {
+                    for (const [a, b, first, second] of [
+                        ['s', 't', 'sin(0.4)', 'cos(0.7)'],
+                        ['s', 'cos(x)', 'sin(0.4)', 'cos(0.7)'],
+                        ['sin(v)', 'cos(x)', 'sin(0.4)', 'cos(0.7)'],
+                        ['s', 'x', 'sin(0.4)', '0.7'],
+                        ['x', 'snoise(1, v)', '0.7', 'snoise(1, 0.4)']
+                    ]) {
+                        it('resolves ' + pair(a, b) + ' opposite ' + operand(value) + ' at ' + input + ' in ' + mode, () => {
+                            for (const reverse of [false, true]) {
+                                const order = (s, w, r) => reverse ? call(s, r, w) : call(s, w, r)
+                                const expr = order(input, 'w', pair(a, b))
+                                const p = withPair(value, expr)
+                                const saved = save(p)
+                                const reopened = compile(saved)
+                                assert.deepEqual(reopened.diagnostics, [])
+                                assert.equal(read(reopened)[reverse ? side + 1 : side].type, 'Call', saved)
+                                assert.ok(saved.includes(order(amount, operand(wholeValue), pair(first, second))), saved)
+                                assert.equal(unparse(reopened), saved)
+                                assert.ok(unparse(p).includes(expr))
+                                const retained = save(p, ['x', 'v', 's', 't', 'a'])
+                                assert.ok(retained.includes(order(input, operand(value), pair(a, b))), retained)
+                            }
+                        })
+                    }
+                }
+                it('keeps scope, edits and skipped sibling pairs opposite ' + operand(value) + ' in ' + mode, () => {
+                    const expr = call('v', 'w', pair('s', 't'))
+                    const p = withPair(value, expr)
+                    const saved = save(p, ['v', 'x', 'a'])
+                    assert.ok(saved.includes(call('v', operand(value === 'x' ? 'x' : 'sin(v)'), pair('sin(v)', 'cos(x)'))), saved)
+                    const edited = compile(saved.replace('x = 0.7', 'x = 0.8'))
+                    assert.equal(read(edited)[side + 1].args[1].args[0].value, 0.8)
+                    const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['w', 'v', 't'] })
+                    assert.ok(visible.includes(call('v', 'w', pair('sin(v)', 't'))), visible)
+                    const rebound = withPair(value, expr + '\nlet t = sin(v)')
+                    const text = unparse({ ...rebound, vars: rebound.vars.slice(-2) })
+                    assert.ok(text.includes(call('0.4', operand(wholeValue), pair('sin(0.4)', 'cos(0.7)'))), text)
+                    for (const body of ['maybe(0) { ' + stmt + ' }', part, shared, 'if (true) { let t = sin(0.2)\n' + stmt + ' }']) {
+                        const original = withPair(value, call('v', '/* w */ w', pair('/* s */ s', '/* t */ t')), body)
+                        const detached = save(original)
+                        const reopened = compile(detached)
+                        assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                        assert.equal(unparse(reopened), detached)
+                        for (const tag of ['/* w */', '/* s */', '/* t */', '/* value */']) assert.equal(detached.split(tag).length, 2)
+                        const active = compile(detached.replace('maybe(0)', 'maybe(1)'))
+                        assert.deepEqual(active.diagnostics, [])
+                        assert.equal(read(active)[side + 1].args[1].args[0].value, 0.7)
+                    }
+                    p.vars.at(-1).expr.args[side + 1].args[1].name = 'other'
+                    assert.ok(save(p).includes(call('v', 'w', pair('s', 'other'))))
+                })
+                it('preserves conflicting or unsupported pairs opposite ' + operand(value) + ' in ' + mode, () => {
+                    const expr = call('s', 'w', pair('s', 't'))
+                    for (const mutate of [
+                        a => { delete a[1] },
+                        a => { a[1].args[0].value = 0.9 },
+                        a => { a[1]._varRef = 's' },
+                        a => { a[0].args[0].value = Infinity }
+                    ]) {
+                        const p = withPair(value, expr, shared)
+                        mutate(read(p)[side + 1].args)
+                        assert.ok(save(p).includes(expr))
+                    }
+                    for (const bad of ['sin(cos(v))', 'midi(channel: 1)']) {
+                        const unsupported = call('s', 'w', pair('s', bad))
+                        assert.ok(save(withPair(value, unsupported)).includes(unsupported))
+                    }
+                })
+            }
             it('keeps different numeric signals and the scalar in scope in ' + mode, () => {
                 const range = map ? 'vec2(0, x)' : 'rgb(1, x, 0)'
                 const sibling = x => map ? 'vec2(' + x + ', 1)' : 'rgb(' + x + ', 1, 0)'
@@ -3134,7 +3209,9 @@ describe('retained named signal with whole ranges and endpoints', () => {
                 assert.equal(unparse(compile(saved)), saved)
                 assert.match(save(p, []), property ? /c:\s*a\b/ : /return a\b/)
                 const multiple = call('s', 'w', map ? 'vec2(s, cos(x))' : 'rgb(s, cos(x), 0)')
-                assert.ok(save(build('sin(v)', multiple, stmt, range)).includes(multiple))
+                const restored = save(build('sin(v)', multiple, stmt, range))
+                assert.ok(restored.includes(call('sin(0.4)', range.replace('x', '0.7'), pair('sin(0.4)', 'cos(0.7)'))), restored)
+                assert.equal(unparse(compile(restored)), restored)
             })
             for (const signal of ['sin(v)', 'snoise(1, v)']) {
                 const range = x => map ? 'vec2(0, ' + x + ')' : 'rgb(1, ' + x + ', 0)'

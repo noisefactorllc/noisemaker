@@ -3462,17 +3462,12 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             if (opposite && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
-                    const literalWhole = !ownProp(opposite, 'inputs')
-                    let count = 0
                     signalSibling = arrayEvery(scalarArgs, arg => {
-                        if (retainedNumericSignal(arg)) {
-                            count += 1
-                            return literalWhole || count === 1
-                        }
+                        if (retainedNumericSignal(arg)) return true
                         const ref = ownProp(arg, '_varRef')
                         return ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value'))
-                            && (ref === undefined || (literalWhole && typeof ref === 'string'))
-                    }) && count > 0
+                            && (ref === undefined || typeof ref === 'string')
+                    })
                 }
             }
             const allowRefs = !!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
