@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { referenceHash as hash } from './scene-signal-reference.mjs'
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
@@ -99,7 +100,7 @@ function simulate(births, { depth, iterations, size, steps }) {
         for (const slot of slots) {
             if (!slot.walking) continue
             const radius = expanded.has(key(slot.p)) ? 1 : 8
-            const seed = random(slot.id ^ Math.imul(slot.seed, 0x9e3779b9)) ^ Math.imul(iteration, 0x85ebca6b)
+            const seed = hash(slot.id ^ hash(slot.seed ^ hash(1))) ^ Math.imul(iteration, 0x85ebca6b)
             slot.p = slot.p.map((v, k) => wrap(v + random(seed + k) % (2 * radius + 1) - radius, dims[k]))
         }
     }
@@ -135,7 +136,7 @@ export async function checkDla(page, baseUrl, backend) {
                         const solver = withSolver ? `.dla(iterations: ${iterations}, anchorDensity: 2, density: ${depth ? 1 : 0.25})` : ''
                         const render = depth ? 'pointsBillboardRender(viewMode: perspective, blendMode: alpha)' : 'pointsRender()'
                         const scene = `search synth, points, render
-noise(seed: 3).pointsEmit(stateSize: x64, depth: ${depth}, seed: 5, attrition: 0)${solver}.${render}.write(o0)
+noise(seed: 3).pointsEmit(stateSize: x64, depth: ${depth}, seed: 1, attrition: 0)${solver}.${render}.write(o0)
 render(o0)`
                         try { await r.compile(scene) } catch (error) { throw Error(error.message || JSON.stringify(error)) }
                         r.stop()

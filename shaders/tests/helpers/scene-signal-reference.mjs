@@ -8,6 +8,10 @@ function hash(n) {
     return x ^ (x >> 22n)
 }
 
+export function referenceHash(n) {
+    return Number(hash(BigInt(n)))
+}
+
 export function referenceNoise(x, y, z, seed) {
     if (typeof x !== 'number' || !Number.isFinite(x) ||
         typeof y !== 'number' || !Number.isFinite(y) ||

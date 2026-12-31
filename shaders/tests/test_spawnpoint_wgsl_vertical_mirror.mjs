@@ -71,6 +71,8 @@ export function defaultReferencePath(backend) {
 }
 
 // The orientation references predate emitter fades and use full coverage.
+// Use an angled birth region with the reference's top-left to bottom-right
+// bias. A symmetric disc lets simulation drift decide the flip comparison.
 // The particle texture tests exercise the time-varying fade envelope.
 const BASE_DSL = `search filter, mixer, points, render, synth
 
@@ -79,7 +81,13 @@ solid()
   .subchain(name: "life", id: "zxnr") {
     .pointsEmit(
       stateSize: x256,
-      layout: center,
+      layout: bars,
+      layoutCount: 1,
+      layoutRotation: -35,
+      layoutSpread: 0.5,
+      layoutOffsetX: -0.018,
+      layoutOffsetY: 0.012,
+      layoutScale: 0.07,
       seed: 11,
       attrition: 2.26,
       fadeIn: 0,

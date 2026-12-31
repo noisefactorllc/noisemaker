@@ -16,6 +16,7 @@
  *   the resetState reset followed by its first solver step.
  */
 import assert from 'node:assert/strict'
+import { referenceHash as hash } from './helpers/scene-signal-reference.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
@@ -318,13 +319,22 @@ try {
         assert.ok(snap.hits > 0, `omitted:w50:${stage}: expected visible foreground voxels above threshold 0.6, got ${snap.hits}`)
     }
 
-    // Confirm resetState seeds exactly the 4x4x4 center cube (64 occupied voxels).
+    // The seeded fill is independent of continuous input weight.
+    // Check each voxel against an independent integer hash calculation.
+    const expected = Array.from({ length: VOXELS }, (_, i) => {
+        const x = i % VOL_SIZE
+        const y = Math.floor(i / VOL_SIZE) % VOL_SIZE
+        const z = Math.floor(i / (VOL_SIZE * VOL_SIZE))
+        const draw = (hash(x ^ hash(y ^ hash(z ^ hash(3)))) >>> 8) / 16777216
+        return Number(draw >= Math.fround(0.95))
+    })
     for (const source of SOURCES) {
-        const resetSnap = byBackend.webgpu[`${source.name}:w50:reset`]
-        const ones = resetSnap.bField.filter(v => v === 1).length
-        const zeros = resetSnap.bField.filter(v => v === 0).length
-        assert.equal(ones, 64, `${source.name}:w50:reset: expected 4x4x4 center cube (64 voxels)`)
-        assert.equal(zeros, VOXELS - 64, `${source.name}:w50:reset: expected remaining voxels zero`)
+        for (const weight of WEIGHTS) {
+            const key = `${source.name}:w${weight}`
+            for (const phase of ['init', 'reset']) {
+                assert.deepEqual(byBackend.webgpu[`${key}:${phase}`].bField, expected, `${key}:${phase} seeded volume`)
+            }
+        }
     }
 
     console.log(
