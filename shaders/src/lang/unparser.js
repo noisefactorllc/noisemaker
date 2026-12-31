@@ -3295,7 +3295,10 @@ function hasDistinctRangeReferences(left, right) {
 function hasScalarFedSignalPair(args) {
     const left = ownArrayItem(args, 1)
     const right = ownArrayItem(args, 2)
-    return hasDistinctRangeReferences(left, right) && hasScalarFedMapAmount(args)
+    const ref = ownProp(left, '_varRef')
+    const repeated = typeof ref === 'string' && ref === ownProp(right, '_varRef')
+        && hasSharedRangeScalar(left, right)
+    return (hasDistinctRangeReferences(left, right) || repeated) && hasScalarFedMapAmount(args)
         && hasDependentRangeSignal(left) && hasDependentRangeSignal(right)
 }
 
