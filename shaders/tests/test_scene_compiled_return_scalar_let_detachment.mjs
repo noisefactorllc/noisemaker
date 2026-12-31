@@ -1868,9 +1868,15 @@ function retainedReturnCases(inline) {
         delete field(findReturnPlan(array)).elements[0]
         assert.match(save(array), /let a = \[x, v\]/)
     })
-    it('leaves other declarations, local returns and nested expressions alone', () => {
+    it('restores removed scalar inputs beside and inside a signal', () => {
+        const compiled = program(defs + 'let a = vec2(v, sin(x))\n' + statement + '\nrender(o0)')
+        const text = save(compiled)
+        assert.ok(text.includes('let a = vec2(0.4, sin(0.8))'), text)
+        assert.equal(unparse(program(text)), text)
+    })
+    it('leaves other declarations, local returns and deeper expressions alone', () => {
         for (const tail of ['sin(v)\nreturn x', 'sin(v)\nif (true) { let a = sin(x)\n' + statement + ' }',
-            'cos(sin(v))\n' + statement, 'vec2(v, sin(x))\n' + statement]) {
+            'cos(sin(cos(v)))\n' + statement, 'vec2(v, sin(cos(x)))\n' + statement]) {
             const compiled = program(defs + 'let a = ' + tail + '\nrender(o0)')
             assert.match(save(compiled), /let a = .*?\bv\b/)
         }
@@ -2301,4 +2307,91 @@ describe('retained return declarations with removed signal inputs', () => {
             }
         })
     }
+})
+
+describe('retained return declarations with nested positional scalar inputs', () => {
+    const program = source => {
+        const p = compile(source)
+        assert.deepEqual(p.diagnostics, [])
+        return p
+    }
+    const save = p => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a') })
+    for (const call of ['rgb(sin(v), 1, 0)', 'vec2(sin(v), 1)', 'cos(sin(v))', 'snoise(sin(v), 0.2)']) {
+        const prefix = 'search synth\nlet v = 0.4\nlet a = ' + call + '\n'
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            const skipped = 'maybe(0) { ' + stmt + ' }'
+            for (const body of [stmt, skipped, part, part + '\nuse(q, _id: "last")']) {
+                it(call + ' in ' + stmt + (body === stmt ? '' : body === skipped ? ' skipped' : body === part ? ' skipped part' : ' shared'), () => {
+                    const p = program(prefix + body + '\nrender(o0)')
+                    const live = unparse(p)
+                    assert.match(live, /sin\(v\)/)
+                    const text = save(p)
+                    const reopened = program(text)
+                    const enabled = program(text.replace('maybe(0)', 'maybe(1)'))
+                    const value = findReturnPlan(enabled).value
+                    const inner = (value.properties?.c ?? value).args[0]
+                    assert.equal(inner.name, 'sin')
+                    assert.equal(inner.args[0].value, 0.4)
+                    assert.ok(text.includes(stmt), text)
+                    assert.equal(unparse(reopened), text)
+                    assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                    assert.equal(unparse(p), live)
+                })
+            }
+        }
+    }
+    const fixture = expr => program('search synth\nlet v = 0.4\nlet x = 0.3\nlet a = ' + expr + '\nreturn a\nrender(o0)')
+    it('preserves a retained snoise component and editable names', () => {
+        const p = fixture('vec2(snoise(v, x), 1)')
+        const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['v'] })
+        assert.match(visible, /snoise\(v, 0\.3\)/)
+        const partial = unparse({ ...p, vars: p.vars.slice(1) })
+        assert.match(partial, /snoise\(0\.4, x\)/)
+        assert.equal(unparse(program(partial)), partial)
+        assert.match(save(p), /snoise\(0\.4, 0\.3\)/)
+        p.vars[0].expr.value = 0.9
+        assert.equal(findReturnPlan(program(unparse(p))).value.args[0].args[0].value, 0.9)
+    })
+    it('keeps comments on the child signal and removed scalar', () => {
+        const text = save(fixture('rgb(/* outer */ sin(/* inner */ v), 1, 0)'))
+        for (const comment of ['/* outer */', '/* inner */']) assert.equal(text.split(comment).length, 2)
+        assert.equal(unparse(program(text)), text)
+    })
+    it('leaves deeper calls and nonfinite inputs untouched', () => {
+        assert.match(save(fixture('cos(sin(cos(v)))')), /cos\(sin\(cos\(v\)\)\)/)
+        const p = fixture('cos(sin(v))')
+        findReturnPlan(p).value.args[0].args[0].value = Infinity
+        assert.match(save(p), /cos\(sin\(v\)\)/)
+    })
+    for (const expr of ['cos(sin(v))', 'rgb(sin(v), 1, 0)', 'snoise(sin(v), 1)']) {
+        it('respects competing declarations and shared disagreement in ' + expr, () => {
+            const prefix = 'search synth\nlet v = 0.4\nlet a = ' + expr + '\n'
+            const part = 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")'
+            const p = program(prefix + part + '\nrender(o0)')
+            findReturnPlan(p).value.args[0].args[0].value = 0.7
+            assert.match(save(p), /sin\(v\)/)
+            const rebound = program(prefix.replace('let v = 0.4', 'let v = 0.7\nlet v = 0.4') + 'return a\nrender(o0)')
+            const text = unparse({ ...rebound, vars: rebound.vars.filter((_, i) => i !== 1) })
+            assert.match(text, /sin\(0\.4\)/)
+        })
+    }
+    it('preserves edits, local shadows and malformed signal children', () => {
+        const renamed = fixture('cos(sin(v))')
+        renamed.vars.at(-1).expr.args[0].args[0].name = 'other'
+        assert.match(save(renamed), /cos\(sin\(other\)\)/)
+        const shadow = program('search synth\nlet v = 0.4\nlet a = cos(sin(v))\nif (true) { let a = 1\nreturn a }\nrender(o0)')
+        assert.match(save(shadow), /cos\(sin\(v\)\)/)
+        for (const change of [
+            child => { delete child.args[0] },
+            child => { child.args[0]._varRef = 'other' },
+            child => { child._varRef = 'other' },
+            child => { child.kwargs = { x: 1 } },
+            child => { child.name = 'cos' }
+        ]) {
+            const p = fixture('cos(sin(v))')
+            change(findReturnPlan(p).value.args[0])
+            assert.match(save(p), /cos\(sin\(v\)\)/)
+        }
+    })
 })
