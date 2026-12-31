@@ -2860,7 +2860,10 @@ export function validate(ast, options = {}) {
                         && ((expr.name !== 'map' && expr.name !== 'colorMix')
                             || (expr.name === 'map' && i === 0)
                             || (expr.name === 'colorMix' && i === 2))
-                    recordInput(child, allowSignal)
+                    if (allowSignal && (expr.name === 'map' || expr.name === 'colorMix') && child?.type === 'Call'
+                        && isNumericReturnSignal(child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
+                        for (const arg of ownArrayItems(child.args)) recordInput(arg, false)
+                    } else recordInput(child, allowSignal)
                 }
             }
             if (arrayInput) {
@@ -4996,17 +4999,18 @@ export function validate(ast, options = {}) {
                 const resolvedType = ownProp(node.value, 'type')
                 const name = resolvedType === 'Call' && ownProp(node.value, 'name')
                 const count = safeArrayLength(ownProp(node.value, 'args'))
-                const namedSignal = arg => ownProp(arg, 'type') === 'Call' && typeof ownProp(arg, '_varRef') === 'string'
+                const retainedSignal = arg => ownProp(arg, 'type') === 'Call'
+                    && (typeof ownProp(arg, '_varRef') === 'string' || (binding && ownProp(arg, '_varRef') === undefined))
                     && isNumericReturnSignal(arg, safeArrayLength(ownProp(arg, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
                 const numericCall = resolvedType === 'Call' && (isReturnColorCall(node.value, count)
                     || (name === 'map' && count === 3 && !node.value.kwargs && Object.hasOwn(node.value.args, 0)
-                        && (ownProp(node.value.args[0], 'type') === 'Number' || namedSignal(node.value.args[0])))
+                        && (ownProp(node.value.args[0], 'type') === 'Number' || retainedSignal(node.value.args[0])))
                     || (name === 'colorMix' && count === 3 && !node.value.kwargs
                         && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Call' && !ownProp(node.value.args[0], '_varRef')
                         && isReturnColorCall(node.value.args[0], safeArrayLength(ownProp(node.value.args[0], 'args')))
                         && Object.hasOwn(node.value.args, 1) && ownProp(node.value.args[1], 'type') === 'Call' && !ownProp(node.value.args[1], '_varRef')
                         && isReturnColorCall(node.value.args[1], safeArrayLength(ownProp(node.value.args[1], 'args')))
-                        && Object.hasOwn(node.value.args, 2) && (ownProp(node.value.args[2], 'type') === 'Number' || namedSignal(node.value.args[2])))
+                        && Object.hasOwn(node.value.args, 2) && (ownProp(node.value.args[2], 'type') === 'Number' || retainedSignal(node.value.args[2])))
                     || isNumericReturnSignal(node.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                 const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
                     && (storedSavedArgValue(name, node.value)

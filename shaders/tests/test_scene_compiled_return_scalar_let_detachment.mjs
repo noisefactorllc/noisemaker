@@ -2395,3 +2395,96 @@ describe('retained return declarations with nested positional scalar inputs', ()
         }
     })
 })
+
+
+describe('inline signal inputs of retained map and colorMix returns', () => {
+    const save = (compiled, names = ['a']) => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
+    const defs = 'search synth\nlet v = 0.4\nlet x = 0.8\n'
+    for (const inline of [false, true]) {
+        const mode = inline ? 'property' : 'direct'
+        const stmt = inline ? 'return { c: /* result */ a }' : 'return /* result */ a'
+        const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }'
+        const shared = part + '\nuse(p, _id: "last")'
+        for (const name of ['map', 'colorMix']) {
+            const idx = name === 'map' ? 0 : 2
+            const call = signal => name === 'map' ? 'map(' + signal + ', vec2(0, 1), vec2(0, 1))'
+                : 'colorMix(rgb(1, 0, 0), rgb(0, 1, 0), ' + signal + ')'
+            const build = (signal, body = stmt, prefix = '') => {
+                const original = compile(defs + prefix + 'let a = ' + call(signal) + '\n' + body + '\nrender(o0)')
+                assert.deepEqual(original.diagnostics, [])
+                return original
+            }
+            const read = compiled => {
+                const value = findReturnPlan(compiled).value
+                return (inline ? value.properties.c : value).args[idx]
+            }
+            for (const signal of ['sin(v)', 'snoise(1, v)', 'max(x, v)', 'snoise(x, v)']) {
+                it('restores ' + signal + ' in a retained ' + mode + ' ' + name, () => {
+                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, shared]) {
+                        const original = build(signal.replace('v', '/* number */ v'), body)
+                        const live = unparse(original)
+                        const saved = save(original)
+                        const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                        assert.deepEqual(active.diagnostics, [])
+                        const child = read(active)
+                        assert.equal(child.name, signal.split('(')[0])
+                        assert.equal(child.args.at(-1).type, 'Number', saved)
+                        assert.equal(child.args.at(-1).value, 0.4)
+                        if (child.args.length === 2) assert.equal(child.args[0].value, signal.includes('x,') ? 0.8 : 1)
+                        assert.match(saved, inline ? /c:\s*a\b/ : /return a\b/)
+                        for (const comment of ['/* number */', '/* result */']) assert.equal(saved.split(comment).length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        assert.equal(unparse(original), live)
+                        if (body === stmt) {
+                            const partial = save(original, ['v', 'a'])
+                            const edited = read(compile(partial.replace('v = 0.4', 'v = 0.6')))
+                            assert.equal(edited.args.at(-1).value, 0.6)
+                            if (signal.includes('x,')) assert.equal(edited.args[0].value, 0.8)
+                        }
+                    }
+                })
+            }
+            it('matches the original input declaration in a ' + mode + ' ' + name, () => {
+                const signal = 'sin(v)'
+                const rebound = build(signal, stmt, 'let v = 0.7\n')
+                const saved = unparse({ ...rebound, vars: rebound.vars.filter((_, i) => i !== 2) })
+                assert.equal(read(compile(saved)).args[0].value, 0.7)
+                const shadow = build(signal, 'if (true) { let v = 0.2\n' + stmt + ' }')
+                assert.equal(read(compile(save(shadow))).args[0].value, 0.4)
+                const original = build(signal)
+                assert.match(save(original, []), inline ? /c:\s*a\b/ : /return a\b/)
+                const visible = unparse({ ...original, vars: original.vars.slice(-1) }, {}, { visibleLets: ['v'] })
+                assert.ok(visible.includes('let a = ' + call(signal)), visible)
+                original.vars.at(-1).expr.args[idx].args[0].name = 'changed'
+                assert.ok(save(original).includes('let a = ' + call('sin(changed)')))
+            })
+            it('rejects malformed, conflicting and nested inputs in a ' + mode + ' ' + name, () => {
+                for (const change of [
+                    node => { delete node.args[0] },
+                    node => { node.args[0].value = Infinity },
+                    node => { node.args[0]._varRef = 'other' },
+                    node => { node._varRef = 'other' },
+                    node => { node.args.length++ },
+                    node => { node.name = 'cos' },
+                    node => { node.kwargs = { x: 1 } }
+                ]) {
+                    const original = build('sin(v)')
+                    change(read(original))
+                    assert.ok(save(original).includes('let a = ' + call('sin(v)')))
+                }
+                const mixed = call('sin(v)').replace('0, 1', 'x, 1')
+                const bound = compile(defs + 'let a = ' + mixed + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(bound.diagnostics, [])
+                assert.ok(save(bound).includes('let a = ' + mixed))
+                const conflict = build('sin(v)', shared)
+                read(conflict).args[0].value = 0.9
+                assert.ok(save(conflict).includes('let a = ' + call('sin(v)')))
+                for (const signal of ['sin(cos(v))', 'sin(midi(channel: 1))', 'snoise(x: v)']) {
+                    assert.ok(save(build(signal)).includes('let a = ' + call(signal)))
+                }
+            })
+        }
+    }
+})

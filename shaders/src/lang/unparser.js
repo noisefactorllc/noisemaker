@@ -3277,7 +3277,12 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const args = ownArrayEntries(rawArgs)
     if (args.length !== 3) return null
     const sigIndex = name === 'map' ? 0 : 2
-    const signal = resolvedSignalAlias(args[sigIndex], null, null, false)
+    const input = args[sigIndex]
+    const signal = ownProp(input, '_varRef') === undefined && ownProp(input, 'type') === 'Call'
+        && isNumericReturnSignal(input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+        && hasNumericMapArguments(input, false)
+        ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, false) }
+        : resolvedSignalAlias(input, null, null, false)
     if (!signal) return null
     const nextArgs = []
     for (let i = 0; i < 3; i++) {
@@ -3323,11 +3328,14 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
         if (!object && key !== String(i)) return null
         const input = object ? ownProp(written, key) : ownArrayItem(written, i)
         const scalar = object ? ownProp(resolved, key) : ownArrayItem(resolved, i)
-        const inline = type === 'Call' && expr === binding.declaration.expr && !map && !colorMix && ownProp(input, 'type') === 'Call'
+        const signalInput = type === 'Call' && (!map || i === 0) && (!colorMix || i === 2)
+        const inline = signalInput && expr === binding.declaration.expr && ownProp(input, 'type') === 'Call'
         if (inline || (map && i > 0) || (colorMix && i < 2)) {
             const signalCall = !inline && ownProp(ownArrayItem(resolved, map ? 0 : 2), 'type') === 'Call'
             const allowed = inline
-                ? !ownProp(scalar, '_varRef') && isNestedReturnSignal(expr, keys.length, input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+                ? !ownProp(scalar, '_varRef') && (map || colorMix
+                    ? isNumericReturnSignal(input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+                    : isNestedReturnSignal(expr, keys.length, input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY))
                 : map ? ownProp(input, 'name') === 'vec2'
                 : signalCall ? isReturnColorCall(input, safeArrayLength(ownProp(input, 'args'))) : ownProp(input, 'name') === 'rgb'
             if (!allowed || ownProp(input, '_varRef')) return null
@@ -3337,8 +3345,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
-        if (type === 'Call' && ((!map && !colorMix) || (map && i === 0) || (colorMix && i === 2))
-            && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
+        if (signalInput && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
             const declaration = ownProp(signal, 'declaration')
