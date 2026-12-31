@@ -3550,6 +3550,16 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 || (!whole && topLevel && (declName === 'vec2' || declName === 'rgb'))
             if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
                 || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls || component)) return null
+            if (nestedRangeOrRgb && component && ownProp(signal, 'signals')) {
+                const amount = ownArrayItem(binding.declaration.expr.args, declName === 'map' ? 0 : 2)
+                if (ownProp(amount, 'type') === 'Call' && arraySome(ownArrayEntries(ownProp(amount, 'args')), arg => {
+                    if (ownProp(arg, 'type') !== 'Ident') return false
+                    const ref = ownProp(arg, 'name')
+                    const current = safeMapGet(ownProp(binding, 'signals'), ref)
+                    const captured = safeMapGet(ownProp(signal, 'signals'), ref)
+                    return current && ownProp(current, 'declaration') !== ownProp(captured, 'declaration')
+                })) return null
+            }
             if (visibleReturnDependency(name, declaration, visibleLets, visibleDeclarations)) {
                 appendOwnArrayItem(next, input)
                 continue

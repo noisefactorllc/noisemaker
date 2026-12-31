@@ -5200,6 +5200,15 @@ describe('signal aliases inside retained inline range and endpoint components', 
         })
         it('keeps mismatched or unsupported shared signals in ' + name, () => {
             const expr = call(0, 'u', 'cos(s)')
+            for (const body of ['return a', 'return {c: a}']) {
+                for (const side of [0, 1]) {
+                    const use = call(side, 'u', 'cos(s)')
+                    for (const value of ['cos(s)', 'snoise(x, s)', 'max(s, s)']) {
+                        const rebound = named(use, body, value + '\nlet s = sin(v)')
+                        assert.ok(save(rebound).includes(use))
+                    }
+                }
+            }
             const shared = named(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
             componentOf(shared).args[0].args[0].value = 0.9
             assert.ok(save(shared).includes(expr))
