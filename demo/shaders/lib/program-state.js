@@ -15,8 +15,14 @@ import { chainPlans, extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse } from '../../../shaders/src/lang/index.js'
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
-import { extractShadersPragma, withLegacyEdition } from '../../../shaders/src/runtime/shaders-pragma.js'
+import { extractShadersPragma, isLegacy1xEdition, withLegacyEdition } from '../../../shaders/src/runtime/shaders-pragma.js'
 import { coerceDiscreteInt } from '../../../shaders/src/lang/discrete-int.js'
+
+// These source widths spread newborn particles only along Z.
+const depthOnlyWidths = new Set([
+    'flows.fluorescentColumn', 'flows.fluorescentSquall',
+    'flows.siroccoRace', 'flows.siroccoSurge', 'flows.tyrianOrbit'
+])
 
 function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -1142,10 +1148,11 @@ export class ProgramState extends Emitter {
             const namespace = slashIndex > -1 ? effectId.substring(0, slashIndex) : null
             const effectName = slashIndex > -1 ? effectId.substring(slashIndex + 1) : effectId
 
-            // Check if effect is a starter (can only begin chains)
+            // Modern chains can feed a starter's first matching unset input.
             const effectDef = this._resolveEffectDef(effectId, namespace) ||
                               this._resolveEffectDef(effectName, namespace)
-            if (effectDef && isStarterEffect({ instance: effectDef })) {
+            const inlineStarter = isStarterEffect({ instance: effectDef })
+            if (inlineStarter && isLegacy1xEdition(compiled)) {
                 return { success: false, error: `Cannot insert starter effect '${effectId}' mid-chain` }
             }
 
@@ -1209,12 +1216,30 @@ export class ProgramState extends Emitter {
             // Add namespace if present
             if (namespace) {
                 newStep.namespace = { namespace }
+                if (inlineStarter) {
+                    const first = compiled.searchNamespaces.find(ns => getEffect(`${ns}.${effectName}`))
+                    if (first && first !== namespace) newStep.namespace = { resolved: namespace, fromOverride: true }
+                }
             }
 
             // Determine insert position (after target, before any _write)
             let insertPosition = targetChainIndex + 1
             if (targetChain[targetChainIndex]?.builtin && (targetChain[targetChainIndex].op === '_write' || targetChain[targetChainIndex].op === '_write3d')) {
                 insertPosition = targetChainIndex
+            }
+
+            if (inlineStarter) {
+                // Keep the current channel intact. A volume renderer passes its
+                // inputTex3d through but starts an image segment at its output.
+                const previous = targetChain.slice(0, insertPosition).findLast(step =>
+                    (!step.builtin || step.op === '_read' || step.op === '_read3d') && !step.args?._skip)
+                const upstream = previous && getEffect(previous.op)
+                const output = ownProp(upstream, 'outputTex3d')
+                const volume = previous?.op === '_read3d' || Boolean(output && output !== 'inputTex3d')
+                if (ownProp(upstream, 'outputXyz') || Boolean(ownProp(effectDef, 'outputTex3d')) !== volume) {
+                    return { success: false, error: `Cannot insert '${effectId}' after '${previous?.op}'` }
+                }
+                newStep.inlineStarter = true
             }
 
             let newStepIndex = insertPosition
@@ -1336,20 +1361,31 @@ export class ProgramState extends Emitter {
             const map = ownProp(bindings, 'diffuseTex')
             if (active !== undefined && map !== undefined) defineOwn(values, 'diffuseTex', active ? map : 'none')
         }
+        // Later particle writers skip source placement. Keep the authored mix
+        // and its driver in the step so they resume when this flow leads again.
+        if (Object.hasOwn(values, 'sourceMix') && this.isControlActiveInChain(stepKey, 'sourceMix') === false) {
+            values.sourceMix = 0
+        }
         return values
     }
 
     /**
      * A flow can place newborns only when it is the first particle writer.
-     * The compiler resolves writers across skipped steps and subchains.
+     * The compiler resolves writers and emitter depth across skipped steps and subchains.
      * @returns {boolean|undefined} undefined for controls without a chain dependency
      */
     isControlActiveInChain(stepKey, paramKey) {
-        if (paramKey !== 'sourceMix') return
+        if (paramKey !== 'sourceMix' && paramKey !== 'width') return
         const step = this._stepStates.get(stepKey)
         if (typeof step?.effectKey !== 'string' || !step.effectKey.startsWith('flows.')) return
+        if (paramKey === 'width' && !depthOnlyWidths.has(step.effectKey)) return
         for (const pass of this._controlPasses(step)) {
-            if (ownProp(ownProp(pass, 'outputs'), 'outXYZ')) return ownProp(ownProp(pass, 'uniforms'), 'particleAdvanced') !== 1
+            if (!ownProp(ownProp(pass, 'outputs'), 'outXYZ')) continue
+            const uniforms = ownProp(pass, 'uniforms')
+            // The pipeline broadcasts the owning emitter's depth here. Only a
+            // known zero is flat. A live driver can move off zero on any frame.
+            if (paramKey === 'width') return ownProp(uniforms, 'particleDepth') !== 0
+            return ownProp(uniforms, 'particleAdvanced') !== 1
         }
         return true
     }

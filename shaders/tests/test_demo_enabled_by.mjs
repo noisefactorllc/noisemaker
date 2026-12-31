@@ -137,6 +137,40 @@ passes.push(Object.assign(Object.create({
 assert.equal(state.getControlValues('step_3').diffuseTex, 'none')
 assert.equal(state.isControlActiveInChain('step_3', 'sourceMix'), true)
 
+// Only the first writer can use source width, even with a live source mix.
+const flow = { stepIndex: 4, effectKey: 'flows.riptide' }
+state._stepStates.set('step_4', { ...flow, values: { sourceMix: bound, diffuseTex: none } })
+const uniforms = { particleAdvanced: 0, diffuseActive: 1 }
+passes.push({ ...flow, inputs: { diffuseTex: 'global_o1' }, outputs: { outXYZ: 'xyz' }, uniforms })
+ui._dependentControls = [{ element, effectKey: 'step_4', paramKey: 'width', enabledBy: { param: 'sourceMix', gt: 0 } }]
+for (const advanced of [0, 1, 0]) {
+    uniforms.particleAdvanced = advanced
+    ui._updateDependentControls()
+    assert.equal(element.inert, advanced === 1)
+    const values = state.getControlValues('step_4')
+    assert.equal(values.sourceMix, advanced ? 0 : bound)
+    assert.equal(values.diffuseTex, 'global_o1')
+    assert.equal(state.getAllStepValues().step_4.sourceMix, bound)
+}
+
+// A Z-only width needs both source placement and emitter depth. Unknown
+// depth must leave the control editable until the graph supplies it.
+const column = { stepIndex: 5, effectKey: 'flows.fluorescentColumn' }
+const columnValues = { sourceMix: 1 }
+state._stepStates.set('step_5', { ...column, values: columnValues })
+const writer = { ...column, outputs: { outXYZ: 'xyz' } }
+passes.push(writer)
+ui._dependentControls = [{ element, effectKey: 'step_5', paramKey: 'width', enabledBy: { param: 'sourceMix', gt: 0 } }]
+for (const [particleDepth, sourceMix, particleAdvanced, active] of [
+    [undefined, 1, 0, true], [0, 1, 0, false], [0.4, 1, 0, true],
+    [0.4, 0, 0, false], [0.4, 1, 1, false], [beat, 1, 0, true],
+]) {
+    writer.uniforms = { particleDepth, particleAdvanced }
+    columnValues.sourceMix = sourceMix
+    ui._updateDependentControls()
+    assert.equal(element.inert, !active)
+}
+
 // A chain dependency also applies when the control has no local gate.
 ui._dependentControls = [{ element, effectKey: 'step_0', paramKey: 'sourceMix' }]
 for (const active of [false, true]) {

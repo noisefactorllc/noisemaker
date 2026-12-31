@@ -4,15 +4,17 @@ import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { bindPointMotion, composePointMotion } from '../src/runtime/point-motion.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const depthFlows = ['fluorescentColumn', 'fluorescentSquall', 'siroccoRace', 'siroccoSurge', 'tyrianOrbit']
 mergeIntoEnums(stdEnums)
 await registerCatalogEffect(root, 'synth/noise', true)
 for (const id of ['render/pointsEmit', 'points/life', 'render/pointsRender', 'filter/invert',
     'points/flow', 'points/physarum', 'points/physical', 'points/heightGrid', 'points/attractor',
-    'render/pointsBillboardRender', 'flows/apertureInk', 'flows/riptide']) {
+    'render/pointsBillboardRender', 'flows/apertureInk', 'flows/riptide', ...depthFlows.map(name => 'flows/' + name)]) {
     await registerCatalogEffect(root, id)
 }
 
@@ -35,12 +37,42 @@ render(o0)`
         state.fromDsl(dsl)
         const steps = state.getStructure().filter(step => step.effectKey === 'flows.riptide')
         const [first, second] = steps.map(step => 'step_' + step.stepIndex)
+        const before = state.toDsl()
         assert.equal(state.isControlActiveInChain(first, 'sourceMix'), active, prefix)
         assert.equal(state.isControlActiveInChain(second, 'sourceMix'), true, prefix)
         assert.equal(state.isControlActiveInChain(first, 'width'), undefined)
         assert.equal(state.isControlActiveInChain('step_1', 'sourceMix'), undefined)
+        assert.equal(state.getControlValues(first).sourceMix, active ? 0.43 : 0, prefix)
+        assert.equal(state.getControlValues(second).sourceMix, state.getValue(second, 'sourceMix'), prefix)
         assert.equal(state.getValue(first, 'sourceMix'), 0.43)
-        assert.match(state.toDsl(), /sourceMix: 0\.43/)
+        assert.equal(state.toDsl(), before)
+        assert.match(before, /sourceMix: 0\.43/)
+    }
+})
+
+test('source widths along Z follow their own emitter through live edits and automation', () => {
+    for (const name of depthFlows) {
+        const dsl = `search synth, render, flows
+let flat = 0
+let drive = osc()
+noise().pointsEmit(_id: "emit", depth: flat).${name}().pointsRender().write(o0)
+noise().pointsEmit(depth: 0.7).${name}().pointsRender().write(o1)
+noise().pointsEmit(depth: drive).${name}().pointsRender().write(o2)
+render(o0)`
+        const pipeline = { graph: compileGraph(dsl), broadcastChainScopedParam: Pipeline.prototype.broadcastChainScopedParam }
+        const state = new ProgramState({ renderer: { currentDsl: dsl, pipeline } })
+        state.fromDsl(dsl)
+        const keys = effect => state.getStructure().filter(step => step.effectKey === effect).map(step => 'step_' + step.stepIndex)
+        const [flat, deep, driven] = keys('render.pointsEmit')
+        const flows = keys('flows.' + name)
+        const widths = () => flows.map(key => state.isControlActiveInChain(key, 'width'))
+        assert.deepEqual(widths(), [false, true, true], name)
+        assert.equal(state.isControlActiveInChain(flows[0], 'sourceMix'), true)
+        state.setValue(flat, 'depth', 0.2)
+        state.setValue(deep, 'depth', 0)
+        state.setValue(driven, 'depth', 0)
+        assert.deepEqual(widths(), [true, false, true], name)
+        assert.equal(state.getControlValues(driven).depth.type, 'Oscillator')
     }
 })
 

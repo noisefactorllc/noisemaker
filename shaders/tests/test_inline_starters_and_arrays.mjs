@@ -3,11 +3,13 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
+import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 import { compile, compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)
-for (const id of ['synth/noise', 'synth/solid', 'synth3d/noise3d']) {
+for (const id of ['synth/noise', 'synth/solid', 'synth3d/noise3d', 'synth3d/reactionDiffusion3d',
+    'filter/text', 'mixer/mashup', 'materials/basaltOrgan', 'scenery/basaltOrgan', 'scenery/livingStone']) {
     await registerCatalogEffect(root, id, true)
 }
 await registerCatalogEffect(root, 'render/render3d')
@@ -23,6 +25,74 @@ function passes(chain, effects) {
     assert.deepEqual(graph.passes.map(p => p.effectKey).filter(Boolean), effects, chain)
     return graph.passes
 }
+
+function edit(dsl) {
+    const state = new ProgramState({ renderer: { currentDsl: dsl } })
+    state.fromDsl(dsl)
+    return state
+}
+
+test('inserting an inline starter preserves the head and wires the upstream image', () => {
+    for (const [chain, index, id, input] of [
+        ['solid()', -1, 'filter/text', 'node_0_out'],
+        ['read(o1)', 1, 'filter/text', 'global_o1'],
+        ['solid()', 0, 'mixer/mashup', 'node_0_out'],
+    ]) {
+        const state = edit(source(chain))
+        const result = state.insertStep(index, id)
+        assert.ok(result.success, result.error)
+        assert.equal(result.newStepIndex, 1)
+        const [, step, write] = state.getCompiled().plans[0].chain
+        assert.equal(step.inlineStarter, true)
+        assert.equal(step.op, id.replace('/', '.'))
+        assert.equal(write.op, '_write')
+        const graph = compileGraph(result.newDsl)
+        const pass = graph.passes.find(p => p.effectKey === step.op)
+        assert.equal(pass.inlineInputs.baseTex, input)
+        assert.equal(graph.passes.at(-1).outputs.color, 'global_o0')
+    }
+})
+
+test('inserted starters keep the requested namespace even when a name is shared', () => {
+    const state = edit('search synth, materials\nsolid().write(o0)\nrender(o0)')
+    const result = state.insertStep(0, 'scenery/basaltOrgan')
+    assert.ok(result.success, result.error)
+    assert.equal(state.getCompiled().plans[0].chain[1].op, 'scenery.basaltOrgan')
+})
+
+test('inline insertion keeps volume inputs and outputs connected', () => {
+    const volume = 'search synth3d, synth\nread3d(vol0, geo0).write3d(vol1, geo1)\nsolid().write(o0)\nrender(o0)'
+    const inserted = edit(volume).insertStep(1, 'synth3d/reactionDiffusion3d')
+    assert.ok(inserted.success, inserted.error)
+    const graph = compileGraph(inserted.newDsl)
+    assert.deepEqual(graph.passes[0].inlineInputs, { seedVol: 'global_vol0', seedGeo: 'global_geo0' })
+    assert.match(inserted.newDsl, /\.write3d\(vol1, geo1\)/)
+    const render = source('noise3d().render3d()')
+    const stone = edit(render).insertStep(0, 'scenery/livingStone')
+    assert.ok(stone.success, stone.error)
+    const [, generator, draw] = compileGraph(stone.newDsl).passes
+    assert.equal(draw.inputs.volumeCache, generator.outputs.color)
+    assert.ok(edit(render).insertStep(1, 'filter/text').success)
+    assert.equal(edit(volume).insertStep(0, 'filter/text').success, false)
+    assert.equal(edit(source('solid()')).insertStep(0, 'scenery/livingStone').success, false)
+})
+
+test('inline image starters cannot interrupt an active particle chain', async () => {
+    await registerCatalogEffect(root, 'render/pointsEmit')
+    await registerCatalogEffect(root, 'render/pointsRender')
+    const state = edit(source('solid().pointsEmit().pointsRender()'))
+    assert.equal(state.insertStep(1, 'filter/text').success, false)
+    assert.equal(state.insertStep(2, 'filter/text').success, true)
+})
+
+test('legacy programs keep the existing restriction on inline starters', () => {
+    for (const version of ['1', '1.0.123']) {
+        const state = edit(`search synth, filter\nshaders ${version}\nsolid().write(o0)\nrender(o0)`)
+        const result = state.insertStep(0, 'filter/text')
+        assert.equal(result.success, false)
+        assert.match(result.error, /Cannot insert starter/)
+    }
+})
 
 test('skipping inline noise3d keeps the image connected to the output', () => {
     for (const chain of ['noise()', 'noise().noise3d(volumeSize: x16, _skip: true)']) {
