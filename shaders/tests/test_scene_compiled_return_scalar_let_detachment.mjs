@@ -3012,9 +3012,9 @@ describe('retained named signal with whole ranges and endpoints', () => {
             const whole = map ? 'vec2(0, 2)' : 'rgb(1, 0.2, 0)'
             const other = map ? 'vec2(0, 1)' : 'rgb(0, 1, 0)'
             const call = (s, w, r = other) => map ? 'map(' + s + ', ' + w + ', ' + r + ')' : 'colorMix(' + w + ', ' + r + ', ' + s + ')'
-            const build = (signal, expr = call('s', 'w'), body = stmt, bound = whole) => {
+            const build = (signal, expr = call('s', 'w'), body = stmt, bound = whole, right = other) => {
                 const p = compile('search synth\nlet v = 0.4\nlet x = 0.7\nlet s = ' + signal + '\nlet w = ' + bound
-                    + '\nlet r = ' + other + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+                    + '\nlet r = ' + right + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
                 assert.deepEqual(p.diagnostics, [])
                 return p
             }
@@ -3128,6 +3128,80 @@ describe('retained named signal with whole ranges and endpoints', () => {
             })
             const operand = value => map ? 'vec2(0, ' + value + ')' : 'rgb(1, ' + value + ', 0)'
             const pair = (a, b) => map ? 'vec2(' + a + ', ' + b + ')' : 'rgb(' + a + ', ' + b + ', 0)'
+            const paired = (left, right, expr, body = stmt) => build('sin(v)\nlet t = cos(x)', expr, body, left, right)
+            for (const [a, b, first, second] of [
+                ['s', 't', 'sin(0.4)', 'cos(0.7)'],
+                ['s', 'cos(x)', 'sin(0.4)', 'cos(0.7)'],
+                ['sin(v)', 'cos(x)', 'sin(0.4)', 'cos(0.7)'],
+                ['s', 'x', 'sin(0.4)', '0.7'],
+                ['snoise(1, v)', 'x', 'snoise(1, 0.4)', '0.7']
+            ]) {
+                const left = pair(a, b)
+                const expanded = pair(first, second)
+                for (const [input, amount] of [['0.5', '0.5'], ['v', '0.4'], ['s', 'sin(0.4)'], ['sin(x)', 'sin(0.7)'], ['snoise(x, v)', 'snoise(0.7, 0.4)']]) {
+                    it('restores paired aliases with ' + left + ' at ' + input + ' in ' + mode, () => {
+                        for (const reverse of [false, true]) {
+                            const order = (s, w, r) => reverse ? call(s, r, w) : call(s, w, r)
+                            for (const [right, result] of [[pair('x', '1'), pair('0.7', '1')], [pair('t', 's'), pair('cos(0.7)', 'sin(0.4)')]]) {
+                                const expr = order(input, 'w', 'r')
+                                const p = paired(left, right, expr)
+                                const saved = save(p)
+                                const reopened = compile(saved)
+                                assert.deepEqual(reopened.diagnostics, [])
+                                assert.equal(read(reopened)[reverse ? side + 1 : side].type, 'Call', saved)
+                                assert.ok(saved.includes(order(amount, expanded, result)), saved)
+                                assert.equal(unparse(reopened), saved)
+                                assert.ok(unparse(p).includes(expr))
+                                assert.ok(save(p, ['x', 'v', 's', 't', 'w', 'a']).includes(order(input, 'w', right)))
+                                assert.ok(save(p, ['x', 'v', 's', 't', 'r', 'a']).includes(order(input, left, 'r')))
+                            }
+                        }
+                    })
+                }
+            }
+            it('preserves visible and rebound names, edits and skips for two dependent aliases in ' + mode, () => {
+                const left = pair('s', 't')
+                const right = pair('x', '1')
+                const expr = call('v', 'w', 'r')
+                const p = paired(left, right, expr)
+                const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['v', 'r', 't'] })
+                assert.ok(visible.includes(call('v', pair('sin(v)', 't'), 'r')), visible)
+                const edited = compile(save(p, ['x', 'v', 'a']).replace('x = 0.7', 'x = 0.8'))
+                assert.equal(read(edited)[side].args[1].args[0].value, 0.8)
+                assert.equal(read(edited)[side + 1].args[0].value, 0.8)
+                const rebound = paired(left, right, expr + '\nlet t = sin(v)')
+                const saved = unparse({ ...rebound, vars: rebound.vars.slice(-2) })
+                assert.ok(saved.includes(call('0.4', pair('sin(0.4)', 'cos(0.7)'), pair('0.7', '1'))), saved)
+                for (const body of ['maybe(0) { ' + stmt + ' }', part, shared, 'if (true) { let x = 0.2\n' + stmt + ' }']) {
+                    const original = paired(pair('s', '/* t */ t'), right, call('v', '/* w */ w', '/* r */ r'), body)
+                    const text = save(original)
+                    for (const tag of ['/* w */', '/* r */', '/* t */', '/* value */']) assert.equal(text.split(tag).length, 2)
+                    const reopened = compile(text)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), text)
+                    const active = compile(text.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    assert.equal(read(active)[side].args[1].args[0].value, 0.7)
+                }
+                p.vars.at(-1).expr.args[side + 1].name = 'edited'
+                assert.ok(save(p).includes(call('v', 'w', 'edited')))
+            })
+            it('rejects conflicts and damaged components in paired aliases in ' + mode, () => {
+                const expr = call('s', 'w', 'r')
+                for (const mutate of [
+                    args => { delete args[side].args[1] },
+                    args => { args[side].args[1]._varRef = 's' },
+                    args => { args[side].args[1].args[0].value = 0.9 },
+                    args => { args[side + 1].args[0].args[0].value = Infinity }
+                ]) {
+                    const p = paired(pair('s', 't'), pair('t', 's'), expr, shared)
+                    mutate(read(p))
+                    assert.ok(save(p).includes(expr))
+                }
+                for (const bad of ['sin(cos(v))', 'midi(channel: 1)']) {
+                    assert.ok(save(paired(pair('s', 't'), pair(bad, '1'), expr)).includes(expr))
+                }
+            })
             const withPair = (value, expr, body = stmt) => build('sin(v)\nlet t = cos(x)', expr, body, operand(value))
             for (const value of ['x', 's', 'sin(v)']) {
                 const wholeValue = value === 'x' ? '0.7' : 'sin(0.4)'

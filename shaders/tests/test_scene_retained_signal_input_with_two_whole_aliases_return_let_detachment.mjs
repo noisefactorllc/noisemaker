@@ -304,16 +304,30 @@ describe('signal inputs with two removed whole aliases containing signal compone
         }
     })
 
-    it('excludes deeper expressions, multi-signal whole aliases, automation, keywords, rgba, and malformed plans', () => {
+    it('restores multiple signals in paired named operands', () => {
+        for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+            const supported = [
+                ['two named signals in one whole alias', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(v)\nlet w = vec2(s, t)\nlet r = vec2(x, 1)\nlet a = map(s, w, r)', 'map(sin(0.4), vec2(sin(0.4), cos(0.4)), vec2(0.7, 1))'],
+                ['two inline signals in one whole alias', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(sin(v), cos(v), 0)\nlet r = rgb(x, 1, 0)\nlet a = colorMix(w, r, s)', 'colorMix(rgb(sin(0.4), cos(0.4), 0), rgb(0.7, 1, 0), sin(0.4))'],
+                ['named and inline signal in one whole alias', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(s, cos(v))\nlet r = vec2(x, 1)\nlet a = map(s, w, r)', 'map(sin(0.4), vec2(sin(0.4), cos(0.4)), vec2(0.7, 1))'],
+            ]
+            for (const [label, body, expected] of supported) {
+                const p = compile(`search synth\n${body}\n${stmt}\nrender(o0)`)
+                assert.deepEqual(p.diagnostics, [], label)
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), `${inline ? 'inline' : 'direct'} ${label}: ${saved}`)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes deeper expressions, automation, keywords, rgba, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
                 ['nested signal in whole map range', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, sin(cos(v)))\nlet r = vec2(x, 1)\nlet a = map(s, w, r)'],
                 ['nested signal in second whole map range', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, s)\nlet r = vec2(sin(cos(v)), 1)\nlet a = map(s, w, r)'],
                 ['nested signal in second whole colorMix endpoint', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(1, s, 0)\nlet r = rgb(sin(cos(v)), 1, 0)\nlet a = colorMix(w, r, s)'],
                 ['nested signal amount with two whole aliases', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, s)\nlet r = vec2(x, 1)\nlet a = map(sin(cos(x)), w, r)'],
-                ['two named signals in one whole alias', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(v)\nlet w = vec2(s, t)\nlet r = vec2(x, 1)\nlet a = map(s, w, r)'],
-                ['two inline signals in one whole alias', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(sin(v), cos(v), 0)\nlet r = rgb(x, 1, 0)\nlet a = colorMix(w, r, s)'],
-                ['named and inline signal in one whole alias', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(s, cos(v))\nlet r = vec2(x, 1)\nlet a = map(s, w, r)'],
                 ['automation in whole signal', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet m = midi(channel: 1)\nlet w = vec2(0, sin(m))\nlet r = vec2(x, 1)\nlet a = map(s, w, r)'],
                 ['automation amount with two whole aliases', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet m = midi(channel: 1)\nlet w = vec2(0, s)\nlet r = vec2(x, 1)\nlet a = map(m, w, r)'],
                 ['keyword snoise in whole signal', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(1, snoise(x: v), 0)\nlet r = rgb(x, 1, 0)\nlet a = colorMix(w, r, s)'],

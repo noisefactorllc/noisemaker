@@ -282,9 +282,10 @@ describe('multiple dependent components within removed whole operands opposite l
         }
     })
 
-    it('restores dependent siblings and excludes two whole aliases, deeper signals, automation, keywords, rgba, and malformed plans', () => {
+    it('restores dependent siblings and paired aliases and excludes deeper signals, automation, keywords, rgba, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const restored = [
+                ['multi-dep whole opposite second whole alias map', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = vec2(s, t)\nlet r = vec2(0, 1)\nlet a = map(s, w, r)', 'map(sin(0.4), vec2(sin(0.4), cos(0.7)), vec2(0, 1))'],
                 ['multi-dep whole opposite scalar sibling map', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = vec2(s, t)\nlet a = map(0.5, w, vec2(x, 1))', 'map(0.5, vec2(sin(0.4), cos(0.7)), vec2(0.7, 1))'],
                 ['multi-dep whole opposite signal sibling colorMix', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = rgb(s, t, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.5)', 'colorMix(rgb(sin(0.4), cos(0.7), 0), rgb(sin(0.4), 1, 0), 0.5)']
             ]
@@ -298,7 +299,6 @@ describe('multiple dependent components within removed whole operands opposite l
                 assert.equal(unparse(reopened), saved, label)
             }
             const excluded = [
-                ['multi-dep whole opposite second whole alias map', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = vec2(s, t)\nlet r = vec2(0, 1)\nlet a = map(s, w, r)'],
                 ['nested signal in multi-dep whole', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(s, sin(cos(x)))\nlet a = map(0.5, w, vec2(0, 1))'],
                 ['automation in multi-dep whole', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet m = midi(channel: 1)\nlet w = vec2(s, sin(m))\nlet a = map(0.5, w, vec2(0, 1))'],
                 ['keyword snoise in multi-dep whole', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = rgb(s, snoise(x: x), 0)\nlet a = colorMix(w, rgb(0, 1, 0), 0.5)'],
