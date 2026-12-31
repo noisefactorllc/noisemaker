@@ -5,15 +5,44 @@ import { fileURLToPath } from 'node:url'
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { bindPointMotion, composePointMotion } from '../src/runtime/point-motion.js'
+import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)
 await registerCatalogEffect(root, 'synth/noise', true)
 for (const id of ['render/pointsEmit', 'points/life', 'render/pointsRender', 'filter/invert',
     'points/flow', 'points/physarum', 'points/physical', 'points/heightGrid', 'points/attractor',
-    'render/pointsBillboardRender']) {
+    'render/pointsBillboardRender', 'flows/apertureInk', 'flows/riptide']) {
     await registerCatalogEffect(root, id)
 }
+
+test('source mix follows the particle writer in the compiled chain', () => {
+    const renderer = {}
+    const state = new ProgramState({ renderer })
+    for (const [prefix, active] of [
+        ['', true], ['pointsRender().', true], ['flow(_skip: true).', true],
+        ['flow().', false], ['heightGrid().', false], ['apertureInk().', false],
+        ['flow().life().', false], ['flow().pointsRender().', false],
+        ['subchain(name: "wind", id: "wind") { .flow() }.', false],
+    ]) {
+        const dsl = `search synth, points, render, flows
+noise().pointsEmit().${prefix}riptide(sourceMix: 0.43).pointsRender().write(o0)
+noise().pointsEmit().riptide().pointsRender().write(o1)
+render(o0)`
+        const graph = compileGraph(dsl)
+        renderer.pipeline = { graph, broadcastChainScopedParam() {} }
+        renderer.currentDsl = dsl
+        state.fromDsl(dsl)
+        const steps = state.getStructure().filter(step => step.effectKey === 'flows.riptide')
+        const [first, second] = steps.map(step => 'step_' + step.stepIndex)
+        assert.equal(state.isControlActiveInChain(first, 'sourceMix'), active, prefix)
+        assert.equal(state.isControlActiveInChain(second, 'sourceMix'), true, prefix)
+        assert.equal(state.isControlActiveInChain(first, 'width'), undefined)
+        assert.equal(state.isControlActiveInChain('step_1', 'sourceMix'), undefined)
+        assert.equal(state.getValue(first, 'sourceMix'), 0.43)
+        assert.match(state.toDsl(), /sourceMix: 0\.43/)
+    }
+})
 
 function solver(nodeId, outXYZ = 'xyz') {
     return {

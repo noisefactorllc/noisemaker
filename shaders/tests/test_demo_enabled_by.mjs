@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
+import { compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { UIController } from '../../demo/shaders/lib/demo-ui.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 import { ControlFactory } from '../../demo/shaders/lib/control-factory.js'
@@ -35,12 +38,12 @@ assert.equal(enabled('flag', { flag: bound }), true)
 const element = { classList: new Set(), setAttribute() {} }
 element.classList.remove = element.classList.delete
 const states = { step_0: { viewMode: 2, aperture: bound } }
+const passes = [null, {}]
+const state = new ProgramState({ renderer: { pipeline: { graph: { passes } } } })
+state._stepStates.set('step_0', { stepIndex: 0, effectKey: 'render.pointsRender', values: states.step_0 })
 Object.assign(ui, {
     _dependentControls: [{ element, effectKey: 'step_0', enabledBy: focal }],
-    _programState: {
-        getStepValues: key => ({ ...states[key], aperture: states[key].aperture.value }),
-        getAllStepValues: () => states
-    }
+    _programState: state
 })
 ui._updateDependentControls()
 assert.equal(element.classList.has('disabled'), false, 'a variable-bound aperture keeps focal dist live')
@@ -50,17 +53,101 @@ ui._updateDependentControls()
 assert.equal(element.classList.has('disabled'), true, 'aperture 0 closes focal dist')
 assert.equal(element.inert, true)
 
+// A validated literal alias can close a gate. The same sampled value on
+// a live driver cannot. Reading the condition must not rewrite either one.
+states.step_0.aperture = { _varRef: 'k', value: 0 }
+for (const [arg, closed] of [
+    [{ _varRef: 'k', value: 0 }, true],
+    [{ _varRef: 'k', ...lfo }, false],
+    [{ _varRef: 'k', value: 0, ...beat }, false],
+    [{ _varRef: 'k', value: 0, ...knob }, false],
+    [{ _varRef: 'other', value: 0 }, false],
+]) {
+    state._structure[0] = { args: { aperture: arg } }
+    ui._updateDependentControls()
+    assert.equal(element.inert, closed, JSON.stringify(arg))
+    assert.equal(states.step_0.aperture._varRef, 'k')
+}
+
 // Particle maps can be inherited even when the argument says "none".
 const none = { kind: 'output', name: 'none' }
-const binding = { stepIndex: 1, effectNamespace: 'points', inputs: { diffuseTex: 'global_o1' }, uniforms: { diffuseActive: 0 } }
+const binding = { stepIndex: 1, effectKey: 'points.life', inputs: { diffuseTex: 'global_o1' }, uniforms: { diffuseActive: 0 } }
 states.step_1 = { diffuseTex: none }
-ui._renderer = { pipeline: { graph: { passes: [null, {}, binding] } } }
+passes.push(binding)
 ui._dependentControls = [{ element, effectKey: 'step_1', enabledBy: { param: 'diffuseTex', neq: 'none' } }]
-for (const active of [0, 1, 0]) {
-    binding.uniforms.diffuseActive = active
+for (const effectKey of ['points.life', 'flows.apertureInk']) {
+    state._stepStates.set('step_1', { effectKey, stepIndex: 1, values: states.step_1 })
+    binding.effectKey = effectKey
+    for (const active of [0, 1, 0]) {
+        binding.uniforms.diffuseActive = active
+        ui._updateDependentControls()
+        assert.equal(element.inert, !active)
+        assert.equal(states.step_1.diffuseTex, none)
+    }
+}
+
+// An explicit none remains empty when a different input is wired inline.
+state._stepStates.set('step_2', { stepIndex: 2, effectKey: 'mixer.channelCombine', values: { rTex: none, gTex: none } })
+passes.push({ stepIndex: 2, effectKey: 'mixer.channelCombine', inlineInputs: { gTex: 'node_0_out' } })
+passes.push({ stepIndex: 2, effectKey: 'other.effect', inlineInputs: { rTex: 'node_0_out' } })
+for (const param of ['rTex', 'gTex']) {
+    const enabledBy = { param, neq: 'none' }
+    ui._dependentControls = [{ element, effectKey: 'step_2', enabledBy }]
+    ui._updateDependentControls()
+    assert.equal(element.inert, param === 'rTex', param)
+    assert.equal(UIController.evaluateEnableCondition(enabledBy, state.getControlValues('step_2')), !element.inert)
+    assert.equal(state.getAllStepValues().step_2[param], none)
+}
+
+// An inline surface can be present in the DSL but resolve to no texture.
+{
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    mergeIntoEnums(stdEnums)
+    for (const id of ['synth/solid', 'mixer/channelCombine', 'synth/subdivide', 'synth/navierStokes',
+        'render/pointsEmit', 'flows/catherineWheel', 'render/pointsRender']) {
+        await registerCatalogEffect(root, id, id.startsWith('synth/') || id === 'mixer/channelCombine')
+    }
+    for (const [chain, input, control] of [
+        ['channelCombine(rTex: SOURCE)', 'rTex', 'rLevel'],
+        ['subdivide(colorTex: SOURCE, inputMix: 40)', 'colorTex', 'wrap'],
+        ['navierStokes(forceTex: SOURCE)', 'forceTex', 'inputDye'],
+        ['solid().pointsEmit().catherineWheel(forceTex: SOURCE).pointsRender()', 'forceTex', 'inputDye'],
+    ]) {
+        for (const skip of [false, true]) {
+            const source = skip ? 'solid(_skip: true)' : 'solid()'
+            const dsl = 'search synth, mixer, render, flows\n' + chain.replace('SOURCE', source) + '.write(o0)\nrender(o0)'
+            const renderer = { currentDsl: dsl, pipeline: { graph: compileGraph(dsl), broadcastChainScopedParam() {} } }
+            const program = new ProgramState({ renderer })
+            program.fromDsl(dsl)
+            const key = program.getStepKeys().find(k => program.getEffectDef(k)?.globals?.[control])
+            const before = program.toDsl()
+            const gate = program.getEffectDef(key).globals[control].ui.enabledBy
+            assert.equal(enabled(gate, program.getControlValues(key)), !skip, dsl)
+            assert.equal(program.getValue(key, input).kind, 'temp')
+            assert.equal(program.toDsl(), before)
+        }
+    }
+}
+
+// An own pass identity never authorizes inherited shader bindings.
+state._stepStates.set('step_3', { stepIndex: 3, effectKey: 'flows.riptide', values: { diffuseTex: none } })
+passes.push(Object.assign(Object.create({
+    inputs: { diffuseTex: 'other' }, outputs: { outXYZ: 'xyz' }, uniforms: { diffuseActive: 1, particleAdvanced: 1 },
+}), { stepIndex: 3, effectKey: 'flows.riptide' }))
+assert.equal(state.getControlValues('step_3').diffuseTex, 'none')
+assert.equal(state.isControlActiveInChain('step_3', 'sourceMix'), true)
+
+// A chain dependency also applies when the control has no local gate.
+ui._dependentControls = [{ element, effectKey: 'step_0', paramKey: 'sourceMix' }]
+for (const active of [false, true]) {
+    ui._programState.isControlActiveInChain = (step, key) => {
+        assert.equal(step, 'step_0')
+        assert.equal(key, 'sourceMix')
+        return active
+    }
     ui._updateDependentControls()
     assert.equal(element.inert, !active)
-    assert.equal(states.step_1.diffuseTex, none)
+    assert.equal(element.classList.has('disabled'), !active)
 }
 
 // Prototype isolation, null params, non-string condition.param, and cycle safety (GAP-358)

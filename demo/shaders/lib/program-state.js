@@ -1281,6 +1281,79 @@ export class ProgramState extends Emitter {
         return this._stepStates.get(stepKey)?.effectDef || null
     }
 
+    *_controlPasses(step) {
+        if (!Number.isInteger(step.stepIndex) || typeof step.effectKey !== 'string') return
+        const passes = this._renderer?.pipeline?.graph?.passes
+        const count = Array.isArray(passes) ? passes.length : 0
+        for (let i = 0; i < count; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const pass = passes[i]
+            if (ownProp(pass, 'stepIndex') === step.stepIndex && ownProp(pass, 'effectKey') === step.effectKey) yield pass
+        }
+    }
+
+    /**
+     * Values for enabledBy. Keep live drivers intact, resolve validated literal
+     * aliases and read the textures the shader sees without changing the DSL.
+     */
+    getControlValues(stepKey) {
+        const step = this._stepStates.get(stepKey)
+        if (!step) return {}
+        const args = this._structure[step.stepIndex]?.args
+        const values = { ...step.values }
+        let hasTemp = false
+        for (const [key, raw] of Object.entries(values)) {
+            if (ownProp(raw, 'kind') === 'temp') hasTemp = true
+            const name = ownProp(raw, '_varRef')
+            const arg = ownProp(args, key)
+            if (typeof name === 'string' && ownProp(arg, '_varRef') === name &&
+                ownProp(arg, 'value') !== undefined && !isAutomationDescriptor(arg)) {
+                values[key] = arg.value
+            }
+            if (ownProp(values[key], 'kind') === 'output' && ownProp(values[key], 'name') === 'none') values[key] = 'none'
+        }
+        for (const pass of this._controlPasses(step)) {
+            const inline = ownProp(pass, 'inlineInputs')
+            const bindings = ownProp(pass, 'inputs')
+            if (isPlainRecord(inline)) {
+                for (const [key, value] of Object.entries(inline)) defineOwn(values, key, value)
+            }
+            // An explicitly nested producer may be skipped. Its sampler can
+            // have a different name from the DSL argument (e.g. inputTex).
+            if (hasTemp) {
+                const id = ownProp(pass, 'id')
+                const index = typeof id === 'string' && id.match(/_pass_(\d+)$/)?.[1]
+                const definitions = ownProp(step.effectDef, 'passes')
+                if (index && Array.isArray(definitions) && Object.hasOwn(definitions, index)) {
+                    const inputs = ownProp(definitions[index], 'inputs')
+                    for (const [sampler, param] of Object.entries(inputs ?? {})) {
+                        if (typeof param === 'string' && ownProp(ownProp(values, param), 'kind') === 'temp' &&
+                            ownProp(bindings, sampler) === 'none') values[param] = 'none'
+                    }
+                }
+            }
+            const active = ownProp(ownProp(pass, 'uniforms'), 'diffuseActive')
+            const map = ownProp(bindings, 'diffuseTex')
+            if (active !== undefined && map !== undefined) defineOwn(values, 'diffuseTex', active ? map : 'none')
+        }
+        return values
+    }
+
+    /**
+     * A flow can place newborns only when it is the first particle writer.
+     * The compiler resolves writers across skipped steps and subchains.
+     * @returns {boolean|undefined} undefined for controls without a chain dependency
+     */
+    isControlActiveInChain(stepKey, paramKey) {
+        if (paramKey !== 'sourceMix') return
+        const step = this._stepStates.get(stepKey)
+        if (typeof step?.effectKey !== 'string' || !step.effectKey.startsWith('flows.')) return
+        for (const pass of this._controlPasses(step)) {
+            if (ownProp(ownProp(pass, 'outputs'), 'outXYZ')) return ownProp(ownProp(pass, 'uniforms'), 'particleAdvanced') !== 1
+        }
+        return true
+    }
+
     /**
      * Get step count
      * @returns {number}

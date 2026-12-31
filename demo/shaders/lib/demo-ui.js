@@ -4009,12 +4009,12 @@ render(o1)`
         controlGroup.appendChild(label)
 
         // Track dependent controls for dynamic enable/disable
-        if (spec.ui?.enabledBy) {
+        if (spec.ui?.enabledBy || this._programState.isControlActiveInChain?.(effectKey, key) !== undefined) {
             this._dependentControls.push({
                 element: controlGroup,
                 effectKey,
                 paramKey: key,
-                enabledBy: spec.ui.enabledBy
+                enabledBy: spec.ui?.enabledBy
             })
         }
 
@@ -4880,32 +4880,21 @@ render(o1)`
      * @private
      */
     _updateDependentControls() {
-        // getStepValues unwraps a let-variable binding to its sampled value,
-        // which reads as a fixed number; the stored { _varRef } binding is what
-        // tells a condition the parameter is automated.
-        const allValues = this._programState?.getAllStepValues?.()
-        const hasAllValues = Boolean(allValues && typeof allValues === 'object')
-        // A particle behavior may inherit a map or explicitly clear it.
-        // Only the compiled binding tells us which one the shader reads.
-        const diffuseMaps = new Map()
-        const passes = this._renderer?.pipeline?.graph?.passes
-        for (let i = 0; Array.isArray(passes) && i < passes.length; i++) {
-            if (!Object.hasOwn(passes, i)) continue
-            const pass = passes[i]
-            if (ownProp(pass, 'effectNamespace') !== 'points' || !Number.isInteger(pass.stepIndex)) continue
-            const active = ownProp(pass.uniforms, 'diffuseActive')
-            const map = ownProp(pass.inputs, 'diffuseTex')
-            if (active === undefined || map === undefined) continue
-            diffuseMaps.set(`step_${pass.stepIndex}`, active ? map : 'none')
-        }
+        const byStep = new Map()
+        const state = this._programState
+        const getValues = state?.getControlValues
+        const stored = typeof getValues === 'function' ? undefined : state?.getAllStepValues?.()
         for (const dep of this._dependentControls) {
             if (!dep || !dep.element) continue
             const { element, effectKey, enabledBy } = dep
-            const rawParams = hasAllValues && Object.hasOwn(allValues, effectKey) ? allValues[effectKey] : null
-            let params = rawParams && typeof rawParams === 'object' ? rawParams : {}
-            if (diffuseMaps.has(effectKey)) params = { ...params, diffuseTex: diffuseMaps.get(effectKey) }
+            if (!byStep.has(effectKey)) {
+                const values = typeof getValues === 'function' ? getValues.call(state, effectKey) : ownProp(stored, effectKey)
+                byStep.set(effectKey, values)
+            }
+            const params = byStep.get(effectKey)
 
-            const isEnabled = this._evaluateEnableCondition(enabledBy, params)
+            const isEnabled = this._programState?.isControlActiveInChain?.(effectKey, dep.paramKey) !== false &&
+                this._evaluateEnableCondition(enabledBy, params)
             element.inert = !isEnabled
             element.setAttribute?.('aria-disabled', String(!isEnabled))
 
@@ -4915,6 +4904,11 @@ render(o1)`
                 element.classList?.add?.('disabled')
             }
         }
+    }
+
+    /** Evaluate a gate without creating a demo or its controls. */
+    static evaluateEnableCondition(condition, params) {
+        return UIController.prototype._evaluateEnableCondition(condition, params)
     }
 
     /**
