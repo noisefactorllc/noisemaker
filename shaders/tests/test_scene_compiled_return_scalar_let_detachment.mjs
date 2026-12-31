@@ -2302,7 +2302,7 @@ describe('retained return declarations with removed signal inputs', () => {
             for (const signal of ['sin(cos(v))', 'vec2(v, 1)', 'midi(channel: 1)', 'rgb(v, 1, 0)']) {
                 assert.match(save(build(stmt, 'cos(w)', signal)), /let a = cos\(w\)/)
             }
-            for (const outer of ['cos(sin(cos(v)))', 'map(0.5, vec2(0, w), vec2(0, 1))', 'colorMix(#000000, #ffffff, w)']) {
+            for (const outer of ['cos(sin(cos(v)))', 'map(0.5, vec2(0, sin(w)), vec2(0, 1))', 'colorMix(#000000, #ffffff, w)']) {
                 assert.ok(save(build(stmt, outer)).includes('let a = ' + outer))
             }
         })

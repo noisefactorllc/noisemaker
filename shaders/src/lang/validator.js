@@ -2850,10 +2850,14 @@ export function validate(ast, options = {}) {
             const childItems = snapshotOwnArray(children)
             for (let i = 0; i < childItems.length; i++) {
                 const child = childItems[i]
-                if (expr.type === 'Call' && ((expr.name === 'map' && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs)
-                    || (expr.name === 'colorMix' && child?.type === 'Call' && child.name === 'rgb' && !child.kwargs)
-                    || (expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
-                        && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)))) {
+                const mapRange = expr.type === 'Call' && expr.name === 'map' && i > 0
+                    && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs
+                const mixRgb = expr.type === 'Call' && expr.name === 'colorMix' && i < 2
+                    && child?.type === 'Call' && child.name === 'rgb' && !child.kwargs
+                if (mapRange || mixRgb) {
+                    for (const bound of ownArrayItems(child.args)) recordInput(bound, true)
+                } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
+                    && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     for (const bound of ownArrayItems(child.args)) recordInput(bound, false)
                 } else {
                     const allowSignal = expr.type === 'Call'
