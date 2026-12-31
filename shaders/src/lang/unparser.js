@@ -3402,7 +3402,6 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     let signalCount = 0
     let aliasCount = 0
     let namedComponent
-    let namedSide
     for (let i = 0; i < 3; i++) {
         if (i === sigIndex) {
             appendOwnArrayItem(nextArgs, typeof inputRef === 'string'
@@ -3424,11 +3423,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             let cSig = retainedNumericSignal(c)
             if (!cSig && (!signalCount || namedComponent)) {
                 cSig = resolvedSignalAlias(c, null, null, true)
-                if (cSig) {
-                    if (namedSide === i) return null
-                    namedComponent ??= cSig
-                    namedSide = i
-                }
+                if (cSig) namedComponent ??= cSig
             }
             if (!cSig && !hasAliasComponent) {
                 cSig = retainedInlineSignalWithAliases(c)
@@ -3438,6 +3433,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 }
             }
             if (cSig) {
+                if (namedComponent && signalCount > 1) return null
                 if (namedComponent && signalCount && argValueKey(cSig) !== argValueKey(namedComponent)) return null
                 signalCount++
                 appendOwnArrayItem(nextChildArgs, cSig)
