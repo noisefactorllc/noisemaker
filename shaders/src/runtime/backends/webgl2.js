@@ -2692,7 +2692,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 })
             }
 
-            // Clean up shaders
+            // Deletion alone leaves shaders attached for the lifetime of a cached program.
+            gl.detachShader(program, vertShader)
+            gl.detachShader(program, fragShader)
             const linkedVert = vertShader
             vertShader = null
             gl.deleteShader(linkedVert)

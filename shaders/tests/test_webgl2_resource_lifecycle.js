@@ -135,8 +135,14 @@ function createTrackingGL(options = {}) {
             } else if (prop === 'createProgram') {
                 value = () => {
                     if (onCreateProgram && onCreateProgram() === null) return null
-                    return trackCreate('programs', 'createProgram')
+                    return trackCreate('programs', 'createProgram', { attached: new Set() })
                 }
+            } else if (prop === 'attachShader') {
+                value = (program, shader) => program.attached.add(shader)
+            } else if (prop === 'detachShader') {
+                value = (program, shader) => assert(program.attached.delete(shader), 'shader must be attached')
+            } else if (prop === 'getAttachedShaders') {
+                value = (program) => Array.from(program.attached)
             } else if (prop === 'deleteProgram') {
                 value = (program) => trackDelete('programs', 'deleteProgram', program)
             } else if (prop === 'createBuffer') {
@@ -499,6 +505,9 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
     assert(backend._programCache.has(acceptedShared), 'replaced accepted program should be recycled into idle cache')
     assertEqual(backend.programs.size, 2, 'only the two new programs should be active')
     assertEqual(backend._programCache.size, 2, 'replaced accepted programs should sit in the idle cache')
+    for (const program of live.programs) {
+        assertEqual(gl.getAttachedShaders(program).length, 0, 'active and cached programs must release attached shaders')
+    }
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'pipeline rollback + commit + destroy')
@@ -690,6 +699,7 @@ async function checkLinkRetirement(reuse) {
     assertEqual(polled, 1, 'one immediate poll and no blocking status read')
     assert(live.programs.has(linking), 'no deletion during driver link')
     assertEqual(live.shaders.size, 2, 'both attached shaders retained')
+    assertEqual(gl.getAttachedShaders(linking).length, 2, 'pending links keep their shaders attached')
     await new Promise(resolve => setTimeout(resolve, 120))
     assert(live.programs.has(linking), 'still open at first retirement check')
     assertEqual(losses, 0, 'an open link prevents context loss at retirement')
