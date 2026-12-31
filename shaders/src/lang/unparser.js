@@ -2132,9 +2132,10 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
             const name = ownProp(node, 'name')
             if (direct && name === 'colorMix') {
                 const call = resolvedReturnColorMix(node)
-                if (!call) return null
-                properties[key] = visibleLets === null ? { ...call, _varRef: ownProp(node, '_varRef') } : call
-                continue
+                if (call) {
+                    properties[key] = visibleLets === null ? { ...call, _varRef: ownProp(node, '_varRef') } : call
+                    continue
+                }
             }
             const call = resolvedReturnNumericCall(node, direct)
             if (!call) return null
@@ -2214,7 +2215,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const propValue = ownProp(normalized.properties, key)
         if (direct && typeof ref === 'string' && propValue?.type === 'Call'
             && (isReturnVectorCall(propValue, safeArrayLength(propValue.args)) || isReturnColorCall(propValue, safeArrayLength(propValue.args))
-                || propValue.name === 'map' || isNumericReturnSignal(propValue, safeArrayLength(propValue.args), SIGNAL_PARAMETERS, MATH_ARITY))
+                || propValue.name === 'map' || propValue.name === 'colorMix'
+                || isNumericReturnSignal(propValue, safeArrayLength(propValue.args), SIGNAL_PARAMETERS, MATH_ARITY))
             && arraySome(propValue.args, arg => arg?.type === 'Call')
             && ownProp(ownProp(ownProp(resolved, 'properties'), key), '_varRef') !== ref) {
             properties[key] = node
@@ -2356,12 +2358,40 @@ function resolvedReturnArray(resolved, visibleLets) {
 function resolvedReturnNumericCall(resolved, allowDirectCall = false, expectedRef = ownProp(resolved, '_varRef')) {
     if (ownProp(resolved, 'type') !== 'Call' || ownProp(resolved, 'kwargs')) return null
     const name = ownProp(resolved, 'name')
-    const args = ownArrayEntries(ownProp(resolved, 'args'))
+    const rawArgs = ownProp(resolved, 'args')
+    const args = ownArrayEntries(rawArgs)
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
     const color = isReturnColorCall({ name }, args.length)
     if (allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
         if (typeof expectedRef !== 'string' || ownProp(resolved, '_varRef') !== expectedRef) return null
         if (name === 'map' && args.length === 3) return resolvedReturnMap(resolved)
+        if (name === 'colorMix' && safeArrayLength(rawArgs) === 3 && args.length === 3) {
+            const amount = args[2]
+            const amountVal = ownProp(amount, 'value')
+            const amountRef = ownProp(amount, '_varRef')
+            if (ownProp(amount, 'type') !== 'Number' || !Number.isFinite(amountVal) || (amountRef && typeof amountRef !== 'string')) return null
+            const endpoints = []
+            for (let i = 0; i < 2; i++) {
+                const ep = args[i]
+                if (ownProp(ep, 'type') !== 'Call' || ownProp(ep, 'kwargs') || ownProp(ep, '_varRef')
+                    || ownProp(ep, 'name') !== 'rgb' || safeArrayLength(ownProp(ep, 'args')) !== 3) return null
+                const epArgs = ownArrayEntries(ownProp(ep, 'args'))
+                if (epArgs.length !== 3) return null
+                const components = []
+                for (let j = 0; j < 3; j++) {
+                    const comp = epArgs[j]
+                    const compVal = ownProp(comp, 'value')
+                    const compRef = ownProp(comp, '_varRef')
+                    if (ownProp(comp, 'type') !== 'Number' || !Number.isFinite(compVal) || (compRef && typeof compRef !== 'string')) return null
+                    appendOwnArrayItem(components, typeof compRef === 'string'
+                        ? { type: 'Number', value: compVal, _varRef: compRef } : { type: 'Number', value: compVal })
+                }
+                appendOwnArrayItem(endpoints, { type: 'Call', name: 'rgb', args: components })
+            }
+            appendOwnArrayItem(endpoints, typeof amountRef === 'string'
+                ? { type: 'Number', value: amountVal, _varRef: amountRef } : { type: 'Number', value: amountVal })
+            return { type: 'Call', name: 'colorMix', args: endpoints }
+        }
         if (!vector && !color) {
             const signal = resolvedSignalAlias(resolved, null, null, true)
             return signal ? { type: 'Call', name, args: signal.args } : null
@@ -3190,6 +3220,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
     if (!object && !array && (type !== 'Call' || ownProp(expr, 'kwargs') || ownProp(expr, 'name') !== ownProp(value, 'name')
         || !resolvedReturnNumericCall(value, true, binding.declaration.name))) return null
     const map = type === 'Call' && expr.name === 'map'
+    const colorMix = type === 'Call' && expr.name === 'colorMix'
     const field = object ? 'properties' : array ? 'elements' : 'args'
     const written = ownProp(expr, field)
     const resolved = array ? ownProp(binding, 'elements') : ownProp(value, field)
@@ -3206,12 +3237,12 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
         if (!object && key !== String(i)) return null
         const input = object ? ownProp(written, key) : ownArrayItem(written, i)
         const scalar = object ? ownProp(resolved, key) : ownArrayItem(resolved, i)
-        if (map && i > 0) {
-            if (ownProp(input, 'name') !== 'vec2' || ownProp(input, '_varRef')) return null
-            const range = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations)
-            if (!range) return null
-            if (range !== input) changed = true
-            appendOwnArrayItem(next, range)
+        if ((map && i > 0) || (colorMix && i < 2)) {
+            if (ownProp(input, 'name') !== (map ? 'vec2' : 'rgb') || ownProp(input, '_varRef')) return null
+            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations)
+            if (!nested) return null
+            if (nested !== input) changed = true
+            appendOwnArrayItem(next, nested)
             continue
         }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null

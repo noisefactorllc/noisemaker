@@ -2801,7 +2801,8 @@ export function validate(ast, options = {}) {
                 if (dependency) MAP_SET.call(inputs, child.name, dependency)
             }
             for (const child of ownArrayItems(children)) {
-                if (expr.type === 'Call' && expr.name === 'map' && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs) {
+                if (expr.type === 'Call' && ((expr.name === 'map' && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs)
+                    || (expr.name === 'colorMix' && child?.type === 'Call' && child.name === 'rgb' && !child.kwargs))) {
                     for (const bound of ownArrayItems(child.args)) recordInput(bound)
                 } else recordInput(child)
             }
@@ -4922,7 +4923,7 @@ export function validate(ast, options = {}) {
                     const field = ownProp(stmt.value.properties, key)
                     if (field?.type !== 'Ident') continue
                     const target = MAP_GET.call(symbols, field.name)
-                    if (target?.type !== 'Call' || target.name !== 'map') continue
+                    if (target?.type !== 'Call' || (target.name !== 'map' && target.name !== 'colorMix')) continue
                     const entry = WEAK_MAP_GET.call(returnBindings, target)
                     if (entry) (bindings ??= Object.create(null))[key] = entry
                 }
@@ -4934,6 +4935,10 @@ export function validate(ast, options = {}) {
                 const count = safeArrayLength(ownProp(node.value, 'args'))
                 const numericCall = resolvedType === 'Call' && (isReturnColorCall(node.value, count)
                     || (name === 'map' && count === 3 && !node.value.kwargs && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Number')
+                    || (name === 'colorMix' && count === 3 && !node.value.kwargs
+                        && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Call' && !ownProp(node.value.args[0], '_varRef') && ownProp(node.value.args[0], 'name') === 'rgb'
+                        && Object.hasOwn(node.value.args, 1) && ownProp(node.value.args[1], 'type') === 'Call' && !ownProp(node.value.args[1], '_varRef') && ownProp(node.value.args[1], 'name') === 'rgb'
+                        && Object.hasOwn(node.value.args, 2) && ownProp(node.value.args[2], 'type') === 'Number')
                     || isNumericReturnSignal(node.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                 const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
                     && (storedSavedArgValue(name, node.value)
