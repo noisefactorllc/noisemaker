@@ -3286,6 +3286,10 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     if (args.length !== 3) return null
     const sigIndex = name === 'map' ? 0 : 2
     const input = args[sigIndex]
+    if (name === 'map' && ownProp(input, 'type') === 'Number' && ownProp(input, '_varRef') === undefined
+        && (typeof ownProp(args[1], '_varRef') === 'string' || typeof ownProp(args[2], '_varRef') === 'string')) {
+        return resolvedReturnMap(value, true, null, true)
+    }
     const signal = retainedNumericSignal(input)
     if (signal) {
         const nextArgs = []
@@ -3357,6 +3361,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
     if (!object && !array && (type !== 'Call' || ownProp(expr, 'kwargs') || ownProp(expr, 'name') !== ownProp(value, 'name')
         || (topLevel ? !resolvedRetainedSignalCall(value, binding.declaration.name) : ownProp(value, 'kwargs') || ownProp(value, '_varRef')))) return null
     const map = type === 'Call' && expr.name === 'map'
+    const ranges = map && ownProp(binding, 'literalCalls')
     const colorMix = type === 'Call' && expr.name === 'colorMix'
     const field = object ? 'properties' : array ? 'elements' : 'args'
     const written = ownProp(expr, field)
@@ -3374,6 +3379,21 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
         if (!object && key !== String(i)) return null
         const input = object ? ownProp(written, key) : ownArrayItem(written, i)
         const scalar = object ? ownProp(resolved, key) : ownArrayItem(resolved, i)
+        if (ranges && i > 0 && ownProp(input, 'type') === 'Ident') {
+            const name = ownProp(input, 'name')
+            const range = safeMapGet(ranges, name)
+            if (typeof name !== 'string' || ownProp(input, '_varRef') || ownProp(range, 'name') !== name || ownProp(scalar, '_varRef') !== name
+                || ownProp(scalar, 'name') !== 'vec2' || safeArrayLength(ownProp(scalar, 'args')) !== 2) return null
+            const nested = returnedLetInputs(range.expr, scalar, { declaration: range }, visibleLets, visibleDeclarations, true)
+            if (!nested) return null
+            if (visibleReturnDependency(name, range, visibleLets, visibleDeclarations)) {
+                appendOwnArrayItem(next, input)
+            } else {
+                appendOwnArrayItem(next, { ...nested, commentsBefore: commentsBefore(input), commentsAtEnd: commentsAtEnd(nested) })
+                changed = true
+            }
+            continue
+        }
         const signalInput = type === 'Call' && (!map || i === 0) && (!colorMix || i === 2)
         const inline = !literal && signalInput && (topLevel || nestedRangeOrRgb) && ownProp(input, 'type') === 'Call'
         if (inline || (map && i > 0) || (colorMix && i < 2)) {
@@ -3385,7 +3405,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 : map ? ownProp(input, 'name') === 'vec2'
                 : signalCall ? isReturnColorCall(input, safeArrayLength(ownProp(input, 'args'))) : ownProp(input, 'name') === 'rgb'
             if (!allowed || ownProp(input, '_varRef')) return null
-            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall)
+            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || !!ranges)
             if (!nested) return null
             if (nested !== input) changed = true
             appendOwnArrayItem(next, nested)
@@ -3409,7 +3429,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             continue
         }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
-        if (literal && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
+        if ((literal || ranges) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
             || ownProp(input, 'type') !== 'Number' || !Object.is(ownProp(input, 'value'), scalar.value))) return null
         let item = input
         if (ownProp(input, 'type') === 'Ident') {

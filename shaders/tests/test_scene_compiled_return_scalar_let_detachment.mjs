@@ -2577,3 +2577,97 @@ describe('retained return declarations with inline signals in ranges and color e
         })
     }
 })
+
+describe('whole literal vec2 ranges in retained map declarations', () => {
+    const save = (p, names = ['a']) => unparse({ ...p, vars: p.vars.filter(v => names.includes(v.name)) })
+    const ranges = 'let w = vec2(0, 2)\nlet x = vec2(-1, 1)\n'
+    for (const inline of [false, true]) {
+        const mode = inline ? 'property' : 'direct'
+        const stmt = inline ? 'return { c: /* result */ a }' : 'return /* result */ a'
+        const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }'
+        const shared = part + '\nuse(p, _id: "last")'
+        const build = (pair, body = stmt, defs = ranges, input = '0.5') => {
+            const p = compile('search synth\n' + defs + 'let a = map(' + input + ', ' + pair + ')\n' + body + '\nrender(o0)')
+            assert.deepEqual(p.diagnostics, [])
+            return p
+        }
+        const read = p => {
+            const value = findReturnPlan(p).value
+            return (inline ? value.properties.c : value).args
+        }
+        for (const pair of ['w, vec2(0, 1)', 'vec2(0, 1), w', 'w, w', 'w, x']) {
+            it('restores ' + pair + ' in a retained ' + mode + ' map', () => {
+                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, shared]) {
+                    const p = build(pair.replace('w', '/* range */ w'), body)
+                    const live = unparse(p)
+                    const saved = save(p)
+                    const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    const args = read(active)
+                    assert.equal(args[0].value, 0.5)
+                    for (const i of [1, 2]) {
+                        const which = i === 1 ? pair[0] : pair.at(-1)
+                        assert.equal(args[i].type, 'Call', saved)
+                        assert.equal(args[i].name, 'vec2')
+                        assert.deepEqual(args[i].args.map(v => v.value), which === 'w' ? [0, 2] : which === 'x' ? [-1, 1] : [0, 1])
+                    }
+                    for (const comment of ['/* range */', '/* result */']) assert.equal(saved.split(comment).length, 2)
+                    assert.match(saved, inline ? /c:\s*a\b/ : /return a\b/)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(p), live)
+                }
+            })
+        }
+        it('preserves visible ranges and edits in a retained ' + mode + ' map', () => {
+            const p = build('w, x')
+            assert.match(save(p, []), inline ? /c:\s*a\b/ : /return a\b/)
+            const partial = save(p, ['a', 'w'])
+            assert.match(partial, /map\(0.5, w, vec2\(-1, 1\)\)/)
+            const edited = compile(partial.replace('vec2(0, 2)', 'vec2(0, 3)'))
+            assert.equal(read(edited)[1].args[1].value, 3)
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['w', 'x'] })
+            assert.match(visible, /map\(0.5, w, x\)/)
+            const rebound = build('w, w', stmt, ranges + 'let w = vec2(3, 4)\n')
+            const saved = unparse({ ...rebound, vars: rebound.vars.filter((_, i) => i !== 2) })
+            assert.equal(read(compile(saved))[1].args[1].value, 4)
+            const shadow = build('w, w', 'if (true) { let w = vec2(0, 9)\n' + stmt + ' }')
+            assert.equal(read(compile(save(shadow)))[1].args[1].value, 2)
+            p.vars.at(-1).expr.args[1].name = 'other'
+            assert.match(save(p), /map\(0.5, other, x\)/)
+        })
+        it('preserves conflicting or malformed ranges in a retained ' + mode + ' map', () => {
+            for (const change of [
+                node => { delete node.args[1] },
+                node => { node.args.length++ },
+                node => { node.args[0].value = Infinity },
+                node => { node.args[1].value = 3 },
+                node => { node.args[0]._varRef = 'changed' },
+                node => { node._varRef = 'other' },
+                node => { node.kwargs = { x: 1 } },
+                node => { node.name = 'vec3' }
+            ]) {
+                const p = build('w, w')
+                change(read(p)[1])
+                assert.match(save(p), /map\(0.5, w, w\)/)
+            }
+            const zero = build('w, vec2(0, 1)', stmt, 'let w = vec2(/* inner */ -0, 2)\n')
+            const saved = save(zero)
+            assert.ok(Object.is(read(compile(saved))[1].args[0].value, -0))
+            assert.equal(saved.split('/* inner */').length, 2)
+            const conflict = build('w, w', shared)
+            read(conflict)[1].args[1].value = 7
+            assert.match(save(conflict), /map\(0.5, w, w\)/)
+            for (const input of ['v', 'sin(v)', 'midi(channel: 1)']) {
+                assert.ok(save(build('w, w', stmt, 'let v = 0.5\n' + ranges, input)).includes('map(' + input + ', w, w)'))
+            }
+            for (const bound of ['v', 'sin(v)']) {
+                const defs = 'let v = 0.5\nlet w = vec2(0, ' + bound + ')\n'
+                assert.match(save(build('w, w', stmt, defs)), /map\(0.5, w, w\)/)
+                const pair = 'w, vec2(0, ' + bound + ')'
+                assert.ok(save(build(pair, stmt, 'let v = 0.5\n' + ranges)).includes('map(0.5, ' + pair + ')'))
+            }
+        })
+    }
+})

@@ -2850,6 +2850,11 @@ export function validate(ast, options = {}) {
             const childItems = snapshotOwnArray(children)
             for (let i = 0; i < childItems.length; i++) {
                 const child = childItems[i]
+                if (expr.type === 'Call' && expr.name === 'map' && i > 0 && child?.type === 'Ident'
+                    && childItems.length === 3 && childItems[0]?.type === 'Number' && !v.expr.kwargs) {
+                    const range = WEAK_MAP_GET.call(literalCallDeclarations, MAP_GET.call(symbols, child.name))
+                    if (range?.expr?.name === 'vec2') MAP_SET.call(binding.literalCalls ??= new Map(), child.name, range)
+                }
                 const mapRange = expr.type === 'Call' && expr.name === 'map' && i > 0
                     && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs
                 const mixRgb = expr.type === 'Call' && expr.name === 'colorMix' && i < 2
@@ -2883,7 +2888,7 @@ export function validate(ast, options = {}) {
                         ? { type: 'Number', value: scalar.value, _varRef: item.name } : item
                 })
             }
-            if (inputs.size || binding.signals) WEAK_MAP_SET.call(returnBindings, expr, binding)
+            if (inputs.size || binding.signals || binding.literalCalls) WEAK_MAP_SET.call(returnBindings, expr, binding)
         }
         if (resolveArrays) storedSize(MAP_GET.call(symbols, v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
