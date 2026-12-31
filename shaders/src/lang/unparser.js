@@ -3464,19 +3464,30 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     return signalCount ? { type: 'Call', name, args: nextArgs } : null
 }
 
-function hasSharedRangeSignal(range, written, scalarInputs) {
+function matchesRangeScalar(node, binding, name) {
+    const ref = ownProp(node, '_varRef')
+    if (ownProp(node, 'type') === 'Number') {
+        if (ref !== name) return true
+        const declaration = safeMapGet(ownProp(binding, 'inputs'), name)
+        const source = ownProp(declaration, 'expr')
+        return ownProp(declaration, 'name') === name && ownProp(source, 'type') === 'Number'
+            && Object.is(ownProp(source, 'value'), ownProp(node, 'value'))
+    }
+    const target = ref === undefined ? binding : safeMapGet(ownProp(binding, 'signals'), ref)
+    return arrayEvery(ownArrayEntries(ownProp(node, 'args')), arg => matchesRangeScalar(arg, target, name))
+}
+
+function hasSharedRangeSignal(range, written, binding) {
     const args = ownArrayEntries(ownProp(range, 'args'))
     let key
+    let adjacent
     for (let i = 0; i < args.length; i++) {
         const arg = args[i]
         if (ownProp(arg, 'type') === 'Number') {
             const literal = ownArrayItem(written, i)
-            if (scalarInputs && ownProp(literal, 'type') === 'Ident') {
-                const name = ownProp(literal, 'name')
-                const declaration = safeMapGet(scalarInputs, name)
-                const source = ownProp(declaration, 'expr')
-                if (typeof name !== 'string' || ownProp(arg, '_varRef') !== name || ownProp(declaration, 'name') !== name
-                    || ownProp(source, 'type') !== 'Number' || !Object.is(ownProp(source, 'value'), ownProp(arg, 'value'))) return false
+            if (binding && ownProp(literal, 'type') === 'Ident') {
+                adjacent = ownProp(literal, 'name')
+                if (typeof adjacent !== 'string' || ownProp(arg, '_varRef') !== adjacent) return false
                 continue
             }
             if (ownProp(literal, 'type') !== 'Number' || ownProp(arg, '_varRef') !== undefined
@@ -3489,7 +3500,7 @@ function hasSharedRangeSignal(range, written, scalarInputs) {
         key ??= current
         if (key !== current) return false
     }
-    return key !== undefined
+    return key !== undefined && (adjacent === undefined || arrayEvery(args, arg => matchesRangeScalar(arg, binding, adjacent)))
 }
 
 function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false, strictRange = false) {
@@ -3540,7 +3551,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
                 && arraySome(ownArrayEntries(ownProp(rangeExpr, 'args')), arg => ownProp(arg, 'type') === 'Number')
                 && hasSharedRangeSignal(scalar, ownProp(target.expr, 'args'),
-                    !sibling && hasNumericMapArguments(opposite, false) && ownProp(childBinding, 'inputs'))
+                    !sibling && hasNumericMapArguments(opposite, false) && childBinding)
             const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, !dependentRange, dependentRange)
             if (!nested) return null
             if (visibleReturnDependency(name, target, visibleLets, visibleDeclarations)) {

@@ -5409,6 +5409,26 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             }
         })
     }
+    it('keeps a dependent range intact when a nested read disagrees with its captured scalar', () => {
+        for (const item of ['u', 'snoise(s, x)', 'snoise(s, t)']) {
+            for (const side of [0, 1]) {
+                for (const slot of [0, 1]) {
+                    for (const body of ['return a', 'return {c: a}']) {
+                        const expr = call(side, 'r', '0.5')
+                        const p = build(adjacent(slot, item, 'x'), expr, body, 'snoise(s, x)')
+                        const component = argsOf(p)[side + 1].args[slot]
+                        const nested = component.args[1]
+                        const ref = nested.type === 'Call' ? nested.args[0] : nested
+                        assert.equal(ref._varRef, 'x')
+                        ref.value = 42
+                        assert.ok(save(p).includes(expr))
+                    }
+                }
+            }
+        }
+        const rebound = build('vec2(u, x)', call(0, 'r', '0.5'), 'return a', 'snoise(s, x)\nlet x = 0.2')
+        assert.ok(save(rebound).includes('vec2(snoise(sin(0.4), 0.7), 0.2)'))
+    })
     it('rejects a changed literal inside a dependent range signal', () => {
         const expr = call(0, 'r', 'x')
         for (const item of ['u', 'snoise(s, 1)']) {
