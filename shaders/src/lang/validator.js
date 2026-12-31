@@ -2831,12 +2831,21 @@ export function validate(ast, options = {}) {
         const arrayInput = expr.type === 'ArrayLiteral' && someOwnArray(expr.elements, item => item?.type === 'Ident')
         if (expr.type === v.expr?.type && (expr.type === 'Call' || expr.type === 'Object' || arrayInput)) {
             const inputs = new Map()
+            const binding = { declaration: v, inputs }
             const children = arrayInput ? v.expr.elements : expr.type === 'Call' ? v.expr.args : OBJECT_VALUES(v.expr.properties ?? {})
             const recordInput = child => {
                 if (child?.type !== 'Ident') return
                 const scalar = MAP_GET.call(symbols, child.name)
                 const dependency = WEAK_MAP_GET.call(returnDeclarations, scalar)
                 if (dependency && scalar.type !== 'ArrayLiteral' && scalar.type !== 'Object') MAP_SET.call(inputs, child.name, dependency)
+                else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && scalar?.type === 'Call'
+                    && isNumericReturnSignal(scalar, safeArrayLength(scalar.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
+                    const literal = WEAK_MAP_GET.call(literalCallDeclarations, scalar)
+                    const signal = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, scalar)
+                    if (signal && !signal.signals && signal.declaration.expr.type === 'Call') {
+                        MAP_SET.call(binding.signals ??= new Map(), child.name, signal)
+                    }
+                }
             }
             for (const child of ownArrayItems(children)) {
                 if (expr.type === 'Call' && ((expr.name === 'map' && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs)
@@ -2844,7 +2853,6 @@ export function validate(ast, options = {}) {
                     for (const bound of ownArrayItems(child.args)) recordInput(bound)
                 } else recordInput(child)
             }
-            const binding = { declaration: v, inputs }
             if (arrayInput) {
                 binding.elements = mapOwnArray(expr.elements, item => {
                     if (item?.type !== 'Ident' || item.name === v.name) return item
@@ -2853,7 +2861,7 @@ export function validate(ast, options = {}) {
                         ? { type: 'Number', value: scalar.value, _varRef: item.name } : item
                 })
             }
-            if (inputs.size) WEAK_MAP_SET.call(returnBindings, expr, binding)
+            if (inputs.size || binding.signals) WEAK_MAP_SET.call(returnBindings, expr, binding)
         }
         if (resolveArrays) storedSize(MAP_GET.call(symbols, v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)

@@ -2196,3 +2196,109 @@ describe('retained aliases of flat numeric collections', () => {
         }
     })
 })
+
+describe('retained return declarations with removed signal inputs', () => {
+    const build = (body, outer, signal = 'sin(v)', before = '', after = '') => {
+        const source = ['search synth', 'let v = 0.4', 'let x = 0.8', before + 'let w = ' + signal,
+            after + 'let a = ' + outer, body, 'render(o0)']
+        const compiled = compile(source.join('\n'))
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    const save = (compiled, names = ['a']) => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
+    for (const inline of [false, true]) {
+        const mode = inline ? 'property' : 'direct'
+        const stmt = inline ? 'return { c: /* result */ a }' : 'return /* result */ a'
+        const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+        const shared = part + '\nuse(q, _id: "last")'
+        const read = compiled => {
+            const value = findReturnPlan(compiled).value
+            return inline ? value.properties.c : value
+        }
+        for (const [signal, outer, index] of [
+            ['sin(v)', 'rgb(w, 1, 0)', 0], ['sin(v)', 'vec2(w, 1)', 0],
+            ['sin(v)', 'snoise(w, 0.2)', 0], ['sin(v)', 'cos(w)', 0],
+            ['snoise(1, v)', 'vec3(x, w, 0)', 1], ['snoise(1, v)', 'rgb(x, 1, w)', 2],
+            ['snoise(1, v)', 'max(x, w)', 1], ['snoise(1, v)', 'snoise(x, w)', 1],
+            ['sin(0.4)', 'cos(w)', 0]
+        ]) {
+            it('restores ' + signal + ' in a retained ' + mode + ' ' + outer, () => {
+                for (const body of [stmt, part, shared]) {
+                    const compiled = build(body, outer.replace('w', '/* input */ w'), signal)
+                    const live = unparse(compiled)
+                    const saved = save(compiled)
+                    const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    const child = read(active).args[index]
+                    assert.equal(child.type, 'Call', saved)
+                    assert.equal(child.name, signal.split('(')[0])
+                    assert.deepEqual(child.args.map(arg => arg.value), child.name === 'sin' ? [0.4] : [1, 0.4])
+                    assert.match(saved, inline ? /c:\s*a\b/ : /return a\b/)
+                    for (const comment of ['/* input */', '/* result */']) assert.equal(saved.split(comment).length, 2)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(unparse(compiled), live)
+                    if (body !== stmt) continue
+                    const partial = save(compiled, ['v', 'x', 'a'])
+                    const edited = read(compile(partial.replace('v = 0.4', 'v = 0.9').replace('x = 0.8', 'x = 0.6')))
+                    assert.equal(edited.args[index].args.at(-1).value, signal.includes('v') ? 0.9 : 0.4)
+                    if (outer.includes('x')) assert.equal(edited.args[0].value, 0.6)
+                    assert.equal(read(compile(live)).args[index]._varRef, 'w')
+                }
+            })
+        }
+        it('preserves ' + mode + ' signal scope and rebinding order', () => {
+            const original = build(stmt, 'cos(w)')
+            assert.match(unparse({ ...original, vars: original.vars.slice(-1) }, {}, { visibleLets: ['w'] }), /let a = cos\(w\)/)
+            const rebound = build(stmt, 'cos(w)', 'sin(v)', 'let w = sin(0.8)\n')
+            assert.match(unparse({ ...rebound, vars: rebound.vars.filter((_, i) => i !== 3) }), /let a = cos\(sin\(v\)\)/)
+            const later = build(stmt, 'cos(w)', 'sin(v)', '', 'let v = 0.7\n')
+            assert.match(save(later, ['v', 'a']), /let a = cos\(sin\(0\.4\)\)/)
+            const shadow = build('if (true) { let w = sin(0.1)\n' + stmt + ' }', 'cos(w)')
+            assert.match(save(shadow), /let a = cos\(sin\(0\.4\)\)/)
+            const edited = build(stmt, 'cos(w)')
+            edited.vars.at(-1).expr.args[0].name = 'changed'
+            assert.match(save(edited), /let a = cos\(changed\)/)
+        })
+        it('keeps distinct and repeated ' + mode + ' signal inputs in order', () => {
+            const separate = build(stmt, 'vec3(w, u, w)', 'sin(v)', '', 'let u = cos(x)\n')
+            const saved = save(separate)
+            assert.ok(saved.includes('let a = vec3(sin(0.4), cos(0.8), sin(0.4))'), saved)
+            assert.equal(unparse(compile(saved)), saved)
+            const partial = save(separate, ['x', 'u', 'a'])
+            assert.ok(partial.includes('let a = vec3(sin(0.4), u, sin(0.4))'), partial)
+            const deeper = build(stmt, 'max(n, x)', 'sin(v)', '', 'let n = cos(w)\n')
+            assert.match(save(deeper), /let a = max\(n, x\)/)
+        })
+        it('rejects ambiguous and malformed ' + mode + ' inputs', () => {
+            for (const mutate of [
+                node => { delete node.args[0] },
+                node => { node.args[0].value = Infinity },
+                node => { node.args[0]._varRef = 'other' },
+                node => { node._varRef = 'other' },
+                node => { node.name = 'cos' },
+                node => { node.kwargs = { x: 0 } }
+            ]) {
+                const original = build(stmt, 'cos(w)')
+                mutate(read(original).args[0])
+                assert.match(save(original), /let a = cos\(w\)/)
+            }
+            const altered = build(stmt, 'cos(w)', 'sin(0.4)')
+            read(altered).args[0].args[0].value = 0.7
+            assert.match(save(altered), /let a = cos\(w\)/)
+            const renamed = build(stmt, 'cos(w)')
+            renamed.vars.find(v => v.name === 'w').name = 'other'
+            assert.match(save(renamed), /let a = cos\(w\)/)
+            const conflict = build(shared, 'cos(w)')
+            read(conflict).args[0].args[0].value = 0.9
+            assert.match(save(conflict), /let a = cos\(w\)/)
+            for (const signal of ['sin(cos(v))', 'vec2(v, 1)', 'midi(channel: 1)', 'rgb(v, 1, 0)']) {
+                assert.match(save(build(stmt, 'cos(w)', signal)), /let a = cos\(w\)/)
+            }
+            for (const outer of ['cos(sin(cos(v)))', 'map(0.5, vec2(0, w), vec2(0, 1))', 'colorMix(#000000, #ffffff, w)']) {
+                assert.ok(save(build(stmt, outer)).includes('let a = ' + outer))
+            }
+        })
+    }
+})

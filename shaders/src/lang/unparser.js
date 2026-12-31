@@ -3292,6 +3292,22 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
+        if (type === 'Call' && !map && !colorMix && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
+            const name = ownProp(input, 'name')
+            const signal = safeMapGet(ownProp(binding, 'signals'), name)
+            const declaration = ownProp(signal, 'declaration')
+            if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
+                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null)) return null
+            if (visibleReturnDependency(name, declaration, visibleLets, visibleDeclarations)) {
+                appendOwnArrayItem(next, input)
+                continue
+            }
+            const nested = returnedLetInputs(declaration.expr, scalar, signal, visibleLets, visibleDeclarations, !signal.inputs)
+            if (!nested) return null
+            appendOwnArrayItem(next, { ...nested, commentsBefore: commentsBefore(input), commentsAtEnd: commentsAtEnd(nested) })
+            changed = true
+            continue
+        }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
         if (literal && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
             || ownProp(input, 'type') !== 'Number' || !Object.is(ownProp(input, 'value'), scalar.value))) return null
