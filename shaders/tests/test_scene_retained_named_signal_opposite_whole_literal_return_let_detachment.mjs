@@ -312,11 +312,24 @@ describe('named signal opposite a removed whole literal range or endpoint in ret
         }
     })
 
-    it('excludes multiple signals, deeper calls, nonliteral operands, automation, keywords, direct calls, and malformed plans', () => {
+    it('restores independent components alongside a literal whole operand', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [body, expected] of [
+                ['let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(sin(v), cos(v)))', 'map(0.5, vec2(0, 2), vec2(sin(0.4), cos(0.4)))'],
+                ['let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), cos(v), 0), 0.4)', 'colorMix(rgb(1, 0.2, 0), rgb(sin(0.4), cos(0.4), 0), 0.4)']
+            ]) {
+                const p = compile('search synth\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes deeper calls, nonliteral operands, automation, keywords, direct calls, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['multiple inline signals in map sibling', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(sin(v), cos(v)))'],
-                ['multiple inline signals in colorMix sibling', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), cos(v), 0), 0.4)'],
                 ['deeper nested signal in map sibling', 'let v = 0.4\nlet s = sin(cos(v))\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(s, 1))'],
                 ['deeper chained signal in colorMix sibling', 'let v = 0.4\nlet u = sin(v)\nlet s = cos(u)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.4)'],
                 ['nested named signal inside map whole range', 'let v = 0.4\nlet s = sin(v)\nlet t = cos(sin(v))\nlet w = vec2(0, t)\nlet a = map(0.5, w, vec2(s, 1))'],

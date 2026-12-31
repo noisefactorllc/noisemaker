@@ -330,13 +330,26 @@ describe('numeric signal inputs and signal siblings opposite removed literal ran
         }
     })
 
-    it('excludes multi-signal or mixed siblings, deeper signals, automation, keywords, and malformed plans', () => {
+    it('restores independent components alongside a literal whole operand', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [body, expected] of [
+                ['let v = 0.4\nlet s = sin(v)\nlet t = cos(v)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(s, t))', 'map(sin(0.4), vec2(0, 2), vec2(sin(0.4), cos(0.4)))'],
+                ['let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), cos(v), 0), sin(v))', 'colorMix(rgb(1, 0.2, 0), rgb(sin(0.4), cos(0.4), 0), sin(0.4))'],
+                ['let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(s, x))', 'map(sin(0.4), vec2(0, 2), vec2(sin(0.4), 0.2))'],
+                ['let x = 0.2\nlet v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), x, 0), sin(v))', 'colorMix(rgb(1, 0.2, 0), rgb(sin(0.4), 0.2, 0), sin(0.4))']
+            ]) {
+                const p = compile('search synth\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes deeper signals, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['two signals in map sibling', 'let v = 0.4\nlet s = sin(v)\nlet t = cos(v)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(s, t))'],
-                ['two signals in colorMix sibling', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), cos(v), 0), sin(v))'],
-                ['mixed scalar and signal in map sibling', 'let x = 0.2\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(s, x))'],
-                ['mixed scalar and signal in colorMix sibling', 'let x = 0.2\nlet v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), x, 0), sin(v))'],
                 ['deeper nested amount signal', 'let v = 0.4\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(sin(cos(v)), w, vec2(s, 1))'],
                 ['deeper nested sibling signal', 'let v = 0.4\nlet s = sin(v)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(cos(v)), 1, 0), s)'],
                 ['rgba sibling endpoint', 'let v = 0.4\nlet s = sin(v)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgba(s, 1, 0, 1), s)'],

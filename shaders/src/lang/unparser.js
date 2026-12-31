@@ -3349,7 +3349,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     continue
                 }
                 const cSig = whole && retainedNumericSignal(c)
-                if (!cSig || ++siblingSignals > 1) return null
+                if (!cSig || (ref !== undefined && ++siblingSignals > 1)) return null
                 appendOwnArrayItem(nextChildArgs, cSig)
             }
             const item = { type: 'Call', name: child.name, args: nextChildArgs }
@@ -3462,14 +3462,17 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             if (opposite && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
+                    const literalWhole = !ownProp(opposite, 'inputs')
                     let count = 0
                     signalSibling = arrayEvery(scalarArgs, arg => {
                         if (retainedNumericSignal(arg)) {
                             count += 1
-                            return count === 1
+                            return literalWhole || count === 1
                         }
-                        return ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')) && ownProp(arg, '_varRef') === undefined
-                    }) && count === 1
+                        const ref = ownProp(arg, '_varRef')
+                        return ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value'))
+                            && (ref === undefined || (literalWhole && typeof ref === 'string'))
+                    }) && count > 0
                 }
             }
             const allowRefs = !!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
