@@ -3464,6 +3464,26 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     return signalCount ? { type: 'Call', name, args: nextArgs } : null
 }
 
+function hasSharedRangeSignal(range, written) {
+    const args = ownArrayEntries(ownProp(range, 'args'))
+    let key
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]
+        if (ownProp(arg, 'type') === 'Number') {
+            const literal = ownArrayItem(written, i)
+            if (ownProp(literal, 'type') !== 'Number' || ownProp(arg, '_varRef') !== undefined
+                || !Object.is(ownProp(literal, 'value'), ownProp(arg, 'value'))) return false
+            continue
+        }
+        const signal = retainedInlineSignalWithAliases(arg) || resolvedSignalAlias(arg, null, null, true)
+        if (!signal || !arraySome(signal.args, input => ownProp(input, 'type') === 'Call')) return false
+        const current = argValueKey(signal)
+        key ??= current
+        if (key !== current) return false
+    }
+    return key !== undefined
+}
+
 function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false) {
     const type = ownProp(expr, 'type')
     if (ownProp(value, 'type') !== type) return null
@@ -3504,7 +3524,11 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const expectedCount = map ? 2 : 3
             if (typeof name !== 'string' || ownProp(input, '_varRef') || ownProp(target, 'name') !== name || ownProp(scalar, '_varRef') !== name
                 || ownProp(scalar, 'name') !== expectedName || safeArrayLength(ownProp(scalar, 'args')) !== expectedCount) return null
-            const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, true)
+            const opposite = map && ownArrayItem(written, 3 - i)
+            const dependentRange = map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
+                && ownProp(opposite, 'type') === 'Call' && hasNumericMapArguments(opposite, false)
+                && hasSharedRangeSignal(scalar, ownProp(target.expr, 'args'))
+            const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, !dependentRange)
             if (!nested) return null
             if (visibleReturnDependency(name, target, visibleLets, visibleDeclarations)) {
                 appendOwnArrayItem(next, input)
