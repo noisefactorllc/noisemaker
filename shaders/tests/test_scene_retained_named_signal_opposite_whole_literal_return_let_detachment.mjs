@@ -272,6 +272,25 @@ describe('named signal opposite a removed whole literal range or endpoint in ret
         }
     })
 
+    it('restores a named scalar amount alongside the named signal', () => {
+        for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+            for (const [name, body] of [
+                ['map', 'let v = 0.4\nlet u = 0.5\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(u, w, vec2(s, 1))'],
+                ['colorMix', 'let v = 0.4\nlet u = 0.4\nlet s = sin(v)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), u)']
+            ]) {
+                const p = compile('search synth\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                const args = readReturnCall(saved, name, inline).args
+                assert.equal(args[name === 'map' ? 0 : 2].value, name === 'map' ? 0.5 : 0.4)
+                const signal = args[name === 'map' ? 2 : 1].args[0]
+                assert.equal(signal.name, 'sin')
+                assert.equal(signal.args[0].value, 0.4)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
     it('excludes multiple signals, deeper calls, nonliteral operands, automation, keywords, direct calls, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
@@ -282,8 +301,6 @@ describe('named signal opposite a removed whole literal range or endpoint in ret
                 ['nonliteral scalar in map whole range', 'let v = 0.4\nlet x = 2\nlet s = sin(v)\nlet w = vec2(0, x)\nlet a = map(0.5, w, vec2(s, 1))'],
                 ['nonliteral scalar in colorMix whole endpoint', 'let v = 0.4\nlet x = 0.2\nlet s = sin(v)\nlet w = rgb(1, x, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.4)'],
                 ['named signal inside map whole range too', 'let v = 0.4\nlet s = sin(v)\nlet t = cos(v)\nlet w = vec2(0, t)\nlet a = map(0.5, w, vec2(s, 1))'],
-                ['nonliteral map input', 'let v = 0.4\nlet u = 0.5\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(u, w, vec2(s, 1))'],
-                ['nonliteral colorMix amount', 'let v = 0.4\nlet u = 0.4\nlet s = sin(v)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), u)'],
                 ['signal map input', 'let v = 0.4\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(s, 1))'],
                 ['signal colorMix amount', 'let v = 0.4\nlet s = sin(v)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), s)'],
                 ['rgba whole endpoint', 'let v = 0.4\nlet s = sin(v)\nlet w = rgba(1, 0.2, 0, 1)\nlet a = colorMix(w, rgb(s, 1, 0), 0.4)'],
