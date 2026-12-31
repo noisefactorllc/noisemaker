@@ -282,11 +282,22 @@ describe('multiple dependent components within removed whole operands opposite l
         }
     })
 
-    it('excludes non-literal siblings, deeper signals, automation, keywords, rgba, and malformed plans', () => {
+    it('restores dependent siblings and excludes two whole aliases, deeper signals, automation, keywords, rgba, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+            const restored = [
+                ['multi-dep whole opposite scalar sibling map', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = vec2(s, t)\nlet a = map(0.5, w, vec2(x, 1))', 'map(0.5, vec2(sin(0.4), cos(0.7)), vec2(0.7, 1))'],
+                ['multi-dep whole opposite signal sibling colorMix', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = rgb(s, t, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.5)', 'colorMix(rgb(sin(0.4), cos(0.7), 0), rgb(sin(0.4), 1, 0), 0.5)']
+            ]
+            for (const [label, body, expected] of restored) {
+                const compiled = compile(`search synth\n${body}\n${stmt}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [], label)
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), label)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [], label)
+                assert.equal(unparse(reopened), saved, label)
+            }
             const excluded = [
-                ['multi-dep whole opposite scalar sibling map', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = vec2(s, t)\nlet a = map(0.5, w, vec2(x, 1))'],
-                ['multi-dep whole opposite signal sibling colorMix', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = rgb(s, t, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.5)'],
                 ['multi-dep whole opposite second whole alias map', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet t = cos(x)\nlet w = vec2(s, t)\nlet r = vec2(0, 1)\nlet a = map(s, w, r)'],
                 ['nested signal in multi-dep whole', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet w = vec2(s, sin(cos(x)))\nlet a = map(0.5, w, vec2(0, 1))'],
                 ['automation in multi-dep whole', 'let x = 0.7\nlet v = 0.4\nlet s = sin(v)\nlet m = midi(channel: 1)\nlet w = vec2(s, sin(m))\nlet a = map(0.5, w, vec2(0, 1))'],
