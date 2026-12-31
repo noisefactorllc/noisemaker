@@ -3267,6 +3267,14 @@ function retainedNumericSignal(input) {
         : resolvedSignalAlias(input, null, null, false)
 }
 
+function retainedInlineSignalWithAliases(input) {
+    return ownProp(input, '_varRef') === undefined && ownProp(input, 'type') === 'Call'
+        && !ownProp(input, 'kwargs')
+        && isNumericReturnSignal(input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+        && hasNumericMapArguments(input, false, true)
+        ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, 'alias') } : null
+}
+
 function resolvedRetainedSignalCall(value, expectedRef) {
     const direct = resolvedReturnNumericCall(value, true, expectedRef)
     if (direct) return direct
@@ -3328,11 +3336,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
         || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
     const signal = retainedNumericSignal(input) || (whole && resolvedSignalAlias(input, null, null, true))
-    const aliasAmount = !signal && ownProp(input, '_varRef') === undefined && ownProp(input, 'type') === 'Call'
-        && !ownProp(input, 'kwargs')
-        && isNumericReturnSignal(input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
-        && hasNumericMapArguments(input, false, true)
-        ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, 'alias') } : null
+    const aliasAmount = !signal && retainedInlineSignalWithAliases(input)
     if (signal || aliasAmount) {
         const allowDeps = whole || name === 'map'
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
@@ -3376,6 +3380,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         || (inputRef !== undefined && typeof inputRef !== 'string')) return null
     const nextArgs = []
     let hasRangeSignal = false
+    let hasAliasComponent = false
     for (let i = 0; i < 3; i++) {
         if (i === sigIndex) {
             appendOwnArrayItem(nextArgs, typeof inputRef === 'string'
@@ -3393,7 +3398,11 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         const nextChildArgs = []
         for (let j = 0; j < childCount; j++) {
             const c = childArgs[j]
-            const cSig = retainedNumericSignal(c)
+            let cSig = retainedNumericSignal(c)
+            if (!cSig && !hasAliasComponent) {
+                cSig = retainedInlineSignalWithAliases(c)
+                if (cSig) hasAliasComponent = true
+            }
             if (cSig) {
                 hasRangeSignal = true
                 appendOwnArrayItem(nextChildArgs, cSig)
@@ -3499,7 +3508,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
-        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || inlineAmount || (!whole && (declName === 'vec2' || declName === 'rgb')))
+        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || inlineAmount || (!whole && (declName === 'vec2' || declName === 'rgb' || declName === 'map' || declName === 'colorMix')))
             && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
