@@ -3306,7 +3306,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 const c = epArgs[j]
                 if (ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
                     && (ownProp(c, '_varRef') === undefined || (epRef && typeof ownProp(c, '_varRef') === 'string'))) continue
-                const signal = epRef && resolvedSignalAlias(c, null, null)
+                const signal = epRef && retainedNumericSignal(c)
                 if (!signal) return null
                 epArgs[j] = signal
             }
@@ -3434,7 +3434,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 : map ? ownProp(input, 'name') === 'vec2'
                 : signalCall ? isReturnColorCall(input, safeArrayLength(ownProp(input, 'args'))) : ownProp(input, 'name') === 'rgb'
             if (!allowed || ownProp(input, '_varRef')) return null
-            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || !!wholeCalls)
+            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || !!wholeCalls, whole)
             if (!nested) return null
             if (nested !== input) changed = true
             appendOwnArrayItem(next, nested)

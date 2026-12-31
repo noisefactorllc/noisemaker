@@ -2662,10 +2662,11 @@ describe('whole literal vec2 ranges in retained map declarations', () => {
             for (const input of ['v', 'sin(v)', 'midi(channel: 1)']) {
                 assert.ok(save(build('w, w', stmt, 'let v = 0.5\n' + ranges, input)).includes('map(' + input + ', w, w)'))
             }
-            for (const bound of ['v', 'sin(v)']) {
+            for (const bound of ['v', 'sin(v)', 'sin(cos(v))']) {
                 const defs = 'let v = 0.5\nlet w = vec2(0, ' + bound + ')\n'
                 const text = save(build('w, w', stmt, defs))
                 if (bound === 'v') assert.ok(text.includes('map(0.5, vec2(0, 0.5), vec2(0, 0.5))'), text)
+                else if (bound === 'sin(v)') assert.ok(text.includes('map(0.5, vec2(0, sin(0.5)), vec2(0, sin(0.5)))'), text)
                 else assert.match(text, /map\(0\.5, w, w\)/)
                 const pair = 'w, vec2(0, ' + bound + ')'
                 assert.ok(save(build(pair, stmt, 'let v = 0.5\n' + ranges)).includes('map(0.5, ' + pair + ')'))
@@ -2753,7 +2754,7 @@ describe('retained return declarations with scalar inputs in removed ranges and 
                 change(value(p).args[offset])
                 assert.ok(save(p).includes(expr), save(p))
             }
-            for (const child of ['sin(v)', 'midi(channel: 1)']) {
+            for (const child of ['sin(cos(v))', 'midi(channel: 1)']) {
                 const w = mixed.replace(/\bv\b/, child)
                 const p = build(expr, 'return a', w)
                 assert.ok(save(p).includes(expr))
@@ -2881,7 +2882,7 @@ describe('named numeric signals in whole ranges and endpoints of retained return
                 for (const signal of ['sin(cos(v))', 'snoise(x: v)', 'sin(midi(channel: 1))']) {
                     assert.ok(save(build(signal)).includes(call('w', literal)))
                 }
-                assert.ok(save(build('sin(v)', stmt, 'w', literal, 'sin(v)')).includes(call('w', literal)))
+                assert.ok(save(build('sin(v)', stmt, 'w', literal, 'sin(s)')).includes(call('w', literal)))
             })
         }
     }

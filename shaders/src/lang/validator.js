@@ -2848,6 +2848,7 @@ export function validate(ast, options = {}) {
                 }
             }
             const childItems = snapshotOwnArray(children)
+            let hasInlineSignal = false
             for (let i = 0; i < childItems.length; i++) {
                 const child = childItems[i]
                 if (expr.type === 'Call' && child?.type === 'Ident' && childItems.length === 3 && !v.expr.kwargs
@@ -2857,9 +2858,12 @@ export function validate(ast, options = {}) {
                     const literal = WEAK_MAP_GET.call(literalCallDeclarations, resolved)
                     const target = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, resolved)
                     const written = target?.declaration.expr
+                    const inlineArg = arg => arg?.type === 'Call' && !arg.kwargs
+                        && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                        && !someOwnArray(arg.args, item => item?.type !== 'Number' && item?.type !== 'Ident')
                     if (written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
-                        && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident')
-                        && (!target.signals || filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1)) {
+                        && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident' && !inlineArg(arg))
+                        && (!target.signals || (!someOwnArray(written.args, inlineArg) && filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1))) {
                         MAP_SET.call(binding.wholeCalls ??= new Map(), child.name, target)
                     }
                 }
@@ -2876,6 +2880,8 @@ export function validate(ast, options = {}) {
                     }
                 } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
+                    if ((expr.name === 'vec2' || expr.name === 'rgb') && !v.expr.kwargs && !child.kwargs
+                        && !someOwnArray(child.args, arg => arg?.type !== 'Number')) hasInlineSignal = true
                     for (const bound of ownArrayItems(child.args)) recordInput(bound, false)
                 } else {
                     const allowSignal = expr.type === 'Call'
@@ -2896,7 +2902,7 @@ export function validate(ast, options = {}) {
                         ? { type: 'Number', value: scalar.value, _varRef: item.name } : item
                 })
             }
-            if (inputs.size || binding.signals || binding.wholeCalls) WEAK_MAP_SET.call(returnBindings, expr, binding)
+            if (inputs.size || binding.signals || binding.wholeCalls || hasInlineSignal) WEAK_MAP_SET.call(returnBindings, expr, binding)
         }
         if (resolveArrays) storedSize(MAP_GET.call(symbols, v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
