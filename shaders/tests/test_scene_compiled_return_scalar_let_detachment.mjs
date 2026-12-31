@@ -5131,6 +5131,69 @@ describe('signal aliases inside retained inline range and endpoint components', 
         const componentOf = (p, side = 0, operand = side) => argsOf(p)[offset + operand].args[side ? offset ? 1 : 2 : 0]
         const named = (expr, body, value = 'cos(s)', signal = 'sin(v)') =>
             build(expr, body, signal, value)
+        for (const stmt of ['return a', 'return {c: a}']) {
+            for (const value of ['cos(s)', 'snoise(s, x)', 'snoise(s, t)', 'snoise(s, s)']) {
+                for (const amount of ['0.5', 'x']) {
+                    for (const all of [false, true]) {
+                        const expr = offset
+                            ? 'map(' + amount + ', vec2(u, u), vec2(u, ' + (all ? 'u' : '2') + '))'
+                            : 'colorMix(rgb(u, u, u), rgb(u, ' + (all ? 'u, u' : '1, 0') + '), ' + amount + ')'
+                        it('restores ' + value + ' in ' + expr + ' and ' + stmt, () => {
+                            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+                            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                                const p = named(expr, body, value)
+                                const live = unparse(p)
+                                assert.ok(live.includes('let a = ' + expr))
+                                const text = save(p)
+                                const reopened = program(text)
+                                const args = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))
+                                for (const side of [0, 1]) {
+                                    const nodes = args[offset + side].args
+                                    for (const node of side && !all ? nodes.slice(0, 1) : nodes) {
+                                        assert.equal(node.type, 'Call', text)
+                                        assert.equal(node.args[0].name, 'sin', text)
+                                        assert.equal(node.args[0].args[0].value, 0.4)
+                                    }
+                                }
+                                assert.equal(unparse(reopened), text)
+                                assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                assert.equal(unparse(p), live)
+                            }
+                        })
+                    }
+                }
+            }
+        }
+        it('preserves one captured signal in every component of ' + name, () => {
+            const fill = c => offset ? 'map(0.5, vec2(' + c + ', ' + c + '), vec2(' + c + ', ' + c + '))'
+                : 'colorMix(rgb(' + c + ', ' + c + ', ' + c + '), rgb(' + c + ', ' + c + ', ' + c + '), 0.5)'
+            const expr = fill('u')
+            const expanded = fill('cos(sin(0.4))')
+            const p = named(expr, 'return a')
+            assert.ok(save(p, 'v', 's').includes(fill('cos(s)')))
+            assert.ok(save(p, 'v', 's', 'u').includes(expr))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s'] })
+            assert.ok(visible.includes(fill('cos(s)')), visible)
+            const local = save(named(expr, 'if (true) { let u = cos(1)\nreturn a }'))
+            assert.ok(local.includes(expanded), local)
+            const rebound = named(expr, 'return a', 'cos(s)\nlet s = sin(v)')
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(-2) })
+            assert.ok(text.includes(expanded), text)
+            assert.equal(unparse(program(text)), text)
+            const saved = save(named(expr.replace('u', '/* first */ u'), 'return a'))
+            assert.equal(saved.split('/* first */').length, 2)
+            assert.equal(unparse(program(saved)), saved)
+            const shared = named(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            componentOf(shared, 1).args[0].args[0].value = 0.9
+            assert.ok(save(shared).includes(expr))
+            const damaged = named(expr, 'return a')
+            delete componentOf(damaged, 1).args[0].args[0]
+            assert.ok(save(damaged).includes(expr))
+            for (const other of ['w', 'cos(s)', 'sin(x)', 't']) {
+                const mixed = expr.replace('u)', other + ')')
+                assert.ok(save(named(mixed, 'return a', 'cos(s)\nlet w = cos(s)')).includes(mixed))
+            }
+        })
         const both = (amount, left = 'u', right = 'u') => offset
             ? 'map(' + amount + ', vec2(' + left + ', 1), vec2(1, ' + right + '))'
             : 'colorMix(rgb(' + left + ', 1, 0), rgb(1, 0, ' + right + '), ' + amount + ')'
@@ -5235,11 +5298,13 @@ describe('signal aliases inside retained inline range and endpoint components', 
                 }
                 if (!offset && first === last) {
                     const triple = expr.replace('u, 1, u', 'u, u, u')
-                    assert.ok(save(named(triple, 'return a')).includes(triple))
+                    assert.ok(save(named(triple, 'return a')).includes(triple.replaceAll('u', 'cos(sin(0.4))')))
                 }
+                const third = thirdUse(expr)
+                assert.ok(save(named(third, 'return a')).includes(third.replaceAll('u', 'cos(sin(0.4))')))
                 for (const unsupported of [
                     pair('0.5', 'u', 'w'), pair('0.5', 'cos(s)', 'u'), pair('0.5', 'u', 'cos(s)'),
-                    pair('sin(t)'), thirdUse(expr), pair('0.5', 't', 'u')
+                    pair('sin(t)'), third.replace('u', 'w'), pair('0.5', 't', 'u')
                 ]) assert.ok(save(named(unsupported, 'return a', 'cos(s)\nlet w = cos(s)')).includes(unsupported), unsupported)
                 for (const [value, signal] of [
                     ['snoise(x: s)', 'sin(v)'], ['cos(s)', 'midi(channel: 1)'], ['cos(z)', 'sin(v)\nlet z = cos(s)']

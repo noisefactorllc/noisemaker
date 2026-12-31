@@ -3441,7 +3441,6 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 }
             }
             if (cSig) {
-                if (namedComponent && signalCount > 1) return null
                 if (namedComponent && signalCount && argValueKey(cSig) !== argValueKey(namedComponent)) return null
                 signalCount++
                 appendOwnArrayItem(nextChildArgs, cSig)
