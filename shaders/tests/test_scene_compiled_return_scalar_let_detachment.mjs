@@ -5560,6 +5560,20 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             }
         })
     }
+    it('checks matching edits against literals inside visible shared signals', () => {
+        const expr = paired(0, 'x')
+        for (const [value, signal] of [['snoise(s, 1)', 'sin(v)'], ['cos(s)', 'sin(1)']]) {
+            const p = build('vec2(u, 1)', expr, 'return a', value + '\nlet y = vec2(1, u)', signal)
+            const args = argsOf(p)
+            for (const u of [args[1].args[0], args[2].args[1]]) {
+                const literal = u.args[1] ?? u.args[0].args[0]
+                assert.equal(literal.value, 1)
+                literal.value = 2
+            }
+            assert.ok(save(p, 'x', 'v', 's', 'u').includes(expr))
+            assert.ok(save(p, 'x', 'v', 's').includes(expr))
+        }
+    })
     it('rejects equal values from distinct signal aliases or shadowed scalar inputs across ranges', () => {
         const expr = paired(0, 'x')
         const distinct = build('vec2(u, 1)', expr, 'return a', 'cos(s)\nlet w = cos(s)\nlet y = vec2(1, w)')

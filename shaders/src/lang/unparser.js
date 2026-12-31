@@ -3478,6 +3478,7 @@ function matchesRangeScalar(node, binding, name, sibling) {
     if (sibling && ref !== undefined) {
         sibling = safeMapGet(ownProp(sibling, 'signals'), ref)
         if (!target || !sibling || ownProp(target, 'declaration') !== ownProp(sibling, 'declaration')) return false
+        if (!returnedLetInputs(target.declaration.expr, node, target, null, null, !target.inputs, false, true)) return false
     }
     return arrayEvery(ownArrayEntries(ownProp(node, 'args')), arg => matchesRangeScalar(arg, target, name, sibling))
 }
