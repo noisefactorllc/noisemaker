@@ -3286,23 +3286,25 @@ function hasDependentRangeSignal(range) {
         && arraySome(ownArrayEntries(ownProp(arg, 'args')), input => ownProp(input, 'type') === 'Call'))
 }
 
+function hasDistinctRangeReferences(left, right) {
+    const first = ownProp(left, '_varRef')
+    const second = ownProp(right, '_varRef')
+    return first !== second && (first === undefined || typeof first === 'string')
+        && (second === undefined || typeof second === 'string')
+}
+
 function hasScalarFedSignalPair(args) {
     const left = ownArrayItem(args, 1)
     const right = ownArrayItem(args, 2)
-    const first = ownProp(left, '_varRef')
-    const second = ownProp(right, '_varRef')
-    return typeof first === 'string' && typeof second === 'string' && first !== second
-        && hasScalarFedMapAmount(args) && hasDependentRangeSignal(left) && hasDependentRangeSignal(right)
+    return hasDistinctRangeReferences(left, right) && hasScalarFedMapAmount(args)
+        && hasDependentRangeSignal(left) && hasDependentRangeSignal(right)
 }
 
 function scalarFedMapRange(args) {
     if (!hasScalarFedMapAmount(args)) return null
     const left = ownArrayItem(args, 1)
     const right = ownArrayItem(args, 2)
-    const first = ownProp(left, '_varRef')
-    const second = ownProp(right, '_varRef')
-    if (first === second || (first !== undefined && typeof first !== 'string')
-        || (second !== undefined && typeof second !== 'string')) return null
+    if (!hasDistinctRangeReferences(left, right)) return null
     const range = hasNumericMapArguments(left, false) ? right : left
     const opposite = range === left ? right : left
     if (!hasNumericMapArguments(opposite, false)) return null
