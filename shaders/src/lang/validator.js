@@ -2894,16 +2894,17 @@ export function validate(ast, options = {}) {
                     const inlinePair = childItems.length === 3 && !v.expr.kwargs
                         && opposite?.type === 'Call' && opposite.name === child.name && !opposite.kwargs
                     const numericAmount = amount?.type === 'Number'
+                    const signalAmount = amount?.type === 'Call'
+                        && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
+                        && !someOwnArray(amount.args, item => item?.type !== 'Number'
+                            && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
+                    const namedComponent = inlinePair && (numericAmount || (signalAmount && inputAmount === amount))
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'
                             && isNumericReturnSignal(bound, safeArrayLength(bound.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                            const signalAmount = amount?.type === 'Call'
-                                && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
-                                && !someOwnArray(amount.args, item => item?.type !== 'Number'
-                                    && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
                             const allowInput = inlinePair && !bound.kwargs && (numericAmount || signalAmount)
                             for (const input of ownArrayItems(bound.args)) recordInput(input, allowInput)
-                        } else recordInput(bound, true, inlinePair && numericAmount)
+                        } else recordInput(bound, true, namedComponent)
                     }
                 } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {

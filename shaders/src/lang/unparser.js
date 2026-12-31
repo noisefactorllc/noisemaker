@@ -3372,6 +3372,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 let cSig = allowDeps && retainedNumericSignal(c)
                 if (!cSig && allowDeps && allowAlias && !hasComponentSignal) {
                     cSig = retainedInlineSignalWithAliases(c)
+                    if (!cSig && signal && amountRef === undefined) cSig = resolvedSignalAlias(c, null, null, true)
                     if (cSig && aliasAmount) {
                         let key
                         const sameSignal = arg => {
@@ -3521,7 +3522,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
                     signalSibling = arrayEvery(scalarArgs, arg => {
-                        if (retainedNumericSignal(arg) || (inlinePair && retainedInlineSignalWithAliases(arg))) return true
+                        if (retainedNumericSignal(arg) || (inlinePair && (retainedInlineSignalWithAliases(arg)
+                            || resolvedSignalAlias(arg, null, null, true)))) return true
                         const ref = ownProp(arg, '_varRef')
                         return ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value'))
                             && (ref === undefined || typeof ref === 'string')
@@ -3544,7 +3546,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
             const declaration = ownProp(signal, 'declaration')
-            const component = !whole && (nestedRangeOrRgb || (topLevel && (declName === 'vec2' || declName === 'rgb')))
+            const component = (nestedRangeOrRgb && (!whole || !ownProp(binding, 'wholeCalls')))
+                || (!whole && topLevel && (declName === 'vec2' || declName === 'rgb'))
             if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
                 || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls || component)) return null
             if (visibleReturnDependency(name, declaration, visibleLets, visibleDeclarations)) {
