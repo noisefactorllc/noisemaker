@@ -2904,7 +2904,9 @@ export function validate(ast, options = {}) {
                     const numericRange = range?.name === 'vec2' && !range.kwargs && safeArrayLength(range.args) === 2
                         && !someOwnArray(range.args, arg => arg?.type !== 'Number')
                         && someOwnArray(range.args, arg => !ownProp(arg, '_varRef'))
-                    const allowComponent = (inlinePair && (numericAmount || signalAmount)) || numericRange
+                    const dependentRange = range?.name === 'vec2' && !range.kwargs && safeArrayLength(range.args) === 2
+                        && someOwnArray(range.args, arg => arg?.type === 'Call' && someOwnArray(arg.args, input => input?.type === 'Call'))
+                    const allowComponent = (inlinePair && (numericAmount || signalAmount)) || numericRange || dependentRange
                     const allowNamed = allowComponent || (inlinePair && amountCall && inputAmount === amount)
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'

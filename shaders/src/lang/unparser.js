@@ -3515,16 +3515,18 @@ function sharedRangeSignalKey(range, written, binding, shared, sibling) {
     return arrayEvery(args, arg => matchesRangeScalar(arg, binding, adjacent)) && key
 }
 
-function hasRepeatedRangeSignal(resolved, binding, wholeCalls) {
+function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const amount = ownArrayItem(resolved, 0)
     if (ownProp(amount, 'type') !== 'Number' || !matchesRangeScalar(amount, binding)) return false
     const left = ownArrayItem(resolved, 1)
     const right = ownArrayItem(resolved, 2)
-    const first = safeMapGet(wholeCalls, ownProp(left, '_varRef'))
-    const second = safeMapGet(wholeCalls, ownProp(right, '_varRef'))
+    const first = ownProp(left, '_varRef') === undefined ? binding : safeMapGet(wholeCalls, ownProp(left, '_varRef'))
+    const second = ownProp(right, '_varRef') === undefined ? binding : safeMapGet(wholeCalls, ownProp(right, '_varRef'))
     if (!first || !second || first === second) return false
-    const key = sharedRangeSignalKey(left, first.declaration.expr.args, first, null, second)
-    return !!key && key === sharedRangeSignalKey(right, second.declaration.expr.args, second, null, first)
+    const leftExpr = first === binding ? ownArrayItem(written, 1) : first.declaration.expr
+    const rightExpr = second === binding ? ownArrayItem(written, 2) : second.declaration.expr
+    const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second)
+    return !!key && key === sharedRangeSignalKey(right, ownProp(rightExpr, 'args'), second, null, first)
 }
 
 function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false, strictRange = false) {
@@ -3552,7 +3554,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
         || keys.length !== safeArrayLength(resolved)))) return null
     const elements = array && ownProp(value, 'elements')
     if (array && safeArrayLength(elements) !== keys.length) return null
-    const repeated = map && wholeCalls && hasRepeatedRangeSignal(resolved, binding, wholeCalls)
+    const repeated = map && wholeCalls && hasRepeatedRangeSignal(resolved, binding, wholeCalls, written)
     const next = object ? Object.create(null) : []
     let changed = false
     for (let i = 0; i < keys.length; i++) {
@@ -3622,7 +3624,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             }
             const allowRefs = (!!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling))))
                 || (inlinePair && (hasNumericMapArguments(scalar, false) || signalSibling))
-            const dependentRange = map && opposite && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
+            const dependentRange = repeated || map && opposite && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false)
                 && arraySome(ownArrayEntries(ownProp(ownProp(ownProp(opposite, 'declaration'), 'expr'), 'args')), arg => ownProp(arg, 'type') === 'Number')
                 && !!sharedRangeSignalKey(scalar, ownProp(input, 'args'), binding,

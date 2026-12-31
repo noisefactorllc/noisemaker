@@ -5155,6 +5155,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                             }
                             for (const [removed, expr, source = value, restored = call, index = side, output = vector(side, expected, both)] of [
                                 [range, paired(side, amount), value + '\nlet y = ' + other, repeat],
+                                [range, opposite(1 - side, other, amount), value, repeat],
                                 [range, call(side, 'r', amount)],
                                 [literal(side), opposite(side, range, amount)],
                                 [range, paired(side, amount), withLiteral(value, side)],
@@ -5236,7 +5237,9 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 const numeric = build('vec2(x, 2)', expr, 'return a')
                 assert.ok(save(numeric).includes(expanded.replace('vec2(1, 2)', 'vec2(0.7, 2)')))
                 for (const other of ['vec2(x, v)', 'vec2(u, 1)', 'vec2(1, cos(x))']) {
-                    assert.ok(save(build(other, expr, 'return a')).includes(expr))
+                    const expected = item === 'u' && other === 'vec2(u, 1)'
+                        ? 'map(0.7, vec2(cos(sin(0.4)), 1), vec2(cos(sin(0.4)), 1))' : expr
+                    assert.ok(save(build(other, expr, 'return a')).includes(expected))
                 }
                 const signal = opposite(0, range, 'sin(x)')
                 assert.ok(save(build(removed, signal, 'return a')).includes(signal))
@@ -5555,6 +5558,58 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 }
             ]) {
                 const p = build(range, expr, 'return {c: a}', source)
+                change(argsOf(p))
+                assert.ok(save(p).includes(expr))
+            }
+        })
+    }
+    for (const item of ['u', 'cos(s)']) {
+        const range = vector(0, item, false)
+        const inline = vector(1, item, false)
+        const expr = opposite(1, inline, 'x')
+        it('preserves visible and local inputs shared with an inline range for ' + item, () => {
+            const p = build(range, expr, 'return a')
+            const expanded = 'map(0.7, vec2(cos(sin(0.4)), 1), vec2(1, cos(sin(0.4))))'
+            assert.ok(save(p, 'v', 's', 'u', 'x', 'r').includes(expr))
+            assert.ok(save(p, 'v', 's', 'x').includes('map(x, vec2(cos(s), 1), vec2(1, cos(s)))'))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['x', 'r', 'u', 's'] })
+            assert.ok(visible.includes(expr))
+            assert.ok(save(build(range, expr, 'if (true) { let r = vec2(2, 3)\nreturn a }')).includes(expanded))
+            const rebound = build(range, expr, 'let r = vec2(1, 2)\nlet u = sin(v)\nreturn a')
+            assert.ok(unparse({ ...rebound, vars: rebound.vars.slice(-3) }).includes(expanded))
+            const marked = save(build(range, expr.replace(', r, ', ', /* r */ r, ').replace('1, ', '1, /* i */ '), 'return a'))
+            for (const tag of ['/* r */', '/* i */']) assert.equal(marked.split(tag).length, 2)
+            assert.equal(unparse(program(marked)), marked)
+        })
+        it('rejects different captures or conflicting edits in an inline range for ' + item, () => {
+            const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            argsOf(shared)[2].args[1].args[0].args[0].value = 42
+            assert.ok(save(shared).includes(expr))
+            const visible = build(range, expr, 'return a', 'cos(s)', 'sin(1)')
+            const args = argsOf(visible)
+            args[1].args[0].args[0].args[0].value = 2
+            args[2].args[1].args[0].args[0].value = 2
+            assert.ok(save(visible, 'x', 's', 'u').includes(expr))
+            const rebind = item === 'u' ? 'u = cos(s)' : 's = sin(v)'
+            assert.ok(save(build(range + '\nlet ' + rebind, expr, 'return a')).includes(expr))
+            for (const other of [item === 'u' ? 'cos(s)' : 'u', 'sin(s)', 'w']) {
+                const mixed = opposite(1, vector(1, other, false), 'x')
+                assert.ok(save(build(range, mixed, 'return a', 'cos(s)\nlet w = cos(s)')).includes(mixed))
+            }
+            for (const mixed of [opposite(1, adjacent(1, item, 'x'), 'x'), opposite(1, inline, 'sin(x)')]) {
+                assert.ok(save(build(range, mixed, 'return a')).includes(mixed))
+            }
+            for (const change of [
+                args => { args[0].value = 42 },
+                args => { args[2].args[0].value = 42 },
+                args => { args[2].args[1].args[0]._varRef = 't' },
+                args => { delete args[2].args[1].args[0] },
+                args => {
+                    args[1].args[0].args[0].args[0].value = 42
+                    args[2].args[1].args[0].args[0].value = 42
+                }
+            ]) {
+                const p = build(range, expr, 'return {c: a}')
                 change(argsOf(p))
                 assert.ok(save(p).includes(expr))
             }
