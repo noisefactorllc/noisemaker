@@ -2904,8 +2904,7 @@ export function validate(ast, options = {}) {
                         && opposite?.type === 'Ident' && MAP_GET.call(symbols, opposite.name)
                     const numericRange = range?.name === 'vec2' && !range.kwargs && safeArrayLength(range.args) === 2
                         && !someOwnArray(range.args, arg => arg?.type !== 'Number')
-                        && (numericAmount ? someOwnArray(range.args, arg => !ownProp(arg, '_varRef'))
-                            : !someOwnArray(range.args, arg => ownProp(arg, '_varRef') !== undefined))
+                        && someOwnArray(range.args, arg => numericAmount ? !ownProp(arg, '_varRef') : ownProp(arg, '_varRef') === undefined)
                     const dependentRange = numericAmount && range?.name === 'vec2' && !range.kwargs && safeArrayLength(range.args) === 2
                         && someOwnArray(range.args, arg => arg?.type === 'Call' && someOwnArray(arg.args, input => input?.type === 'Call'))
                     const allowComponent = (inlinePair && (numericAmount || signalAmount)) || numericRange || dependentRange

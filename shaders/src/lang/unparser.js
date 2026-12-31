@@ -3290,7 +3290,7 @@ function scalarFedMapRange(args) {
     if (!hasNumericMapArguments(opposite, false)) return null
     const components = ownArrayEntries(ownProp(opposite, 'args'))
     if (arraySome(components, arg => ownProp(arg, '_varRef') !== undefined)
-        && (ownProp(opposite, '_varRef') !== undefined
+        && ((first !== undefined && second !== undefined)
             || !arraySome(components, arg => ownProp(arg, '_varRef') === undefined))) return null
     return arraySome(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'
         && arraySome(ownArrayEntries(ownProp(arg, 'args')), input => ownProp(input, 'type') === 'Call')) ? range : null
@@ -3668,6 +3668,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 || (inlinePair && (hasNumericMapArguments(scalar, false) || signalSibling))
             const scalarFed = map && opposite && scalarFedMapRange(resolved) === scalar
                 && matchesRangeScalar(ownArrayItem(resolved, 0), binding)
+                && arrayEvery(ownArrayEntries(ownProp(ownArrayItem(resolved, oppositeIndex), 'args')), arg => matchesRangeScalar(arg, opposite))
                 && !!sharedRangeSignalKey(scalar, ownProp(input, 'args'), binding, null, binding)
             const dependentRange = repeated || scalarFed || map && opposite && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false)
