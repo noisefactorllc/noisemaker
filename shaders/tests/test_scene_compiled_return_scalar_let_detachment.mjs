@@ -2099,7 +2099,7 @@ describe('retained return aliases of scalar literals', () => {
             assert.match(keepAlias(program('0.4', 'if (true) { let a = 0.7\n' + stmt + ' }')), /let a = v\b/)
         })
         it('leaves unsupported ' + mode + ' aliases and ambiguous uses alone', () => {
-            for (const lit of ['sin(cos(1))', 'rgb(sin(0), 1, 0)', 'vec2(sin(0), 1)', 'midi(channel: 1)', '[1, 2]', '{ x: 1 }', 'rand(0, 1)', 'randInt(0, 4)', 'pick(0.1, 0.9)']) {
+            for (const lit of ['sin(cos(1))', 'rgb(sin(0), 1, 0)', 'vec2(sin(0), 1)', 'midi(channel: 1)', '[1, true]', '{ x: false }', 'rand(0, 1)', 'randInt(0, 4)', 'pick(0.1, 0.9)']) {
                 assert.match(keepAlias(program(lit, stmt)), /let a = v\b/)
             }
             assert.match(keepAlias(program('x', stmt, 'let x = 0.4\n')), /let a = v\b/)
@@ -2125,4 +2125,74 @@ describe('retained return aliases of scalar literals', () => {
             assert.match(keepAlias(conflict), /let a = v\b/)
         })
     }
+})
+
+describe('retained aliases of flat numeric collections', () => {
+    const program = source => {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    const save = p => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a') })
+    for (const expr of ['[0.2, 0.3]', '{x: 0.2, y: 0.3}']) {
+        const prefix = 'search synth\nlet v = ' + expr + '\nlet a = v\n'
+        for (const statement of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + statement + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (const body of [statement, part, part + '\nuse(q, _id: "last")']) {
+                it('retains ' + expr + ' in ' + statement + (body === part ? ' skipped' : body === statement ? '' : ' shared'), () => {
+                    const compiled = program(prefix + body + '\nrender(o0)')
+                    const live = unparse(compiled)
+                    assert.match(live, /let a = v\b/)
+                    const text = save(compiled)
+                    const reopened = program(text)
+                    assert.ok(text.includes('let a = ' + expr), text)
+                    assert.ok(text.includes(statement), text)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), text)
+                    assert.equal(unparse(compiled), live)
+                })
+            }
+        }
+        it('preserves edits, scope and rebindings for ' + expr, () => {
+            const source = prefix + 'return a\nrender(o0)'
+            const live = program(source)
+            assert.match(unparse({ ...live, vars: live.vars.slice(-1) }, {}, { visibleLets: ['v'] }), /let a = v\b/)
+            const field = node => node.elements ? node.elements[0] : node.properties.x
+            field(live.vars[0].expr).value = 0.8
+            assert.equal(field(findReturnPlan(program(unparse(live))).value).value, 0.8)
+            live.vars[1].expr.name = 'other'
+            assert.match(save(live), /let a = other\b/)
+            const rebound = program(source.replace('let v = ', 'let v = 0.7\nlet v = '))
+            const text = unparse({ ...rebound, vars: rebound.vars.filter((_, i) => i !== 1) })
+            assert.ok(text.includes('let a = ' + expr), text)
+            const shadow = program(prefix + 'if (true) { let a = 1\nreturn a }\nrender(o0)')
+            assert.match(save(shadow), /let a = v\b/)
+        })
+        it('rejects malformed or mismatched ' + expr, () => {
+            for (const value of [NaN, Infinity, 0.7]) {
+                const p = program(prefix + 'return a\nrender(o0)')
+                const node = findReturnPlan(p).value
+                if (node.elements) node.elements = [{ type: 'Number', value }, node.elements[1]]
+                else node.properties = { ...node.properties, x: { type: 'Number', value } }
+                assert.match(save(p), /let a = v\b/)
+            }
+        })
+    }
+    it('keeps literal and alias comments through repeated saves', () => {
+        for (const expr of ['[1, /* item */ 2]', '{x: /* item */ 1}']) {
+            const p = program('search synth\nlet v = ' + expr + '\nlet a = /* alias */ v\nreturn a\nrender(o0)')
+            const text = save(p)
+            for (const comment of ['/* item */', '/* alias */']) assert.equal(text.split(comment).length, 2)
+            assert.equal(unparse(program(text)), text)
+        }
+    })
+    it('rejects sparse arrays and nonliteral or nested inputs', () => {
+        const p = program('search synth\nlet v = [1, 2]\nlet a = v\nreturn a\nrender(o0)')
+        delete findReturnPlan(p).value.elements[0]
+        assert.match(save(p), /let a = v\b/)
+        for (const expr of ['[x, 2]', '{x: x}', '[sin(1), 1]', '{x: {y: 1}}', '{x: true}']) {
+            const source = 'search synth\nlet x = 1\nlet v = ' + expr + '\nlet a = v\nreturn a\nrender(o0)'
+            assert.match(save(program(source)), /let a = v\b/)
+        }
+    })
 })

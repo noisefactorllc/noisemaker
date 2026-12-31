@@ -3244,6 +3244,10 @@ function returnedLetExpression(declaration, edit, visibleLets, visibleDeclaratio
             return { type: 'Call', name: call.name, args, commentsBefore: commentsBefore(expr), commentsAtEnd: commentsAtEnd(literal) }
         }
         const raw = ownProp(value, 'value')
+        if (type === 'ArrayLiteral' || type === 'Object') {
+            const collection = returnedLetInputs(literal, value, edit.binding, visibleLets, visibleDeclarations, true)
+            return collection ? { ...collection, commentsBefore: commentsBefore(expr) } : expr
+        }
         const color = type === 'Color' && returnColorComponents(raw)
         if (!color && !isReturnScalar(type, raw)) return expr
         const original = ownProp(literal, 'value')
@@ -3255,7 +3259,7 @@ function returnedLetExpression(declaration, edit, visibleLets, visibleDeclaratio
     return returnedLetInputs(expr, value, edit.binding, visibleLets, visibleDeclarations) ?? expr
 }
 
-function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations) {
+function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false) {
     const type = ownProp(expr, 'type')
     if (ownProp(value, 'type') !== type) return null
     const object = type === 'Object'
@@ -3266,7 +3270,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
     const colorMix = type === 'Call' && expr.name === 'colorMix'
     const field = object ? 'properties' : array ? 'elements' : 'args'
     const written = ownProp(expr, field)
-    const resolved = array ? ownProp(binding, 'elements') : ownProp(value, field)
+    const resolved = array && !literal ? ownProp(binding, 'elements') : ownProp(value, field)
     if (object ? !isRecord(written) || !isRecord(resolved) : !Array.isArray(written) || !Array.isArray(resolved)) return null
     const keys = Object.keys(written)
     if (keys.length !== Object.keys(resolved).length || (!object && (keys.length !== safeArrayLength(written)
@@ -3289,6 +3293,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             continue
         }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
+        if (literal && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
+            || ownProp(input, 'type') !== 'Number' || !Object.is(ownProp(input, 'value'), scalar.value))) return null
         let item = input
         if (ownProp(input, 'type') === 'Ident') {
             const name = ownProp(input, 'name')

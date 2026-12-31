@@ -1176,7 +1176,7 @@ export function validate(ast, options = {}) {
 
     const symbols = new Map()
     const returnBindings = new WeakMap()
-    const scalarDeclarations = new WeakMap()
+    const returnDeclarations = new WeakMap()
     const literalCallDeclarations = new WeakMap()
 
     // Seeded randomization. A program without a seed directive draws from 0.
@@ -2790,11 +2790,12 @@ export function validate(ast, options = {}) {
         // Keep the exact declaration used by a return across shadowing and
         // rebindings. Array elements stay as written outside scene(), so
         // remember scalar inputs here without evaluating the array.
-        if (expr.type === 'Number' || expr.type === 'Boolean' || expr.type === 'String' || expr.type === 'Color') {
-            WEAK_MAP_SET.call(scalarDeclarations, expr, v)
+        if (expr.type === 'Number' || expr.type === 'Boolean' || expr.type === 'String' || expr.type === 'Color'
+            || expr.type === 'Object' || expr.type === 'ArrayLiteral') {
+            WEAK_MAP_SET.call(returnDeclarations, expr, v)
             if (v.expr?.type === 'Ident' && v.expr.name !== v.name) {
                 const name = v.expr.name
-                const dependency = WEAK_MAP_GET.call(scalarDeclarations, MAP_GET.call(symbols, name))
+                const dependency = WEAK_MAP_GET.call(returnDeclarations, MAP_GET.call(symbols, name))
                 if (dependency?.expr?.type === expr.type) {
                     const inputs = new Map()
                     MAP_SET.call(inputs, name, dependency)
@@ -2834,8 +2835,8 @@ export function validate(ast, options = {}) {
             const recordInput = child => {
                 if (child?.type !== 'Ident') return
                 const scalar = MAP_GET.call(symbols, child.name)
-                const dependency = WEAK_MAP_GET.call(scalarDeclarations, scalar)
-                if (dependency) MAP_SET.call(inputs, child.name, dependency)
+                const dependency = WEAK_MAP_GET.call(returnDeclarations, scalar)
+                if (dependency && scalar.type !== 'ArrayLiteral' && scalar.type !== 'Object') MAP_SET.call(inputs, child.name, dependency)
             }
             for (const child of ownArrayItems(children)) {
                 if (expr.type === 'Call' && ((expr.name === 'map' && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs)
