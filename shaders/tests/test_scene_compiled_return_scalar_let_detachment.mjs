@@ -3215,7 +3215,9 @@ describe('retained return declarations with scalar amounts and named components 
                 assert.ok(save(p).includes(expr))
             }
             const signal = expr.replace(/\bv\b/, 'sin(v)')
-            assert.ok(save(build(signal, 'return a')).includes(signal))
+            assert.ok(save(build(signal, 'return a')).includes(signal.replace('sin(v)', 'sin(0.4)').replace('w', alias.replace('x', '0.2'))))
+            const nested = expr.replace(/\bv\b/, 'sin(cos(v))')
+            assert.ok(save(build(nested, 'return a')).includes(nested))
             assert.ok(save(build(expr, 'return a', alias.replace('x', 'sin(x)'))).includes(expr))
         })
         for (const stmt of ['return a', 'return {c: a}']) {
