@@ -5147,22 +5147,23 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                     for (const item of ['u', value]) {
                         const range = vector(side, item, both)
                         for (const amount of ['sin(x)', 'cos(x)']) {
-                            const expr = call(side, 'r', amount)
                             const expanded = call(side, vector(side, expected, both), amount.replace('x', '0.7'))
-                            it('restores ' + range + ' in ' + expr + ' with ' + value + ' and ' + stmt, () => {
-                                const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
-                                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
-                                    const p = build(range, expr, body, value)
-                                    const live = unparse(p)
-                                    assert.ok(live.includes(expr))
-                                    const text = save(p)
-                                    assert.ok(text.includes(expanded), text)
-                                    const reopened = program(text)
-                                    assert.equal(unparse(reopened), text)
-                                    assert.equal(unparse(p), live)
-                                    assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
-                                }
-                            })
+                            for (const [removed, expr] of [[range, call(side, 'r', amount)], [literal(side), opposite(side, range, amount)]]) {
+                                it('restores ' + removed + ' in ' + expr + ' with ' + value + ' and ' + stmt, () => {
+                                    const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+                                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                                        const p = build(removed, expr, body, value)
+                                        const live = unparse(p)
+                                        assert.ok(live.includes(expr))
+                                        const text = save(p)
+                                        assert.ok(text.includes(expanded), text)
+                                        const reopened = program(text)
+                                        assert.equal(unparse(reopened), text)
+                                        assert.equal(unparse(p), live)
+                                        assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                    }
+                                })
+                            }
                         }
                         for (const amount of ['0.5', 'x']) {
                             const slot = both ? 1 - side : side
@@ -5276,7 +5277,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                     assert.ok(save(build(other, expr, 'return a')).includes(expected))
                 }
                 const signal = opposite(0, range, 'sin(x)')
-                assert.ok(save(build(removed, signal, 'return a')).includes(signal))
+                assert.ok(save(build(removed, signal, 'return a')).includes('map(sin(0.7), vec2(cos(sin(0.4)), 1), vec2(1, 2))'))
             } else {
                 const alias = 'map(x, r, vec2(x, 2))'
                 assert.ok(save(build(removed, alias, 'return a')).includes(expanded.replace('vec2(1, 2)', 'vec2(0.7, 2)')))
@@ -5994,6 +5995,15 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(build(range, amount, 'return a', value)).includes(amount))
         })
     }
+    const amountRangeConflicts = [
+        args => { args[0].args[0].value = 42 },
+        args => { args[0].args[0]._varRef = 'v' },
+        args => { args[1].args[0].args[1].value = 42 },
+        args => { args[1].args[0].args[0].args[0].value = 2 },
+        args => { args[1].args[1].value = 42 },
+        args => { args[2].args[0].value = 42 },
+        args => { delete args[1].args[0].args[1] }
+    ]
     for (const item of ['u', 'snoise(s, x)']) {
         const value = 'snoise(s, x)'
         const range = vector(0, item, false)
@@ -6017,15 +6027,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
             argsOf(shared)[0].args[0].value = 42
             assert.ok(save(shared).includes(expr))
-            for (const change of [
-                args => { args[0].args[0].value = 42 },
-                args => { args[0].args[0]._varRef = 'v' },
-                args => { args[1].args[0].args[1].value = 42 },
-                args => { args[1].args[0].args[0].args[0].value = 2 },
-                args => { args[1].args[1].value = 42 },
-                args => { args[2].args[0].value = 42 },
-                args => { delete args[1].args[0].args[1] }
-            ]) {
+            for (const change of amountRangeConflicts) {
                 const p = build(range, expr, 'return {c: a}', value, 'sin(1)')
                 change(argsOf(p))
                 assert.ok(save(p).includes(expr))
@@ -6038,6 +6040,46 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(build(adjacent(0, item, 'x'), expr, 'return a', value)).includes(expr))
             const both = paired(0, 'sin(x)')
             assert.ok(save(build(range, both, 'return a', withLiteral(value, 0))).includes(both))
+        })
+    }
+    for (const item of ['u', 'snoise(s, x)']) {
+        const value = 'snoise(s, x)'
+        const range = vector(0, item, false)
+        const expr = opposite(0, range, 'sin(x)')
+        const removed = literal(0)
+        it('keeps captured signals and inline inputs separate in ' + expr, () => {
+            const p = build(removed, expr, 'return a', value)
+            assert.ok(save(p, 'v', 'x', 's').includes(call(0, 'vec2(snoise(s, x), 1)', 'sin(x)')))
+            assert.ok(save(p, 'v', 'x', 's', 'u', 'r').includes(expr))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['x', 's', 'u', 'r'] })
+            assert.ok(visible.includes(expr))
+            const local = save(build(removed, expr, 'if (true) { let x = 0.3\nreturn a }', value))
+            assert.ok(local.includes(call(0, 'vec2(snoise(sin(0.4), 0.7), 1)', 'sin(0.7)')))
+            const rebound = save(build(removed + '\nlet x = 0.2', expr, 'return a', value))
+            const captured = item === 'u' ? '0.7' : '0.2'
+            assert.ok(rebound.includes(call(0, 'vec2(snoise(sin(0.4), ' + captured + '), 1)', 'sin(0.2)')), rebound)
+            assert.equal(unparse(program(rebound)), rebound)
+            const marked = save(build(removed, 'map(sin(/* x */ x), ' + range + ', /* r */ r)', 'return a', value))
+            for (const tag of ['/* x */', '/* r */']) assert.equal(marked.split(tag).length, 2)
+            assert.equal(unparse(program(marked)), marked)
+        })
+        it('rejects invalid or conflicting inputs in ' + expr, () => {
+            const shared = build(removed, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
+            argsOf(shared)[1].args[0].args[1].value = 42
+            assert.ok(save(shared).includes(expr))
+            for (const change of amountRangeConflicts) {
+                const p = build(removed, expr, 'return {c: a}', value, 'sin(1)')
+                change(argsOf(p))
+                assert.ok(save(p).includes(expr))
+                assert.ok(save(p, 'x', 's', 'u').includes(expr))
+            }
+            for (const amount of ['t', 'sin(s)', 'sin(0.5)']) {
+                const excluded = opposite(0, range, amount)
+                assert.ok(save(build(removed, excluded, 'return a', value)).includes(excluded))
+            }
+            const adjacentAlias = opposite(0, adjacent(0, item, 'x'), 'sin(x)')
+            assert.ok(save(build(removed, adjacentAlias, 'return a', value)).includes(adjacentAlias))
+            assert.ok(save(build('vec2(1, x)', expr, 'return a', value)).includes(expr))
         })
     }
     it('checks matching edits against literals inside visible shared signals', () => {
