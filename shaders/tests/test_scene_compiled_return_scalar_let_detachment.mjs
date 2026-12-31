@@ -2477,7 +2477,9 @@ describe('inline signal inputs of retained map and colorMix returns', () => {
                 const mixed = call('sin(v)').replace('0, 1', 'x, 1')
                 const bound = compile(defs + 'let a = ' + mixed + '\n' + stmt + '\nrender(o0)')
                 assert.deepEqual(bound.diagnostics, [])
-                assert.ok(save(bound).includes('let a = ' + mixed))
+                const savedBound = save(bound)
+                assert.ok(savedBound.includes('let a = ' + call('sin(0.4)').replace('0, 1', '0.8, 1')), savedBound)
+                assert.equal(unparse(compile(savedBound)), savedBound)
                 const conflict = build('sin(v)', shared)
                 read(conflict).args[0].value = 0.9
                 assert.ok(save(conflict).includes('let a = ' + call('sin(v)')))

@@ -225,6 +225,21 @@ describe('removed named signal in retained map range and colorMix endpoint compo
         }
     })
 
+    it('restores simultaneous amount and inline operand signals', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [body, expected] of [
+                ['let a = map(w, vec2(0, w), vec2(0, 1))', 'map(sin(0.4), vec2(0, sin(0.4)), vec2(0, 1))'],
+                ['let a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), w)', 'colorMix(rgb(1, sin(0.4), 0), rgb(0, 1, 0), sin(0.4))']
+            ]) {
+                const compiled = compile('search synth\nlet v = 0.4\nlet w = sin(v)\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
     it('excludes deeper chains, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
@@ -238,8 +253,6 @@ describe('removed named signal in retained map range and colorMix endpoint compo
                 ['automation input in w', 'let m = midi(channel: 3)\nlet w = sin(m)\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
                 ['keyword snoise in w', 'let v = 0.4\nlet w = snoise(x: v)\nlet a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), 0.4)', /\bw\b/],
                 ['non-finite scalar in w', 'let bad = 1 / 0\nlet w = sin(bad)\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
-                ['simultaneous map input and range signals', 'let v = 0.4\nlet w = sin(v)\nlet a = map(w, vec2(0, w), vec2(0, 1))', /\bw\b/],
-                ['simultaneous colorMix amount and endpoint signals', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), w)', /\bw\b/],
                 ['four-arg colorMix with endpoint signal', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), 0.4, "hsl")', /\bw\b/],
                 ['keyword map range with signal', 'let v = 0.4\nlet w = sin(v)\nlet a = map(0.5, vec2(x: 0, y: w), vec2(0, 1))', /\bw\b/],
                 ['keyword colorMix rgb endpoint with signal', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(r: 1, g: w, b: 0), rgb(0, 1, 0), 0.4)', /\bw\b/]

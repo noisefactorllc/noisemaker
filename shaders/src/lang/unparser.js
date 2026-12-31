@@ -3323,6 +3323,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     if (signal) {
         const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
             || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
+        const allowDeps = whole || name === 'map'
+            || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
+                && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
         const nextArgs = []
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {
@@ -3343,11 +3346,11 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             for (let j = 0; j < childCount; j++) {
                 const c = childArgs[j]
                 if (ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
-                    && (ownProp(c, '_varRef') === undefined || (whole && typeof ownProp(c, '_varRef') === 'string'))) {
+                    && (ownProp(c, '_varRef') === undefined || (allowDeps && typeof ownProp(c, '_varRef') === 'string'))) {
                     appendOwnArrayItem(nextChildArgs, c)
                     continue
                 }
-                const cSig = whole && retainedNumericSignal(c)
+                const cSig = allowDeps && retainedNumericSignal(c)
                 if (!cSig) return null
                 appendOwnArrayItem(nextChildArgs, cSig)
             }
@@ -3456,9 +3459,14 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 : signalCall ? isReturnColorCall(input, safeArrayLength(ownProp(input, 'args'))) : ownProp(input, 'name') === 'rgb'
             if (!allowed || ownProp(input, '_varRef')) return null
             const oppositeIndex = map ? 3 - i : 1 - i
-            const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(ownArrayItem(written, oppositeIndex), 'name'))
+            const oppositeNode = ownArrayItem(written, oppositeIndex)
+            const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(oppositeNode, 'name'))
+            const inlinePair = !wholeCalls && !inline && signalCall
+                && ownProp(input, 'type') === 'Call' && ownProp(oppositeNode, 'type') === 'Call'
+                && (map || (ownProp(input, 'name') === 'rgb' && safeArrayLength(ownProp(input, 'args')) === 3
+                    && ownProp(oppositeNode, 'name') === 'rgb' && safeArrayLength(ownProp(oppositeNode, 'args')) === 3))
             let signalSibling = false
-            if (opposite && !hasNumericMapArguments(scalar, false)) {
+            if ((opposite || inlinePair) && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
                     signalSibling = arrayEvery(scalarArgs, arg => {
@@ -3469,7 +3477,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                     })
                 }
             }
-            const allowRefs = !!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
+            const allowRefs = (!!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling))))
+                || (inlinePair && (hasNumericMapArguments(scalar, false) || signalSibling))
             const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations,
                 (signalCall || !!wholeCalls) && !allowRefs, whole || allowRefs)
             if (!nested) return null
