@@ -185,10 +185,20 @@ describe('removed whole literal rgb endpoints in retained colorMix declarations'
         }
     })
 
-    it('excludes named signals, inner signals, non-literal amounts, hex or rgba endpoints, automation, keywords, and malformed plans', () => {
+    it('restores the named signal at the start of a removed rgb endpoint', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            const body = 'let v = 0.2\nlet s = sin(v)\nlet w = rgb(s, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'
+            const compiled = compile('search synth\n' + body + '\n' + stmt + '\nrender(o0)')
+            assert.deepEqual(compiled.diagnostics, [])
+            const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+            assert.ok(saved.includes('let a = colorMix(rgb(sin(0.2), 0.3, 1), rgb(0, 1, 0), 0.4)'), saved)
+            assert.equal(unparse(compile(saved)), saved)
+        }
+    })
+
+    it('excludes inner signals, non-literal amounts, hex or rgba endpoints, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['named signal inside w', 'let v = 0.2\nlet s = sin(v)\nlet w = rgb(s, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['inner signal inside w', 'let w = rgb(sin(0.2), 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['named scalar amount', 'let t = 0.4\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), t)'],
                 ['inline signal amount', 'let v = 0.4\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],

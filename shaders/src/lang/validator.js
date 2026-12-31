@@ -2858,7 +2858,8 @@ export function validate(ast, options = {}) {
                     const target = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, resolved)
                     const written = target?.declaration.expr
                     if (written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
-                        && !target.signals && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident')) {
+                        && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident')
+                        && (!target.signals || filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1)) {
                         MAP_SET.call(binding.wholeCalls ??= new Map(), child.name, target)
                     }
                 }

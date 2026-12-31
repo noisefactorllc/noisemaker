@@ -3301,9 +3301,15 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             if (ownProp(ep, 'type') !== 'Call' || ownProp(ep, 'kwargs') || ownProp(ep, 'name') !== 'rgb'
                 || (epRef !== undefined && typeof epRef !== 'string') || safeArrayLength(epRaw) !== 3) return null
             const epArgs = ownArrayEntries(epRaw)
-            if (epArgs.length !== 3 || !arrayEvery(epArgs, c =>
-                ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
-                && (ownProp(c, '_varRef') === undefined || (epRef && typeof ownProp(c, '_varRef') === 'string')))) return null
+            if (epArgs.length !== 3) return null
+            for (let j = 0; j < epArgs.length; j++) {
+                const c = epArgs[j]
+                if (ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
+                    && (ownProp(c, '_varRef') === undefined || (epRef && typeof ownProp(c, '_varRef') === 'string'))) continue
+                const signal = epRef && resolvedSignalAlias(c, null, null)
+                if (!signal) return null
+                epArgs[j] = signal
+            }
             appendOwnArrayItem(nextArgs, typeof epRef === 'string'
                 ? { type: 'Call', name: 'rgb', args: epArgs, _varRef: epRef } : { type: 'Call', name: 'rgb', args: epArgs })
         }

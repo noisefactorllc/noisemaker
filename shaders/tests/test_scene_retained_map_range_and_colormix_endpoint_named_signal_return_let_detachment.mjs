@@ -210,13 +210,26 @@ describe('removed named signal in retained map range and colorMix endpoint compo
         }
     })
 
-    it('excludes inline signals, named bounds or endpoints, deeper chains, automation, keywords, and malformed plans', () => {
+    it('restores named signals in removed vec2 ranges and rgb endpoints', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [body, expected] of [
+                ['let r = vec2(0, w)\nlet a = map(0.5, r, vec2(0, 1))', 'map(0.5, vec2(0, sin(0.4)), vec2(0, 1))'],
+                ['let c1 = rgb(1, w, 0)\nlet a = colorMix(c1, rgb(0, 1, 0), 0.4)', 'colorMix(rgb(1, sin(0.4), 0), rgb(0, 1, 0), 0.4)']
+            ]) {
+                const compiled = compile('search synth\nlet v = 0.4\nlet w = sin(v)\n' + body + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
+    it('excludes deeper chains, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
                 ['deep inline signal inside map range', 'let v = 0.4\nlet a = map(0.5, vec2(0, sin(cos(v))), vec2(0, 1))', /\bv\b/],
                 ['deep inline signal inside colorMix rgb endpoint', 'let v = 0.4\nlet a = colorMix(rgb(1, sin(cos(v)), 0), rgb(0, 1, 0), 0.4)', /\bv\b/],
-                ['named vec2 range bound', 'let v = 0.4\nlet w = sin(v)\nlet r = vec2(0, w)\nlet a = map(0.5, r, vec2(0, 1))', /\br\b/],
-                ['named rgb endpoint', 'let v = 0.4\nlet w = sin(v)\nlet c1 = rgb(1, w, 0)\nlet a = colorMix(c1, rgb(0, 1, 0), 0.4)', /\bc1\b/],
                 ['hex endpoint with rgb w', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(1, w, 0), #00ff00, 0.4)', /\bw\b/],
                 ['rgba endpoint with w', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgba(1, w, 0, 1), rgb(0, 1, 0), 0.4)', /\bw\b/],
                 ['dependent signal chain in map range', 'let v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
