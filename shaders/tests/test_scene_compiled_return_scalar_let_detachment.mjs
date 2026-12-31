@@ -5158,7 +5158,8 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                                 [adjacent(slot, item, 'x'), call(side, 'r', amount), value, call, slot, adjacent(slot, expected, '0.7')],
                                 [literal(side), opposite(side, adjacent(slot, item, 'x'), amount), value, call, slot, adjacent(slot, expected, '0.7')],
                                 [adjacent(slot, item, 'x'), paired(side, amount), withLiteral(value, side), call, slot, adjacent(slot, expected, '0.7')],
-                                [adjacent(slot, item, 'x'), scalarRange(side, 'r', amount), value, scalarRange, slot, adjacent(slot, expected, '0.7')]
+                                [adjacent(slot, item, 'x'), scalarRange(side, 'r', amount), value, scalarRange, slot, adjacent(slot, expected, '0.7')],
+                                [removedScalar(side), opposite(side, adjacent(slot, item, 'x'), amount), value, scalarRange, slot, adjacent(slot, expected, '0.7')]
                             ]) {
                                 it('restores ' + removed + ' in ' + expr + ' for ' + source.replace('\n', ', ') + ' and ' + stmt, () => {
                                     const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
@@ -5416,7 +5417,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 assert.ok(save(p).includes(expr))
             }
             if (inline) {
-                for (const other of ['vec2(1, x)', 'vec2(x, v)', 'vec2(s, 1)']) {
+                for (const other of ['vec2(1, v)', 'vec2(x, v)', 'vec2(s, 1)']) {
                     assert.ok(save(build(other, expr, 'return a', value)).includes(expr))
                 }
                 const signal = opposite(0, range, 'sin(x)')
@@ -5437,32 +5438,41 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             }
         })
     }
-    for (const item of ['u', 'snoise(s, x)', 'snoise(s, t)']) {
+    for (const [item, inverse] of [
+        ['u', false], ['snoise(s, x)', false], ['snoise(s, t)', false],
+        ['u', true], ['snoise(s, x)', true], ['snoise(s, t)', true]
+    ]) {
         const range = adjacent(0, item, 'x')
-        const expr = scalarRange(0, 'r', 'x')
+        const removed = inverse ? removedScalar(0) : range
+        const expr = inverse ? opposite(0, range, 'x') : scalarRange(0, 'r', 'x')
+        const label = item + ' in ' + expr
         const value = 'snoise(s, x)'
         const nested = item === 'snoise(s, t)' ? 'cos(0.7)' : '0.7'
         const expanded = 'vec2(snoise(sin(0.4), ' + nested + '), 0.7)'
-        it('keeps each captured scalar opposite an inline range for ' + item, () => {
-            const p = build(range, expr, 'return a', value)
+        it('keeps each captured scalar opposite an inline range for ' + label, () => {
+            const p = build(removed, expr, 'return a', value)
             assert.ok(save(p, 'x', 'v', 's', 'u', 't').includes(scalarRange(0, range, 'x')))
-            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['x', 'r'] })
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['x', 'r', 's', 't', 'u'] })
             assert.ok(visible.includes(expr), visible)
-            const local = save(build(range, expr, 'if (true) { let x = 0.9\nreturn a }', value))
+            const local = save(build(removed, expr, 'if (true) { let x = 0.9\nreturn a }', value))
             assert.ok(local.includes(scalarRange(0, expanded, '0.7', '0.7')), local)
             for (const replacement of ['0.2', '0.7']) {
-                const rebound = build(range + '\nlet x = ' + replacement, expr, 'return a', value)
+                const rebound = build(removed + '\nlet x = ' + replacement, expr, 'return a', value)
                 const text = save(rebound)
-                assert.ok(text.includes(scalarRange(0, expanded, replacement, replacement)), text)
+                const captured = inverse ? adjacent(0, 'snoise(sin(0.4), ' + (item === value ? replacement : nested) + ')', replacement) : expanded
+                assert.ok(text.includes(scalarRange(0, captured, replacement, inverse ? '0.7' : replacement)), text)
                 assert.equal(unparse(program(text)), text)
             }
-            const annotated = build(adjacent(0, item, '/* a */ x'), scalarRange(0, 'r', 'x', '/* b */ x'), 'return a', value)
+            const marked = adjacent(0, item, '/* a */ x')
+            const annotated = inverse
+                ? build('vec2(1, /* b */ x)', opposite(0, marked, 'x'), 'return a', value)
+                : build(marked, scalarRange(0, 'r', 'x', '/* b */ x'), 'return a', value)
             const text = save(annotated)
             for (const tag of ['/* a */', '/* b */']) assert.equal(text.split(tag).length, 2)
             assert.equal(unparse(program(text)), text)
         })
-        it('rejects conflicting reads across an inline and a removed range for ' + item, () => {
-            const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
+        it('rejects conflicting reads across an inline and a removed range for ' + label, () => {
+            const shared = build(removed, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
             argsOf(shared)[2].args[1].value = 42
             assert.ok(save(shared).includes(expr))
             for (const change of [
@@ -5477,12 +5487,12 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                     x.value = 42
                 }
             ]) {
-                const p = build(range, expr, 'return a', value)
+                const p = build(removed, expr, 'return a', value)
                 change(argsOf(p))
                 assert.ok(save(p).includes(expr))
             }
-            const signal = scalarRange(0, 'r', 'sin(x)')
-            assert.ok(save(build(range, signal, 'return a', value)).includes(signal))
+            const signal = inverse ? opposite(0, range, 'sin(x)') : scalarRange(0, 'r', 'sin(x)')
+            assert.ok(save(build(removed, signal, 'return a', value)).includes(signal))
         })
     }
     it('checks the map amount against its own declaration when both ranges share a scalar', () => {
@@ -5497,6 +5507,12 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                         assert.equal(amount._varRef, 'x')
                         amount.value = 42
                         assert.ok(save(p).includes(expr))
+                        const inverse = opposite(side, range, 'x')
+                        const other = build(removedScalar(side), inverse, body)
+                        const input = argsOf(other)[0]
+                        assert.equal(input._varRef, 'x')
+                        input.value = 42
+                        assert.ok(save(other).includes(inverse))
                     }
                 }
             }
@@ -5553,6 +5569,10 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             const across = build(adjacent(0, item, 'x'), oppositeAlias, 'return a', 'snoise(s, 1)')
             argsOf(across)[1].args[0].args[1].value = 2
             assert.ok(save(across).includes(oppositeAlias))
+            const inverseAlias = opposite(0, adjacent(0, item, 'x'), 'x')
+            const inverseScalar = build(removedScalar(0), inverseAlias, 'return a', 'snoise(s, 1)')
+            argsOf(inverseScalar)[1].args[0].args[1].value = 2
+            assert.ok(save(inverseScalar).includes(inverseAlias))
             const both = paired(0, 'x')
             const removed = build(adjacent(0, item, 'x'), both, 'return a', withLiteral('snoise(s, 1)', 0))
             argsOf(removed)[1].args[0].args[1].value = 2
