@@ -210,8 +210,8 @@ describe('inline numeric signals in removed whole ranges and endpoints of retain
             const excluded = [
                 ['deeper inline call in map range', 'let v = 0.4\nlet w = vec2(0, sin(cos(v)))\nlet a = map(0.5, w, vec2(0, 1))'],
                 ['deeper inline call in colorMix endpoint', 'let v = 0.4\nlet w = rgb(1, sin(cos(v)), 0)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
-                ['non-literal map input', 'let t = 0.5\nlet v = 0.4\nlet w = vec2(0, sin(v))\nlet a = map(t, w, vec2(0, 1))'],
-                ['non-literal colorMix amount', 'let t = 0.4\nlet v = 0.4\nlet w = rgb(1, sin(v), 0)\nlet a = colorMix(w, rgb(0, 1, 0), t)'],
+                ['signal map input', 'let t = cos(0.5)\nlet v = 0.4\nlet w = vec2(0, sin(v))\nlet a = map(t, w, vec2(0, 1))'],
+                ['signal colorMix amount', 'let t = cos(0.4)\nlet v = 0.4\nlet w = rgb(1, sin(v), 0)\nlet a = colorMix(w, rgb(0, 1, 0), t)'],
                 ['hex sibling endpoint', 'let v = 0.4\nlet w = rgb(1, sin(v), 0)\nlet a = colorMix(w, #00ff00, 0.4)'],
                 ['rgba whole endpoint', 'let v = 0.4\nlet w = rgba(1, sin(v), 0, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['automation input inside w', 'let m = midi(channel: 2)\nlet w = vec2(0, sin(m))\nlet a = map(0.5, w, vec2(0, 1))'],

@@ -319,7 +319,7 @@ describe('named signal opposite a removed whole literal range or endpoint in ret
                 ['multiple inline signals in colorMix sibling', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), cos(v), 0), 0.4)'],
                 ['deeper nested signal in map sibling', 'let v = 0.4\nlet s = sin(cos(v))\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(s, 1))'],
                 ['deeper chained signal in colorMix sibling', 'let v = 0.4\nlet u = sin(v)\nlet s = cos(u)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.4)'],
-                ['named signal inside map whole range too', 'let v = 0.4\nlet s = sin(v)\nlet t = cos(v)\nlet w = vec2(0, t)\nlet a = map(0.5, w, vec2(s, 1))'],
+                ['nested named signal inside map whole range', 'let v = 0.4\nlet s = sin(v)\nlet t = cos(sin(v))\nlet w = vec2(0, t)\nlet a = map(0.5, w, vec2(s, 1))'],
                 ['nested signal map input', 'let v = 0.4\nlet s = sin(v)\nlet w = vec2(0, 2)\nlet a = map(sin(cos(v)), w, vec2(s, 1))'],
                 ['nested signal colorMix amount', 'let v = 0.4\nlet s = sin(v)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), sin(cos(v)))'],
                 ['rgba whole endpoint', 'let v = 0.4\nlet s = sin(v)\nlet w = rgba(1, 0.2, 0, 1)\nlet a = colorMix(w, rgb(s, 1, 0), 0.4)'],

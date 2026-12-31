@@ -2955,7 +2955,10 @@ describe('retained return declarations with scalar amounts alongside removed lit
         it('keeps unresolved non-literal aliases and complex amounts unchanged in ' + name, () => {
             const expr = call('w', base)
             const dependent = offset ? 'vec2(0, sin(v))' : 'rgb(1, sin(v), 0)'
-            assert.ok(save(build(expr, 'return a', dependent)).includes(expr))
+            const restored = save(build(expr, 'return a', dependent))
+            assert.ok(restored.includes(call(dependent.replace(/\bv\b/, '0.4'), base).replace(/\bv\b/, '0.4')), restored)
+            assert.equal(unparse(program(restored)), restored)
+            assert.ok(save(build(expr, 'return a', dependent.replace('sin(v)', 'sin(cos(v))'))).includes(expr))
             for (const amount of ['midi(channel: 1)', 'sin(cos(v))']) {
                 const source = expr.replace(/\bv\b/, amount)
                 assert.ok(save(build(source, 'return a')).includes(source))
@@ -3378,7 +3381,10 @@ describe('retained return declarations with scalar amounts and named components 
             assert.ok(save(build(signal, 'return a')).includes(signal.replace('sin(v)', 'sin(0.4)').replace('w', alias.replace('x', '0.2'))))
             const nested = expr.replace(/\bv\b/, 'sin(cos(v))')
             assert.ok(save(build(nested, 'return a')).includes(nested))
-            assert.ok(save(build(expr, 'return a', alias.replace('x', 'sin(x)'))).includes(expr))
+            const wholeSignal = save(build(expr, 'return a', alias.replace('x', 'sin(x)')))
+            assert.ok(wholeSignal.includes(expr.replace(/\bv\b/, '0.4').replace('w', alias.replace('x', 'sin(0.2)'))), wholeSignal)
+            assert.equal(unparse(program(wholeSignal)), wholeSignal)
+            assert.ok(save(build(expr, 'return a', alias.replace('x', 'sin(cos(x))'))).includes(expr))
         })
         for (const stmt of ['return a', 'return {c: a}']) {
             const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
@@ -3752,7 +3758,10 @@ describe('scalar components in removed ranges and endpoints opposite sibling dep
             const p = build(expr, 'return a')
             argsOf(p)[offset ? 0 : 2]._varRef = 'changed'
             assert.ok(save(p).includes(expr))
-            assert.ok(save(build(expr, 'return a', bound('sin(v)'))).includes(expr))
+            const wholeSignal = save(build(expr, 'return a', bound('sin(v)')))
+            assert.ok(wholeSignal.includes(call(bound('sin(0.4)'), bound('0.7'), '0.4')), wholeSignal)
+            assert.equal(unparse(program(wholeSignal)), wholeSignal)
+            assert.ok(save(build(expr, 'return a', bound('sin(cos(v))'))).includes(expr))
             for (const sibling of ['sin(cos(v))', 'midi(channel: 1)']) {
                 const other = call('w', bound(sibling), 'v')
                 assert.ok(save(build(other, 'return a')).includes(other))
