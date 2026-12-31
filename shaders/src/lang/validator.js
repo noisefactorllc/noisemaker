@@ -2845,7 +2845,9 @@ export function validate(ast, options = {}) {
                     const amount = childItems.length === 3 && !v.expr.kwargs
                         && ((expr.name === 'map' && child === childItems[0] && (childItems[1]?.type === 'Ident' || childItems[2]?.type === 'Ident'))
                             || (expr.name === 'colorMix' && child === childItems[2] && (childItems[0]?.type === 'Ident' || childItems[1]?.type === 'Ident')))
-                    if (signal && (!signal.signals || amount) && signal.declaration.expr.type === 'Call') {
+                    const component = !v.expr.kwargs && ((expr.name === 'vec2' && childItems.length === 2)
+                        || (expr.name === 'rgb' && childItems.length === 3)) && someOwnArray(childItems, item => item === child)
+                    if (signal && (!signal.signals || amount || component) && signal.declaration.expr.type === 'Call') {
                         MAP_SET.call(binding.signals ??= new Map(), child.name, signal)
                     }
                 }

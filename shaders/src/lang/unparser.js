@@ -3283,9 +3283,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const name = ownProp(value, 'name')
     const rawArgs = ownProp(value, 'args')
     if ((name === 'vec2' && safeArrayLength(rawArgs) === 2) || (name === 'rgb' && safeArrayLength(rawArgs) === 3)) {
-        const args = inlineReturnArguments(value, null, 'component', null, true)
+        const args = inlineReturnArguments(value, null, 'component', null, 'positional')
         return arrayEvery(args, arg => arg && (arg.type === 'Number'
-            || hasNumericMapArguments(arg, false, ownProp(arg, '_varRef') === undefined)))
+            || hasNumericMapArguments(arg, false, true)))
             ? { type: 'Call', name, args } : null
     }
     if (name !== 'map' && name !== 'colorMix') {
@@ -3529,8 +3529,9 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
             const declaration = ownProp(signal, 'declaration')
+            const component = topLevel && !whole && (declName === 'vec2' || declName === 'rgb')
             if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
-                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls)) return null
+                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls || component)) return null
             if (visibleReturnDependency(name, declaration, visibleLets, visibleDeclarations)) {
                 appendOwnArrayItem(next, input)
                 continue

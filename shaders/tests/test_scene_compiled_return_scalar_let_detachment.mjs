@@ -4732,6 +4732,92 @@ describe('retained vector and color signal arguments with dependent siblings', (
             components[(index + 1) % count] = b
             return name + '(' + components.join(', ') + ')'
         }
+        const named = (expr, body, value = 'cos(s)', signal = 'sin(v)') =>
+            build(expr, body, signal + '\nlet u = ' + value)
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (let index = 0; index < count; index++) {
+                it('restores named signal inputs in ' + name + ' component ' + index + ' with ' + stmt, () => {
+                    for (const [value, resolved] of [
+                        ['cos(s)', 'cos(sin(0.4))'],
+                        ['snoise(x, s)', 'snoise(0.7, sin(0.4))'],
+                        ['max(s, s)', 'max(sin(0.4), sin(0.4))']
+                    ]) {
+                        for (const [sibling, expected] of [
+                            ['1', '1'], ['x', '0.7'], ['t', 'cos(0.7)'], ['u', resolved], ['sin(x)', 'sin(0.7)']
+                        ]) {
+                            const expr = call(index, 'u', sibling)
+                            const restored = call(index, resolved, expected)
+                            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part + '\nuse(q, _id: "last")']) {
+                                const p = named(expr, body, value)
+                                const live = unparse(p)
+                                assert.ok(live.includes('let a = ' + expr))
+                                const text = save(p)
+                                assert.ok(text.includes('let a = ' + restored), text)
+                                const reopened = program(text)
+                                const arg = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))[index]
+                                assert.equal(arg.type, 'Call')
+                                assert.equal(arg.args.at(-1).name, 'sin')
+                                assert.equal(arg.args.at(-1).args[0].value, 0.4)
+                                assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                assert.equal(unparse(reopened), text)
+                                assert.equal(unparse(p), live)
+                            }
+                        }
+                    }
+                })
+            }
+        }
+        it('keeps visible dependencies of a named component in ' + name, () => {
+            const expr = call(0, 'u', 't')
+            const p = named(expr, 'return a')
+            assert.ok(save(p, 'v').includes(call(0, 'cos(sin(v))', 'cos(0.7)')))
+            assert.ok(save(p, 'v', 's', 'x').includes(call(0, 'cos(s)', 'cos(x)')))
+            assert.ok(save(p, 'v', 's', 'u').includes(call(0, 'u', 'cos(0.7)')))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s', 'x'] })
+            assert.ok(visible.includes(call(0, 'cos(s)', 'cos(x)')))
+            const restored = call(0, 'cos(sin(0.4))', 'cos(0.7)')
+            const rebound = named(expr, 'let s = cos(1)\nlet u = sin(1)\nreturn a')
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
+            assert.ok(text.includes(restored), text)
+            assert.equal(unparse(program(text)), text)
+            const local = save(named(expr, 'if (true) { let s = cos(1)\nreturn a }'))
+            assert.ok(local.includes(restored), local)
+            const edited = program(save(p, 'v').replace('v = 0.4', 'v = 0.8'))
+            assert.equal(argsOf(edited)[0].args[0].args[0].value, 0.8)
+            const comments = save(named(call(0, '/* component */ u', 't'), 'return a', 'cos(/* inner */ s)'))
+            for (const tag of ['/* component */', '/* inner */']) assert.equal(comments.split(tag).length, 2, comments)
+            assert.equal(unparse(program(comments)), comments)
+            if (name === 'rgb') {
+                const trio = save(named('rgb(s, u, t)', 'return {c: a}'))
+                assert.ok(trio.includes('rgb(sin(0.4), cos(sin(0.4)), cos(0.7))'), trio)
+                assert.equal(unparse(program(trio)), trio)
+            }
+            const noise = save(named(expr, 'return a', 'cos(s)', 'snoise(v, x)'))
+            assert.ok(noise.includes(call(0, 'cos(snoise(0.4, 0.7))', 'cos(0.7)')))
+        })
+        it('keeps conflicting or unsupported named components in ' + name, () => {
+            const expr = call(0, 'u', 't')
+            const shared = named(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            argsOf(shared)[0].args[0].args[0].value = 0.9
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                arg => { arg._varRef = 'other' },
+                arg => { arg.args[0]._varRef = 'changed' },
+                arg => { arg.args[0].args[0].value = Infinity },
+                arg => { delete arg.args[0].args[0] },
+                arg => { arg.kwargs = { x: 1 } }
+            ]) {
+                const p = named(expr, 'return a')
+                change(argsOf(p)[0])
+                assert.ok(save(p).includes(expr))
+            }
+            for (const [signal, value] of [
+                ['sin(cos(v))', 'cos(s)'], ['midi(channel: 1)', 'cos(s)'], ['sin(v)\nlet z = cos(s)', 'cos(z)']
+            ]) {
+                assert.ok(save(named(expr, 'return a', value, signal)).includes(expr))
+            }
+        })
         for (const stmt of ['return a', 'return {c: a}']) {
             const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
             for (let index = 0; index < count; index++) {
