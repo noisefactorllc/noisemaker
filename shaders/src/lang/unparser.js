@@ -3613,7 +3613,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const scalarFed = map && scalarFedMapRange(resolved) === scalar
                 && matchesRangeScalar(ownArrayItem(resolved, 0), binding)
                 && arrayEvery(ownArrayEntries(ownProp(oppositeRange, 'args')), arg => matchesRangeScalar(arg, sibling || binding))
-                && !!sharedRangeSignalKey(scalar, ownProp(target.expr, 'args'), childBinding, null, childBinding)
+                && !!sharedRangeSignalKey(scalar, ownProp(target.expr, 'args'), childBinding, null, childBinding,
+                    !sibling && hasNumericMapArguments(opposite, false))
             const dependentRange = repeated || scalarFed || map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
                 && arraySome(ownArrayEntries(ownProp(rangeExpr, 'args')), arg => ownProp(arg, 'type') === 'Number')
