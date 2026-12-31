@@ -3483,7 +3483,7 @@ function matchesRangeScalar(node, binding, name, sibling) {
     return arrayEvery(ownArrayEntries(ownProp(node, 'args')), arg => matchesRangeScalar(arg, target, name, sibling))
 }
 
-function sharedRangeSignalKey(range, written, binding, shared, sibling) {
+function sharedRangeSignalKey(range, written, binding, shared, sibling, allowAdjacent = false) {
     const args = ownArrayEntries(ownProp(range, 'args'))
     let key
     let adjacent
@@ -3491,7 +3491,7 @@ function sharedRangeSignalKey(range, written, binding, shared, sibling) {
         const arg = args[i]
         if (ownProp(arg, 'type') === 'Number') {
             const literal = ownArrayItem(written, i)
-            if (!sibling && binding && ownProp(literal, 'type') === 'Ident') {
+            if ((!sibling || allowAdjacent) && binding && ownProp(literal, 'type') === 'Ident') {
                 adjacent = ownProp(literal, 'name')
                 if (typeof adjacent !== 'string' || ownProp(arg, '_varRef') !== adjacent) return false
                 continue
@@ -3507,7 +3507,8 @@ function sharedRangeSignalKey(range, written, binding, shared, sibling) {
         if (key !== current) return false
     }
     if (key === undefined) return false
-    if (sibling && !arrayEvery(args, arg => matchesRangeScalar(arg, binding, undefined, sibling))) return false
+    if (sibling) return arrayEvery(args, arg => ownProp(arg, 'type') === 'Number'
+        ? matchesRangeScalar(arg, binding) : matchesRangeScalar(arg, binding, undefined, sibling)) && key
     if (adjacent === undefined) return key
     if (shared && (!shared.binding || !matchesRangeScalar(shared.amount, shared.mapBinding, adjacent)
         || !arraySome(ownArrayEntries(ownProp(shared.range, 'args')), arg =>
@@ -3525,8 +3526,10 @@ function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     if (!first || !second || first === second) return false
     const leftExpr = first === binding ? ownArrayItem(written, 1) : first.declaration.expr
     const rightExpr = second === binding ? ownArrayItem(written, 2) : second.declaration.expr
-    const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second)
-    return !!key && key === sharedRangeSignalKey(right, ownProp(rightExpr, 'args'), second, null, first)
+    const hasLiteral = expr => first !== binding && second !== binding
+        && arraySome(ownArrayEntries(ownProp(expr, 'args')), arg => ownProp(arg, 'type') === 'Number')
+    const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second, hasLiteral(rightExpr))
+    return !!key && key === sharedRangeSignalKey(right, ownProp(rightExpr, 'args'), second, null, first, hasLiteral(leftExpr))
 }
 
 function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false, strictRange = false) {

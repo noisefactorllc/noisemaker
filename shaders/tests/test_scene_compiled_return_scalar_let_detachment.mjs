@@ -5149,13 +5149,15 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                         for (const amount of ['0.5', 'x']) {
                             const slot = both ? 1 - side : side
                             const other = vector(1 - side, item, !both)
-                            const repeat = (pos, output, input) => {
-                                const sibling = vector(1 - pos, expected, !both)
+                            const repeat = repeated => (pos, output, input) => {
+                                const sibling = vector(1 - pos, expected, repeated)
                                 return 'map(' + input + ', ' + (pos ? sibling + ', ' + output : output + ', ' + sibling) + ')'
                             }
                             for (const [removed, expr, source = value, restored = call, index = side, output = vector(side, expected, both)] of [
-                                [range, paired(side, amount), value + '\nlet y = ' + other, repeat],
-                                [range, opposite(1 - side, other, amount), value, repeat],
+                                [range, paired(side, amount), value + '\nlet y = ' + other, repeat(!both)],
+                                [range, opposite(1 - side, other, amount), value, repeat(!both)],
+                                [adjacent(slot, item, 'x'), paired(side, amount), value + '\nlet y = ' + vector(1 - side, item, false),
+                                    repeat(false), slot, adjacent(slot, expected, '0.7')],
                                 [range, call(side, 'r', amount)],
                                 [literal(side), opposite(side, range, amount)],
                                 [range, paired(side, amount), withLiteral(value, side)],
@@ -5541,9 +5543,11 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
         it('requires the same signal and matching captures across both ranges for ' + item, () => {
             const rebind = item === 'u' ? 'u = cos(s)' : 's = sin(v)'
             for (const other of [source + '\nlet ' + rebind, 'cos(s)\nlet y = vec2(1, ' + (item === 'u' ? 'cos(s)' : 'u') + ')',
-                'cos(s)\nlet y = vec2(1, sin(s))', 'cos(s)\nlet y = vec2(x, ' + item + ')']) {
+                'cos(s)\nlet y = vec2(1, sin(s))']) {
                 assert.ok(save(build(range, expr, 'return a', other)).includes(expr))
             }
+            const scalar = build(range, expr, 'return a', 'cos(s)\nlet y = vec2(x, ' + item + ')')
+            assert.ok(save(scalar).includes('map(0.7, vec2(cos(sin(0.4)), 1), vec2(0.7, cos(sin(0.4))))'))
             const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', source)
             argsOf(shared)[1].args[0].args[0].args[0].value = 42
             assert.ok(save(shared).includes(expr))
@@ -5613,6 +5617,63 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 change(argsOf(p))
                 assert.ok(save(p).includes(expr))
             }
+        })
+    }
+    for (const item of ['u', 'snoise(s, x)']) {
+        const range = adjacent(0, item, 'x')
+        const expr = paired(0, 'x')
+        const source = 'snoise(s, x)\nlet y = ' + vector(1, item, false)
+        it('keeps separate amount, adjacent and signal captures for ' + item, () => {
+            const p = build(range, expr, 'return a', source)
+            assert.ok(save(p, 'r', 'v', 'x', 's', 'u').includes('map(x, r, ' + vector(1, item, false) + ')'))
+            const signal = 'snoise(sin(0.4), 0.7)'
+            const expanded = 'vec2(' + signal + ', 0.7), vec2(1, ' + signal + ')'
+            const local = build(range, expr, 'if (true) { let x = 0.2\nreturn a }', source)
+            assert.ok(save(local).includes('map(0.7, ' + expanded + ')'))
+            const rebound = build(range + '\nlet x = 0.2', expr, 'return a', source)
+            const saved = save(rebound)
+            assert.ok(saved.includes('map(0.2, ' + expanded + ')'), saved)
+            assert.equal(unparse(program(saved)), saved)
+            const changed = build(range, expr, 'return a', source + '\nlet x = 0.2')
+            if (item === 'u') {
+                assert.ok(save(changed).includes('map(0.2, vec2(' + signal + ', 0.2), vec2(1, ' + signal + '))'))
+            } else assert.ok(save(changed).includes(expr))
+            const marked = save(build(adjacent(0, item, '/* scalar */ x'), expr, 'return a', source))
+            assert.equal(marked.split('/* scalar */').length, 2)
+            assert.equal(unparse(program(marked)), marked)
+        })
+        it('rejects mismatches around an adjacent scalar with two copies of ' + item, () => {
+            const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', source)
+            argsOf(shared)[1].args[1].value = 42
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                args => { args[0].value = 42 },
+                args => { args[1].args[1].value = 42 },
+                args => { args[2].args[0].value = 42 },
+                args => { delete args[1].args[1] },
+                args => {
+                    args[1].args[0].args[1].value = 42
+                    args[2].args[1].args[1].value = 42
+                }
+            ]) {
+                const p = build(range, expr, 'return {c: a}', source)
+                change(argsOf(p))
+                assert.ok(save(p).includes(expr))
+                assert.ok(save(p, 'v', 'x', 's', 'u').includes(expr))
+            }
+            const twice = build(range, expr, 'return a', 'snoise(s, x)\nlet y = ' + adjacent(1, item, 'x'))
+            assert.ok(save(twice).includes(expr))
+            const repeated = build(range, expr, 'return a', 'snoise(s, x)\nlet y = ' + vector(1, item, true))
+            assert.ok(save(repeated).includes(expr))
+            const visible = build(range, expr, 'return a', source, 'sin(1)')
+            const nodes = argsOf(visible)
+            nodes[1].args[0].args[0].args[0].value = 2
+            nodes[2].args[1].args[0].args[0].value = 2
+            assert.ok(save(visible, 'x', 's', 'u').includes(expr))
+            const mixed = item === 'u' ? 'snoise(s, x)' : 'u'
+            assert.ok(save(build(range, expr, 'return a', 'snoise(s, x)\nlet y = ' + vector(1, mixed, false))).includes(expr))
+            const amount = paired(0, 'sin(x)')
+            assert.ok(save(build(range, amount, 'return a', source)).includes(amount))
         })
     }
     it('checks matching edits against literals inside visible shared signals', () => {
