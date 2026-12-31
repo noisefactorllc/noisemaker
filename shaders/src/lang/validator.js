@@ -2850,10 +2850,13 @@ export function validate(ast, options = {}) {
             const childItems = snapshotOwnArray(children)
             for (let i = 0; i < childItems.length; i++) {
                 const child = childItems[i]
-                if (expr.type === 'Call' && expr.name === 'map' && i > 0 && child?.type === 'Ident'
-                    && childItems.length === 3 && childItems[0]?.type === 'Number' && !v.expr.kwargs) {
-                    const range = WEAK_MAP_GET.call(literalCallDeclarations, MAP_GET.call(symbols, child.name))
-                    if (range?.expr?.name === 'vec2') MAP_SET.call(binding.literalCalls ??= new Map(), child.name, range)
+                if (expr.type === 'Call' && child?.type === 'Ident' && childItems.length === 3 && !v.expr.kwargs
+                    && ((expr.name === 'map' && i > 0 && childItems[0]?.type === 'Number')
+                        || (expr.name === 'colorMix' && i < 2 && childItems[2]?.type === 'Number'))) {
+                    const target = WEAK_MAP_GET.call(literalCallDeclarations, MAP_GET.call(symbols, child.name))
+                    if (target?.expr?.name === (expr.name === 'map' ? 'vec2' : 'rgb')) {
+                        MAP_SET.call(binding.literalCalls ??= new Map(), child.name, target)
+                    }
                 }
                 const mapRange = expr.type === 'Call' && expr.name === 'map' && i > 0
                     && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs
@@ -5016,9 +5019,17 @@ export function validate(ast, options = {}) {
                 const retainedSignal = arg => ownProp(arg, 'type') === 'Call'
                     && (typeof ownProp(arg, '_varRef') === 'string' || (binding && ownProp(arg, '_varRef') === undefined))
                     && isNumericReturnSignal(arg, safeArrayLength(ownProp(arg, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+                const literalMixEndpoint = arg => ownProp(arg, 'type') === 'Call'
+                    && (!ownProp(arg, '_varRef') || typeof ownProp(arg, '_varRef') === 'string')
+                    && ownProp(arg, 'name') === 'rgb' && safeArrayLength(ownProp(arg, 'args')) === 3
                 const numericCall = resolvedType === 'Call' && (isReturnColorCall(node.value, count)
                     || (name === 'map' && count === 3 && !node.value.kwargs && Object.hasOwn(node.value.args, 0)
                         && (ownProp(node.value.args[0], 'type') === 'Number' || retainedSignal(node.value.args[0])))
+                    || (name === 'colorMix' && count === 3 && !node.value.kwargs && binding?.literalCalls
+                        && Object.hasOwn(node.value.args, 0) && literalMixEndpoint(node.value.args[0])
+                        && Object.hasOwn(node.value.args, 1) && literalMixEndpoint(node.value.args[1])
+                        && Object.hasOwn(node.value.args, 2) && ownProp(node.value.args[2], 'type') === 'Number'
+                        && !ownProp(node.value.args[2], '_varRef'))
                     || (name === 'colorMix' && count === 3 && !node.value.kwargs
                         && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Call' && !ownProp(node.value.args[0], '_varRef')
                         && isReturnColorCall(node.value.args[0], safeArrayLength(ownProp(node.value.args[0], 'args')))
