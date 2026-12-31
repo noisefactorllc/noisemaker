@@ -1177,6 +1177,7 @@ export function validate(ast, options = {}) {
     const symbols = new Map()
     const returnBindings = new WeakMap()
     const scalarDeclarations = new WeakMap()
+    const literalCallDeclarations = new WeakMap()
 
     // Seeded randomization. A program without a seed directive draws from 0.
     const programSeed = ast.seed ? ast.seed.value : 0
@@ -2795,6 +2796,31 @@ export function validate(ast, options = {}) {
                 const name = v.expr.name
                 const dependency = WEAK_MAP_GET.call(scalarDeclarations, MAP_GET.call(symbols, name))
                 if (dependency?.expr?.type === expr.type) {
+                    const inputs = new Map()
+                    MAP_SET.call(inputs, name, dependency)
+                    WEAK_MAP_SET.call(returnBindings, expr, { declaration: v, inputs })
+                }
+            }
+        } else if (expr.type === 'Call') {
+            const count = safeArrayLength(ownProp(expr, 'args'))
+            const supported = !ownProp(expr, 'kwargs') && (isReturnColorCall(expr, count)
+                || isReturnVectorCall(expr, count) || isNumericReturnSignal(expr, count, SIGNAL_PARAMETERS, MATH_ARITY))
+            const hasLiteralNumbers = (list, forbidRef) => {
+                if (safeArrayLength(list) !== count) return false
+                for (let i = 0; i < count; i++) {
+                    if (!Object.hasOwn(list, i)) return false
+                    const arg = list[i]
+                    if (arg?.type !== 'Number' || !Number.isFinite(arg.value) || (forbidRef && ownProp(arg, '_varRef'))) return false
+                }
+                return true
+            }
+            if (supported && v.expr?.type === 'Call' && !ownProp(v.expr, 'kwargs') && v.expr.name === expr.name
+                && hasLiteralNumbers(ownProp(v.expr, 'args'), false) && hasLiteralNumbers(ownProp(expr, 'args'), true)) {
+                WEAK_MAP_SET.call(literalCallDeclarations, expr, v)
+            } else if (supported && v.expr?.type === 'Ident' && v.expr.name !== v.name) {
+                const name = v.expr.name
+                const dependency = WEAK_MAP_GET.call(literalCallDeclarations, MAP_GET.call(symbols, name))
+                if (dependency?.expr?.type === 'Call' && dependency.expr.name === expr.name) {
                     const inputs = new Map()
                     MAP_SET.call(inputs, name, dependency)
                     WEAK_MAP_SET.call(returnBindings, expr, { declaration: v, inputs })

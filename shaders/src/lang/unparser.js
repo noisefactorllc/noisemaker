@@ -3227,8 +3227,23 @@ function returnedLetExpression(declaration, edit, visibleLets, visibleDeclaratio
         if (!dependency || visibleReturnDependency(name, dependency, visibleLets, visibleDeclarations)) return expr
         const literal = ownProp(dependency, 'expr')
         const type = ownProp(value, 'type')
-        const raw = ownProp(value, 'value')
         if (ownProp(literal, 'type') !== type || ownProp(value, '_varRef') !== declaration.name) return expr
+        if (type === 'Call') {
+            if (ownProp(literal, 'kwargs') || ownProp(literal, 'name') !== ownProp(value, 'name')) return expr
+            const call = resolvedReturnNumericCall(value, true, declaration.name)
+            if (!call || arraySome(call.args, arg => arg.type !== 'Number')) return expr
+            const litArgs = ownProp(literal, 'args')
+            if (safeArrayLength(litArgs) !== call.args.length || safeArrayLength(ownProp(value, 'args')) !== call.args.length) return expr
+            const args = []
+            for (let i = 0; i < call.args.length; i++) {
+                const written = ownArrayItem(litArgs, i)
+                const resolved = call.args[i]
+                if (ownProp(written, 'type') !== 'Number' || !Object.is(ownProp(written, 'value'), resolved.value)) return expr
+                appendOwnArrayItem(args, { type: 'Number', value: resolved.value, commentsBefore: commentsBefore(written) })
+            }
+            return { type: 'Call', name: call.name, args, commentsBefore: commentsBefore(expr), commentsAtEnd: commentsAtEnd(literal) }
+        }
+        const raw = ownProp(value, 'value')
         const color = type === 'Color' && returnColorComponents(raw)
         if (!color && !isReturnScalar(type, raw)) return expr
         const original = ownProp(literal, 'value')

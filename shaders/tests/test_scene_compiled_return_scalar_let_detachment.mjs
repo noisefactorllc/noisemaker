@@ -2099,7 +2099,7 @@ describe('retained return aliases of scalar literals', () => {
             assert.match(keepAlias(program('0.4', 'if (true) { let a = 0.7\n' + stmt + ' }')), /let a = v\b/)
         })
         it('leaves unsupported ' + mode + ' aliases and ambiguous uses alone', () => {
-            for (const lit of ['sin(1)', 'rgb(0, 1, 0)', 'vec2(0, 1)', 'midi(channel: 1)', '[1, 2]', '{ x: 1 }', 'rand(0, 1)', 'randInt(0, 4)', 'pick(0.1, 0.9)']) {
+            for (const lit of ['sin(cos(1))', 'rgb(sin(0), 1, 0)', 'vec2(sin(0), 1)', 'midi(channel: 1)', '[1, 2]', '{ x: 1 }', 'rand(0, 1)', 'randInt(0, 4)', 'pick(0.1, 0.9)']) {
                 assert.match(keepAlias(program(lit, stmt)), /let a = v\b/)
             }
             assert.match(keepAlias(program('x', stmt, 'let x = 0.4\n')), /let a = v\b/)
