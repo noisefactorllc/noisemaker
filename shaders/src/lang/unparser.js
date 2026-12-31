@@ -3459,7 +3459,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const oppositeIndex = map ? 3 - i : 1 - i
             const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(ownArrayItem(written, oppositeIndex), 'name'))
             const numericOpposite = opposite && (!ownProp(opposite, 'inputs')
-                || (!signalCall && hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false)))
+                || hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false))
             let signalSibling = false
             if (numericOpposite && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
