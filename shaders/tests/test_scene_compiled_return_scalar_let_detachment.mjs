@@ -3208,6 +3208,84 @@ describe('retained named signal with whole ranges and endpoints', () => {
             })
             const operand = value => map ? 'vec2(0, ' + value + ')' : 'rgb(1, ' + value + ', 0)'
             const pair = (a, b) => map ? 'vec2(' + a + ', ' + b + ')' : 'rgb(' + a + ', ' + b + ', 0)'
+            for (const [amount, pos] of [
+                ['cos(s)', 0], ['snoise(s, x)', 0], ['snoise(x, s)', 1],
+                ['max(s, t)', 0], ['max(t, s)', 1], ['snoise(s, t, s)', 0], ['max(s, s)', 0]
+            ]) {
+                it('restores ' + amount + ' alongside dependent inline operands in ' + mode, () => {
+                    for (const [signal, resolved] of [['sin(v)', 'sin(0.4)'], ['snoise(v, x)', 'snoise(0.4, 0.7)']]) {
+                        const expanded = amount.replace(/\bx\b/g, '0.7').replace(/\bt\b/g, 'cos(0.7)').replace(/\bs\b/g, resolved)
+                        for (const [left, right, a, b] of [
+                            [pair('x', '1'), pair('t', '0'), pair('0.7', '1'), pair('cos(0.7)', '0')],
+                            [pair('0', '1'), pair('x', '0'), pair('0', '1'), pair('0.7', '0')],
+                            [pair('s', 't'), pair('0', '1'), pair(resolved, 'cos(0.7)'), pair('0', '1')],
+                            [pair('cos(x)', '1'), pair('sin(v)', 'x'), pair('cos(0.7)', '1'), pair('sin(0.4)', '0.7')]
+                        ]) {
+                            const expr = call(amount, left, right)
+                            const original = build(signal + '\nlet t = cos(x)', expr)
+                            const saved = save(original)
+                            const reopened = compile(saved)
+                            assert.deepEqual(reopened.diagnostics, [])
+                            assert.equal(read(reopened)[index].args[pos].type, 'Call', saved)
+                            assert.ok(saved.includes(call(expanded, a, b)), saved)
+                            assert.equal(unparse(reopened), saved)
+                            assert.ok(unparse(original).includes(expr))
+                            assert.ok(save(original, ['v', 'x', 't', 'a']).includes(amount.replace(/\bs\b/g, signal)))
+                        }
+                    }
+                })
+            }
+            it('preserves scope, edits and comments on dependent operands and amount arguments in ' + mode, () => {
+                const signal = 'sin(v)\nlet t = cos(x)'
+                const expr = call('snoise(x, s)', pair('x', '1'), pair('t', '0'))
+                const p = build(signal, expr)
+                const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['v', 's', 'x'] })
+                assert.ok(visible.includes(call('snoise(x, s)', pair('x', '1'), pair('cos(x)', '0'))), visible)
+                const edited = compile(save(p, ['v', 'x', 'a']).replace('v = 0.4', 'v = 0.9').replace('x = 0.7', 'x = 0.6'))
+                const args = read(edited)
+                assert.equal(args[index].args[0].value, 0.6)
+                assert.equal(args[index].args[1].args[0].value, 0.9)
+                assert.equal(args[side + 1].args[0].args[0].value, 0.6)
+                const rebound = build(signal, expr + '\nlet s = cos(1)')
+                const saved = unparse({ ...rebound, vars: rebound.vars.slice(-2) })
+                assert.ok(saved.includes('snoise(0.7, sin(0.4))'), saved)
+                const marked = call('/* amount */ cos(/* argument */ s)', pair('/* source */ x', '1'), pair('t', '1'))
+                for (const body of [part, shared, 'maybe(0) { ' + stmt + ' }', 'if (true) { let s = cos(1)\n' + stmt + ' }']) {
+                    const original = build(signal, marked, body)
+                    const text = save(original)
+                    for (const tag of ['/* amount */', '/* argument */', '/* source */', '/* value */']) assert.equal(text.split(tag).length, 2)
+                    const reopened = compile(text)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), text)
+                    const active = compile(text.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    assert.equal(read(active)[index].args[0].args[0].value, 0.4)
+                }
+                p.vars.at(-1).expr.args[index].args[1].name = 'edited'
+                assert.ok(save(p).includes('snoise(x, edited)'))
+            })
+            it('rejects damaged or conflicting argument aliases alongside dependent operands in ' + mode, () => {
+                const expr = call('cos(s)', pair('x', '1'), pair('0', '1'))
+                for (const mutate of [
+                    a => { delete a[index].args[0] },
+                    a => { a[index].args[0]._varRef = 'other' },
+                    a => { a[index].args[0].name = 'cos' },
+                    a => { a[index].args[0].args[0].value = 0.9 },
+                    a => { a[index].args[0].args[0].value = Infinity },
+                    a => { a[index].args[0].kwargs = { x: 1 } },
+                    a => { delete a[side].args[0] },
+                    a => { a[side].args[0]._varRef = 'other' }
+                ]) {
+                    const original = build('sin(v)', expr, shared)
+                    mutate(read(original))
+                    assert.ok(save(original).includes(expr))
+                }
+                for (const bad of ['sin(cos(v))', 'midi(channel: 1)']) assert.ok(save(build(bad, expr)).includes(expr))
+                for (const bad of ['sin(cos(s))', 'snoise(x: s)']) {
+                    const original = expr.replace('cos(s)', bad)
+                    assert.ok(save(build('sin(v)', original)).includes(original))
+                }
+            })
             const paired = (left, right, expr, body = stmt) => build('sin(v)\nlet t = cos(x)', expr, body, left, right)
             for (const [a, b, first, second] of [
                 ['s', 't', 'sin(0.4)', 'cos(0.7)'],

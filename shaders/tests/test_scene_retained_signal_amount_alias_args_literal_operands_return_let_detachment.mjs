@@ -246,11 +246,22 @@ describe('alias arguments of retained map and colorMix signal amounts with liter
         }
     })
 
-    it('excludes dependent siblings, named whole operands, deeper calls, automation, keywords, rgba, and malformed plans', () => {
+    it('restores dependent siblings and excludes named whole operands, deeper calls, automation, keywords, rgba, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+            const restored = [
+                ['dependent scalar sibling map', 'let v = 0.4\nlet x = 0.7\nlet s = sin(v)\nlet a = map(cos(s), vec2(x, 1), vec2(1, 2))', 'map(cos(sin(0.4)), vec2(0.7, 1), vec2(1, 2))'],
+                ['dependent signal sibling colorMix', 'let v = 0.4\nlet x = 0.7\nlet s = sin(v)\nlet a = colorMix(rgb(s, 0, 0), rgb(1, 0, 0), snoise(x, s))', 'colorMix(rgb(sin(0.4), 0, 0), rgb(1, 0, 0), snoise(0.7, sin(0.4)))']
+            ]
+            for (const [label, body, expected] of restored) {
+                const compiled = compile(`search synth\n${body}\n${stmt}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [], label)
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                const reopened = compile(saved)
+                assert.deepEqual(reopened.diagnostics, [], label)
+                assert.equal(unparse(reopened), saved, label)
+            }
             const excluded = [
-                ['dependent scalar sibling map', 'let v = 0.4\nlet x = 0.7\nlet s = sin(v)\nlet a = map(cos(s), vec2(x, 1), vec2(1, 2))'],
-                ['dependent signal sibling colorMix', 'let v = 0.4\nlet x = 0.7\nlet s = sin(v)\nlet a = colorMix(rgb(s, 0, 0), rgb(1, 0, 0), snoise(x, s))'],
                 ['named whole alias map', 'let v = 0.4\nlet s = sin(v)\nlet w = vec2(0, 1)\nlet a = map(cos(s), w, vec2(1, 2))'],
                 ['named whole alias colorMix', 'let v = 0.4\nlet x = 0.7\nlet s = sin(v)\nlet w = rgb(0, 0, 0)\nlet a = colorMix(w, rgb(1, 0, 0), snoise(x, s))'],
                 ['deeper inline call in amount', 'let v = 0.4\nlet s = sin(v)\nlet a = map(cos(sin(s)), vec2(0, 1), vec2(1, 2))'],

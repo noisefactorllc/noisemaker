@@ -3335,9 +3335,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
             || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
         if (aliasAmount && whole) return null
-        const allowDeps = !aliasAmount && (whole || name === 'map'
+        const allowDeps = whole || name === 'map'
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
-                && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3))
+                && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
         const nextArgs = []
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {

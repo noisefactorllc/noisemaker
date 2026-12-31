@@ -2901,12 +2901,11 @@ export function validate(ast, options = {}) {
                             || (expr.name === 'colorMix' && i === 2))
                     if (allowSignal && (expr.name === 'map' || expr.name === 'colorMix') && child?.type === 'Call'
                         && isNumericReturnSignal(child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                        const literalOperands = childItems.length === 3 && !v.expr.kwargs && !child.kwargs
+                        const inlineOperands = childItems.length === 3 && !v.expr.kwargs && !child.kwargs
                             && !someOwnArray(childItems, item => item !== child
                                 && !(item?.type === 'Call' && item.name === (expr.name === 'map' ? 'vec2' : 'rgb')
-                                    && !item.kwargs && safeArrayLength(item.args) === (expr.name === 'map' ? 2 : 3)
-                                    && !someOwnArray(item.args, arg => arg?.type !== 'Number')))
-                        for (const arg of ownArrayItems(child.args)) recordInput(arg, literalOperands)
+                                    && !item.kwargs && safeArrayLength(item.args) === (expr.name === 'map' ? 2 : 3)))
+                        for (const arg of ownArrayItems(child.args)) recordInput(arg, inlineOperands)
                     } else recordInput(child, allowSignal)
                 }
             }
