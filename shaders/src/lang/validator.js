@@ -2855,7 +2855,12 @@ export function validate(ast, options = {}) {
                 const mixRgb = expr.type === 'Call' && expr.name === 'colorMix' && i < 2
                     && child?.type === 'Call' && child.name === 'rgb' && !child.kwargs
                 if (mapRange || mixRgb) {
-                    for (const bound of ownArrayItems(child.args)) recordInput(bound, true)
+                    for (const bound of ownArrayItems(child.args)) {
+                        if (bound?.type === 'Call'
+                            && isNumericReturnSignal(bound, safeArrayLength(bound.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
+                            for (const input of ownArrayItems(bound.args)) recordInput(input, false)
+                        } else recordInput(bound, true)
+                    }
                 } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     for (const bound of ownArrayItems(child.args)) recordInput(bound, false)

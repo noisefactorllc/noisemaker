@@ -213,8 +213,8 @@ describe('removed named signal in retained map range and colorMix endpoint compo
     it('excludes inline signals, named bounds or endpoints, deeper chains, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['inline signal inside map range', 'let v = 0.4\nlet a = map(0.5, vec2(0, sin(v)), vec2(0, 1))', /\bv\b/],
-                ['inline signal inside colorMix rgb endpoint', 'let v = 0.4\nlet a = colorMix(rgb(1, sin(v), 0), rgb(0, 1, 0), 0.4)', /\bv\b/],
+                ['deep inline signal inside map range', 'let v = 0.4\nlet a = map(0.5, vec2(0, sin(cos(v))), vec2(0, 1))', /\bv\b/],
+                ['deep inline signal inside colorMix rgb endpoint', 'let v = 0.4\nlet a = colorMix(rgb(1, sin(cos(v)), 0), rgb(0, 1, 0), 0.4)', /\bv\b/],
                 ['named vec2 range bound', 'let v = 0.4\nlet w = sin(v)\nlet r = vec2(0, w)\nlet a = map(0.5, r, vec2(0, 1))', /\br\b/],
                 ['named rgb endpoint', 'let v = 0.4\nlet w = sin(v)\nlet c1 = rgb(1, w, 0)\nlet a = colorMix(c1, rgb(0, 1, 0), 0.4)', /\bc1\b/],
                 ['hex endpoint with rgb w', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(1, w, 0), #00ff00, 0.4)', /\bw\b/],

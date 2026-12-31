@@ -2488,3 +2488,92 @@ describe('inline signal inputs of retained map and colorMix returns', () => {
         }
     }
 })
+
+describe('retained return declarations with inline signals in ranges and color endpoints', () => {
+    const program = source => {
+        const p = compile(source)
+        assert.deepEqual(p.diagnostics, [])
+        return p
+    }
+    const save = p => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a') })
+    for (const call of [
+        'map(0.5, vec2(0, sin(v)), vec2(0, 1))',
+        'map(0.5, vec2(0, 1), vec2(sin(v), 1))',
+        'colorMix(rgb(1, sin(v), 0), rgb(0, 1, 0), 0.4)',
+        'colorMix(rgb(1, 0, 0), rgb(0, 1, sin(v)), 0.4)'
+    ]) {
+        const prefix = 'search synth\nlet v = 0.4\nlet a = ' + call + '\n'
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            const skipped = 'maybe(0) { ' + stmt + ' }'
+            for (const body of [stmt, skipped, part, part + '\nuse(q, _id: "last")']) {
+                it(call + ' in ' + stmt + (body === stmt ? '' : body === skipped ? ' skipped' : body === part ? ' skipped part' : ' shared'), () => {
+                    const p = program(prefix + body + '\nrender(o0)')
+                    const live = unparse(p)
+                    assert.match(live, /sin\(v\)/)
+                    const text = save(p)
+                    const reopened = program(text)
+                    const enabled = program(text.replace('maybe(0)', 'maybe(1)'))
+                    const value = findReturnPlan(enabled).value
+                    const target = value.properties?.c ?? value
+                    const inner = target.args.flatMap(arg => arg.args ?? []).find(arg => arg.type === 'Call')
+                    assert.equal(inner.name, 'sin')
+                    assert.equal(inner.args[0].value, 0.4)
+                    assert.ok(text.includes(stmt), text)
+                    assert.equal(unparse(reopened), text)
+                    assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                    assert.equal(unparse(p), live)
+                })
+            }
+        }
+    }
+    for (const call of ['map(0.5, vec2(0, CHILD), vec2(0, 1))', 'colorMix(rgb(1, CHILD, 0), rgb(0, 1, 0), 0.4)']) {
+        const build = (child, body = 'return a') => program('search synth\nlet v = 0.4\nlet x = 0.3\nlet a = '
+            + call.replace('CHILD', child) + '\n' + body + '\nrender(o0)')
+        const signal = p => findReturnPlan(p).value.args[call.startsWith('map') ? 1 : 0].args[1]
+        it('keeps partial inputs and comments for ' + call, () => {
+            const p = build('snoise(v, x)')
+            const text = unparse({ ...p, vars: p.vars.slice(1) })
+            assert.match(text, /snoise\(0\.4, x\)/)
+            assert.equal(unparse(program(text)), text)
+            assert.match(save(p), /snoise\(0\.4, 0\.3\)/)
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['v'] })
+            assert.match(visible, /snoise\(v, 0\.3\)/)
+            const annotated = save(build('/* signal */ sin(/* inner */ v)'))
+            for (const comment of ['/* signal */', '/* inner */']) assert.equal(annotated.split(comment).length, 2)
+            assert.equal(unparse(program(annotated)), annotated)
+        })
+        it('respects scope, edits and rebindings for ' + call, () => {
+            const live = build('sin(v)')
+            live.vars[0].expr.value = 0.7
+            assert.equal(signal(program(unparse(live))).args[0].value, 0.7)
+            const nested = live.vars[2].expr.args[call.startsWith('map') ? 1 : 0].args[1]
+            nested.args[0].name = 'edited'
+            assert.match(save(live), /sin\(edited\)/)
+            const shadow = build('sin(v)', 'if (true) { let a = 1\nreturn a }')
+            assert.match(save(shadow), /sin\(v\)/)
+            const rebound = program('search synth\nlet v = 0.7\nlet v = 0.4\nlet a = '
+                + call.replace('CHILD', 'sin(v)') + '\nreturn a\nrender(o0)')
+            const text = unparse({ ...rebound, vars: rebound.vars.filter((_, i) => i !== 1) })
+            assert.equal(signal(program(text)).args[0].value, 0.4)
+        })
+        it('leaves deeper, malformed and conflicting calls unchanged in ' + call, () => {
+            assert.match(save(build('sin(cos(v))')), /sin\(cos\(v\)\)/)
+            const shared = build('sin(v)', 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            signal(shared).args[0].value = 0.7
+            assert.match(save(shared), /sin\(v\)/)
+            for (const change of [
+                child => { delete child.args[0] },
+                child => { child.args[0].value = Infinity },
+                child => { child.args[0]._varRef = 'other' },
+                child => { child._varRef = 'other' },
+                child => { child.kwargs = { x: 1 } },
+                child => { child.name = 'cos' }
+            ]) {
+                const p = build('sin(v)')
+                change(signal(p))
+                assert.match(save(p), /sin\(v\)/)
+            }
+        })
+    }
+})
