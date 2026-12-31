@@ -166,7 +166,7 @@ export function readDefinitionJson(dir, options) {
         }
         const rawIncludes = ownProp(raw, 'includes')
         if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
-            const shadersRoot = path.join(REPO_ROOT, 'shaders')
+            const shadersRoot = path.join(ownOrDefault(opts, 'repoRoot', REPO_ROOT), 'shaders')
             const sharedRoot = canonicalPath(path.join(shadersRoot, 'shared'))
             for (let i = 0; i < rawIncludes.length; i++) {
                 if (!Object.hasOwn(rawIncludes, i)) continue
@@ -1333,6 +1333,7 @@ export function effectDirectories(effectsRoot) {
 export async function readPortableCatalog(options) {
     const opts = assertOptionsRecord(options, 'readPortableCatalog')
     const effectsRoot = ownOrDefault(opts, 'effectsRoot', EFFECTS_ROOT)
+    const repoRoot = canonicalPath(ownOrDefault(opts, 'repoRoot', REPO_ROOT))
     const allowLegacyCatalog = ownOrDefault(opts, 'allowLegacyCatalog', false)
     const legacyIds = ownProp(opts, 'legacyIds')
     const exportShapes = ownProp(opts, 'exportShapes')
@@ -1344,7 +1345,7 @@ export async function readPortableCatalog(options) {
     for (const { effectId, directory, hasJson, hasJs } of effectDirectories(effectsRoot)) {
         const shape = shapes.get(effectId)
         if (hasJson) {
-            const read = readDefinitionJson(directory, { catalog: true })
+            const read = readDefinitionJson(directory, { catalog: true, repoRoot })
             if (read.diagnostics.length) {
                 throw Object.assign(new Error(`${effectId}: definition.json does not load`), { diagnostics: read.diagnostics })
             }

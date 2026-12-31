@@ -276,7 +276,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT, options = {}
     if (!isPlainRecord(manifest)) {
         throw new Error(`${MANIFEST_RELATIVE} must be a JSON object`)
     }
-    const catalog = await readPortableCatalog({ effectsRoot: effectsSpec.effectsRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: effectsSpec.effectsRoot, repoRoot })
     const allIds = catalog.map((entry) => entry.effectId).sort(compareNames)
     const idSet = new Set(allIds)
 
@@ -1605,7 +1605,7 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
             }
-            const read = readDefinitionJson(dir, { catalog: true })
+            const read = readDefinitionJson(dir, { catalog: true, repoRoot: resolvedRepo })
             if (read.diagnostics.length > 0) {
                 errors.push(`non-awaiting effect ${effectId} failed definition.json validation for ${relPath}`)
                 continue

@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { computeDirectoryGitTreeId } from '../../scripts/lib/effects-tree.mjs'
 import * as waves from '../../scripts/lib/w25-waves.mjs'
 
 import {
@@ -27,6 +31,43 @@ test('loop scope includes time reads in shared shaders and excludes declaration-
     const { scopeSets } = await waves.computeW25ScopeAndWaves()
     assert.ok(scopeSets.looping.includes('abstract/blueFold'))
     assert.ok(!scopeSets.looping.includes('mixer/coalesce'))
+})
+
+test('wave classification reads shared shader code from the selected engine with detached effects', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-catalog-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const effectsRoot = path.join(root, 'catalog/effects')
+    const source = path.join(waves.REPO_ROOT, 'shaders')
+    const shared = path.join(root, 'shaders/shared')
+    fs.cpSync(path.join(source, 'shared'), shared, { recursive: true })
+    for (const id of [
+        ...waves.CAMERA_RENDERER_IDS, ...waves.WAVE_A_IDS, ...waves.WAVE_E_IDS,
+        ...waves.CLASSIC_NOISEDECK_COURSES.portToCore,
+    ]) {
+        fs.cpSync(path.join(source, 'effects', id), path.join(effectsRoot, id), { recursive: true })
+    }
+    fs.copyFileSync(path.join(source, 'effects/manifest.json'), path.join(effectsRoot, 'manifest.json'))
+    const options = { effectsRoot, effectsTreeId: computeDirectoryGitTreeId(effectsRoot).treeId }
+    const usesFloatHash = async repoRoot => {
+        const { scopeSets } = await waves.computeW25ScopeAndWaves(repoRoot, options)
+        return scopeSets.integerMath.floatHashEffects.includes('filter/cellRefract')
+    }
+
+    const hash = path.join(shared, 'hash.glsl')
+    const original = fs.readFileSync(hash, 'utf8')
+    const probe = 'float hashProbe(float x) { return fract(sin(x)); }'
+    fs.writeFileSync(hash, `${original}\n${probe}\n`)
+    assert.equal(await usesFloatHash(root), true)
+
+    const adjacent = path.join(root, 'catalog/shared')
+    fs.mkdirSync(adjacent)
+    fs.copyFileSync(hash, path.join(adjacent, 'hash.glsl'))
+    fs.writeFileSync(hash, `${original}\n// ${probe}\n`)
+    assert.equal(await usesFloatHash(root), false)
+    assert.equal(await usesFloatHash(waves.REPO_ROOT), false)
+    fs.unlinkSync(hash)
+    await assert.rejects(usesFloatHash(root), error =>
+        error.diagnostics?.some(d => d.code === 'missing-include' && d.path === 'shared/hash.glsl'))
 })
 
 test('wave classification ignores nested comment bodies and keeps code after line comments', () => {
