@@ -5109,7 +5109,7 @@ describe('retained signal amount arguments with removed whole operands', () => {
     }
 })
 
-describe('dependent signals inside a removed vec2 range of a retained numeric map', () => {
+describe('dependent signals alongside a removed vec2 range of a retained numeric map', () => {
     const program = source => {
         const p = compile(source)
         assert.deepEqual(p.diagnostics, [])
@@ -5126,6 +5126,8 @@ describe('dependent signals inside a removed vec2 range of a retained numeric ma
     const call = (side, range, amount) => side ? 'map(' + amount + ', vec2(0, 1), ' + range + ')'
         : 'map(' + amount + ', ' + range + ', vec2(1, 2))'
     const vector = (side, item, both) => 'vec2(' + (side && !both ? '1' : item) + ', ' + (!side && !both ? '1' : item) + ')'
+    const literal = side => side ? 'vec2(0, 1)' : 'vec2(1, 2)'
+    const opposite = (side, range, amount) => side ? 'map(' + amount + ', r, ' + range + ')' : 'map(' + amount + ', ' + range + ', r)'
     for (const stmt of ['return a', 'return {c: a}']) {
         for (const [value, expected] of [
             ['cos(s)', 'cos(sin(0.4))'],
@@ -5138,53 +5140,61 @@ describe('dependent signals inside a removed vec2 range of a retained numeric ma
                     for (const item of ['u', value]) {
                         const range = vector(side, item, both)
                         for (const amount of ['0.5', 'x']) {
-                            const expr = call(side, 'r', amount)
-                            it('restores ' + range + ' in ' + expr + ' for ' + value + ' and ' + stmt, () => {
-                                const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
-                                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
-                                    const p = build(range, expr, body, value)
-                                    const live = unparse(p)
-                                    assert.ok(live.includes('let a = ' + expr))
-                                    const text = save(p)
-                                    const reopened = program(text)
-                                    const node = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))[side + 1]
-                                    assert.equal(node.type, 'Call', text)
-                                    assert.equal(node.args[side].args[0].name, 'sin')
-                                    assert.ok(text.includes(call(side, vector(side, expected, both), amount === 'x' ? '0.7' : amount)), text)
-                                    assert.equal(unparse(reopened), text)
-                                    assert.equal(unparse(p), live)
-                                    assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
-                                }
-                            })
+                            for (const [removed, expr] of [
+                                [range, call(side, 'r', amount)],
+                                [literal(side), opposite(side, range, amount)]
+                            ]) {
+                                it('restores ' + range + ' in ' + expr + ' for ' + value + ' and ' + stmt, () => {
+                                    const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+                                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                                        const p = build(removed, expr, body, value)
+                                        const live = unparse(p)
+                                        assert.ok(live.includes('let a = ' + expr))
+                                        const text = save(p)
+                                        const reopened = program(text)
+                                        const node = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))[side + 1]
+                                        assert.equal(node.type, 'Call', text)
+                                        assert.equal(node.args[side].type, 'Call', text)
+                                        assert.equal(node.args[side].args[0].name, 'sin')
+                                        assert.ok(text.includes(call(side, vector(side, expected, both), amount === 'x' ? '0.7' : amount)), text)
+                                        assert.equal(unparse(reopened), text)
+                                        assert.equal(unparse(p), live)
+                                        assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                    }
+                                })
+                            }
                         }
                     }
                 }
             }
         }
     }
-    for (const item of ['u', 'cos(s)']) {
+    for (const [item, inline] of [['u', false], ['cos(s)', false], ['u', true], ['cos(s)', true]]) {
         const range = vector(0, item, false)
-        const expr = call(0, 'r', 'x')
+        const removed = inline ? literal(0) : range
+        const expr = inline ? opposite(0, range, 'x') : call(0, 'r', 'x')
         const expanded = call(0, vector(0, 'cos(sin(0.4))', false), '0.7')
-        it('preserves partial, visible and rebound inputs for ' + range, () => {
-            const p = build(range, expr, 'return a')
+        it('preserves partial, visible and rebound inputs for ' + range + ' in ' + expr, () => {
+            const p = build(removed, expr, 'return a')
             assert.ok(save(p, 'x', 'v', 's').includes(call(0, 'vec2(cos(s), 1)', 'x')))
             assert.ok(save(p, 'v', 's', 'u').includes(call(0, range, '0.7')))
-            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['r', 'x'] })
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: inline ? ['r', 'x', 'u', 's'] : ['r', 'x'] })
             assert.ok(visible.includes(expr), visible)
-            const local = save(build(range, expr, 'if (true) { let s = cos(1)\nreturn a }'))
+            const local = save(build(removed, expr, 'if (true) { let s = cos(1)\nreturn a }'))
             assert.ok(local.includes(expanded), local)
-            const rebound = build(range, expr, 'let r = vec2(2, 2)\nlet u = sin(1)\nlet s = sin(v)\nreturn a')
+            const rebound = build(removed, expr, 'let r = vec2(2, 2)\nlet u = sin(1)\nlet s = sin(v)\nreturn a')
             const text = unparse({ ...rebound, vars: rebound.vars.slice(-4) })
             assert.ok(text.includes(expanded), text)
             assert.equal(unparse(program(text)), text)
-            const annotated = build(range.replace(item, '/* item */ ' + item), call(0, '/* ref */ r', 'x'), 'return a')
+            const marked = range.replace(item, '/* item */ ' + item)
+            const annotated = inline ? build(removed, opposite(0, marked, 'x').replace(', r)', ', /* ref */ r)'), 'return a')
+                : build(marked, call(0, '/* ref */ r', 'x'), 'return a')
             const saved = save(annotated)
             for (const tag of ['/* item */', '/* ref */']) assert.equal(saved.split(tag).length, 2)
             assert.equal(unparse(program(saved)), saved)
         })
-        it('keeps the original map for conflicting or malformed ' + range, () => {
-            const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+        it('keeps the original map for conflicting or malformed ' + range + ' in ' + expr, () => {
+            const shared = build(removed, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
             argsOf(shared)[1].args[0].args[0].args[0].value = 0.9
             assert.ok(save(shared).includes(expr))
             for (const change of [
@@ -5194,12 +5204,18 @@ describe('dependent signals inside a removed vec2 range of a retained numeric ma
                 node => { node.args[0].kwargs = { x: 1 } },
                 node => { node.args[1].value = 2 }
             ]) {
-                const damaged = build(range, expr, 'return a')
+                const damaged = build(removed, expr, 'return a')
                 change(argsOf(damaged)[1])
                 assert.ok(save(damaged).includes(expr))
             }
-            for (const unsupported of ['map(x, r, r)', 'map(x, r, vec2(x, 2))', call(0, 'r', 'sin(x)')]) {
-                assert.ok(save(build(range, unsupported, 'return a')).includes(unsupported))
+            if (inline) {
+                for (const other of ['vec2(x, 2)', 'vec2(u, 1)']) {
+                    assert.ok(save(build(other, expr, 'return a')).includes(expr))
+                }
+                const signal = opposite(0, range, 'sin(x)')
+                assert.ok(save(build(removed, signal, 'return a')).includes(signal))
+            } else for (const unsupported of ['map(x, r, r)', 'map(x, r, vec2(x, 2))', call(0, 'r', 'sin(x)')]) {
+                assert.ok(save(build(removed, unsupported, 'return a')).includes(unsupported))
             }
         })
     }
@@ -5209,15 +5225,23 @@ describe('dependent signals inside a removed vec2 range of a retained numeric ma
             const p = build(vector(0, item, false), expr, 'return a', 'snoise(s, 1)')
             argsOf(p)[1].args[0].args[1].value = 2
             assert.ok(save(p).includes(expr))
+            const inline = opposite(0, vector(0, item, false), 'x')
+            const other = build(literal(0), inline, 'return a', 'snoise(s, 1)')
+            argsOf(other)[1].args[0].args[1].value = 2
+            assert.ok(save(other).includes(inline))
         }
     })
     it('keeps distinct signals and unsupported dependencies in their original ranges', () => {
         const expr = call(0, 'r', '0.5')
         for (const range of ['vec2(u, cos(s))', 'vec2(cos(s), sin(t))', 'vec2(cos(s), cos(z))', 'vec2(u, w)']) {
             assert.ok(save(build(range, expr, 'return a', 'cos(s)\nlet w = cos(s)\nlet z = sin(v)')).includes(expr))
+            const inline = opposite(0, range, '0.5')
+            assert.ok(save(build(literal(0), inline, 'return a', 'cos(s)\nlet w = cos(s)\nlet z = sin(v)')).includes(inline))
         }
         for (const value of ['sin(cos(s))', 'snoise(x: s)', 'midi(channel: 1)']) {
             assert.ok(save(build('vec2(u, 1)', expr, 'return a', value)).includes(expr))
+            const inline = opposite(0, 'vec2(u, 1)', '0.5')
+            assert.ok(save(build(literal(0), inline, 'return a', value)).includes(inline))
         }
         const rebound = build('vec2(u, 1)', expr, 'return a', 'cos(s)\nlet s = sin(v)')
         const text = unparse({ ...rebound, vars: rebound.vars.slice(-3).filter(v => v.name !== 'r') })

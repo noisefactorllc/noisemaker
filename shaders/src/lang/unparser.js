@@ -3571,8 +3571,10 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             }
             const allowRefs = (!!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling))))
                 || (inlinePair && (hasNumericMapArguments(scalar, false) || signalSibling))
+            const dependentRange = map && opposite && !opposite.inputs && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
+                && hasSharedRangeSignal(scalar, ownProp(input, 'args'))
             const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations,
-                (signalCall || !!wholeCalls) && !allowRefs, whole || allowRefs, strictRange)
+                (signalCall || !!wholeCalls) && !allowRefs && !dependentRange, whole || allowRefs, strictRange || dependentRange)
             if (!nested) return null
             if (nested !== input) changed = true
             appendOwnArrayItem(next, nested)
