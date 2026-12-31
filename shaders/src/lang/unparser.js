@@ -3308,7 +3308,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 const c = epArgs[j]
                 if (ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
                     && (ownProp(c, '_varRef') === undefined || typeof ownProp(c, '_varRef') === 'string')) continue
-                const signal = epRef && retainedNumericSignal(c)
+                const signal = (epRef || typeof ownProp(c, '_varRef') === 'string') && retainedNumericSignal(c)
                 if (!signal) return null
                 epArgs[j] = signal
             }
@@ -3446,9 +3446,22 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             if (!allowed || ownProp(input, '_varRef')) return null
             const oppositeIndex = map ? 3 - i : 1 - i
             const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(ownArrayItem(written, oppositeIndex), 'name'))
-            const scalarSibling = opposite && !ownProp(opposite, 'inputs') && ownProp(ownArrayItem(written, map ? 0 : 2), 'type') === 'Number'
-                && hasNumericMapArguments(scalar, false)
-            const allowRefs = !!wholeCalls && (inline || scalarSibling)
+            const literalOpposite = opposite && !ownProp(opposite, 'inputs') && ownProp(ownArrayItem(written, map ? 0 : 2), 'type') === 'Number'
+            let namedSignalSibling = false
+            if (literalOpposite && !hasNumericMapArguments(scalar, false)) {
+                const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
+                if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
+                    let count = 0
+                    namedSignalSibling = arrayEvery(scalarArgs, arg => {
+                        if (typeof ownProp(arg, '_varRef') === 'string' && resolvedSignalAlias(arg, null, null, false)) {
+                            count += 1
+                            return count === 1
+                        }
+                        return ownProp(arg, 'type') === 'Number' && Number.isFinite(ownProp(arg, 'value')) && ownProp(arg, '_varRef') === undefined
+                    }) && count === 1
+                }
+            }
+            const allowRefs = !!wholeCalls && (inline || (literalOpposite && (hasNumericMapArguments(scalar, false) || namedSignalSibling)))
             const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations,
                 signalCall || (!!wholeCalls && !allowRefs), whole || allowRefs)
             if (!nested) return null
@@ -3467,7 +3480,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 appendOwnArrayItem(next, input)
                 continue
             }
-            const nested = returnedLetInputs(declaration.expr, scalar, signal, visibleLets, visibleDeclarations, !signal.inputs)
+            const nested = returnedLetInputs(declaration.expr, scalar, signal, visibleLets, visibleDeclarations, !signal.inputs, whole)
             if (!nested) return null
             appendOwnArrayItem(next, { ...nested, commentsBefore: commentsBefore(input), commentsAtEnd: commentsAtEnd(nested) })
             changed = true

@@ -3271,7 +3271,8 @@ describe('scalar components opposite a whole literal operand in a retained retur
                 const amount = map ? 'map(v, w, vec2(x, 1))' : 'colorMix(w, rgb(x, 1, 0), v)'
                 assert.ok(save(build(amount)).includes(amount))
                 const named = call('w', sibling('s'))
-                assert.ok(save(build(named, stmt, whole, 'let s = sin(v)\n')).includes(named))
+                assert.ok(save(build(named, stmt, whole, 'let s = sin(v)\n')).includes(call(whole, sibling('sin(0.4)'))))
+                assert.ok(save(build(named, stmt, whole, 'let s = sin(cos(v))\n')).includes(named))
                 for (const value of ['sin(v)', 'snoise(0.2, v)', 'midi(channel: 1)']) {
                     const other = call('w', sibling(value))
                     assert.ok(save(build(other)).includes(other))
