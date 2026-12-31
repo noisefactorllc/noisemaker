@@ -72,6 +72,15 @@ describe('removed whole literal rgb endpoints in retained colorMix declarations'
             }
         },
         {
+            name: 'named component in the sibling endpoint',
+            decls: ['let v = 0.5', 'let w = rgb(0.2, 0.3, 1)', 'let a = colorMix(/* ep */ w, rgb(v, 1, 0), 0.4)'],
+            verify(call) {
+                assert.deepEqual(call.args[0].args.map(arg => arg.value), [0.2, 0.3, 1])
+                assert.deepEqual(call.args[1].args.map(arg => arg.value), [0.5, 1, 0])
+                assert.equal(call.args[2].value, 0.4)
+            }
+        },
+        {
             name: 'paired endpoint whole rgb alias',
             decls: ['let w = rgb(0.2, 0.3, 1)', 'let a = colorMix(/* ep */ w, w, 0.4)'],
             verify(call) {
@@ -229,7 +238,6 @@ describe('removed whole literal rgb endpoints in retained colorMix declarations'
                 ['keyword rgb in w', 'let w = rgb(r: 0.2, g: 0.3, b: 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['four-arg colorMix', 'let w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4, "hsl")'],
                 ['non-finite component in w', 'let w = rgb(1 / 0, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
-                ['named component in sibling endpoint', 'let v = 0.5\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(v, 1, 0), 0.4)'],
                 ['inline signal in sibling endpoint', 'let v = 0.5\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(sin(v), 1, 0), 0.4)']
             ]
             for (const [label, body] of excluded) {

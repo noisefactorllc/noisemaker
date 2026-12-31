@@ -2671,7 +2671,9 @@ describe('whole literal vec2 ranges in retained map declarations', () => {
                 else if (bound === 'sin(v)') assert.ok(text.includes('map(0.5, vec2(0, sin(0.5)), vec2(0, sin(0.5)))'), text)
                 else assert.match(text, /map\(0\.5, w, w\)/)
                 const pair = 'w, vec2(0, ' + bound + ')'
-                assert.ok(save(build(pair, stmt, 'let v = 0.5\n' + ranges)).includes('map(0.5, ' + pair + ')'))
+                const saved = save(build(pair, stmt, 'let v = 0.5\n' + ranges))
+                if (bound === 'v') assert.ok(saved.includes('map(0.5, vec2(0, 2), vec2(0, 0.5))'), saved)
+                else assert.ok(saved.includes('map(0.5, ' + pair + ')'), saved)
             }
         })
     }
@@ -3184,6 +3186,97 @@ describe('retained return declarations with scalar amounts and named components 
                     }
                 })
             }
+        }
+    }
+})
+
+describe('scalar components opposite a whole literal operand in a retained return', () => {
+    const save = (p, names = ['a']) => unparse({ ...p, vars: p.vars.filter(v => names.includes(v.name)) })
+    for (const property of [false, true]) {
+        const stmt = property ? 'return { c: /* result */ a }' : 'return /* result */ a'
+        const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }'
+        const shared = part + '\nuse(p, _id: "last")'
+        for (const map of [true, false]) {
+            const mode = (property ? 'property ' : 'direct ') + (map ? 'map' : 'colorMix')
+            const index = map ? 1 : 0
+            const whole = map ? 'vec2(0, 2)' : 'rgb(1, 0.2, 0)'
+            const sibling = (first = 'v', last = '1') => map ? 'vec2(' + first + ', ' + last + ')' : 'rgb(' + first + ', ' + last + ', 0)'
+            const call = (a, b) => map ? 'map(0.5, ' + a + ', ' + b + ')' : 'colorMix(' + a + ', ' + b + ', 0.4)'
+            const build = (expr, body = stmt, operand = whole, extra = '') => {
+                const p = compile('search synth\nlet v = 0.4\nlet x = 0.8\nlet w = ' + operand + '\n' + extra + 'let a = ' + expr + '\n' + body + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                return p
+            }
+            const read = p => {
+                const value = findReturnPlan(p).value
+                return (property ? value.properties.c : value).args
+            }
+            for (const reverse of [false, true]) {
+                it('restores the ' + (reverse ? 'left' : 'right') + ' scalar in ' + mode, () => {
+                    const order = (a, b) => reverse ? call(b, a) : call(a, b)
+                    const side = reverse ? index : index + 1
+                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, shared]) {
+                        const p = build(order('/* whole */ w', sibling('/* scalar */ v')), body)
+                        const live = unparse(p)
+                        const saved = save(p)
+                        const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                        assert.deepEqual(active.diagnostics, [])
+                        const args = read(active)
+                        assert.equal(args[reverse ? index + 1 : index].type, 'Call', saved)
+                        assert.equal(args[side].args[0].type, 'Number')
+                        assert.equal(args[side].args[0].value, 0.4)
+                        for (const tag of ['/* whole */', '/* scalar */', '/* result */']) assert.equal(saved.split(tag).length, 2)
+                        const reopened = compile(saved)
+                        assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                        assert.equal(unparse(reopened), saved)
+                        assert.equal(unparse(p), live)
+                    }
+                    const p = build(order('w', sibling('x', 'v')))
+                    assert.ok(save(p, ['v', 'a']).includes(order(whole, sibling('0.8', 'v'))))
+                    assert.ok(save(p, ['w', 'a']).includes(order('w', sibling('0.8', '0.4'))))
+                    const edited = compile(save(p, ['x', 'a']).replace('x = 0.8', 'x = 0.1'))
+                    assert.equal(read(edited)[side].args[0].value, 0.1)
+                    assert.match(save(p, []), property ? /c:\s*a\b/ : /return a\b/)
+                })
+            }
+            it('keeps bindings at the declaration site and preserves edits for ' + mode, () => {
+                const expr = call('w', sibling())
+                const expected = call(whole, sibling('0.4'))
+                const local = build(expr, 'if (true) { let v = 0.7\n' + stmt + ' }')
+                assert.ok(save(local).includes(expected))
+                const rebound = build(expr, 'let v = 0.7\n' + stmt)
+                assert.ok(unparse({ ...rebound, vars: rebound.vars.slice(-2) }).includes(expected))
+                const p = build(expr)
+                p.vars.at(-1).expr.args[index + 1].args[0].name = 'edited'
+                assert.ok(save(p).includes(call('w', sibling('edited'))))
+                if (!map) assert.ok(save(build(call('rgb(1, 0, v)', 'w'))).includes(call('rgb(1, 0, 0.4)', whole)))
+            })
+            it('rejects conflicting, malformed and unsupported siblings in ' + mode, () => {
+                const expr = call('w', sibling())
+                for (const change of [
+                    args => { args[0]._varRef = 'other' },
+                    args => { args[0].value = Infinity },
+                    args => { args[1].value = 0.1 },
+                    args => { delete args[0] }
+                ]) {
+                    const p = build(expr)
+                    change(read(p)[index + 1].args)
+                    assert.ok(save(p).includes(expr))
+                }
+                const conflict = build(expr, shared)
+                read(conflict)[index + 1].args[0].value = 0.3
+                assert.ok(save(conflict).includes(expr))
+                const mixed = build(expr, stmt, sibling('x'))
+                assert.ok(save(mixed).includes(expr))
+                const amount = map ? 'map(v, w, vec2(x, 1))' : 'colorMix(w, rgb(x, 1, 0), v)'
+                assert.ok(save(build(amount)).includes(amount))
+                const named = call('w', sibling('s'))
+                assert.ok(save(build(named, stmt, whole, 'let s = sin(v)\n')).includes(named))
+                for (const value of ['sin(v)', 'snoise(0.2, v)', 'midi(channel: 1)']) {
+                    const other = call('w', sibling(value))
+                    assert.ok(save(build(other)).includes(other))
+                }
+            })
         }
     }
 })
