@@ -3400,6 +3400,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const nextArgs = []
     let signalCount = 0
     let aliasCount = 0
+    let namedComponent = false
     for (let i = 0; i < 3; i++) {
         if (i === sigIndex) {
             appendOwnArrayItem(nextArgs, typeof inputRef === 'string'
@@ -3419,6 +3420,10 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         for (let j = 0; j < childCount; j++) {
             const c = childArgs[j]
             let cSig = retainedNumericSignal(c)
+            if (!cSig && !signalCount) {
+                cSig = resolvedSignalAlias(c, null, null, true)
+                if (cSig) namedComponent = true
+            }
             if (!cSig && !hasAliasComponent) {
                 cSig = retainedInlineSignalWithAliases(c)
                 if (cSig) {
@@ -3439,7 +3444,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         }
         appendOwnArrayItem(nextArgs, { type: 'Call', name: child.name, args: nextChildArgs })
     }
-    if (aliasCount > 1 && signalCount > 2) return null
+    if ((namedComponent && signalCount > 1) || (aliasCount > 1 && signalCount > 2)) return null
     return signalCount ? { type: 'Call', name, args: nextArgs } : null
 }
 
@@ -3539,7 +3544,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
             const declaration = ownProp(signal, 'declaration')
-            const component = topLevel && !whole && (declName === 'vec2' || declName === 'rgb')
+            const component = !whole && (nestedRangeOrRgb || (topLevel && (declName === 'vec2' || declName === 'rgb')))
             if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
                 || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls || component)) return null
             if (visibleReturnDependency(name, declaration, visibleLets, visibleDeclarations)) {

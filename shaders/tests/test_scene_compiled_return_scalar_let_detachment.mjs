@@ -5120,8 +5120,8 @@ describe('signal aliases inside retained inline range and endpoint components', 
         return (result.properties?.c ?? result).args
     }
     for (const [name, offset] of [['map', 1], ['colorMix', 0]]) {
-        const build = (expr, body, signal = 'sin(v)') => program('search synth\nlet x = 0.7\nlet v = 0.4\nlet s = ' + signal
-            + '\nlet t = cos(x)\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+        const build = (expr, body, signal = 'sin(v)', value) => program('search synth\nlet x = 0.7\nlet v = 0.4\nlet s = ' + signal
+            + '\nlet t = cos(x)' + (value ? '\nlet u = ' + value : '') + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
         const call = (side, component, amount = '0.5') => {
             const left = side ? '0' : component
             const right = side ? component : '2'
@@ -5129,6 +5129,90 @@ describe('signal aliases inside retained inline range and endpoint components', 
                 : 'colorMix(rgb(' + left + ', 1, 0), rgb(1, 0, ' + right + '), ' + amount + ')'
         }
         const componentOf = (p, side = 0) => argsOf(p)[offset + side].args[side ? offset ? 1 : 2 : 0]
+        const named = (expr, body, value = 'cos(s)', signal = 'sin(v)') =>
+            build(expr, body, signal, value)
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (const side of [0, 1]) {
+                for (const [value, expected] of [
+                    ['cos(s)', 'cos(sin(0.4))'],
+                    ['snoise(s, x)', 'snoise(sin(0.4), 0.7)'],
+                    ['snoise(s, t)', 'snoise(sin(0.4), cos(0.7))'],
+                    ['snoise(s, s)', 'snoise(sin(0.4), sin(0.4))']
+                ]) {
+                    it('restores ' + value + ' through a named component of ' + name + ' side ' + side + ' with ' + stmt, () => {
+                        for (const amount of ['0.5', 'x']) {
+                            const expr = call(side, 'u', amount)
+                            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                                const p = named(expr, body, value)
+                                const live = unparse(p)
+                                assert.ok(live.includes('let a = ' + expr))
+                                const text = save(p)
+                                const reopened = program(text)
+                                const node = componentOf(program(text.replace('maybe(0)', 'maybe(1)')), side)
+                                assert.equal(node.type, 'Call', text)
+                                assert.equal(node.args[0].name, 'sin')
+                                assert.equal(node.args[0].args[0].value, 0.4)
+                                assert.ok(text.includes(call(side, expected, amount === 'x' ? '0.7' : amount)), text)
+                                assert.equal(unparse(reopened), text)
+                                assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                                assert.equal(unparse(p), live)
+                            }
+                        }
+                    })
+                }
+            }
+        }
+        it('preserves visible and rebound inputs of a named component in ' + name, () => {
+            const expr = call(0, 'u', 'x')
+            const p = named(expr, 'return a', 'snoise(s, t)')
+            assert.ok(save(p, 'v', 's').includes(call(0, 'snoise(s, cos(0.7))', '0.7')))
+            assert.ok(save(p, 'x', 't').includes(call(0, 'snoise(sin(0.4), t)', 'x')))
+            assert.ok(save(p, 'v', 's', 't', 'x', 'u').includes(expr))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['v', 't'] })
+            assert.ok(visible.includes(call(0, 'snoise(sin(v), t)', '0.7')), visible)
+            const expected = call(0, 'cos(sin(0.4))', '0.7')
+            const rebound = named(expr, 'let s = cos(1)\nlet u = sin(1)\nreturn a')
+            const text = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
+            assert.ok(text.includes(expected), text)
+            assert.equal(unparse(program(text)), text)
+            const local = save(named(expr, 'if (true) { let s = sin(0.9)\nreturn a }'))
+            assert.ok(local.includes(expected), local)
+            const edited = program(save(p, 'v').replace('v = 0.4', 'v = 0.8'))
+            assert.equal(componentOf(edited).args[0].args[0].value, 0.8)
+            const annotated = named(call(1, '/* component */ u'), 'return a', 'cos(/* input */ s)', 'snoise(v, x)')
+            const saved = save(annotated)
+            for (const tag of ['/* component */', '/* input */']) assert.equal(saved.split(tag).length, 2)
+            assert.equal(componentOf(program(saved), 1).args[0].name, 'snoise')
+            assert.equal(unparse(program(saved)), saved)
+        })
+        it('rejects conflicts and unsupported named components in ' + name, () => {
+            const expr = call(0, 'u')
+            const shared = named(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            componentOf(shared).args[0].args[0].value = 0.9
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                node => { node.args[0]._varRef = 'changed' },
+                node => { node.args[0].args[0].value = Infinity },
+                node => { delete node.args[0].args[0] },
+                node => { node.kwargs = { x: 1 } },
+                node => { node._varRef = 'other' }
+            ]) {
+                const damaged = named(expr, 'return a')
+                change(componentOf(damaged))
+                assert.ok(save(damaged).includes(expr))
+            }
+            for (const [value, signal] of [
+                ['sin(cos(s))', 'sin(v)'], ['snoise(x: s)', 'sin(v)'],
+                ['cos(s)', 'midi(channel: 1)'], ['cos(z)', 'sin(v)\nlet z = cos(s)']
+            ]) assert.ok(save(named(expr, 'return a', value, signal)).includes(expr))
+            for (const unsupported of [
+                call(0, 'u', 'sin(x)'), call(1, 'u', 't'),
+                expr.replace('u, 1', 'u, cos(x)'),
+                expr.replace(offset ? 'vec2(1, 2)' : 'rgb(1, 0, 2)', offset ? 'vec2(1, u)' : 'rgb(1, 0, u)'),
+                call(1, 'u').replace(offset ? 'vec2(0, 1)' : 'rgb(0, 1, 0)', offset ? 'vec2(t, 1)' : 'rgb(t, 1, 0)')
+            ]) assert.ok(save(named(unsupported, 'return a')).includes(unsupported))
+        })
         for (const stmt of ['return a', 'return {c: a}']) {
             const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
             for (const side of [0, 1]) {

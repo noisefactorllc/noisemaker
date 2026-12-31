@@ -240,6 +240,24 @@ describe('removed named signal in retained map range and colorMix endpoint compo
         }
     })
 
+    it('restores a named component with a signal input in either operand type', () => {
+        for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+            for (const [name, index, expr] of [
+                ['map', 1, 'map(0.5, vec2(0, w), vec2(0, 1))'],
+                ['colorMix', 0, 'colorMix(rgb(1, w, 0), rgb(0, 1, 0), 0.4)']
+            ]) {
+                const compiled = compile(`search synth\nlet v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = ${expr}\n${stmt}\nrender(o0)`)
+                assert.deepEqual(compiled.diagnostics, [])
+                const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+                const component = readReturnCall(saved, name, inline).args[index].args[1]
+                assert.equal(component.name, 'cos')
+                assert.equal(component.args[0].name, 'sin')
+                assert.equal(component.args[0].args[0].value, 0.4)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
     it('excludes deeper chains, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
@@ -247,8 +265,8 @@ describe('removed named signal in retained map range and colorMix endpoint compo
                 ['deep inline signal inside colorMix rgb endpoint', 'let v = 0.4\nlet a = colorMix(rgb(1, sin(cos(v)), 0), rgb(0, 1, 0), 0.4)', /\bv\b/],
                 ['hex endpoint with rgb w', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgb(1, w, 0), #00ff00, 0.4)', /\bw\b/],
                 ['rgba endpoint with w', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(rgba(1, w, 0, 1), rgb(0, 1, 0), 0.4)', /\bw\b/],
-                ['dependent signal chain in map range', 'let v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
-                ['dependent signal chain in colorMix endpoint', 'let v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), 0.4)', /\bw\b/],
+                ['deeper signal chain in map range', 'let v = 0.4\nlet u = sin(v)\nlet z = sin(u)\nlet w = cos(z)\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
+                ['deeper signal chain in colorMix endpoint', 'let v = 0.4\nlet u = sin(v)\nlet z = sin(u)\nlet w = cos(z)\nlet a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), 0.4)', /\bw\b/],
                 ['nested signal in w for map range', 'let v = 0.4\nlet w = sin(cos(v))\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
                 ['automation input in w', 'let m = midi(channel: 3)\nlet w = sin(m)\nlet a = map(0.5, vec2(0, w), vec2(0, 1))', /\bw\b/],
                 ['keyword snoise in w', 'let v = 0.4\nlet w = snoise(x: v)\nlet a = colorMix(rgb(1, w, 0), rgb(0, 1, 0), 0.4)', /\bw\b/],

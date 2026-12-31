@@ -2833,7 +2833,7 @@ export function validate(ast, options = {}) {
             const inputs = new Map()
             const binding = { declaration: v, inputs }
             const children = arrayInput ? v.expr.elements : expr.type === 'Call' ? v.expr.args : OBJECT_VALUES(v.expr.properties ?? {})
-            const recordInput = (child, allowSignal = true) => {
+            const recordInput = (child, allowSignal = true, namedComponent = false) => {
                 if (child?.type !== 'Ident') return
                 const scalar = MAP_GET.call(symbols, child.name)
                 const dependency = WEAK_MAP_GET.call(returnDeclarations, scalar)
@@ -2847,7 +2847,7 @@ export function validate(ast, options = {}) {
                             || (expr.name === 'colorMix' && child === childItems[2] && (childItems[0]?.type === 'Ident' || childItems[1]?.type === 'Ident')))
                     const component = !v.expr.kwargs && ((expr.name === 'vec2' && childItems.length === 2)
                         || (expr.name === 'rgb' && childItems.length === 3)) && someOwnArray(childItems, item => item === child)
-                    if (signal && (!signal.signals || amount || component) && signal.declaration.expr.type === 'Call') {
+                    if (signal && (!signal.signals || amount || component || namedComponent) && signal.declaration.expr.type === 'Call') {
                         MAP_SET.call(binding.signals ??= new Map(), child.name, signal)
                     }
                 }
@@ -2888,21 +2888,22 @@ export function validate(ast, options = {}) {
                 const mixRgb = expr.type === 'Call' && expr.name === 'colorMix' && i < 2
                     && child?.type === 'Call' && child.name === 'rgb' && !child.kwargs
                 if (mapRange || mixRgb) {
+                    const inputAmount = childItems[mapRange ? 0 : 2]
+                    const amount = inputAmount?.type === 'Ident' ? MAP_GET.call(symbols, inputAmount.name) : inputAmount
+                    const opposite = childItems[mapRange ? 3 - i : 1 - i]
+                    const inlinePair = childItems.length === 3 && !v.expr.kwargs
+                        && opposite?.type === 'Call' && opposite.name === child.name && !opposite.kwargs
+                    const numericAmount = amount?.type === 'Number'
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'
                             && isNumericReturnSignal(bound, safeArrayLength(bound.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                            const inputAmount = childItems[mapRange ? 0 : 2]
-                            const amount = inputAmount?.type === 'Ident' ? MAP_GET.call(symbols, inputAmount.name) : inputAmount
-                            const opposite = childItems[mapRange ? 3 - i : 1 - i]
-                            const numericAmount = amount?.type === 'Number'
                             const signalAmount = amount?.type === 'Call'
                                 && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
                                 && !someOwnArray(amount.args, item => item?.type !== 'Number'
                                     && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
-                            const inlinePair = (numericAmount || signalAmount) && childItems.length === 3 && !v.expr.kwargs && !bound.kwargs
-                                && opposite?.type === 'Call' && opposite.name === child.name && !opposite.kwargs
-                            for (const input of ownArrayItems(bound.args)) recordInput(input, inlinePair)
-                        } else recordInput(bound, true)
+                            const allowInput = inlinePair && !bound.kwargs && (numericAmount || signalAmount)
+                            for (const input of ownArrayItems(bound.args)) recordInput(input, allowInput)
+                        } else recordInput(bound, true, inlinePair && numericAmount)
                     }
                 } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
