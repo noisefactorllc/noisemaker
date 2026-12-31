@@ -3275,6 +3275,20 @@ function retainedInlineSignalWithAliases(input) {
         ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, 'alias') } : null
 }
 
+function scalarFedMapRange(args) {
+    const amount = ownArrayItem(args, 0)
+    if (ownProp(amount, '_varRef') !== undefined || !retainedNumericSignal(amount)
+        || !arraySome(ownArrayEntries(ownProp(amount, 'args')), arg => typeof ownProp(arg, '_varRef') === 'string')) return null
+    const index = typeof ownProp(ownArrayItem(args, 1), '_varRef') === 'string' ? 1 : 2
+    const range = ownArrayItem(args, index)
+    const opposite = ownArrayItem(args, 3 - index)
+    if (typeof ownProp(range, '_varRef') !== 'string' || ownProp(opposite, '_varRef') !== undefined
+        || !hasNumericMapArguments(opposite, false)
+        || arraySome(ownArrayEntries(ownProp(opposite, 'args')), arg => ownProp(arg, '_varRef') !== undefined)) return null
+    return arraySome(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'
+        && arraySome(ownArrayEntries(ownProp(arg, 'args')), input => ownProp(input, 'type') === 'Call')) ? range : null
+}
+
 function resolvedRetainedSignalCall(value, expectedRef) {
     const direct = resolvedReturnNumericCall(value, true, expectedRef)
     if (direct) return direct
@@ -3303,7 +3317,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const amountRef = ownProp(input, '_varRef')
     const numericAmount = ownProp(input, 'type') === 'Number' && Number.isFinite(ownProp(input, 'value'))
         && (amountRef === undefined || typeof amountRef === 'string')
-    if (name === 'map' && numericAmount
+    if (name === 'map' && (numericAmount || scalarFedMapRange(args))
         && (typeof ownProp(args[1], '_varRef') === 'string' || typeof ownProp(args[2], '_varRef') === 'string')) {
         return resolvedReturnMap(value, true, null, true)
     }
@@ -3591,7 +3605,10 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const sibling = ownProp(opposite, 'type') === 'Ident' && safeMapGet(wholeCalls, ownProp(opposite, 'name'))
             const rangeExpr = sibling ? ownProp(ownProp(sibling, 'declaration'), 'expr') : opposite
             const oppositeRange = map && ownArrayItem(resolved, 3 - i)
-            const dependentRange = repeated || map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
+            const scalarFed = map && scalarFedMapRange(resolved) === scalar
+                && matchesRangeScalar(ownArrayItem(resolved, 0), binding)
+                && !!sharedRangeSignalKey(scalar, ownProp(target.expr, 'args'), childBinding, null, childBinding)
+            const dependentRange = repeated || scalarFed || map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
                 && arraySome(ownArrayEntries(ownProp(rangeExpr, 'args')), arg => ownProp(arg, 'type') === 'Number')
                 && !!sharedRangeSignalKey(scalar, ownProp(target.expr, 'args'), childBinding,
