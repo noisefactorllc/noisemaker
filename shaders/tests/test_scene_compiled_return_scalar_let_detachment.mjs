@@ -2673,6 +2673,7 @@ describe('whole literal vec2 ranges in retained map declarations', () => {
                 const pair = 'w, vec2(0, ' + bound + ')'
                 const saved = save(build(pair, stmt, 'let v = 0.5\n' + ranges))
                 if (bound === 'v') assert.ok(saved.includes('map(0.5, vec2(0, 2), vec2(0, 0.5))'), saved)
+                else if (bound === 'sin(v)') assert.ok(saved.includes('map(0.5, vec2(0, 2), vec2(0, sin(0.5)))'), saved)
                 else assert.ok(saved.includes('map(0.5, ' + pair + ')'), saved)
             }
         })
@@ -3273,11 +3274,101 @@ describe('scalar components opposite a whole literal operand in a retained retur
                 const named = call('w', sibling('s'))
                 assert.ok(save(build(named, stmt, whole, 'let s = sin(v)\n')).includes(call(whole, sibling('sin(0.4)'))))
                 assert.ok(save(build(named, stmt, whole, 'let s = sin(cos(v))\n')).includes(named))
-                for (const value of ['sin(v)', 'snoise(0.2, v)', 'midi(channel: 1)']) {
-                    const other = call('w', sibling(value))
-                    assert.ok(save(build(other)).includes(other))
+                const automation = call('w', sibling('midi(channel: 1)'))
+                assert.ok(save(build(automation)).includes(automation))
+            })
+            it('restores inline sibling signal inputs in ' + mode, () => {
+                for (const value of ['sin(v)', 'snoise(0.2, v)']) {
+                    const text = save(build(call('w', sibling(value))))
+                    const expected = call(whole, sibling(value.replace('v', '0.4')))
+                    assert.ok(text.includes(expected), text)
+                    assert.equal(unparse(compile(text)), text)
                 }
             })
+        }
+    }
+})
+
+describe('inline numeric signals opposite removed whole literal ranges and endpoints in retained returns', () => {
+    const program = source => {
+        const p = compile(source)
+        assert.deepEqual(p.diagnostics, [])
+        return p
+    }
+    const save = (p, ...names) => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a' || names.includes(v.name)) })
+    const argsOf = p => {
+        const result = findReturnPlan(p).value
+        return (result.properties?.c ?? result).args
+    }
+    for (const [name, whole, offset] of [['map', 'vec2(0, 2)', 1], ['colorMix', 'rgb(1, 0.2, 0)', 0]]) {
+        const bound = signal => offset ? 'vec2(' + signal + ', 1)' : 'rgb(' + signal + ', 1, 0)'
+        const call = (l, r) => offset ? 'map(0.5, ' + l + ', ' + r + ')' : 'colorMix(' + l + ', ' + r + ', 0.4)'
+        const build = (expr, body, w = whole) => program('search synth\nlet x = 0.7\nlet v = 0.4\nlet w = ' + w
+            + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+        it('keeps partial declarations, visible inputs and comments in ' + name, () => {
+            const expr = call('w', bound('snoise(v, x)'))
+            const p = build(expr, 'return a')
+            assert.ok(save(p, 'x').includes(call(whole, bound('snoise(0.4, x)'))))
+            assert.ok(save(p, 'w', 'v').includes(call('w', bound('snoise(v, 0.7)'))))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['v', 'w'] })
+            assert.ok(visible.includes(call('w', bound('snoise(v, 0.7)'))))
+            const annotated = save(build(call('/* ref */ w', bound('/* signal */ sin(/* input */ v)')), 'return a'))
+            for (const comment of ['/* ref */', '/* signal */', '/* input */']) assert.equal(annotated.split(comment).length, 2)
+            assert.equal(unparse(program(annotated)), annotated)
+            p.vars[1].expr.value = 0.6
+            assert.equal(argsOf(program(unparse(p)))[offset + 1].args[0].args[0].value, 0.6)
+            const rebound = build(expr, 'let v = 0.2\nlet w = ' + bound('0') + '\nreturn a')
+            assert.ok(unparse({ ...rebound, vars: rebound.vars.slice(3) }).includes(call(whole, bound('snoise(0.4, 0.7)'))))
+        })
+        it('preserves changed and conflicting sibling components in ' + name, () => {
+            const expr = call('w', bound('sin(v)'))
+            for (const change of [
+                node => { node.args[0].value = Infinity },
+                node => { node.args[0]._varRef = 'other' },
+                node => { delete node.args[0] },
+                node => { node.kwargs = { x: 1 } },
+                node => { node._varRef = 'changed' }
+            ]) {
+                const p = build(expr, 'return a')
+                change(argsOf(p)[offset + 1].args[0])
+                assert.ok(save(p).includes(expr))
+            }
+            const shadow = build(expr, 'if (true) { let a = 1\nreturn a }')
+            assert.ok(save(shadow).includes(expr))
+            const shared = build(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            argsOf(shared)[offset + 1].args[0].args[0].value = 0.8
+            assert.ok(save(shared).includes(expr))
+            for (const signal of ['sin(cos(v))', 'midi(channel: 1)']) {
+                const nested = call('w', bound(signal))
+                assert.ok(save(build(nested, 'return a')).includes(nested))
+            }
+            assert.ok(save(build(expr, 'return a', bound('x'))).includes(expr))
+        })
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (const side of [0, 1]) {
+                for (const [signal, values] of [['sin(v)', [0.4]], ['snoise(v, x)', [0.4, 0.7]]]) {
+                    const expr = side ? call('w', bound(signal)) : call(bound(signal), 'w')
+                    it(expr + ' saved with ' + stmt, () => {
+                        for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                            const p = build(expr, body)
+                            const live = unparse(p)
+                            assert.ok(live.includes('let a = ' + expr))
+                            const text = save(p)
+                            const reopened = program(text)
+                            const args = argsOf(program(text.replace('maybe(0)', 'maybe(1)')))
+                            const component = args[offset + side].args[0]
+                            assert.equal(component.name, signal.split('(')[0], text)
+                            assert.deepEqual(component.args.map(arg => arg.value), values, text)
+                            assert.deepEqual(args[offset + 1 - side].args.map(arg => arg.value), offset ? [0, 2] : [1, 0.2, 0], text)
+                            assert.ok(text.includes(stmt))
+                            assert.equal(unparse(reopened), text)
+                            assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                            assert.equal(unparse(p), live)
+                        }
+                    })
+                }
+            }
         }
     }
 })

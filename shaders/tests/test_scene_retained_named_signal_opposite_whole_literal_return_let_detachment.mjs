@@ -272,11 +272,11 @@ describe('named signal opposite a removed whole literal range or endpoint in ret
         }
     })
 
-    it('excludes inline signals, deeper calls, nonliteral operands, automation, keywords, direct calls, and malformed plans', () => {
+    it('excludes multiple signals, deeper calls, nonliteral operands, automation, keywords, direct calls, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['inline signal in map sibling', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(sin(v), 1))'],
-                ['inline signal in colorMix sibling', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), 1, 0), 0.4)'],
+                ['multiple inline signals in map sibling', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(sin(v), cos(v)))'],
+                ['multiple inline signals in colorMix sibling', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(sin(v), cos(v), 0), 0.4)'],
                 ['deeper nested signal in map sibling', 'let v = 0.4\nlet s = sin(cos(v))\nlet w = vec2(0, 2)\nlet a = map(0.5, w, vec2(s, 1))'],
                 ['deeper chained signal in colorMix sibling', 'let v = 0.4\nlet u = sin(v)\nlet s = cos(u)\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(s, 1, 0), 0.4)'],
                 ['nonliteral scalar in map whole range', 'let v = 0.4\nlet x = 2\nlet s = sin(v)\nlet w = vec2(0, x)\nlet a = map(0.5, w, vec2(s, 1))'],
