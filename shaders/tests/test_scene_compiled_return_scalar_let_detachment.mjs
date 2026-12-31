@@ -5148,7 +5148,13 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                         const range = vector(side, item, both)
                         for (const amount of ['0.5', 'x']) {
                             const slot = both ? 1 - side : side
+                            const other = vector(1 - side, item, !both)
+                            const repeat = (pos, output, input) => {
+                                const sibling = vector(1 - pos, expected, !both)
+                                return 'map(' + input + ', ' + (pos ? sibling + ', ' + output : output + ', ' + sibling) + ')'
+                            }
                             for (const [removed, expr, source = value, restored = call, index = side, output = vector(side, expected, both)] of [
+                                [range, paired(side, amount), value + '\nlet y = ' + other, repeat],
                                 [range, call(side, 'r', amount)],
                                 [literal(side), opposite(side, range, amount)],
                                 [range, paired(side, amount), withLiteral(value, side)],
@@ -5286,7 +5292,9 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(numeric).includes('map(0.7, vec2(cos(sin(0.4)), 1), vec2(0.7, 2))'))
             for (const second of ['vec2(1, u)', 'vec2(x, v)', 'vec2(x, x)']) {
                 const p = build(range, expr, 'return a', 'cos(s)\nlet y = ' + second)
-                assert.ok(save(p).includes(expr))
+                const expected = item === 'u' && second === 'vec2(1, u)'
+                    ? 'map(0.7, vec2(cos(sin(0.4)), 1), vec2(1, cos(sin(0.4))))' : expr
+                assert.ok(save(p).includes(expected))
             }
             const signal = paired(0, 'sin(x)')
             assert.ok(save(build(range, signal, 'return a', source)).includes(signal))
@@ -5507,6 +5515,58 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(build(removed, signal, 'return a', value)).includes(signal))
         })
     }
+    for (const item of ['u', 'cos(s)']) {
+        const range = vector(0, item, false)
+        const source = 'cos(s)\nlet y = ' + vector(1, item, false)
+        const expr = paired(0, 'x')
+        it('preserves the captured inputs of two ranges sharing ' + item, () => {
+            const p = build(range, expr, 'return a', source)
+            const expanded = 'map(0.7, vec2(cos(sin(0.4)), 1), vec2(1, cos(sin(0.4))))'
+            assert.ok(save(p).includes(expanded))
+            assert.ok(save(p, 'x', 'v', 's', 'u', 'r').includes('map(x, r, ' + vector(1, item, false) + ')'))
+            assert.ok(save(p, 'x', 'v', 's', 'u', 'y').includes('map(x, ' + range + ', y)'))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['x', 'r', 'y'] })
+            assert.ok(visible.includes(expr))
+            const local = build(range, expr, 'if (true) { let y = vec2(2, 3)\nreturn a }', source)
+            assert.ok(save(local).includes(expanded))
+            const rebound = build(range, expr, 'let y = vec2(1, 2)\nlet u = sin(v)\nreturn a', source)
+            assert.ok(unparse({ ...rebound, vars: rebound.vars.slice(-3) }).includes(expanded))
+            const marked = save(build(range, 'map(x, /* r */ r, /* y */ y)', 'return a', source))
+            for (const tag of ['/* r */', '/* y */']) assert.equal(marked.split(tag).length, 2)
+            assert.equal(unparse(program(marked)), marked)
+        })
+        it('requires the same signal and matching captures across both ranges for ' + item, () => {
+            const rebind = item === 'u' ? 'u = cos(s)' : 's = sin(v)'
+            for (const other of [source + '\nlet ' + rebind, 'cos(s)\nlet y = vec2(1, ' + (item === 'u' ? 'cos(s)' : 'u') + ')',
+                'cos(s)\nlet y = vec2(1, sin(s))', 'cos(s)\nlet y = vec2(x, ' + item + ')']) {
+                assert.ok(save(build(range, expr, 'return a', other)).includes(expr))
+            }
+            const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', source)
+            argsOf(shared)[1].args[0].args[0].args[0].value = 42
+            assert.ok(save(shared).includes(expr))
+            for (const change of [
+                args => { args[0].value = 42 },
+                args => { args[1].args[1].value = 42 },
+                args => { args[2].args[1].args[0]._varRef = 't' },
+                args => { delete args[2].args[1].args[0] },
+                args => {
+                    args[1].args[0].args[0].args[0].value = 42
+                    args[2].args[1].args[0].args[0].value = 42
+                }
+            ]) {
+                const p = build(range, expr, 'return {c: a}', source)
+                change(argsOf(p))
+                assert.ok(save(p).includes(expr))
+            }
+        })
+    }
+    it('rejects equal values from distinct signal aliases or shadowed scalar inputs across ranges', () => {
+        const expr = paired(0, 'x')
+        const distinct = build('vec2(u, 1)', expr, 'return a', 'cos(s)\nlet w = cos(s)\nlet y = vec2(1, w)')
+        assert.ok(save(distinct).includes(expr))
+        const changed = build('vec2(snoise(s, x), 1)', expr, 'return a', 'cos(s)\nlet y = vec2(1, snoise(s, x))\nlet x = 0.7')
+        assert.ok(save(changed).includes(expr))
+    })
     it('checks the map amount against its own declaration when both ranges share a scalar', () => {
         for (const item of ['u', 'cos(s)', 'snoise(s, x)', 'snoise(s, t)']) {
             for (const side of [0, 1]) {
