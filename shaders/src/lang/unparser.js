@@ -3458,9 +3458,10 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             if (!allowed || ownProp(input, '_varRef')) return null
             const oppositeIndex = map ? 3 - i : 1 - i
             const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(ownArrayItem(written, oppositeIndex), 'name'))
-            const literalOpposite = opposite && !ownProp(opposite, 'inputs')
+            const numericOpposite = opposite && (!ownProp(opposite, 'inputs')
+                || (!signalCall && hasNumericMapArguments(ownArrayItem(resolved, oppositeIndex), false)))
             let signalSibling = false
-            if (literalOpposite && !hasNumericMapArguments(scalar, false)) {
+            if (numericOpposite && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
                     let count = 0
@@ -3473,7 +3474,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                     }) && count === 1
                 }
             }
-            const allowRefs = !!wholeCalls && (inline || (literalOpposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
+            const allowRefs = !!wholeCalls && (inline || (numericOpposite && (hasNumericMapArguments(scalar, false) || signalSibling)))
             const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations,
                 (signalCall || !!wholeCalls) && !allowRefs, whole || allowRefs)
             if (!nested) return null
