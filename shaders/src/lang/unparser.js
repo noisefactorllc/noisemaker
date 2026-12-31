@@ -3388,8 +3388,8 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     if (ownProp(input, 'type') !== 'Number' || !Number.isFinite(ownProp(input, 'value'))
         || (inputRef !== undefined && typeof inputRef !== 'string')) return null
     const nextArgs = []
-    let hasRangeSignal = false
-    let hasAliasComponent = false
+    let signalCount = 0
+    let aliasCount = 0
     for (let i = 0; i < 3; i++) {
         if (i === sigIndex) {
             appendOwnArrayItem(nextArgs, typeof inputRef === 'string'
@@ -3405,15 +3405,19 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         const childArgs = ownArrayEntries(childRaw)
         if (childArgs.length !== childCount) return null
         const nextChildArgs = []
+        let hasAliasComponent = false
         for (let j = 0; j < childCount; j++) {
             const c = childArgs[j]
             let cSig = retainedNumericSignal(c)
             if (!cSig && !hasAliasComponent) {
                 cSig = retainedInlineSignalWithAliases(c)
-                if (cSig) hasAliasComponent = true
+                if (cSig) {
+                    hasAliasComponent = true
+                    aliasCount++
+                }
             }
             if (cSig) {
-                hasRangeSignal = true
+                signalCount++
                 appendOwnArrayItem(nextChildArgs, cSig)
                 continue
             }
@@ -3425,7 +3429,8 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         }
         appendOwnArrayItem(nextArgs, { type: 'Call', name: child.name, args: nextChildArgs })
     }
-    return hasRangeSignal ? { type: 'Call', name, args: nextArgs } : null
+    if (aliasCount > 1 && signalCount > 2) return null
+    return signalCount ? { type: 'Call', name, args: nextArgs } : null
 }
 
 function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false) {

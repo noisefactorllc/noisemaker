@@ -5013,11 +5013,76 @@ describe('signal aliases inside retained inline range and endpoint components', 
             assert.deepEqual(input.args.map(arg => arg.value), [0.4, 0.7])
             assert.equal(unparse(reopened), text)
         })
+        const paired = (left = 'cos(s)', right = 'sin(t)', amount = '0.5') => offset
+            ? 'map(' + amount + ', vec2(' + left + ', 1), vec2(1, ' + right + '))'
+            : 'colorMix(rgb(' + left + ', 1, 0), rgb(1, 0, ' + right + '), ' + amount + ')'
+        it('restores a detached signal input in each inline operand of ' + name, () => {
+            for (const stmt of ['return a', 'return {c: a}']) {
+                const shared = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")'
+                for (const [right, expected] of [
+                    ['sin(t)', 'sin(cos(0.7))'],
+                    ['sin(s)', 'sin(sin(0.4))'],
+                    ['snoise(s, t)', 'snoise(sin(0.4), cos(0.7))']
+                ]) {
+                    for (const amount of ['0.5', 'x']) {
+                        const expr = paired('cos(s)', right, amount)
+                        const restored = paired('cos(sin(0.4))', expected, amount === 'x' ? '0.7' : amount)
+                        for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', shared]) {
+                            const p = build(expr, body)
+                            const live = unparse(p)
+                            const text = save(p)
+                            assert.ok(text.includes('let a = ' + restored), text)
+                            const reopened = program(text)
+                            assert.equal(unparse(reopened), text)
+                            assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                            assert.equal(unparse(p), live)
+                        }
+                    }
+                }
+            }
+        })
+        it('preserves partial scope and rejects conflicting paired operands in ' + name, () => {
+            const expr = paired()
+            const p = build(expr, 'return a')
+            assert.ok(save(p, 'x', 't').includes(paired('cos(sin(0.4))', 'sin(t)')))
+            assert.ok(save(p, 'v', 's').includes(paired('cos(s)', 'sin(cos(0.7))')))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['s', 'x'] })
+            assert.ok(visible.includes(paired('cos(s)', 'sin(cos(x))')), visible)
+            const shared = build(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            componentOf(shared, 1).args[0].args[0].value = 0.9
+            assert.ok(save(shared).includes(expr))
+            for (const side of [0, 1]) {
+                const damaged = build(expr, 'return a')
+                delete componentOf(damaged, side).args[0].args[0]
+                assert.ok(save(damaged).includes(expr))
+            }
+            const same = offset ? 'map(0.5, vec2(cos(s), sin(t)), vec2(1, 2))'
+                : 'colorMix(rgb(cos(s), sin(t), 0), rgb(1, 0, 2), 0.5)'
+            assert.ok(save(build(same, 'return a')).includes(same))
+        })
+        it('keeps comments bound to both operands of ' + name + ' when signal names are rebound', () => {
+            const expr = paired('/* left */ cos(/* first */ s)', '/* right */ sin(/* second */ t)')
+            const p = build(expr, 'let s = cos(0.8)\nlet t = sin(0.9)\nreturn a')
+            const text = unparse({ ...p, vars: p.vars.slice(4) })
+            for (const tag of ['left', 'first', 'right', 'second']) {
+                assert.equal(text.split('/* ' + tag + ' */').length, 2, text)
+            }
+            const reopened = program(text)
+            assert.equal(componentOf(reopened).args[0].args[0].value, 0.4)
+            assert.equal(componentOf(reopened, 1).args[0].args[0].value, 0.7)
+            assert.equal(unparse(reopened), text)
+        })
+        it('limits paired alias calls to one signal per operand of ' + name, () => {
+            for (const extra of ['sin(v)', 'sin(0.4)', 's']) {
+                const left = paired().replace('cos(s), 1', 'cos(s), ' + extra)
+                const right = paired().replace(offset ? 'vec2(1,' : 'rgb(1,', (offset ? 'vec2(' : 'rgb(') + extra + ',')
+                for (const expr of [left, right]) {
+                    assert.ok(save(build(expr, 'return a')).includes(expr))
+                }
+            }
+        })
         it('rejects conflicting, malformed and unsupported signal arguments for ' + name, () => {
             const expr = call(0, 'cos(s)')
-            const pair = offset ? 'map(0.5, vec2(cos(s), 1), vec2(1, sin(t)))'
-                : 'colorMix(rgb(cos(s), 1, 0), rgb(1, 0, sin(t)), 0.5)'
-            assert.ok(save(build(pair, 'return a')).includes(pair))
             const shared = build(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
             componentOf(shared).args[0].args[0].value = 0.9
             assert.ok(save(shared).includes(expr))
