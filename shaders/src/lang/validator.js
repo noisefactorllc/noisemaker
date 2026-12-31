@@ -2789,7 +2789,18 @@ export function validate(ast, options = {}) {
         // Keep the exact declaration used by a return across shadowing and
         // rebindings. Array elements stay as written outside scene(), so
         // remember scalar inputs here without evaluating the array.
-        if (expr.type === 'Number') WEAK_MAP_SET.call(scalarDeclarations, expr, v)
+        if (expr.type === 'Number' || expr.type === 'Boolean' || expr.type === 'String' || expr.type === 'Color') {
+            WEAK_MAP_SET.call(scalarDeclarations, expr, v)
+            if (v.expr?.type === 'Ident' && v.expr.name !== v.name) {
+                const name = v.expr.name
+                const dependency = WEAK_MAP_GET.call(scalarDeclarations, MAP_GET.call(symbols, name))
+                if (dependency?.expr?.type === expr.type) {
+                    const inputs = new Map()
+                    MAP_SET.call(inputs, name, dependency)
+                    WEAK_MAP_SET.call(returnBindings, expr, { declaration: v, inputs })
+                }
+            }
+        }
         const arrayInput = expr.type === 'ArrayLiteral' && someOwnArray(expr.elements, item => item?.type === 'Ident')
         if (expr.type === v.expr?.type && (expr.type === 'Call' || expr.type === 'Object' || arrayInput)) {
             const inputs = new Map()
@@ -4923,14 +4934,16 @@ export function validate(ast, options = {}) {
                     const field = ownProp(stmt.value.properties, key)
                     if (field?.type !== 'Ident') continue
                     const target = MAP_GET.call(symbols, field.name)
+                    const entry = WEAK_MAP_GET.call(returnBindings, target)
+                    if (!entry) continue
                     if (target?.type === 'Call') {
                         const count = safeArrayLength(target.args)
                         if (target.name !== 'map' && target.name !== 'colorMix'
                             && !isNumericReturnSignal(target, count, SIGNAL_PARAMETERS, MATH_ARITY)
                             && !isReturnVectorCall(target, count) && !isReturnColorCall(target, count)) continue
-                    } else if (target?.type !== 'Object' && target?.type !== 'ArrayLiteral') continue
-                    const entry = WEAK_MAP_GET.call(returnBindings, target)
-                    if (entry) (bindings ??= Object.create(null))[key] = entry
+                    } else if (target.type !== 'Object' && target.type !== 'ArrayLiteral' && entry.declaration.expr.type !== 'Ident') continue
+                    bindings ??= Object.create(null)
+                    bindings[key] = entry
                 }
                 if (bindings) Object.defineProperty(compiled, 'returnPropertyBindings', { __proto__: null, value: bindings })
             }

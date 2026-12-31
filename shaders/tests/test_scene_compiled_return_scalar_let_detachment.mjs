@@ -2044,3 +2044,85 @@ describe('detached map aliases with scalar inputs and bounds', () => {
         })
     }
 })
+
+describe('retained return aliases of scalar literals', () => {
+    const program = (lit, body, before = '') => {
+        const compiled = compile('search synth\n' + before + 'let v = ' + lit + '\nlet a = /* alias */ v\n' + body + '\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    const keepAlias = compiled => unparse({ ...compiled, vars: compiled.vars.filter(v => v.name === 'a') })
+    const inputs = ['0.4', 'true', '"abc"', '#00ff00', '0', '-0.5', 'false', '""', '#00ff00ff', '#12345678']
+    for (const inline of [false, true]) {
+        const mode = inline ? 'property' : 'direct'
+        const stmt = inline ? 'return { c: /* result */ a }' : 'return /* result */ a'
+        const read = compiled => {
+            const value = findReturnPlan(compiled).value
+            return inline ? value.properties.c : value
+        }
+        const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+        const shared = part + '\nuse(q, _id: "last")'
+        for (const lit of inputs) {
+            it('retains ' + mode + ' alias of ' + lit + ' after removing its source', () => {
+                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, shared]) {
+                    const compiled = program(lit, body)
+                    const live = unparse(compiled)
+                    assert.match(live, /let a = v\b/)
+                    const saved = keepAlias(compiled)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.diagnostics, [], saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.ok(saved.includes('let a = ' + lit), saved)
+                    assert.match(saved, inline ? /c:\s*a\b/ : /return a\b/)
+                    for (const comment of ['/* alias */', '/* result */']) assert.equal(saved.split(comment).length, 2)
+                    const active = read(compile(saved.replace('maybe(0)', 'maybe(1)')))
+                    assert.equal(active.type, compiled.vars[0].expr.type)
+                    assert.deepEqual(active.value, compiled.vars[0].expr.value)
+                    assert.equal(unparse(compiled), live)
+                }
+            })
+        }
+        it('keeps editable ' + mode + ' names and respects declaration scope', () => {
+            const original = program('0.4', stmt)
+            const vars = original.vars.slice(-1)
+            assert.match(unparse({ ...original, vars }, {}, { visibleLets: ['v'] }), /let a = v\b/)
+            original.vars[0].expr.value = 0.9
+            assert.equal(read(compile(unparse(original))).value, 0.9)
+            original.vars[1].expr.name = 'changed'
+            assert.match(keepAlias(original), /let a = changed\b/)
+            const rebound = program('0.6', stmt, 'let v = 0.2\n')
+            const saved = unparse({ ...rebound, vars: rebound.vars.filter((_, index) => index !== 1) })
+            assert.match(saved, /let a = 0\.6\b/)
+            const local = program('0.4', 'let v = 0.9\nif (true) { let v = 0.8\n' + stmt + ' }')
+            assert.equal(read(compile(keepAlias(local))).value, 0.4)
+            assert.match(keepAlias(program('0.4', 'if (true) { let a = 0.7\n' + stmt + ' }')), /let a = v\b/)
+        })
+        it('leaves unsupported ' + mode + ' aliases and ambiguous uses alone', () => {
+            for (const lit of ['sin(1)', 'rgb(0, 1, 0)', 'vec2(0, 1)', 'midi(channel: 1)', '[1, 2]', '{ x: 1 }', 'rand(0, 1)', 'randInt(0, 4)', 'pick(0.1, 0.9)']) {
+                assert.match(keepAlias(program(lit, stmt)), /let a = v\b/)
+            }
+            assert.match(keepAlias(program('x', stmt, 'let x = 0.4\n')), /let a = v\b/)
+            assert.match(keepAlias(program('0.4', 'return { inner: { c: a } }')), /let a = v\b/)
+            for (const [lit, value] of [['0.4', Infinity], ['true', 1], ['"abc"', false], ['#00ff00', [0, NaN, 0, 1]]]) {
+                const malformed = program(lit, stmt)
+                read(malformed).value = value
+                assert.match(keepAlias(malformed), /let a = v\b/)
+            }
+            const sparse = program('#00ff00', stmt)
+            delete read(sparse).value[1]
+            assert.match(keepAlias(sparse), /let a = v\b/)
+            const renamed = program('true', stmt)
+            const written = findReturnPlan(renamed).source.value
+            const alias = inline ? written.properties.c : written
+            alias.name = 'other'
+            assert.match(keepAlias(renamed), /let a = v\b/)
+            const mismatch = program('true', stmt)
+            read(mismatch)._varRef = 'other'
+            assert.match(keepAlias(mismatch), /let a = v\b/)
+            const conflict = program('0.4', shared)
+            read(conflict).value = 0.8
+            assert.match(keepAlias(conflict), /let a = v\b/)
+        })
+    }
+})

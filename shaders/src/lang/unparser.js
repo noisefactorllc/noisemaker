@@ -2069,6 +2069,11 @@ function returnColorComponents(value) {
     return components && arrayEvery(components, Number.isFinite) ? components : null
 }
 
+function isReturnScalar(type, value) {
+    return (type === 'Number' && Number.isFinite(value)) || (type === 'String' && typeof value === 'string')
+        || (type === 'Boolean' && typeof value === 'boolean')
+}
+
 function isReturnObjectLiteral(node) {
     return ownProp(node, 'type') === 'Object' && !ownProp(node, '_varRef')
 }
@@ -2190,9 +2195,7 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
         const rawValue = ownProp(node, 'value')
         const color = literal && type === 'Color' && returnColorComponents(rawValue)
         const value = color || rawValue
-        if (!color && !(type === 'Number' && Number.isFinite(value))
-            && !(type === 'String' && typeof value === 'string')
-            && !(type === 'Boolean' && typeof value === 'boolean')) return null
+        if (!color && !isReturnScalar(type, value)) return null
         const ref = ownProp(node, '_varRef')
         // Structured returns decide which names remain visible when the block is printed.
         properties[key] = typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
@@ -3205,10 +3208,35 @@ function structuredAutomationReturnExpression(source, options) {
     return applyStructuredAutomationControls(expression, controls, visible, options, hasSceneComments(expression))
 }
 
+function visibleReturnDependency(name, dependency, visibleLets, visibleDeclarations) {
+    if (!safeSetHas(visibleLets, name)) return false
+    const active = MAP_GET.call(visibleDeclarations, name)
+    const currentLoc = ownProp(ownProp(active, 'expr'), 'loc')
+    const originalLoc = ownProp(ownProp(dependency, 'expr'), 'loc')
+    return active === dependency || !currentLoc || !originalLoc
+        || (currentLoc.line === originalLoc.line && currentLoc.col === originalLoc.col)
+}
+
 function returnedLetExpression(declaration, edit, visibleLets, visibleDeclarations) {
     const expr = declaration.expr
     const value = edit?.value
     if (!value) return expr
+    if (ownProp(expr, 'type') === 'Ident') {
+        const name = ownProp(expr, 'name')
+        const dependency = safeMapGet(ownProp(edit.binding, 'inputs'), name)
+        if (!dependency || visibleReturnDependency(name, dependency, visibleLets, visibleDeclarations)) return expr
+        const literal = ownProp(dependency, 'expr')
+        const type = ownProp(value, 'type')
+        const raw = ownProp(value, 'value')
+        if (ownProp(literal, 'type') !== type || ownProp(value, '_varRef') !== declaration.name) return expr
+        const color = type === 'Color' && returnColorComponents(raw)
+        if (!color && !isReturnScalar(type, raw)) return expr
+        const original = ownProp(literal, 'value')
+        if (color ? argValueKey(original) !== argValueKey(color) : !Object.is(original, raw)) return expr
+        const result = { type, value: color || raw, commentsBefore: commentsBefore(expr) }
+        if (color && ownProp(literal, 'hasAlpha')) result.hasAlpha = true
+        return result
+    }
     return returnedLetInputs(expr, value, edit.binding, visibleLets, visibleDeclarations) ?? expr
 }
 
@@ -3256,12 +3284,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             }
             const dependency = safeMapGet(ownProp(binding, 'inputs'), name)
             if (!dependency) return null
-            const active = MAP_GET.call(visibleDeclarations, name)
-            const currentLoc = ownProp(ownProp(active, 'expr'), 'loc')
-            const originalLoc = ownProp(ownProp(dependency, 'expr'), 'loc')
-            const rebound = active !== dependency && currentLoc && originalLoc
-                && (currentLoc.line !== originalLoc.line || currentLoc.col !== originalLoc.col)
-            if (!safeSetHas(visibleLets, name) || rebound) {
+            if (!visibleReturnDependency(name, dependency, visibleLets, visibleDeclarations)) {
                 item = { type: 'Number', value: scalar.value, commentsBefore: commentsBefore(input) }
                 changed = true
             }
