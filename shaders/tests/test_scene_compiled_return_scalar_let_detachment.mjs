@@ -2660,7 +2660,8 @@ describe('whole literal vec2 ranges in retained map declarations', () => {
             read(conflict)[1].args[1].value = 7
             assert.match(save(conflict), /map\(0.5, w, w\)/)
             assert.ok(save(build('w, w', stmt, 'let v = 0.5\n' + ranges, 'v')).includes('map(0.5, vec2(0, 2), vec2(0, 2))'))
-            for (const input of ['sin(v)', 'midi(channel: 1)']) {
+            assert.ok(save(build('w, w', stmt, 'let v = 0.5\n' + ranges, 'sin(v)')).includes('map(sin(0.5), vec2(0, 2), vec2(0, 2))'))
+            for (const input of ['sin(cos(v))', 'midi(channel: 1)']) {
                 assert.ok(save(build('w, w', stmt, 'let v = 0.5\n' + ranges, input)).includes('map(' + input + ', w, w)'))
             }
             for (const bound of ['v', 'sin(v)', 'sin(cos(v))']) {

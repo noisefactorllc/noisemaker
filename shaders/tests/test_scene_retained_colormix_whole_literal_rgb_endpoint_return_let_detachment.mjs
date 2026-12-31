@@ -63,6 +63,15 @@ describe('removed whole literal rgb endpoints in retained colorMix declarations'
             }
         },
         {
+            name: 'inline signal amount with a whole rgb alias',
+            decls: ['let v = 0.4', 'let w = rgb(0.2, 0.3, 1)', 'let a = colorMix(/* ep */ w, rgb(0, 1, 0), sin(v))'],
+            verify(call) {
+                assert.deepEqual(call.args[0].args.map(arg => arg.value), [0.2, 0.3, 1])
+                assert.equal(call.args[2].name, 'sin')
+                assert.equal(call.args[2].args[0].value, 0.4)
+            }
+        },
+        {
             name: 'paired endpoint whole rgb alias',
             decls: ['let w = rgb(0.2, 0.3, 1)', 'let a = colorMix(/* ep */ w, w, 0.4)'],
             verify(call) {
@@ -210,7 +219,7 @@ describe('removed whole literal rgb endpoints in retained colorMix declarations'
             const excluded = [
                 ['deep inner signal inside w', 'let w = rgb(sin(cos(0.2)), 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['nested signal amount', 'let t = sin(cos(0.4))\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), t)'],
-                ['inline signal amount', 'let v = 0.4\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],
+                ['nested inline signal amount', 'let v = 0.4\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), sin(cos(v)))'],
                 ['hex endpoint alias', 'let w = #3355ff\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['hex sibling endpoint', 'let w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, #00ff00, 0.4)'],
                 ['rgba endpoint alias', 'let w = rgba(0.2, 0.3, 1, 0.5)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],

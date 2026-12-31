@@ -3323,7 +3323,6 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     if (signal) {
         const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
             || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
-        if (whole && typeof ownProp(signal, '_varRef') !== 'string') return null
         const nextArgs = []
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {
@@ -3445,7 +3444,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 : map ? ownProp(input, 'name') === 'vec2'
                 : signalCall ? isReturnColorCall(input, safeArrayLength(ownProp(input, 'args'))) : ownProp(input, 'name') === 'rgb'
             if (!allowed || ownProp(input, '_varRef')) return null
-            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || !!wholeCalls, whole)
+            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || (!inline && !!wholeCalls), whole || (inline && !!wholeCalls))
             if (!nested) return null
             if (nested !== input) changed = true
             appendOwnArrayItem(next, nested)

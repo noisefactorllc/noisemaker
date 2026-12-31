@@ -2861,7 +2861,7 @@ export function validate(ast, options = {}) {
                     const inlineArg = arg => arg?.type === 'Call' && !arg.kwargs
                         && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                         && !someOwnArray(arg.args, item => item?.type !== 'Number' && item?.type !== 'Ident')
-                    if ((amount?.type === 'Number' || (amount?.type === 'Ident' && literal))
+                    if ((amount?.type === 'Number' || (literal && (amount?.type === 'Ident' || inlineArg(amount))))
                         && written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
                         && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident' && !inlineArg(arg))
                         && (!target.signals || (!someOwnArray(written.args, inlineArg) && filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1))) {
@@ -5042,7 +5042,7 @@ export function validate(ast, options = {}) {
                         && Object.hasOwn(node.value.args, 1) && literalMixEndpoint(node.value.args[1])
                         && Object.hasOwn(node.value.args, 2) && ((ownProp(node.value.args[2], 'type') === 'Number'
                             && (!ownProp(node.value.args[2], '_varRef') || typeof ownProp(node.value.args[2], '_varRef') === 'string'))
-                            || (binding.signals && retainedSignal(node.value.args[2]))))
+                            || retainedSignal(node.value.args[2])))
                     || (name === 'colorMix' && count === 3 && !node.value.kwargs
                         && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Call' && !ownProp(node.value.args[0], '_varRef')
                         && isReturnColorCall(node.value.args[0], safeArrayLength(ownProp(node.value.args[0], 'args')))
