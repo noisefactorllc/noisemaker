@@ -5165,6 +5165,8 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                                     value, repeat(false), adjacent(slot, expected, '0.7')],
                                 [vector(slot, item, false), opposite(1 - side, adjacent(1 - side, item, 'v'), amount),
                                     value, repeat(false, '0.4'), vector(slot, expected, false)],
+                                [adjacent(slot, item, 'x'), paired(side, amount), value + '\nlet y = ' + adjacent(1 - side, item, 'x'),
+                                    repeat(false, '0.7'), adjacent(slot, expected, '0.7')],
                                 [range, call(side, 'r', amount)],
                                 [adjacent(slot, item, 'x'), call(side, 'r', amount), value, call, adjacent(slot, expected, '0.7')],
                                 [literal(side), opposite(side, range, amount)],
@@ -5886,7 +5888,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             const inline = build(range, opposite(1, other, 'x'), 'return a', source)
             assert.ok(save(inline).includes(expected('0.7', '0.7')))
             const amount = paired(0, 'sin(x)')
-            assert.ok(save(build(range, amount, 'return a', source)).includes(amount))
+            assert.ok(save(build(range, amount, 'return a', source)).includes(expected('sin(0.7)', '0.7')))
         })
     }
     for (const item of ['u', 'snoise(s, x)']) {
@@ -6256,20 +6258,32 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             args => { args[0].args[0].value = args[1].args[1].value = args[1].args[0].args[1].value = args[2].args[1].args[1].value = 42 }
         ]
         const inlineBeside = opposite(1, adjacent(1, item, 'x'), 'sin(x)')
-        const inlineConflicts = [
-            ...repeatedConflicts,
+        const inlineScalarConflicts = [
             args => { args[2].args[0]._varRef = 'v' },
             args => { delete args[2].args[0] },
             args => { args[0].args[0].value = args[2].args[0].value = args[1].args[0].args[1].value = args[2].args[1].args[1].value = 42 }
+        ]
+        const inlineConflicts = [...repeatedConflicts, ...inlineScalarConflicts]
+        const matching = value + '\nlet y = ' + adjacent(1, item, 'x')
+        const matchingConflicts = [
+            ...besideConflicts,
+            ...inlineScalarConflicts,
+            args => { args[1].args[1].value = args[2].args[0].value = 42 },
+            args => { args[1].args[1]._varRef = args[2].args[0]._varRef = 'v' },
+            args => {
+                args[0].args[0].value = args[1].args[1].value = args[2].args[0].value = 42
+                args[1].args[0].args[1].value = args[2].args[1].args[1].value = 42
+            }
         ]
         for (const [expr, captured, left, conflicts] of [
             [both, repeated, range, repeatedConflicts],
             [inlinePair, value, range, repeatedConflicts],
             [inlinePair, value, beside, besideConflicts],
             [inlineBeside, value, range, inlineConflicts],
-            [both, repeated, beside, besideConflicts]
+            [both, repeated, beside, besideConflicts],
+            [both, matching, beside, matchingConflicts]
         ]) {
-            it('rejects conflicting edits to ' + expr + ' sharing ' + item + ' with ' + left, () => {
+            it('rejects conflicting edits to ' + expr + ' with ' + left + ' and ' + captured.replace('\n', ', '), () => {
                 const shared = build(left, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', captured)
                 argsOf(shared)[2].args[1].args[1].value = 42
                 assert.ok(save(shared).includes(expr))
@@ -6322,15 +6336,37 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 assert.equal(unparse(program(marked)), marked)
             })
         }
+        it('preserves separate captures of the same scalar beside ' + item + ' in both detached ranges', () => {
+            const p = build(beside, both, 'return a', matching)
+            assert.ok(save(p, 'x', 's', 'u', 'v', 'r').includes('map(sin(x), r, ' + adjacent(1, item, 'x') + ')'))
+            assert.ok(save(p, 'x', 's', 'u', 'v', 'y').includes('map(sin(x), ' + beside + ', y)'))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['r', 'y', 'x'] })
+            assert.ok(visible.includes(both))
+            const signal = 'snoise(sin(0.4), 0.7)'
+            const expanded = (amount, left) => 'map(sin(' + amount + '), ' + adjacent(0, signal, left) + ', ' + adjacent(1, signal, '0.7') + ')'
+            const local = save(build(beside, both, 'if (true) { let x = 0.3\nreturn a }', matching))
+            assert.ok(local.includes(expanded('0.7', '0.7')), local)
+            for (const x of ['0.2', '0.7']) {
+                const rebound = save(build(beside + '\nlet x = 0.3', both, 'return a', matching + '\nlet x = ' + x))
+                assert.ok(rebound.includes(item === 'u' ? expanded('0.3', x) : both), rebound)
+                if (item === 'u') assert.equal(unparse(program(rebound)), rebound)
+            }
+            const marked = save(build(beside, 'map(sin(/* x */ x), /* r */ r, /* y */ y)', 'return a', matching))
+            for (const tag of ['/* x */', '/* r */', '/* y */']) assert.equal(marked.split(tag).length, 2)
+            assert.equal(unparse(program(marked)), marked)
+        })
         it('requires identical signals across both ranges for ' + item + ' with an inline amount', () => {
             const rebind = item === 'u' ? 'u = snoise(s, x)' : 'x = 0.7'
             assert.ok(save(build(range, both, 'return a', repeated + '\nlet ' + rebind)).includes(both))
             assert.ok(save(build(beside, both, 'return a', repeated + '\nlet ' + rebind)).includes(both))
+            assert.ok(save(build(beside, both, 'return a', matching + '\nlet ' + rebind)).includes(both))
             assert.ok(save(build(range + '\nlet ' + rebind, inlinePair, 'return a', value)).includes(inlinePair))
             for (const different of [item === 'u' ? value : 'u', 'w', 'sin(s)', 'snoise(s, v)']) {
                 const mixed = value + '\nlet w = ' + value + '\nlet y = ' + vector(1, different, false)
                 assert.ok(save(build(range, both, 'return a', mixed)).includes(both))
                 assert.ok(save(build(beside, both, 'return a', mixed)).includes(both))
+                const aliases = value + '\nlet w = ' + value + '\nlet y = ' + adjacent(1, different, 'x')
+                assert.ok(save(build(beside, both, 'return a', aliases)).includes(both))
                 const expr = opposite(1, vector(1, different, false), 'sin(x)')
                 assert.ok(save(build(range, expr, 'return a', value + '\nlet w = ' + value)).includes(expr))
                 assert.ok(save(build(beside, expr, 'return a', value + '\nlet w = ' + value)).includes(expr))
@@ -6341,6 +6377,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 const excluded = paired(0, amount)
                 assert.ok(save(build(range, excluded, 'return a', repeated)).includes(excluded))
                 assert.ok(save(build(beside, excluded, 'return a', repeated)).includes(excluded))
+                assert.ok(save(build(beside, excluded, 'return a', matching)).includes(excluded))
                 const expr = opposite(1, other, amount)
                 assert.ok(save(build(range, expr, 'return a', value)).includes(expr))
                 assert.ok(save(build(beside, expr, 'return a', value)).includes(expr))
@@ -6350,7 +6387,9 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             const same = 'map(sin(x), r, r)'
             assert.ok(save(build(range, same, 'return a', value)).includes(same))
             assert.ok(save(build(beside, same, 'return a', value)).includes(same))
-            for (const sibling of [adjacent(1, item, 'x'), adjacent(1, item, 'v'), vector(1, item, true)]) {
+            const distinct = value + '\nlet z = 0.7\nlet y = ' + adjacent(1, item, 'z')
+            assert.ok(save(build(beside, both, 'return a', distinct)).includes(both))
+            for (const sibling of [adjacent(1, item, 'v'), vector(1, item, true)]) {
                 assert.ok(save(build(beside, both, 'return a', value + '\nlet y = ' + sibling)).includes(both))
             }
             assert.ok(save(build(beside, inlineBeside, 'return a', value)).includes(inlineBeside))
