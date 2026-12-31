@@ -240,13 +240,18 @@ describe('detached map properties in direct returns', () => {
         assert.match(save(3), /c: v, on: false/)
     })
 
-    it('only restores direct aliases with a literal input and two literal vec2 ranges', () => {
-        for (const args of ['1', '1, vec2(0, 1), vec2(0, 2), true', '1, from: vec2(0, 1), to: vec2(0, 2)',
-            'midi(channel: 1), vec2(0, 1), vec2(0, 2)', 'x, vec2(0, 1), vec2(0, 2)', '1, r, vec2(0, 2)',
-            '1, vec2(x, 1), vec2(0, 2)', '1, vec3(0, 1, 2), vec2(0, 2)', '1, vec2(0, 1), vec2(0, 1 / 0)']) {
+    it('only restores direct map aliases with a scalar input and two positional numeric vec2 ranges', () => {
+        const save = args => {
             const compiled = compile('search synth\nlet x = 0\nlet r = vec2(0, 1)\nlet v = map(' + args + ')\nreturn {c: v}\nrender(o0)')
             assert.deepEqual(compiled.diagnostics, [])
-            assert.match(unparse({ ...compiled, vars: [] }), /c: v\b/)
+            return unparse({ ...compiled, vars: [] })
+        }
+        assert.deepEqual(values(save('x, vec2(0, 1), vec2(0, 2)')), [0, 0, 1, 0, 2])
+        assert.deepEqual(values(save('1, vec2(x, 1), vec2(0, 2)')), [1, 0, 1, 0, 2])
+        for (const args of ['1', '1, vec2(0, 1), vec2(0, 2), true', '1, from: vec2(0, 1), to: vec2(0, 2)',
+            'midi(channel: 1), vec2(0, 1), vec2(0, 2)', 'sin(x), vec2(0, 1), vec2(0, 2)', '1, r, vec2(0, 2)',
+            '1, vec2(sin(x), 1), vec2(0, 2)', '1, vec3(0, 1, 2), vec2(0, 2)', '1, vec2(0, 1), vec2(0, 1 / 0)']) {
+            assert.match(save(args), /c: v\b/)
         }
         for (const expr of ['{outer: {c: v}}', '{c: map(x, vec2(0, 1), vec2(0, 2), true)}']) {
             const compiled = compile('search synth\nlet x = 1\nlet v = map(1, vec2(0, 1), vec2(0, 2))\nreturn ' + expr + '\nrender(o0)')

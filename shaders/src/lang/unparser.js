@@ -2130,8 +2130,8 @@ function resolvedReturnObject(resolved, visibleLets, direct = false, literal = d
         }
         if (literal && type === 'Call' && typeof ownProp(node, '_varRef') === 'string') {
             const name = ownProp(node, 'name')
-            if (direct && (name === 'map' || name === 'colorMix')) {
-                const call = name === 'map' ? resolvedReturnMap(node) : resolvedReturnColorMix(node)
+            if (direct && name === 'colorMix') {
+                const call = resolvedReturnColorMix(node)
                 if (!call) return null
                 properties[key] = visibleLets === null ? { ...call, _varRef: ownProp(node, '_varRef') } : call
                 continue
@@ -2214,7 +2214,7 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const propValue = ownProp(normalized.properties, key)
         if (direct && typeof ref === 'string' && propValue?.type === 'Call'
             && (isReturnVectorCall(propValue, safeArrayLength(propValue.args)) || isReturnColorCall(propValue, safeArrayLength(propValue.args))
-                || isNumericReturnSignal(propValue, safeArrayLength(propValue.args), SIGNAL_PARAMETERS, MATH_ARITY))
+                || propValue.name === 'map' || isNumericReturnSignal(propValue, safeArrayLength(propValue.args), SIGNAL_PARAMETERS, MATH_ARITY))
             && arraySome(propValue.args, arg => arg?.type === 'Call')
             && ownProp(ownProp(ownProp(resolved, 'properties'), key), '_varRef') !== ref) {
             properties[key] = node
@@ -2361,6 +2361,7 @@ function resolvedReturnNumericCall(resolved, allowDirectCall = false, expectedRe
     const color = isReturnColorCall({ name }, args.length)
     if (allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
         if (typeof expectedRef !== 'string' || ownProp(resolved, '_varRef') !== expectedRef) return null
+        if (name === 'map' && args.length === 3) return resolvedReturnMap(resolved)
         if (!vector && !color) {
             const signal = resolvedSignalAlias(resolved, null, null, true)
             return signal ? { type: 'Call', name, args: signal.args } : null
@@ -2458,6 +2459,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     if (args.length !== 3 || ownProp(resolved, 'kwargs')
         || !isReturnMapInput(resolved, args.length, SIGNAL_PARAMETERS.map)) return null
     const x = args[0]
+    const scalarAlias = !allowInputRef && !allowRangeRefs
     let signalInput = false
     const aliasInput = allowRangeRefs && resolvedSignalAlias(x, visibleLets, localLets, true)
     if (allowInputRef && x === null) {
@@ -2472,8 +2474,8 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
     } else {
         const value = ownProp(x, 'value')
         const ref = ownProp(x, '_varRef')
-        if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || (!allowInputRef && !allowRangeRefs && ref)) return null
-        args[0] = allowInputRef && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
+        if (ownProp(x, 'type') !== 'Number' || !Number.isFinite(value) || (scalarAlias && ref && typeof ref !== 'string')) return null
+        args[0] = (allowInputRef || scalarAlias) && typeof ref === 'string' && (visibleLets === null || safeSetHas(visibleLets, ref))
             ? { type: 'Number', value, _varRef: ref } : { type: 'Number', value }
     }
     const scalarInput = x === null || ownProp(x, 'type') === 'Number'
@@ -2564,7 +2566,7 @@ function resolvedReturnMap(resolved, allowInputRef = false, visibleLets = null, 
         for (let j = 0; j < range.args.length; j++) {
             const component = range.args[j]
             const componentRef = ownProp(component, '_varRef')
-            if (componentRef && !allowWholeRange) return null
+            if (componentRef && !allowWholeRange && (!scalarAlias || typeof componentRef !== 'string')) return null
             const value = ownProp(component, 'value')
             const keepRef = typeof componentRef === 'string'
                 && (visibleLets === null || (safeSetHas(visibleLets, componentRef) && !safeSetHas(localLets, componentRef)))
@@ -3177,39 +3179,52 @@ function returnedLetExpression(declaration, edit, visibleLets, visibleDeclaratio
     const expr = declaration.expr
     const value = edit?.value
     if (!value) return expr
+    return returnedLetInputs(expr, value, edit.binding, visibleLets, visibleDeclarations) ?? expr
+}
+
+function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations) {
     const type = ownProp(expr, 'type')
-    if (ownProp(value, 'type') !== type) return expr
+    if (ownProp(value, 'type') !== type) return null
     const object = type === 'Object'
     const array = type === 'ArrayLiteral'
     if (!object && !array && (type !== 'Call' || ownProp(expr, 'kwargs') || ownProp(expr, 'name') !== ownProp(value, 'name')
-        || !resolvedReturnNumericCall(value, true, declaration.name))) return expr
+        || !resolvedReturnNumericCall(value, true, binding.declaration.name))) return null
+    const map = type === 'Call' && expr.name === 'map'
     const field = object ? 'properties' : array ? 'elements' : 'args'
     const written = ownProp(expr, field)
-    const resolved = array ? ownProp(edit.binding, 'elements') : ownProp(value, field)
-    if (object ? !isRecord(written) || !isRecord(resolved) : !Array.isArray(written) || !Array.isArray(resolved)) return expr
+    const resolved = array ? ownProp(binding, 'elements') : ownProp(value, field)
+    if (object ? !isRecord(written) || !isRecord(resolved) : !Array.isArray(written) || !Array.isArray(resolved)) return null
     const keys = Object.keys(written)
     if (keys.length !== Object.keys(resolved).length || (!object && (keys.length !== safeArrayLength(written)
-        || keys.length !== safeArrayLength(resolved)))) return expr
+        || keys.length !== safeArrayLength(resolved)))) return null
     const elements = array && ownProp(value, 'elements')
-    if (array && safeArrayLength(elements) !== keys.length) return expr
+    if (array && safeArrayLength(elements) !== keys.length) return null
     const next = object ? Object.create(null) : []
     let changed = false
     for (let i = 0; i < keys.length; i++) {
         const key = keys[i]
-        if (!object && key !== String(i)) return expr
+        if (!object && key !== String(i)) return null
         const input = object ? ownProp(written, key) : ownArrayItem(written, i)
         const scalar = object ? ownProp(resolved, key) : ownArrayItem(resolved, i)
-        if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return expr
+        if (map && i > 0) {
+            if (ownProp(input, 'name') !== 'vec2' || ownProp(input, '_varRef')) return null
+            const range = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations)
+            if (!range) return null
+            if (range !== input) changed = true
+            appendOwnArrayItem(next, range)
+            continue
+        }
+        if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
         let item = input
         if (ownProp(input, 'type') === 'Ident') {
             const name = ownProp(input, 'name')
-            if (typeof name !== 'string' || ownProp(scalar, '_varRef') !== name) return expr
+            if (typeof name !== 'string' || ownProp(scalar, '_varRef') !== name) return null
             if (array) {
                 const element = ownArrayItem(elements, i)
-                if (ownProp(element, 'type') !== 'Ident' || ownProp(element, 'name') !== name) return expr
+                if (ownProp(element, 'type') !== 'Ident' || ownProp(element, 'name') !== name) return null
             }
-            const dependency = safeMapGet(ownProp(edit.binding, 'inputs'), name)
-            if (!dependency) return expr
+            const dependency = safeMapGet(ownProp(binding, 'inputs'), name)
+            if (!dependency) return null
             const active = MAP_GET.call(visibleDeclarations, name)
             const currentLoc = ownProp(ownProp(active, 'expr'), 'loc')
             const originalLoc = ownProp(ownProp(dependency, 'expr'), 'loc')
@@ -3219,7 +3234,7 @@ function returnedLetExpression(declaration, edit, visibleLets, visibleDeclaratio
                 item = { type: 'Number', value: scalar.value, commentsBefore: commentsBefore(input) }
                 changed = true
             }
-        } else if (ownProp(input, 'type') !== 'Number') return expr
+        } else if (ownProp(input, 'type') !== 'Number') return null
         if (object) next[key] = item
         else appendOwnArrayItem(next, item)
     }
@@ -4167,20 +4182,20 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
             recordArm(ownArrayItem(arms, i), ownArrayItem(branches, i))
         }
     }
-    const recordAliasReturn = plan => {
-        const binding = ownProp(plan, 'returnBinding')
+    const recordReturnBinding = (binding, value, written) => {
         const declaration = ownProp(binding, 'declaration')
         if (declaration) {
-            const value = ownProp(plan, 'value')
             const prior = MAP_GET.call(editsByCall, declaration)
             const key = node => argValueKey(ownProp(node, 'type') === 'Call' ? resolvedReturnNumericCall(node, true) : node)
-            const written = ownProp(ownProp(plan, 'source'), 'value')
             const matches = (!written || (ownProp(written, 'type') === 'Ident' && ownProp(written, 'name') === ownProp(declaration, 'name')))
                 && ownProp(value, '_varRef') === ownProp(declaration, 'name')
                 && (!prior || (prior.value && key(prior.value) === key(value)))
             MAP_SET.call(editsByCall, declaration, { value: matches ? value : undefined, binding })
         }
+    }
+    const recordAliasReturn = plan => {
         const source = ownProp(plan, 'source')
+        recordReturnBinding(ownProp(plan, 'returnBinding'), ownProp(plan, 'value'), source?.value)
         if (source?.value?.type !== 'Ident') return
         const resolved = ownProp(plan, 'value')
         const type = ownProp(resolved, 'type')
@@ -4288,6 +4303,14 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex, snappedPl
         const source = ownProp(plan, 'source')
         const call = source?.value
         if (call?.type === 'Object') {
+            const bindings = ownProp(plan, 'returnPropertyBindings')
+            if (bindings) {
+                const properties = ownProp(ownProp(plan, 'value'), 'properties')
+                for (const [key, binding] of ownEntries(bindings)) {
+                    const written = ownProp(call.properties, key)
+                    if (written) recordReturnBinding(binding, ownProp(properties, key), written)
+                }
+            }
             const object = resolvedReturnObject(ownProp(plan, 'value'), null, true)
             const prior = MAP_GET.call(editsByCall, source)
             if (object && prior) {

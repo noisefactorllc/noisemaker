@@ -1587,7 +1587,7 @@ describe('detached direct aliases of positional numeric and color calls', () => 
         })
     }
     it('retains unsupported calls and incomplete numeric inputs', () => {
-        for (const expr of ['sin(cos(v))', 'rgb(cos(sin(x)), 0, 1)', 'map(x, vec2(0, 1), vec2(2, 3))', 'colorMix(#000000, #ffffff, v)']) {
+        for (const expr of ['sin(cos(v))', 'rgb(cos(sin(x)), 0, 1)', 'map(sin(x), vec2(0, 1), vec2(2, 3))', 'colorMix(#000000, #ffffff, v)']) {
             const compiled = program(defs + 'let a = ' + expr + '\nreturn a\nrender(o0)')
             assert.match(unparse({ ...compiled, vars: [] }), /return a\b/)
         }
@@ -1873,4 +1873,138 @@ describe('retained return declarations with removed scalar inputs', () => {
             assert.match(save(compiled), /let a = .*?\bv\b/)
         }
     })
+})
+
+describe('detached map aliases with scalar inputs and bounds', () => {
+    const expr = 'map(v, vec2(0, x), vec2(v, 1))'
+    const expanded = 'map(0.4, vec2(0, 0.8), vec2(0.4, 1))'
+    const program = (body, call = expr, extra = '') => {
+        const source = ['search synth', 'let v = 0.4', 'let x = 0.8', extra + 'let a = ' + call, body, 'render(o0)']
+        const compiled = compile(source.join('\n'))
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    for (const inline of [false, true]) {
+        const mode = inline ? 'inline' : 'direct'
+        const stmt = inline ? 'return { c: /* value */ a }' : 'return /* value */ a'
+        const ref = inline ? /c:\s*a\b/ : /return a\b/
+        const mapOf = compiled => {
+            const value = findReturnPlan(compiled).value
+            return inline ? value.properties.c : value
+        }
+        for (const [call, expected] of [
+            ['map(0.5, vec2(0, 1), vec2(0, 1))', 'map(0.5, vec2(0, 1), vec2(0, 1))'],
+            ['map(v, vec2(0, 1), vec2(0, 1))', 'map(0.4, vec2(0, 1), vec2(0, 1))'],
+            ['map(x, vec2(0, 1), vec2(2, 3))', 'map(0.8, vec2(0, 1), vec2(2, 3))'],
+            ['map(0.5, vec2(v, 1), vec2(0, x))', 'map(0.5, vec2(0.4, 1), vec2(0, 0.8))'],
+            [expr, expanded]
+        ]) {
+            it('restores ' + mode + ' ' + call + ' without its declaration', () => {
+                for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p) }']) {
+                    const original = program(body, call)
+                    const saved = unparse({ ...original, vars: [] })
+                    const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    assert.equal(mapOf(active).type, 'Call')
+                    assert.ok(saved.includes(expected), saved)
+                    assert.equal(saved.split('/* value */').length, 2)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    if (body === stmt) {
+                        const stripped = JSON.parse(JSON.stringify(original))
+                        assert.ok(unparse({ ...stripped, vars: [] }).includes(expected))
+                    }
+                }
+            })
+        }
+        it('keeps visible ' + mode + ' map inputs editable without capturing local bindings', () => {
+            const original = program(stmt)
+            assert.match(unparse(original), ref)
+            assert.match(unparse({ ...original, vars: [] }, {}, { visibleLets: ['a'] }), ref)
+            const partial = unparse({ ...original, vars: original.vars.filter(item => item.name === 'v') })
+            assert.ok(partial.includes('map(v, vec2(0, 0.8), vec2(v, 1))'), partial)
+            const edited = mapOf(compile(partial.replace('v = 0.4', 'v = 0.2')))
+            assert.equal(edited.args[0].value, 0.2)
+            assert.equal(edited.args[2].args[0].value, 0.2)
+            const shadow = program('if (true) { let v = 0.2\nlet x = 0.1\n' + stmt + ' }')
+            const saved = unparse({ ...shadow, vars: shadow.vars.filter(item => item.name !== 'a') })
+            assert.ok(saved.includes(expanded), saved)
+            assert.match(unparse({ ...program('maybe(1) { let a = 0.9\n' + stmt + ' }'), vars: [] }), ref)
+        })
+        it('preserves ' + mode + ' map declarations when scalar inputs disappear', () => {
+            const original = program(stmt)
+            const keep = names => unparse({ ...original, vars: original.vars.filter(item => names.includes(item.name)) })
+            const saved = keep(['a'])
+            assert.match(saved, ref)
+            assert.ok(saved.includes('let a = ' + expanded), saved)
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.equal(mapOf(reopened).args[0].value, 0.4)
+            assert.equal(mapOf(reopened).args[1].args[1].value, 0.8)
+            assert.equal(unparse(reopened), saved)
+            const partial = keep(['v', 'a'])
+            assert.ok(partial.includes('let a = map(v, vec2(0, 0.8), vec2(v, 1))'), partial)
+            const edited = mapOf(compile(partial.replace('v = 0.4', 'v = 0.2')))
+            assert.equal(edited.args[0].value, 0.2)
+            assert.equal(edited.args[2].args[0].value, 0.2)
+            const commented = program(stmt, 'map(/* input */ v, vec2(0, /* limit */ x), vec2(v, 1))')
+            const text = unparse({ ...commented, vars: commented.vars.filter(item => item.name === 'a') })
+            assert.match(text, /\/\* input \*\/\s*0\.4/)
+            assert.match(text, /\/\* limit \*\/\s*0\.8/)
+        })
+        it('restores missing ' + mode + ' bound references for a retained map with a constant input', () => {
+            const call = 'map(0.5, vec2(v, 1), vec2(0, x))'
+            for (const body of [stmt, 'maybe(0) { ' + stmt + ' }']) {
+                const original = program(body, call)
+                const saved = unparse({ ...original, vars: original.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = map(0.5, vec2(0.4, 1), vec2(0, 0.8))'), saved)
+                const reopened = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                assert.deepEqual(reopened.diagnostics, [])
+                assert.equal(mapOf(reopened).args[1].args[0].value, 0.4)
+                assert.equal(mapOf(reopened).args[2].args[1].value, 0.8)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        })
+        it('uses the original ' + mode + ' map declaration scope and rejects mismatched bounds', () => {
+            const source = program(stmt, expr, 'let x = 0.7\n')
+            const rebound = unparse({ ...source, vars: source.vars.filter((_, i) => i !== 2) })
+            assert.ok(rebound.includes('let a = map(v, vec2(0, 0.7), vec2(v, 1))'), rebound)
+            const retain = compiled => unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+            const edited = program(stmt)
+            edited.vars.at(-1).expr.args[1].args[1].name = 'changed'
+            assert.ok(retain(edited).includes('let a = map(v, vec2(0, changed), vec2(v, 1))'))
+            const invalid = program(stmt)
+            mapOf(invalid).args[2].args[0]._varRef = 'other'
+            assert.ok(retain(invalid).includes('let a = ' + expr))
+            const shared = program('part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\nuse(p, _id: "last")')
+            mapOf(shared).args[1].args[1].value = 0.9
+            assert.ok(retain(shared).includes('let a = ' + expr))
+        })
+        it('compares ' + mode + ' map inputs and bounds across shared uses', () => {
+            const part = 'part p { if (true) { ' + stmt + ' } }\nmaybe(0) { use(p, _id: "first") }\n'
+            const save = call => unparse({ ...program(part + 'let a = ' + call + '\nuse(p, _id: "last")'), vars: [] })
+            assert.ok(save(expr).includes(expanded))
+            assert.match(save(expr.replace('map(v', 'map(x')), ref)
+            assert.match(save(expr.replace('vec2(v, 1)', 'vec2(x, 1)')), ref)
+        })
+        it('excludes malformed ' + mode + ' maps, whole range aliases and signal inputs', () => {
+            const check = compiled => assert.match(unparse({ ...compiled, vars: [] }), ref)
+            for (const call of ['map(sin(x), vec2(0, 1), vec2(0, 1))', 'map(x, vec2(sin(v), 1), vec2(0, 1))',
+                'map(x, vec3(0, 1, 2), vec2(0, 1))', 'map(1 / 0, vec2(0, 1), vec2(0, 1))']) check(program(stmt, call))
+            check(program(stmt, 'map(x, span, vec2(0, 1))', 'let span = vec2(0, 1)\n'))
+            const sparse = program(stmt)
+            delete mapOf(sparse).args[1].args[0]
+            check(sparse)
+            const badInput = program(stmt)
+            mapOf(badInput).args[0]._varRef = 42
+            check(badInput)
+            const badBound = program(stmt)
+            mapOf(badBound).args[2].args[0]._varRef = 42
+            check(badBound)
+            const mismatch = program(stmt)
+            mapOf(mismatch)._varRef = 'other'
+            check(mismatch)
+        })
+    }
 })

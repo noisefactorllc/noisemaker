@@ -2794,11 +2794,16 @@ export function validate(ast, options = {}) {
         if (expr.type === v.expr?.type && (expr.type === 'Call' || expr.type === 'Object' || arrayInput)) {
             const inputs = new Map()
             const children = arrayInput ? v.expr.elements : expr.type === 'Call' ? v.expr.args : OBJECT_VALUES(v.expr.properties ?? {})
-            for (const child of ownArrayItems(children)) {
-                if (child?.type !== 'Ident') continue
+            const recordInput = child => {
+                if (child?.type !== 'Ident') return
                 const scalar = MAP_GET.call(symbols, child.name)
                 const dependency = WEAK_MAP_GET.call(scalarDeclarations, scalar)
                 if (dependency) MAP_SET.call(inputs, child.name, dependency)
+            }
+            for (const child of ownArrayItems(children)) {
+                if (expr.type === 'Call' && expr.name === 'map' && child?.type === 'Call' && child.name === 'vec2' && !child.kwargs) {
+                    for (const bound of ownArrayItems(child.args)) recordInput(bound)
+                } else recordInput(child)
             }
             const binding = { declaration: v, inputs }
             if (arrayInput) {
@@ -4911,11 +4916,24 @@ export function validate(ast, options = {}) {
             const compiled = withSource(node, stmt)
             const binding = stmt.value?.type === 'Ident' && WEAK_MAP_GET.call(returnBindings, MAP_GET.call(symbols, stmt.value.name))
             if (binding) Object.defineProperty(compiled, 'returnBinding', { __proto__: null, value: binding })
+            if (stmt.value?.type === 'Object') {
+                let bindings
+                for (const key of ownArrayItems(Object.keys(stmt.value.properties ?? {}))) {
+                    const field = ownProp(stmt.value.properties, key)
+                    if (field?.type !== 'Ident') continue
+                    const target = MAP_GET.call(symbols, field.name)
+                    if (target?.type !== 'Call' || target.name !== 'map') continue
+                    const entry = WEAK_MAP_GET.call(returnBindings, target)
+                    if (entry) (bindings ??= Object.create(null))[key] = entry
+                }
+                if (bindings) Object.defineProperty(compiled, 'returnPropertyBindings', { __proto__: null, value: bindings })
+            }
             if (skippingMaybe && stmt.value?.type === 'Ident') {
                 const resolvedType = ownProp(node.value, 'type')
                 const name = resolvedType === 'Call' && ownProp(node.value, 'name')
                 const count = safeArrayLength(ownProp(node.value, 'args'))
                 const numericCall = resolvedType === 'Call' && (isReturnColorCall(node.value, count)
+                    || (name === 'map' && count === 3 && !node.value.kwargs && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Number')
                     || isNumericReturnSignal(node.value, count, SIGNAL_PARAMETERS, MATH_ARITY))
                 const vector = (name === 'vec2' || name === 'vec3' || name === 'vec4')
                     && (storedSavedArgValue(name, node.value)
