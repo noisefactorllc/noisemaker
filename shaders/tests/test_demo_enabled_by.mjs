@@ -54,7 +54,7 @@ assert.equal(element.inert, true)
 const none = { kind: 'output', name: 'none' }
 const binding = { stepIndex: 1, effectNamespace: 'points', inputs: { diffuseTex: 'global_o1' }, uniforms: { diffuseActive: 0 } }
 states.step_1 = { diffuseTex: none }
-ui._renderer = { pipeline: { graph: { passes: [binding] } } }
+ui._renderer = { pipeline: { graph: { passes: [null, {}, binding] } } }
 ui._dependentControls = [{ element, effectKey: 'step_1', enabledBy: { param: 'diffuseTex', neq: 'none' } }]
 for (const active of [0, 1, 0]) {
     binding.uniforms.diffuseActive = active

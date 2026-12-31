@@ -4888,10 +4888,15 @@ render(o1)`
         // A particle behavior may inherit a map or explicitly clear it.
         // Only the compiled binding tells us which one the shader reads.
         const diffuseMaps = new Map()
-        for (const pass of this._renderer?.pipeline?.graph?.passes ?? []) {
-            if (pass.effectNamespace !== 'points' || pass.uniforms?.diffuseActive === undefined ||
-                !Object.hasOwn(pass.inputs ?? {}, 'diffuseTex')) continue
-            diffuseMaps.set(`step_${pass.stepIndex}`, pass.uniforms.diffuseActive ? pass.inputs.diffuseTex : 'none')
+        const passes = this._renderer?.pipeline?.graph?.passes
+        for (let i = 0; Array.isArray(passes) && i < passes.length; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const pass = passes[i]
+            if (ownProp(pass, 'effectNamespace') !== 'points' || !Number.isInteger(pass.stepIndex)) continue
+            const active = ownProp(pass.uniforms, 'diffuseActive')
+            const map = ownProp(pass.inputs, 'diffuseTex')
+            if (active === undefined || map === undefined) continue
+            diffuseMaps.set(`step_${pass.stepIndex}`, active ? map : 'none')
         }
         for (const dep of this._dependentControls) {
             if (!dep || !dep.element) continue
