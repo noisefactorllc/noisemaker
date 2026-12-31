@@ -3342,7 +3342,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
                 && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
         const nextArgs = []
-        const allowAlias = !whole && !!signal
+        const allowAlias = !whole
         let hasComponentSignal = false
         let hasAliasComponent = false
         for (let i = 0; i < 3; i++) {
@@ -3372,6 +3372,16 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 let cSig = allowDeps && retainedNumericSignal(c)
                 if (!cSig && allowDeps && allowAlias && !hasComponentSignal) {
                     cSig = retainedInlineSignalWithAliases(c)
+                    if (cSig && aliasAmount) {
+                        let key
+                        const sameSignal = arg => {
+                            if (arg.type === 'Number') return true
+                            const current = argValueKey(arg)
+                            key ??= current
+                            return current === key
+                        }
+                        if (!arrayEvery(aliasAmount.args, sameSignal) || !key || !arrayEvery(cSig.args, sameSignal)) return null
+                    }
                     hasAliasComponent = true
                 }
                 if (!cSig) return null
