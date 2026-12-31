@@ -3535,6 +3535,14 @@ function sharedRangeSignalKey(range, written, binding, shared, sibling, allowAdj
     return arrayEvery(args, arg => matchesRangeScalar(arg, binding, adjacent)) && key
 }
 
+function hasSharedRangeScalar(left, right) {
+    return arraySome(ownArrayEntries(ownProp(left, 'args')), arg => {
+        const ref = ownProp(arg, '_varRef')
+        return ownProp(arg, 'type') === 'Number' && typeof ref === 'string'
+            && arraySome(ownArrayEntries(ownProp(right, 'args')), other => ownProp(other, 'type') === 'Number' && ownProp(other, '_varRef') === ref)
+    })
+}
+
 function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const amount = ownArrayItem(resolved, 0)
     if (ownProp(amount, 'type') !== 'Number' || !matchesRangeScalar(amount, binding)) return false
@@ -3554,11 +3562,7 @@ function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const leftExpr = first === binding ? ownArrayItem(written, 1) : first.declaration.expr
     const rightExpr = second === binding ? ownArrayItem(written, 2) : second.declaration.expr
     const hasLiteral = expr => arraySome(ownArrayEntries(ownProp(expr, 'args')), arg => ownProp(arg, 'type') === 'Number')
-    const sharedScalar = arraySome(ownArrayEntries(ownProp(left, 'args')), arg => {
-        const ref = ownProp(arg, '_varRef')
-        return ownProp(arg, 'type') === 'Number' && typeof ref === 'string'
-            && arraySome(ownArrayEntries(ownProp(right, 'args')), other => ownProp(other, 'type') === 'Number' && ownProp(other, '_varRef') === ref)
-    })
+    const sharedScalar = hasSharedRangeScalar(left, right)
     const allowAdjacent = (expr, range) => sharedScalar || hasLiteral(expr)
         || arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call')
     const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second, allowAdjacent(rightExpr, right))
@@ -3614,7 +3618,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 && matchesRangeScalar(ownArrayItem(resolved, 0), binding)
                 && arrayEvery(ownArrayEntries(ownProp(oppositeRange, 'args')), arg => matchesRangeScalar(arg, sibling || binding))
                 && !!sharedRangeSignalKey(scalar, ownProp(target.expr, 'args'), childBinding, null, childBinding,
-                    hasNumericMapArguments(rangeExpr, false))
+                    hasNumericMapArguments(rangeExpr, false) || (!sibling && hasSharedRangeScalar(scalar, oppositeRange)))
             const dependentRange = repeated || scalarFed || map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
                 && arraySome(ownArrayEntries(ownProp(rangeExpr, 'args')), arg => ownProp(arg, 'type') === 'Number')
