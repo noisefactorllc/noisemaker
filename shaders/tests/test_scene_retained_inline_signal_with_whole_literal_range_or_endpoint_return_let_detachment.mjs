@@ -279,7 +279,7 @@ describe('inline signal inputs or amounts with removed whole literal ranges or e
                 ['inline signal inside map whole range', 'let v = 0.4\nlet x = 2\nlet w = vec2(0, sin(x))\nlet a = map(sin(v), w, vec2(0, 1))'],
                 ['inline signal inside colorMix whole endpoint', 'let v = 0.4\nlet x = 0.2\nlet w = rgb(1, sin(x), 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],
                 ['named signal inside map whole range', 'let v = 0.4\nlet s = cos(v)\nlet w = vec2(0, s)\nlet a = map(sin(v), w, vec2(0, 1))'],
-                ['inline signal inside map sibling range', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(v), w, vec2(0, sin(v)))'],
+                ['nested inline signal inside map sibling range', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(v), w, vec2(0, sin(cos(v))))'],
                 ['nested inline signal in map input', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(cos(v)), w, vec2(0, 1))'],
                 ['nested inline signal in colorMix amount', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(cos(v)))'],
                 ['deeper named signal chain as map input', 'let v = 0.4\nlet u = sin(v)\nlet s = cos(u)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(0, 1))'],

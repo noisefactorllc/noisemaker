@@ -3338,10 +3338,21 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             if (ownProp(child, 'type') !== 'Call' || ownProp(child, 'kwargs') || !allowed
                 || (ref !== undefined && typeof ref !== 'string')) return null
             const childArgs = ownArrayEntries(childRaw)
-            if (childArgs.length !== childCount || !arrayEvery(childArgs, c =>
-                ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
-                    && (ownProp(c, '_varRef') === undefined || (whole && typeof ownProp(c, '_varRef') === 'string')))) return null
-            const item = { type: 'Call', name: child.name, args: childArgs }
+            if (childArgs.length !== childCount) return null
+            const nextChildArgs = []
+            let siblingSignals = 0
+            for (let j = 0; j < childCount; j++) {
+                const c = childArgs[j]
+                if (ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
+                    && (ownProp(c, '_varRef') === undefined || (whole && typeof ownProp(c, '_varRef') === 'string'))) {
+                    appendOwnArrayItem(nextChildArgs, c)
+                    continue
+                }
+                const cSig = whole && ref === undefined && retainedNumericSignal(c)
+                if (!cSig || ++siblingSignals > 1) return null
+                appendOwnArrayItem(nextChildArgs, cSig)
+            }
+            const item = { type: 'Call', name: child.name, args: nextChildArgs }
             if (ref !== undefined) item._varRef = ref
             appendOwnArrayItem(nextArgs, item)
         }
@@ -3449,7 +3460,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const opposite = wholeCalls && !inline && safeMapGet(wholeCalls, ownProp(ownArrayItem(written, oppositeIndex), 'name'))
             const literalOpposite = opposite && !ownProp(opposite, 'inputs')
             let signalSibling = false
-            if (literalOpposite && !signalCall && !hasNumericMapArguments(scalar, false)) {
+            if (literalOpposite && !hasNumericMapArguments(scalar, false)) {
                 const scalarArgs = ownArrayEntries(ownProp(scalar, 'args'))
                 if (scalarArgs.length === safeArrayLength(ownProp(scalar, 'args'))) {
                     let count = 0

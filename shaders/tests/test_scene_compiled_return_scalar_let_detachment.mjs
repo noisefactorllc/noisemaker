@@ -3181,7 +3181,11 @@ describe('retained named signal with whole ranges and endpoints', () => {
                     read(conflict)[side + 1].args[0].value = 0.8
                     assert.ok(save(conflict).includes(expr))
                     assert.ok(save(build('sin(v)', expr, stmt, sibling('v'))).includes(expr))
-                    for (const component of ['sin(x)', 's', 'midi(channel: 1)']) {
+                    for (const [component, restored] of [['sin(x)', 'sin(0.7)'], ['s', 'sin(0.4)']]) {
+                        const supported = call(input, 'w', sibling(component))
+                        assert.ok(save(build('sin(v)', supported)).includes(call('sin(0.4)', whole, sibling(restored))), supported)
+                    }
+                    for (const component of ['sin(cos(x))', 'midi(channel: 1)']) {
                         const unsupported = call(input, 'w', sibling(component))
                         assert.ok(save(build('sin(v)', unsupported)).includes(unsupported))
                     }
@@ -3571,7 +3575,11 @@ describe('scalar amounts and sibling components opposite removed literal ranges 
                 const saved = save(build(other, 'return a'))
                 assert.ok(saved.includes(call(whole, bound('0.7')).replace(/\bv\b/, 'sin(0.4)')), saved)
                 assert.equal(unparse(program(saved)), saved)
-                const unsupported = call('w', bound('sin(x)')).replace(/\bv\b/, amount)
+                const supported = call('w', bound('sin(x)')).replace(/\bv\b/, amount)
+                const savedSignal = save(build(supported, 'return a'))
+                assert.ok(savedSignal.includes(call(whole, bound('sin(0.7)')).replace(/\bv\b/, 'sin(0.4)')), savedSignal)
+                assert.equal(unparse(program(savedSignal)), savedSignal)
+                const unsupported = call('w', bound('sin(cos(x))')).replace(/\bv\b/, amount)
                 assert.ok(save(build(unsupported, 'return a')).includes(unsupported))
             }
         })
