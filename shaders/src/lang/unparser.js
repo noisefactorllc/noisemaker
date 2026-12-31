@@ -3285,6 +3285,10 @@ function hasDependentRangeSignal(range) {
         && arraySome(ownArrayEntries(ownProp(arg, 'args')), input => ownProp(input, 'type') === 'Call'))
 }
 
+function hasOnlyRangeCalls(range) {
+    return arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call')
+}
+
 function hasDistinctRangeReferences(left, right) {
     const first = ownProp(left, '_varRef')
     const second = ownProp(right, '_varRef')
@@ -3297,7 +3301,7 @@ function hasScalarFedSignalPair(args) {
     const right = ownArrayItem(args, 2)
     const ref = ownProp(left, '_varRef')
     const repeated = typeof ref === 'string' && ref === ownProp(right, '_varRef')
-        && hasSharedRangeScalar(left, right)
+        && (hasSharedRangeScalar(left, right) || (hasOnlyRangeCalls(left) && hasOnlyRangeCalls(right)))
     return (hasDistinctRangeReferences(left, right) || repeated) && hasScalarFedMapAmount(args)
         && hasDependentRangeSignal(left) && hasDependentRangeSignal(right)
 }
@@ -3586,7 +3590,7 @@ function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const hasLiteral = expr => arraySome(ownArrayEntries(ownProp(expr, 'args')), arg => ownProp(arg, 'type') === 'Number')
     const sharedScalar = hasSharedRangeScalar(left, right)
     const allowAdjacent = (expr, range) => hasLiteral(expr) || sharedScalar
-        || ((numeric || first !== second) && arrayEvery(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'))
+        || ((numeric || first !== second) && hasOnlyRangeCalls(range))
     const key = sharedRangeSignalKey(left, ownProp(leftExpr, 'args'), first, null, second, allowAdjacent(rightExpr, right))
     return !!key && key === sharedRangeSignalKey(right, ownProp(rightExpr, 'args'), second, null, first, allowAdjacent(leftExpr, left))
 }

@@ -5881,8 +5881,6 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                     const excluded = paired(side, amount)
                     assert.ok(save(build(duplicate, excluded, 'return a', captured)).includes(excluded))
                 }
-                const same = 'map(cos(x), r, r)'
-                assert.ok(save(build(duplicate, same, 'return a', value)).includes(same))
             })
             for (const inlineDuplicate of [true, false]) {
                 const removed = inlineDuplicate ? sibling : duplicate
@@ -6088,16 +6086,16 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
         ['snoise(s, s)', 'snoise(sin(0.4), sin(0.4))']
     ]) {
         for (const item of ['u', value]) {
-            for (const [range, text, scalar] of [
+            for (const [range, text, inlineAmount] of [
                 [vector(0, item, false), vector(0, expanded, false)],
                 [adjacent(1, item, '0'), adjacent(1, expanded, '0')],
                 [adjacent(0, item, 'x'), adjacent(0, expanded, '0.7'), true],
                 [adjacent(1, item, 'x'), adjacent(1, expanded, '0.7'), true],
-                [vector(0, item, true), vector(0, expanded, true)]
+                [vector(0, item, true), vector(0, expanded, true), true]
             ]) {
                 it('restores both uses of ' + range + ' for ' + value, () => {
                     const amounts = ['0.5', 'x']
-                    if (scalar) amounts.push('sin(x)', 'cos(x)')
+                    if (inlineAmount) amounts.push('sin(x)', 'cos(x)')
                     for (const amount of amounts) {
                         const expr = 'map(' + amount + ', r, r)'
                         const expected = 'map(' + amount.replace('x', '0.7') + ', ' + text + ', ' + text + ')'
@@ -6122,9 +6120,10 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
     for (const item of ['u', 'snoise(s, x)']) {
         const value = 'snoise(s, x)'
         const repeated = (input, text) => 'map(' + input + ', ' + text + ', ' + text + ')'
-        for (const [slot, amount] of [[0, 'x'], [0, 'sin(x)'], [1, 'cos(x)']]) {
-            const range = adjacent(slot, item, 'x')
-            const full = adjacent(slot, 'snoise(sin(0.4), 0.7)', '0.7')
+        for (const [slot, amount, both] of [[0, 'x'], [0, 'sin(x)'], [1, 'cos(x)'], [0, 'sin(x)', true]]) {
+            const signal = 'snoise(sin(0.4), 0.7)'
+            const range = both ? vector(slot, item, true) : adjacent(slot, item, 'x')
+            const full = both ? vector(slot, signal, true) : adjacent(slot, signal, '0.7')
             const expr = repeated(amount, 'r')
             it('retains both copies of ' + range + ' in ' + expr, () => {
                 const p = build(range, expr, 'return a', value)
@@ -6143,7 +6142,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             })
             it('rejects conflicting copies or simultaneous edits to ' + range + ' in ' + expr, () => {
                 const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
-                argsOf(shared)[2].args[slot].args[1].value = 42
+                argsOf(shared)[2].args[both ? 1 : slot].args[1].value = 42
                 assert.ok(save(shared).includes(expr))
                 const reject = change => {
                     const p = build(range, expr, 'return {c: a}', value, 'sin(1)')
@@ -6151,16 +6150,26 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                     assert.ok(save(p).includes(expr))
                     assert.ok(save(p, 'x', 's', 'u').includes(expr))
                 }
+                const siblingInput = node => both ? node.args[1 - slot].args[1] : node.args[1 - slot]
+                const changes = [
+                    node => { node._varRef = 'other' },
+                    node => { siblingInput(node).value = 42 },
+                    node => { siblingInput(node)._varRef = 'v' },
+                    node => { node.args[slot].args[1].value = 42 },
+                    node => { node.args[slot].args[0].args[0].value = 2 },
+                    node => { delete node.args[1 - slot] },
+                    node => { delete node.args[slot].args[1] }
+                ]
+                if (both) {
+                    changes.push(
+                        node => { node.args[1].args[0].args[0].value = 2 },
+                        node => { delete node.args[1].args[1] },
+                        node => { node.args[0].args[1].value = node.args[1].args[1].value = 42 },
+                        node => { node.args[0].args[0]._varRef = node.args[1].args[0]._varRef = 't' }
+                    )
+                }
                 for (const indices of [[1], [2], [1, 2]]) {
-                    for (const change of [
-                        node => { node._varRef = 'other' },
-                        node => { node.args[1 - slot].value = 42 },
-                        node => { node.args[1 - slot]._varRef = 'v' },
-                        node => { node.args[slot].args[1].value = 42 },
-                        node => { node.args[slot].args[0].args[0].value = 2 },
-                        node => { delete node.args[1 - slot] },
-                        node => { delete node.args[slot].args[1] }
-                    ]) {
+                    for (const change of changes) {
                         reject(args => {
                             for (const index of indices) change(args[index])
                         })
@@ -6172,7 +6181,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 if (amount !== 'x') reject(args => { delete args[0].args[0] })
                 reject(args => {
                     input(args).value = 42
-                    for (const node of args.slice(1)) node.args[1 - slot].value = node.args[slot].args[1].value = 42
+                    for (const node of args.slice(1)) siblingInput(node).value = node.args[slot].args[1].value = 42
                 })
                 for (const other of [item === 'u' ? value : 'u', 'sin(s)', 'w']) {
                     const mixed = adjacent(slot, item, other)
