@@ -2842,7 +2842,10 @@ export function validate(ast, options = {}) {
                     && isNumericReturnSignal(scalar, safeArrayLength(scalar.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     const literal = WEAK_MAP_GET.call(literalCallDeclarations, scalar)
                     const signal = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, scalar)
-                    if (signal && !signal.signals && signal.declaration.expr.type === 'Call') {
+                    const amount = childItems.length === 3 && !v.expr.kwargs
+                        && ((expr.name === 'map' && child === childItems[0] && (childItems[1]?.type === 'Ident' || childItems[2]?.type === 'Ident'))
+                            || (expr.name === 'colorMix' && child === childItems[2] && (childItems[0]?.type === 'Ident' || childItems[1]?.type === 'Ident')))
+                    if (signal && (!signal.signals || amount) && signal.declaration.expr.type === 'Call') {
                         MAP_SET.call(binding.signals ??= new Map(), child.name, signal)
                     }
                 }
@@ -2864,6 +2867,7 @@ export function validate(ast, options = {}) {
                     const namedAmount = amount?.type === 'Ident' && MAP_GET.call(symbols, amount.name)
                     const opposite = childItems[expr.name === 'map' ? 3 - i : 1 - i]
                     const signalAmount = inlineArg(namedAmount) || inlineArg(amount)
+                        || inlineArg(WEAK_MAP_GET.call(returnBindings, namedAmount)?.declaration.expr)
                     const inlineSibling = opposite?.type === 'Call' && opposite.name === (expr.name === 'map' ? 'vec2' : 'rgb')
                         && !opposite.kwargs
                     const wholeSibling = inlineSibling || opposite?.type === 'Ident'

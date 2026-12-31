@@ -3325,15 +3325,15 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             : { type: 'Number', value: input.value, _varRef: amountRef })
         return { type: 'Call', name: 'colorMix', args: nextArgs }
     }
-    const signal = retainedNumericSignal(input)
+    const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
+        || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
+    const signal = retainedNumericSignal(input) || (whole && resolvedSignalAlias(input, null, null, true))
     const aliasAmount = !signal && ownProp(input, '_varRef') === undefined && ownProp(input, 'type') === 'Call'
         && !ownProp(input, 'kwargs')
         && isNumericReturnSignal(input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
         && hasNumericMapArguments(input, false, true)
         ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, 'alias') } : null
     if (signal || aliasAmount) {
-        const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
-            || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
         const allowDeps = whole || name === 'map'
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
                 && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
@@ -3505,7 +3505,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
             const declaration = ownProp(signal, 'declaration')
             if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
-                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null)) return null
+                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls)) return null
             if (visibleReturnDependency(name, declaration, visibleLets, visibleDeclarations)) {
                 appendOwnArrayItem(next, input)
                 continue

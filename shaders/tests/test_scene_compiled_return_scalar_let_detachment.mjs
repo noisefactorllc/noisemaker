@@ -3208,6 +3208,82 @@ describe('retained named signal with whole ranges and endpoints', () => {
             })
             const operand = value => map ? 'vec2(0, ' + value + ')' : 'rgb(1, ' + value + ', 0)'
             const pair = (a, b) => map ? 'vec2(' + a + ', ' + b + ')' : 'rgb(' + a + ', ' + b + ', 0)'
+            const named = (amount, expr, body = stmt, signal = 'sin(v)', left = pair('x', '1'), right = pair('t', '0')) =>
+                build(signal + '\nlet t = cos(x)\nlet u = ' + amount, expr, body, left, right)
+            for (const amount of ['cos(s)', 'snoise(s, x)', 'snoise(x, s)', 'max(s, t)', 'max(t, s)', 'max(s, s)', 'snoise(t, s, t)']) {
+                for (const [signal, literal] of [['sin(v)', 'sin(0.4)'], ['snoise(v, x)', 'snoise(0.4, 0.7)']]) {
+                    it('restores named ' + amount + ' using ' + signal + ' with whole operands in ' + mode, () => {
+                        const expanded = amount.replace(/\bx\b/g, '0.7').replace(/\bt\b/g, 'cos(0.7)').replace(/\bs\b/g, literal)
+                        for (const [l, r] of [['w', 'r'], ['w', pair('t', '0')], [pair('x', '1'), 'r']]) {
+                            for (const reverse of [false, true]) {
+                                const order = (u, a, b) => reverse ? call(u, b, a) : call(u, a, b)
+                                const expr = order('u', l, r)
+                                const original = named(amount, expr, stmt, signal)
+                                const saved = save(original)
+                                const reopened = compile(saved)
+                                assert.deepEqual(reopened.diagnostics, [])
+                                assert.equal(read(reopened)[index].type, 'Call', saved)
+                                assert.ok(saved.includes(order(expanded, pair('0.7', '1'), pair('cos(0.7)', '0'))), saved)
+                                assert.equal(unparse(reopened), saved)
+                                assert.ok(unparse(original).includes(expr))
+                                assert.ok(save(original, ['v', 'x', 's', 't', 'a']).includes(order(amount, pair('x', '1'), pair('t', '0'))))
+                                assert.ok(save(original, ['v', 'x', 's', 't', 'u', 'a']).includes(order('u', pair('x', '1'), pair('t', '0'))))
+                            }
+                        }
+                    })
+                }
+            }
+            it('keeps named amounts and whole operands editable through changes of scope in ' + mode, () => {
+                const expr = call('u', 'w', 'r')
+                const p = named('snoise(x, s)', expr)
+                const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['u', 'x', 'r'] })
+                assert.ok(visible.includes(call('u', pair('x', '1'), 'r')), visible)
+                const partial = save(p, ['x', 'v', 't', 'w', 'r', 'a'])
+                assert.ok(partial.includes(call('snoise(x, sin(v))', 'w', 'r')), partial)
+                const edited = compile(partial.replace('x = 0.7', 'x = 0.6').replace('v = 0.4', 'v = 0.9'))
+                const args = read(edited)
+                assert.equal(args[index].args[0].value, 0.6)
+                assert.equal(args[index].args[1].args[0].value, 0.9)
+                assert.equal(args[side].args[0].value, 0.6)
+                const rebound = named('cos(s)', expr + '\nlet s = cos(x)\nlet u = sin(1)')
+                const saved = unparse({ ...rebound, vars: rebound.vars.slice(-3) })
+                assert.ok(saved.includes('cos(sin(0.4))'), saved)
+                for (const body of [part, shared, 'maybe(0) { ' + stmt + ' }', 'if (true) { let u = cos(1)\n' + stmt + ' }']) {
+                    const original = named('cos(/* arg */ s)', call('/* amount */ u', '/* first */ w', '/* last */ r'), body)
+                    const text = save(original)
+                    for (const tag of ['/* amount */', '/* arg */', '/* first */', '/* last */', '/* value */']) {
+                        assert.equal(text.split(tag).length, 2, text)
+                    }
+                    const reopened = compile(text)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), text)
+                    const active = compile(text.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    assert.equal(read(active)[index].args[0].args[0].value, 0.4)
+                }
+                p.vars.at(-1).expr.args[index].name = 'edited'
+                assert.ok(save(p).includes(call('edited', 'w', 'r')))
+            })
+            it('preserves the named amount on conflict or malformed operands in ' + mode, () => {
+                const expr = call('u', 'w', 'r')
+                for (const mutate of [
+                    a => { a[index]._varRef = 'other' },
+                    a => { a[index].args[0]._varRef = 'other' },
+                    a => { delete a[index].args[0] },
+                    a => { a[index].args[0].name = 'cos' },
+                    a => { a[index].args[0].args[0].value = Infinity },
+                    a => { a[index].args[0].args[0].value = 0.6 },
+                    a => { a[index].args[0].kwargs = { x: 1 } },
+                    a => { a[side]._varRef = 'r' },
+                    a => { delete a[side + 1].args[0] }
+                ]) {
+                    const original = named('cos(s)', expr, shared)
+                    mutate(read(original))
+                    assert.ok(save(original).includes(expr))
+                }
+                for (const amount of ['cos(sin(s))', 'snoise(x: s)']) assert.ok(save(named(amount, expr)).includes(expr))
+                for (const bad of ['sin(cos(v))', 'midi(channel: 1)']) assert.ok(save(named('cos(s)', expr, stmt, bad)).includes(expr))
+            })
             for (const [amount, pos] of [
                 ['cos(s)', 0], ['snoise(s, x)', 0], ['snoise(x, s)', 1],
                 ['max(s, t)', 0], ['max(t, s)', 1], ['snoise(s, t, s)', 0], ['max(s, s)', 0]

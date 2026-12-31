@@ -289,13 +289,26 @@ describe('inline signal inputs or amounts with removed whole literal ranges or e
         }
     })
 
+    it('restores a named map input that uses a simple signal argument', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            const body = 'let v = 0.4\nlet u = sin(v)\nlet s = cos(u)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(0, 1))'
+            const compiled = compile(`search synth\n${body}\n${stmt}\nrender(o0)`)
+            assert.deepEqual(compiled.diagnostics, [])
+            const saved = unparse({ ...compiled, vars: compiled.vars.filter(item => item.name === 'a') })
+            assert.ok(saved.includes('let a = map(cos(sin(0.4)), vec2(0, 2), vec2(0, 1))'), saved)
+            const reopened = compile(saved)
+            assert.deepEqual(reopened.diagnostics, [])
+            assert.equal(unparse(reopened), saved)
+        }
+    })
+
     it('excludes nested signals, hex or rgba, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
                 ['nested inline signal inside map sibling range', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(v), w, vec2(0, sin(cos(v))))'],
                 ['nested inline signal in map input', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(cos(v)), w, vec2(0, 1))'],
                 ['nested inline signal in colorMix amount', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(cos(v)))'],
-                ['deeper named signal chain as map input', 'let v = 0.4\nlet u = sin(v)\nlet s = cos(u)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(0, 1))'],
+                ['deeper named signal chain as map input', 'let v = 0.4\nlet t = sin(v)\nlet u = sin(t)\nlet s = cos(u)\nlet w = vec2(0, 2)\nlet a = map(s, w, vec2(0, 1))'],
                 ['hex sibling endpoint', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, #00ff00, sin(v))'],
                 ['rgba whole endpoint', 'let v = 0.4\nlet w = rgba(1, 0.2, 0, 1)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],
                 ['rgba sibling endpoint', 'let v = 0.4\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgba(0, 1, 0, 1), sin(v))'],
