@@ -3406,6 +3406,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const nextArgs = []
     let signalCount = 0
     let aliasCount = 0
+    let firstAlias
+    let aliasesMatch = true
+    let repeatedAlias = false
     let namedComponent
     for (let i = 0; i < 3; i++) {
         if (i === sigIndex) {
@@ -3430,9 +3433,12 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 cSig = resolvedSignalAlias(c, null, null, true)
                 if (cSig) namedComponent ??= cSig
             }
-            if (!cSig && !hasAliasComponent) {
+            if (!cSig) {
                 cSig = retainedInlineSignalWithAliases(c)
                 if (cSig) {
+                    if (hasAliasComponent) repeatedAlias = true
+                    if (firstAlias && argValueKey(cSig) !== argValueKey(firstAlias)) aliasesMatch = false
+                    firstAlias ??= cSig
                     hasAliasComponent = true
                     aliasCount++
                 }
@@ -3451,7 +3457,9 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         }
         appendOwnArrayItem(nextArgs, { type: 'Call', name: child.name, args: nextChildArgs })
     }
-    if (aliasCount > 1 && signalCount > 2) return null
+    if (repeatedAlias) {
+        if (!aliasesMatch || signalCount !== aliasCount) return null
+    } else if (aliasCount > 1 && signalCount > 2) return null
     return signalCount ? { type: 'Call', name, args: nextArgs } : null
 }
 
