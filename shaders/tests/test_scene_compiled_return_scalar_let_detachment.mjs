@@ -5158,6 +5158,10 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                                 [range, opposite(1 - side, other, amount), value, repeat(!both)],
                                 [adjacent(slot, item, 'x'), paired(side, amount), value + '\nlet y = ' + vector(1 - side, item, false),
                                     repeat(false), slot, adjacent(slot, expected, '0.7')],
+                                [adjacent(slot, item, 'x'), opposite(1 - side, vector(1 - side, item, false), amount), value,
+                                    repeat(false), slot, adjacent(slot, expected, '0.7')],
+                                [vector(1 - side, item, false), opposite(side, adjacent(slot, item, 'x'), amount), value,
+                                    repeat(false), slot, adjacent(slot, expected, '0.7')],
                                 [range, call(side, 'r', amount)],
                                 [literal(side), opposite(side, range, amount)],
                                 [range, paired(side, amount), withLiteral(value, side)],
@@ -5600,9 +5604,10 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 const mixed = opposite(1, vector(1, other, false), 'x')
                 assert.ok(save(build(range, mixed, 'return a', 'cos(s)\nlet w = cos(s)')).includes(mixed))
             }
-            for (const mixed of [opposite(1, adjacent(1, item, 'x'), 'x'), opposite(1, inline, 'sin(x)')]) {
-                assert.ok(save(build(range, mixed, 'return a')).includes(mixed))
-            }
+            const scalar = opposite(1, adjacent(1, item, 'x'), 'x')
+            assert.ok(save(build(range, scalar, 'return a')).includes('map(0.7, vec2(cos(sin(0.4)), 1), vec2(0.7, cos(sin(0.4))))'))
+            const amount = opposite(1, inline, 'sin(x)')
+            assert.ok(save(build(range, amount, 'return a')).includes(amount))
             for (const change of [
                 args => { args[0].value = 42 },
                 args => { args[2].args[0].value = 42 },
@@ -5675,6 +5680,59 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             const amount = paired(0, 'sin(x)')
             assert.ok(save(build(range, amount, 'return a', source)).includes(amount))
         })
+    }
+    for (const item of ['u', 'snoise(s, x)']) {
+        for (const inlineScalar of [false, true]) {
+            const range = adjacent(0, item, inlineScalar ? '1' : 'x')
+            const inline = adjacent(1, item, inlineScalar ? 'x' : '1')
+            const expr = opposite(1, inline, 'x')
+            const value = 'snoise(s, x)'
+            const expected = (amount, scalar) => 'map(' + amount + ', vec2(snoise(sin(0.4), 0.7), '
+                + (inlineScalar ? '1' : scalar) + '), vec2(' + (inlineScalar ? scalar : '1') + ', snoise(sin(0.4), 0.7)))'
+            it('restores captured aliases in ' + expr + ' with ' + range, () => {
+                const p = build(range, expr, 'return a', value)
+                assert.ok(save(p, 'x', 'v', 's', 'u', 'r').includes(expr))
+                assert.ok(save(p, 'x', 'v', 's', 'u').includes('map(x, ' + range + ', ' + inline + ')'))
+                const local = build(range, expr, 'if (true) { let x = 0.2\nreturn a }', value)
+                assert.ok(save(local).includes(expected('0.7', '0.7')))
+                const rebound = save(build(range + '\nlet x = 0.2', expr, 'return a', value))
+                assert.ok(rebound.includes(item === 'u' ? expected('0.2', inlineScalar ? '0.2' : '0.7') : expr), rebound)
+                const marked = save(build(range, expr.replace(', r, ', ', /* ref */ r, '), 'return a', value))
+                assert.equal(marked.split('/* ref */').length, 2)
+                assert.equal(unparse(program(marked)), marked)
+            })
+            it('rejects conflicts in ' + expr + ' with ' + range, () => {
+                const shared = build(range, expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")', value)
+                argsOf(shared)[2].args[0].value = 42
+                assert.ok(save(shared).includes(expr))
+                for (const change of [
+                    args => { args[0].value = 42 },
+                    args => { args[1].args[1].value = 42 },
+                    args => { args[2].args[0].value = 42 },
+                    args => { delete args[2].args[0] },
+                    args => {
+                        args[1].args[0].args[1].value = 42
+                        args[2].args[1].args[1].value = 42
+                    }
+                ]) {
+                    const p = build(range, expr, 'return {c: a}', value)
+                    change(argsOf(p))
+                    assert.ok(save(p).includes(expr))
+                    assert.ok(save(p, 'x', 'v', 's', 'u').includes(expr))
+                }
+                const twice = opposite(1, adjacent(1, item, 'x'), 'x')
+                assert.ok(save(build(adjacent(0, item, 'x'), twice, 'return a', value)).includes(twice))
+                const changed = opposite(1, inline.replace(item, item === 'u' ? value : 'u'), 'x')
+                assert.ok(save(build(range, changed, 'return a', value)).includes(changed))
+                const amount = opposite(1, inline, 'sin(x)')
+                assert.ok(save(build(range, amount, 'return a', value)).includes(amount))
+                const visible = build(range, expr, 'return a', value, 'sin(1)')
+                const nodes = argsOf(visible)
+                nodes[1].args[0].args[0].args[0].value = 2
+                nodes[2].args[1].args[0].args[0].value = 2
+                assert.ok(save(visible, 'x', 's', 'u').includes(expr))
+            })
+        }
     }
     it('checks matching edits against literals inside visible shared signals', () => {
         const expr = paired(0, 'x')
