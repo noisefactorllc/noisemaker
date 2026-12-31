@@ -242,6 +242,11 @@ test('buildEffectBundle tolerates a directory-named help.md without EISDIR', asy
     }
 })
 
+test('buildDslSource preserves the authored Wacky Worlds program', () => {
+    const defaultProgram = 'search wacky\n\nrainbowRun().write(o0)\nrender(o0)'
+    assert.equal(buildDslSource({ namespace: 'wacky', func: 'rainbowRun', defaultProgram }), defaultProgram)
+})
+
 test('buildDslSource preserves the camera and optics in scenery programs', () => {
     const defaultProgram = 'search scenery, filter\n\ncamera(fov: 55)\nvista().fxaa().write(o0)\nrender(o0)'
     assert.equal(buildDslSource({ namespace: 'scenery', func: 'vista', defaultProgram }), defaultProgram)

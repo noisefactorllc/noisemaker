@@ -160,6 +160,7 @@ const _builtinDescriptors = [
     { id: 'abstract',         description: 'Abstract backgrounds' },
     { id: 'retro',            description: 'Retro CGI vistas' },
     { id: 'scenery',          description: 'Scenic landscapes and places' },
+    { id: 'wacky',            description: 'Wacky Worlds' },
     { id: 'user',             description: 'User-defined effects' }
 ]
 

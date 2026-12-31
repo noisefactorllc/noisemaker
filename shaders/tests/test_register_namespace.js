@@ -89,7 +89,7 @@ test('namespace lookup and membership do not expose prototype keys', () => {
 
 test('Object.keys(NAMESPACE_DESCRIPTIONS) enumerates all built-ins', () => {
     const keys = Object.keys(NAMESPACE_DESCRIPTIONS).sort()
-    const expected = ['abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'io', 'materials', 'mixer', 'nano', 'points', 'render', 'retro', 'scenery', 'synth', 'synth3d', 'tiles', 'user', 'vj']
+    const expected = ['abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'io', 'materials', 'mixer', 'nano', 'points', 'render', 'retro', 'scenery', 'synth', 'synth3d', 'tiles', 'user', 'vj', 'wacky']
     assertEquals(JSON.stringify(keys), JSON.stringify(expected), 'all built-in keys enumerated')
 })
 
@@ -112,7 +112,7 @@ test('VALID_NAMESPACES is a live array reflecting all built-ins', () => {
     assert(Array.isArray(VALID_NAMESPACES), 'VALID_NAMESPACES is an array')
     assert(VALID_NAMESPACES.includes('synth'), "'synth' in VALID_NAMESPACES")
     assert(VALID_NAMESPACES.includes('user'), "'user' in VALID_NAMESPACES")
-    assertEquals(VALID_NAMESPACES.length, 20, 'all built-ins')
+    assertEquals(VALID_NAMESPACES.length, 21, 'all built-ins')
 })
 
 test('isValidNamespace returns true for built-ins, false for unknowns', () => {
@@ -273,7 +273,7 @@ test('registerNamespace throws on conflicting re-registration', () => {
 })
 
 test('registerNamespace throws on built-in collision', () => {
-    for (const builtin of ['io', 'classicNoisedeck', 'synth', 'mixer', 'filter', 'render', 'points', 'synth3d', 'filter3d', 'vj', 'tiles', 'nano', 'materials', 'flows', 'clouds', 'fractals', 'abstract', 'retro', 'scenery', 'user']) {
+    for (const builtin of ['io', 'classicNoisedeck', 'synth', 'mixer', 'filter', 'render', 'points', 'synth3d', 'filter3d', 'vj', 'tiles', 'nano', 'materials', 'flows', 'clouds', 'fractals', 'abstract', 'retro', 'scenery', 'wacky', 'user']) {
         assertThrows(() => registerNamespace(builtin, { description: 'x' }), null, builtin)
     }
 })

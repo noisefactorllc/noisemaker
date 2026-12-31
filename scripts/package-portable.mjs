@@ -53,6 +53,7 @@ const collections = new Map([
     ['materials', { pass: 'scene' }],
     ['retro', { pass: 'scene' }],
     ['scenery', {}],
+    ['wacky', {}],
     ['nano', { prefix: 'nano', pass: 'specimen' }],
     ['tiles', { prefix: 'tile', pass: 'render' }],
     ['vj', { prefix: 'vj', pass: 'render' }],
