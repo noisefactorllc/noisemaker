@@ -3477,7 +3477,7 @@ function matchesRangeScalar(node, binding, name) {
     return arrayEvery(ownArrayEntries(ownProp(node, 'args')), arg => matchesRangeScalar(arg, target, name))
 }
 
-function hasSharedRangeSignal(range, written, binding, opposite, oppositeBinding) {
+function hasSharedRangeSignal(range, written, binding, shared) {
     const args = ownArrayEntries(ownProp(range, 'args'))
     let key
     let adjacent
@@ -3502,8 +3502,9 @@ function hasSharedRangeSignal(range, written, binding, opposite, oppositeBinding
     }
     if (key === undefined) return false
     if (adjacent === undefined) return true
-    if (opposite && (!oppositeBinding || !arraySome(ownArrayEntries(ownProp(opposite, 'args')), arg =>
-        ownProp(arg, '_varRef') === adjacent && matchesRangeScalar(arg, oppositeBinding, adjacent)))) return false
+    if (shared && (!shared.binding || !matchesRangeScalar(shared.amount, shared.mapBinding, adjacent)
+        || !arraySome(ownArrayEntries(ownProp(shared.range, 'args')), arg =>
+            ownProp(arg, '_varRef') === adjacent && matchesRangeScalar(arg, shared.binding, adjacent)))) return false
     return arrayEvery(args, arg => matchesRangeScalar(arg, binding, adjacent))
 }
 
@@ -3555,7 +3556,9 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
                 && arraySome(ownArrayEntries(ownProp(rangeExpr, 'args')), arg => ownProp(arg, 'type') === 'Number')
                 && hasSharedRangeSignal(scalar, ownProp(target.expr, 'args'), childBinding,
-                    !hasNumericMapArguments(rangeExpr, false) && oppositeRange, !sibling && binding)
+                    !hasNumericMapArguments(rangeExpr, false) && {
+                        range: oppositeRange, binding: !sibling && binding, amount: ownArrayItem(resolved, 0), mapBinding: binding
+                    })
             const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, !dependentRange, dependentRange)
             if (!nested) return null
             if (visibleReturnDependency(name, target, visibleLets, visibleDeclarations)) {

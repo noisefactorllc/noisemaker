@@ -5485,6 +5485,23 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
             assert.ok(save(build(range, signal, 'return a', value)).includes(signal))
         })
     }
+    it('checks the map amount against its own declaration when both ranges share a scalar', () => {
+        for (const item of ['u', 'cos(s)', 'snoise(s, x)', 'snoise(s, t)']) {
+            for (const side of [0, 1]) {
+                for (const slot of [0, 1]) {
+                    for (const body of ['return a', 'return {c: a}']) {
+                        const range = adjacent(slot, item, 'x')
+                        const expr = scalarRange(side, 'r', 'x')
+                        const p = build(range, expr, body)
+                        const amount = argsOf(p)[0]
+                        assert.equal(amount._varRef, 'x')
+                        amount.value = 42
+                        assert.ok(save(p).includes(expr))
+                    }
+                }
+            }
+        }
+    })
     it('keeps a dependent range intact when a nested read disagrees with its captured scalar', () => {
         for (const item of ['u', 'snoise(s, x)', 'snoise(s, t)']) {
             for (const side of [0, 1]) {
