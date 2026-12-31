@@ -3484,7 +3484,7 @@ function hasSharedRangeSignal(range, written) {
     return key !== undefined
 }
 
-function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false) {
+function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false, strictRange = false) {
     const type = ownProp(expr, 'type')
     if (ownProp(value, 'type') !== type) return null
     const object = type === 'Object'
@@ -3528,7 +3528,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const dependentRange = map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && ownProp(opposite, 'type') === 'Call' && hasNumericMapArguments(opposite, false)
                 && hasSharedRangeSignal(scalar, ownProp(target.expr, 'args'))
-            const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, !dependentRange)
+            const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, !dependentRange, dependentRange)
             if (!nested) return null
             if (visibleReturnDependency(name, target, visibleLets, visibleDeclarations)) {
                 appendOwnArrayItem(next, input)
@@ -3572,7 +3572,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const allowRefs = (!!wholeCalls && (inline || (opposite && (hasNumericMapArguments(scalar, false) || signalSibling))))
                 || (inlinePair && (hasNumericMapArguments(scalar, false) || signalSibling))
             const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations,
-                (signalCall || !!wholeCalls) && !allowRefs, whole || allowRefs)
+                (signalCall || !!wholeCalls) && !allowRefs, whole || allowRefs, strictRange)
             if (!nested) return null
             if (nested !== input) changed = true
             appendOwnArrayItem(next, nested)
@@ -3603,14 +3603,14 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 appendOwnArrayItem(next, input)
                 continue
             }
-            const nested = returnedLetInputs(declaration.expr, scalar, signal, visibleLets, visibleDeclarations, !signal.inputs, whole)
+            const nested = returnedLetInputs(declaration.expr, scalar, signal, visibleLets, visibleDeclarations, !signal.inputs, whole, strictRange)
             if (!nested) return null
             appendOwnArrayItem(next, { ...nested, commentsBefore: commentsBefore(input), commentsAtEnd: commentsAtEnd(nested) })
             changed = true
             continue
         }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
-        if ((literal || ((wholeCalls || whole) && ownProp(input, 'type') !== 'Ident')) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
+        if ((literal || ((wholeCalls || whole || strictRange) && ownProp(input, 'type') !== 'Ident')) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
             || ownProp(input, 'type') !== 'Number' || !Object.is(ownProp(input, 'value'), scalar.value))) return null
         let item = input
         if (ownProp(input, 'type') === 'Ident') {

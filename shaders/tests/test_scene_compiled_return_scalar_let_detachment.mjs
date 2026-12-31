@@ -5203,6 +5203,14 @@ describe('dependent signals inside a removed vec2 range of a retained numeric ma
             }
         })
     }
+    it('rejects a changed literal inside a dependent range signal', () => {
+        const expr = call(0, 'r', 'x')
+        for (const item of ['u', 'snoise(s, 1)']) {
+            const p = build(vector(0, item, false), expr, 'return a', 'snoise(s, 1)')
+            argsOf(p)[1].args[0].args[1].value = 2
+            assert.ok(save(p).includes(expr))
+        }
+    })
     it('keeps distinct signals and unsupported dependencies in their original ranges', () => {
         const expr = call(0, 'r', '0.5')
         for (const range of ['vec2(u, cos(s))', 'vec2(cos(s), sin(t))', 'vec2(cos(s), cos(z))', 'vec2(u, w)']) {
