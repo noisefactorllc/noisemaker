@@ -3523,7 +3523,15 @@ function hasRepeatedRangeSignal(resolved, binding, wholeCalls, written) {
     const right = ownArrayItem(resolved, 2)
     const first = ownProp(left, '_varRef') === undefined ? binding : safeMapGet(wholeCalls, ownProp(left, '_varRef'))
     const second = ownProp(right, '_varRef') === undefined ? binding : safeMapGet(wholeCalls, ownProp(right, '_varRef'))
-    if (!first || !second || first === second) return false
+    if (!first || !second) return false
+    if (first === second) {
+        const name = ownProp(ownProp(first, 'declaration'), 'name')
+        if (first === binding || typeof name !== 'string' || !arrayEvery([1, 2], index => {
+            const input = ownArrayItem(written, index)
+            return ownProp(input, 'type') === 'Ident' && ownProp(input, 'name') === name
+                && ownProp(ownArrayItem(resolved, index), '_varRef') === name
+        }) || argValueKey(left) !== argValueKey(right)) return false
+    }
     const leftExpr = first === binding ? ownArrayItem(written, 1) : first.declaration.expr
     const rightExpr = second === binding ? ownArrayItem(written, 2) : second.declaration.expr
     const hasLiteral = expr => arraySome(ownArrayEntries(ownProp(expr, 'args')), arg => ownProp(arg, 'type') === 'Number')
