@@ -146,6 +146,21 @@ describe('inline signal inputs or amounts with removed whole literal ranges or e
         }
     }
 
+    it('restores a numeric sibling with an inline input and a whole literal operand', () => {
+        for (const stmt of ['return a', 'return { c: a }']) {
+            for (const [expr, expected] of [
+                ['vec2(0, 2)\nlet a = map(sin(v), w, vec2(x, 1))', 'map(sin(0.4), vec2(0, 2), vec2(0.2, 1))'],
+                ['rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(x, 1, 0), sin(v))', 'colorMix(rgb(1, 0.2, 0), rgb(0.2, 1, 0), sin(0.4))']
+            ]) {
+                const p = compile('search synth\nlet v = 0.4\nlet x = 0.2\nlet w = ' + expr + '\n' + stmt + '\nrender(o0)')
+                assert.deepEqual(p.diagnostics, [])
+                const saved = unparse({ ...p, vars: p.vars.filter(item => item.name === 'a') })
+                assert.ok(saved.includes('let a = ' + expected), saved)
+                assert.equal(unparse(compile(saved)), saved)
+            }
+        }
+    })
+
     it('preserves paired whole args, live edits, signed zero, declaration scope, shadows, and shared uses', () => {
         for (const [callee, wDecl, aDecl, pairedDecl, literalExpected, pairedExpected, sigIdx, wholeIdx] of [
             [
@@ -263,8 +278,6 @@ describe('inline signal inputs or amounts with removed whole literal ranges or e
             const excluded = [
                 ['inline signal inside map whole range', 'let v = 0.4\nlet x = 2\nlet w = vec2(0, sin(x))\nlet a = map(sin(v), w, vec2(0, 1))'],
                 ['inline signal inside colorMix whole endpoint', 'let v = 0.4\nlet x = 0.2\nlet w = rgb(1, sin(x), 0)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],
-                ['named component inside map sibling range', 'let v = 0.4\nlet x = 0.2\nlet w = vec2(0, 2)\nlet a = map(sin(v), w, vec2(x, 1))'],
-                ['named component inside colorMix sibling endpoint', 'let v = 0.4\nlet x = 0.2\nlet w = rgb(1, 0.2, 0)\nlet a = colorMix(w, rgb(x, 1, 0), sin(v))'],
                 ['named signal inside map whole range', 'let v = 0.4\nlet s = cos(v)\nlet w = vec2(0, s)\nlet a = map(sin(v), w, vec2(0, 1))'],
                 ['inline signal inside map sibling range', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(v), w, vec2(0, sin(v)))'],
                 ['nested inline signal in map input', 'let v = 0.4\nlet w = vec2(0, 2)\nlet a = map(sin(cos(v)), w, vec2(0, 1))'],
