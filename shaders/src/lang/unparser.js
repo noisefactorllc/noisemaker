@@ -3529,6 +3529,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const oppositeRange = sibling ? ownProp(ownProp(sibling, 'declaration'), 'expr') : map && ownArrayItem(resolved, 3 - i)
             const dependentRange = map && ownProp(ownArrayItem(resolved, 0), 'type') === 'Number'
                 && ownProp(oppositeRange, 'type') === 'Call' && hasNumericMapArguments(oppositeRange, false)
+                && (sibling || arraySome(ownArrayEntries(ownProp(opposite, 'args')), arg => ownProp(arg, 'type') === 'Number'))
                 && hasSharedRangeSignal(scalar, ownProp(target.expr, 'args'))
             const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, !dependentRange, dependentRange)
             if (!nested) return null

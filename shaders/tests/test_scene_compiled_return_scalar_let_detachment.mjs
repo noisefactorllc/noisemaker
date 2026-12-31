@@ -5308,7 +5308,7 @@ describe('dependent signals alongside a removed vec2 range of a retained numeric
                 change(argsOf(p))
                 assert.ok(save(p).includes(expr))
             }
-            for (const excluded of [scalarRange(0, 'r', 'sin(x)'), scalarRange(0, 'r', 'x', 'cos(x)')]) {
+            for (const excluded of [scalarRange(0, 'r', 'sin(x)'), scalarRange(0, 'r', 'x', 'cos(x)'), 'map(x, r, vec2(x, v))']) {
                 assert.ok(save(build(range, excluded, 'return a', value)).includes(excluded))
             }
         })
