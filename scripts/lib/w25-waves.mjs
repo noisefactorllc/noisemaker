@@ -10,7 +10,6 @@ import {
     generateWrapper,
     readDefinitionJson,
     readPortableCatalog,
-    readShaderFiles,
 } from './portable-catalog.mjs'
 import { assertDirectoryPath, hashGitBlobEntry, resolveEffectsRootOptions } from './effects-tree.mjs'
 import { WebGPUBackend } from '../../shaders/src/runtime/backends/webgpu.js'
@@ -296,8 +295,8 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT, options = {}
         const def = isPlainRecord(rawDef) ? rawDef : {}
         const rawGlobals = ownProp(def, 'globals')
         const globals = isPlainRecord(rawGlobals) ? rawGlobals : {}
-        const dir = path.join(effectsSpec.effectsRoot, id)
-        const code = collectShaderTexts(readShaderFiles(dir)).join('\n')
+        // The catalog expands shared includes where shaders can read time or hash inputs.
+        const code = collectShaderTexts(entry.shaders).join('\n')
 
         const hasNoiseRange = Object.keys(globals).some((key) => {
             const lower = key.toLowerCase()

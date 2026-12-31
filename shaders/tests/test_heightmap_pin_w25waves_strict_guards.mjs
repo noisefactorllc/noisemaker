@@ -23,6 +23,12 @@ test('wave classification distinguishes uniform declarations and attributed hash
     assert.equal(waves.hasFloatHash('fn hash(@location(0) v: vec2<u32>) -> f32 { return 1.0; }'), false)
 })
 
+test('loop scope includes time reads in shared shaders and excludes declaration-only effects', async () => {
+    const { scopeSets } = await waves.computeW25ScopeAndWaves()
+    assert.ok(scopeSets.looping.includes('abstract/blueFold'))
+    assert.ok(!scopeSets.looping.includes('mixer/coalesce'))
+})
+
 test('wave classification ignores nested comment bodies and keeps code after line comments', () => {
     for (const ending of ['\n', '\r', '\r\n']) {
         const active = ['// /*', 'let n = fract(sin(time));', '/* end */'].join(ending)
