@@ -2852,8 +2852,8 @@ export function validate(ast, options = {}) {
             for (let i = 0; i < childItems.length; i++) {
                 const child = childItems[i]
                 if (expr.type === 'Call' && child?.type === 'Ident' && childItems.length === 3 && !v.expr.kwargs
-                    && ((expr.name === 'map' && i > 0 && childItems[0]?.type === 'Number')
-                        || (expr.name === 'colorMix' && i < 2 && childItems[2]?.type === 'Number'))) {
+                    && ((expr.name === 'map' && i > 0) || (expr.name === 'colorMix' && i < 2))) {
+                    const amount = childItems[expr.name === 'map' ? 0 : 2]
                     const resolved = MAP_GET.call(symbols, child.name)
                     const literal = WEAK_MAP_GET.call(literalCallDeclarations, resolved)
                     const target = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, resolved)
@@ -2861,7 +2861,8 @@ export function validate(ast, options = {}) {
                     const inlineArg = arg => arg?.type === 'Call' && !arg.kwargs
                         && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                         && !someOwnArray(arg.args, item => item?.type !== 'Number' && item?.type !== 'Ident')
-                    if (written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
+                    if ((amount?.type === 'Number' || (amount?.type === 'Ident' && literal))
+                        && written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
                         && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident' && !inlineArg(arg))
                         && (!target.signals || (!someOwnArray(written.args, inlineArg) && filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1))) {
                         MAP_SET.call(binding.wholeCalls ??= new Map(), child.name, target)
@@ -5040,7 +5041,7 @@ export function validate(ast, options = {}) {
                         && Object.hasOwn(node.value.args, 0) && literalMixEndpoint(node.value.args[0])
                         && Object.hasOwn(node.value.args, 1) && literalMixEndpoint(node.value.args[1])
                         && Object.hasOwn(node.value.args, 2) && ownProp(node.value.args[2], 'type') === 'Number'
-                        && !ownProp(node.value.args[2], '_varRef'))
+                        && (!ownProp(node.value.args[2], '_varRef') || typeof ownProp(node.value.args[2], '_varRef') === 'string'))
                     || (name === 'colorMix' && count === 3 && !node.value.kwargs
                         && Object.hasOwn(node.value.args, 0) && ownProp(node.value.args[0], 'type') === 'Call' && !ownProp(node.value.args[0], '_varRef')
                         && isReturnColorCall(node.value.args[0], safeArrayLength(ownProp(node.value.args[0], 'args')))

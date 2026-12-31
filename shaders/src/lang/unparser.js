@@ -3286,12 +3286,14 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     if (args.length !== 3) return null
     const sigIndex = name === 'map' ? 0 : 2
     const input = args[sigIndex]
-    if (name === 'map' && ownProp(input, 'type') === 'Number' && ownProp(input, '_varRef') === undefined
+    const amountRef = ownProp(input, '_varRef')
+    const numericAmount = ownProp(input, 'type') === 'Number' && Number.isFinite(ownProp(input, 'value'))
+        && (amountRef === undefined || typeof amountRef === 'string')
+    if (name === 'map' && numericAmount
         && (typeof ownProp(args[1], '_varRef') === 'string' || typeof ownProp(args[2], '_varRef') === 'string')) {
         return resolvedReturnMap(value, true, null, true)
     }
-    if (name === 'colorMix' && ownProp(input, 'type') === 'Number' && Number.isFinite(ownProp(input, 'value'))
-        && ownProp(input, '_varRef') === undefined
+    if (name === 'colorMix' && numericAmount
         && (typeof ownProp(args[0], '_varRef') === 'string' || typeof ownProp(args[1], '_varRef') === 'string')) {
         const nextArgs = []
         for (let i = 0; i < 2; i++) {
@@ -3313,7 +3315,8 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             appendOwnArrayItem(nextArgs, typeof epRef === 'string'
                 ? { type: 'Call', name: 'rgb', args: epArgs, _varRef: epRef } : { type: 'Call', name: 'rgb', args: epArgs })
         }
-        appendOwnArrayItem(nextArgs, { type: 'Number', value: input.value })
+        appendOwnArrayItem(nextArgs, amountRef === undefined ? { type: 'Number', value: input.value }
+            : { type: 'Number', value: input.value, _varRef: amountRef })
         return { type: 'Call', name: 'colorMix', args: nextArgs }
     }
     const signal = retainedNumericSignal(input)
@@ -3458,7 +3461,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             continue
         }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
-        if ((literal || wholeCalls || (whole && ownProp(input, 'type') !== 'Ident')) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
+        if ((literal || ((wholeCalls || whole) && ownProp(input, 'type') !== 'Ident')) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
             || ownProp(input, 'type') !== 'Number' || !Object.is(ownProp(input, 'value'), scalar.value))) return null
         let item = input
         if (ownProp(input, 'type') === 'Ident') {
