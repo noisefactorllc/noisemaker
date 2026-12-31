@@ -446,6 +446,185 @@ test('a ProgramState edit marks an edit on the pipeline', async () => {
     assert.equal(passesRun(backend, 'scroll').length, 1)
 })
 
+async function editState(pipeline, steps) {
+    const { ProgramState } = await import('../../demo/shaders/lib/program-state.js')
+    const state = new ProgramState({ renderer: { pipeline } })
+    for (const [stepIndex, ownsReset] of steps.entries()) {
+        const globals = {
+            seed: { type: 'int', min: 1, max: 100, default: 1, ui: { category: 'position', resetOnChange: true } },
+            speed: { type: 'float', default: 1 },
+        }
+        if (ownsReset) globals.resetState = { type: 'boolean', uniform: 'resetState', default: false }
+        state._stepStates.set(`step_${stepIndex}`, {
+            stepIndex, effectDef: { globals }, values: { seed: 1, speed: 1 },
+        })
+    }
+    return state
+}
+
+test('a changed seed pulses just its solver on the next tick, including a paused edit', async () => {
+    const graph = sharedState()
+    const solver = i => ({
+        id: `node_${i}_solver`, nodeId: `node_${i}`, effectKey: 'synth.solver',
+        program: 'p', repeat: 2, inputs: { tex: `global_solver${i}` },
+        outputs: { c: `global_solver${i}` }, uniforms: { seed: 1, speed: 1, resetState: false },
+    })
+    graph.passes = [solver(0), solver(1)]
+    for (const i of [0, 1]) graph.textures.set(`global_solver${i}`, screen)
+    const { pipeline, backend } = await pipelineFor(graph)
+    const state = await editState(pipeline, [true, true])
+    const resets = []
+    backend.executePass = ({ id, uniforms }) => {
+        if (uniforms.resetState) resets.push([id, uniforms.seed])
+    }
+    pipeline.setLoopRunning(true)
+    pipeline.render(0)
+    state.setValue('step_1', 'seed', 2)
+    state.setValue('step_1', 'seed', 3)
+    state.setValue('step_1', 'seed', 3)
+    state.setValue('step_0', 'speed', 2)
+    pipeline.render(0)
+    assert.deepEqual(resets, [], 'a draw without a step does not consume the edit')
+    pipeline.render(3 / 600)
+    assert.deepEqual(resets, [['node_1_solver', 3]], 'only the first iteration of the first tick')
+    assert.equal(graph.passes[1].uniforms.resetState, false)
+    assert.equal(Boolean(pipeline.globalUniforms.resetState), false)
+    assert.equal(state.getValue('step_1', 'resetState'), undefined)
+    pipeline.setLoopRunning(false)
+    state.setValue('step_1', 'seed', 3)
+    state.setValue('step_1', 'speed', 3)
+    pipeline.render(3 / 600)
+    assert.equal(resets.length, 1, 'a repeated value and a live parameter do not reset')
+    state.setValue('step_0', 'seed', 4)
+    pipeline.render(3 / 600)
+    assert.deepEqual(resets.at(-1), ['node_0_solver', 4])
+    assert.equal(resets.length, 2)
+    state.resetStep('step_0')
+    pipeline.render(3 / 600)
+    assert.deepEqual(resets.at(-1), ['node_0_solver', 1], 'restoring a changed seed reseeds at its default')
+    state.resetStep('step_0')
+    pipeline.render(3 / 600)
+    assert.equal(resets.length, 3, 'resetting unchanged defaults does not reseed again')
+    Object.assign(graph.passes[0].uniforms, { layoutMode: 3, resetState: true })
+    pipeline.markEdit()
+    pipeline.render(3 / 600)
+    assert.equal(resets.length, 4, 'a button reset initializes once even on a repeated solver')
+    assert.equal(graph.passes[0].uniforms.resetState, true, 'the host still owns the button')
+    graph.passes[0].uniforms.resetState = false
+    delete state._stepStates.get('step_0').effectDef.globals.seed.ui.category
+    state.setValue('step_0', 'seed', 6)
+    pipeline.render(3 / 600)
+    assert.equal(resets.length, 4, 'unrelated controls do not change the simulation start')
+})
+
+test('a pending position edit follows its state on recompile without resetting another effect', async () => {
+    const graph = sharedState()
+    const applyOwner = (pass, owner) => Object.assign(pass, {
+        id: 'node_0_solver', nodeId: 'node_0', effectKey: owner, stateId: 'id_mySolver',
+        uniforms: { seed: 1, resetState: false },
+    })
+    applyOwner(graph.passes[1], 'synth.solver')
+    const { pipeline, backend } = await pipelineFor(graph)
+    const state = await editState(pipeline, [true])
+    const pulses = []
+    backend.executePass = pass => {
+        if (pass.uniforms?.resetState) pulses.push(pass.effectKey)
+    }
+    pipeline.setLoopRunning(false)
+    pipeline.render(0)
+    for (const effect of ['synth.solver', 'synth.different']) {
+        state.setValue('step_0', 'seed', pulses.length + 2)
+        const next = sharedState()
+        applyOwner(next.passes[1], effect)
+        pipeline.graph = next
+        pipeline.createSurfaces()
+        pipeline.recreateTextures({})
+        pipeline.render(0)
+    }
+    assert.deepEqual(pulses, ['synth.solver'])
+    const unsupported = await editState(pipeline, [false])
+    unsupported.setValue('step_0', 'seed', 12)
+    pipeline.render(0)
+    assert.equal(pulses.length, 1, 'a copied uniform without an owner is not a reset target')
+})
+
+test('a particle behavior reseeds its emitter and only its own chain', async () => {
+    const graph = sharedState()
+    const particle = (i, owner) => {
+        const emitter = i === owner
+        const flag = emitter ? 'resetState' : 'particleReset'
+        const scope = `particleReset_node_${owner}`
+        const xyz = `global_xyz_${owner}`
+        graph.textures.set(xyz, screen)
+        return {
+            id: `node_${i}_agent`, nodeId: `node_${i}`, program: 'p',
+            effectKey: emitter ? 'render.pointsEmit' : 'points.life',
+            inputs: { xyzTex: xyz }, outputs: { outXYZ: xyz },
+            scopedParams: { [flag]: scope },
+            uniforms: { seed: 1, [flag]: false, [scope]: false },
+        }
+    }
+    graph.passes = [particle(0, 0), particle(1, 0), particle(2, 2), particle(3, 2)]
+    const { pipeline, backend } = await pipelineFor(graph)
+    const state = await editState(pipeline, [true, false, true, false])
+    const pulses = []
+    backend.executePass = ({ id, uniforms }) => {
+        if (uniforms.resetState || uniforms.particleReset) pulses.push(id)
+    }
+    pipeline.setLoopRunning(false)
+    pipeline.render(0)
+    state.setValue('step_3', 'seed', 10)
+    pipeline.render(0)
+    assert.deepEqual(pulses, ['node_2_agent', 'node_3_agent'])
+    assert.equal(graph.passes[2].uniforms.resetState, false)
+    assert.equal(graph.passes[3].uniforms.particleReset, false)
+    assert.equal(graph.passes[3].uniforms.particleReset_node_2, false)
+    state.setValue('step_0', 'seed', 11)
+    pipeline.render(0)
+    assert.deepEqual(pulses.slice(2), ['node_0_agent', 'node_1_agent'])
+})
+
+test('consecutive paused edits clear only the owning emitter trails', async () => {
+    const graph = sharedState()
+    graph.passes = []
+    for (const i of [0, 1]) {
+        const scope = `particleReset_node_${i}`
+        const xyz = `global_xyz_${i}`, trail = `global_trail_${i}`
+        graph.textures.set(xyz, screen)
+        graph.textures.set(trail, screen)
+        const nodeId = `node_${i + 2}`
+        const effectKey = i ? 'render.pointsRender' : 'render.pointsBillboardRender'
+        graph.passes.push({
+            id: `node_${i}_init`, nodeId: `node_${i}`, program: 'p', effectKey: 'render.pointsEmit',
+            inputs: { xyzTex: xyz }, outputs: { outXYZ: xyz }, scopedParams: { resetState: scope },
+            uniforms: { seed: 1, resetState: false, [scope]: false },
+        }, {
+            id: nodeId + '_diffuse', nodeId, program: 'p', effectKey,
+            inputs: { trailTex: trail }, outputs: { fragColor: trail }, uniforms: { intensity: 80 },
+        }, {
+            id: nodeId + '_deposit', nodeId, program: 'p', effectKey,
+            inputs: { xyzTex: xyz }, outputs: { fragColor: trail }, scopedParams: { particleReset: scope },
+            uniforms: { viewMode: 0, particleReset: false, [scope]: false },
+        })
+    }
+    const { pipeline, backend } = await pipelineFor(graph)
+    const state = await editState(pipeline, [true, true])
+    const draws = []
+    backend.executePass = ({ id, uniforms }) => {
+        if (id.endsWith('_diffuse')) draws.push(uniforms.intensity)
+    }
+    pipeline.setLoopRunning(false)
+    pipeline.render(0)
+    for (const i of [0, 1]) {
+        for (const seed of [2, 3, 4]) {
+            draws.length = 0
+            state.setValue(`step_${i}`, 'seed', seed)
+            pipeline.render(0)
+            assert.deepEqual(draws, i ? [80, 0] : [0, 80])
+        }
+    }
+})
+
 test('for a scene program, draw passes that depend on the scene image run after the split', async () => {
     const graph = {
         passes: [

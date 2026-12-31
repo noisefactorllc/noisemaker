@@ -358,11 +358,18 @@ export class ProgramState extends Emitter {
             this._recompilePending = true
         }
 
-        // Apply to pipeline immediately
-        this._applyToPipeline()
+        // A slider can send both input and change with the same value.
+        const reseed = this._shouldReseed(spec, previousValue, value)
+        this._applyToPipeline(reseed ? stepKey : null)
 
         // Emit change event (or batch)
         this._emitChange({ stepKey, paramName, value, previousValue })
+    }
+
+    _shouldReseed(spec, previous, value) {
+        const ui = ownProp(spec, 'ui')
+        return ownProp(ui, 'category') === 'position' && ownProp(ui, 'resetOnChange') === true &&
+            !this._valuesEqual(previous, value)
     }
 
     /**
@@ -896,10 +903,12 @@ export class ProgramState extends Emitter {
 
         // Reset to defaults
         const newValues = {}
+        let reseed = false
         for (const [paramName, spec] of Object.entries(globals)) {
             const specDefault = ownProp(spec, 'default')
             if (specDefault !== undefined) {
                 defineOwn(newValues, paramName, this._cloneValue(specDefault))
+                reseed ||= this._shouldReseed(spec, this.getValue(stepKey, paramName), specDefault)
             }
         }
 
@@ -911,7 +920,7 @@ export class ProgramState extends Emitter {
         stepState.values = newValues
         const defineChanged = this._defineValues() !== definesBefore
 
-        this._applyToPipeline()
+        this._applyToPipeline(reseed ? stepKey : null)
         this.emit('reset', { stepKey })
         if (defineChanged) {
             this.emit('recompileNeeded')
@@ -1511,12 +1520,11 @@ export class ProgramState extends Emitter {
      * Internal: Apply state to pipeline
      * @private
      */
-    _applyToPipeline() {
+    _applyToPipeline(reseedStep = null) {
         if (!this._renderer?.pipeline?.graph?.passes) return
 
         const pipeline = this._renderer.pipeline
-        // An edit: a paused render after it steps a simulation once.
-        pipeline.markEdit?.()
+        let resetOwner
 
         // Track whether any chain-scoped param changed so we know to re-resolve
         // texture dimensions (e.g. screenDivide:'zoom' → zoom_chain_N).
@@ -1538,6 +1546,18 @@ export class ProgramState extends Emitter {
             if (stepPasses.length === 0) continue
 
             const effectDef = stepState.effectDef
+
+            if (stepKey === reseedStep) {
+                // A behavior with no local reset inherits the emitter's reset
+                // scope. A copied uniform alone does not establish ownership.
+                if (ownProp(ownProp(effectDef, 'globals'), 'resetState')) {
+                    resetOwner = stepPasses.find(pass => Object.hasOwn(pass.uniforms ?? {}, 'resetState'))
+                } else {
+                    const scope = stepPasses.find(pass => pass.scopedParams?.particleReset)?.scopedParams.particleReset
+                    if (scope) resetOwner = pipeline.graph.passes.find(pass =>
+                        pass.outputs?.outXYZ && pass.scopedParams?.resetState === scope)
+                }
+            }
 
             for (const pass of stepPasses) {
                 if (!pass.uniforms) continue
@@ -1626,6 +1646,9 @@ export class ProgramState extends Emitter {
                 }
             }
         }
+
+        // An edit steps a paused simulation once, after the new values are installed.
+        pipeline.markEdit?.(resetOwner)
 
         // A chain-scoped param (e.g. zoom_chain_N) drives screenDivide-sized
         // simulation buffers. When any changes, recompute affected texture

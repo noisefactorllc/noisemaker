@@ -1387,9 +1387,17 @@ export class Pipeline {
      * Mark an edit. The next render runs one simulation step when the loop
      * is stopped and no step is due, so a paused edit shows its effect. The
      * next render clears the mark whether or not it uses it.
+     * @param {object} [resetOwner] Simulation whose next step must reseed.
      */
-    markEdit() {
+    markEdit(resetOwner) {
         this.clock.markEdit()
+        if (!resetOwner || !this.hasSimulation) return
+        // A dropdown can swap the graph before the next tick. Follow the
+        // owner's state key across that swap, never an unrelated effect.
+        const key = resetOwner.stateId ?? resetOwner.nodeId
+        if (!key || !resetOwner.effectKey) return
+        this._pendingReseeds ??= new Map()
+        this._pendingReseeds.set(key, resetOwner.effectKey)
     }
 
     /**
@@ -5346,6 +5354,11 @@ export class Pipeline {
             // the source of truth -- see adoptIterationBindings() doc).
             if (repeatCount > 1) {
                 this.adoptIterationBindings(pass, history)
+                // A fresh solver initializes only its first iteration.
+                if (iter === 0 && pass.uniforms?.resetState && (this._stepResets?.has(originalPass) ||
+                    Object.hasOwn(pass.uniforms, 'layoutMode'))) {
+                    pass = { ...pass, uniforms: { ...pass.uniforms, resetState: false } }
+                }
             }
         }
         if (writtenSurfaces && count > 0) {
@@ -5443,8 +5456,41 @@ export class Pipeline {
             draw.decay.uniforms.intensity === 0
     }
 
-    /** @private Execute one simulation step's passes. */
+    /** Pulse a position edit for a single simulation tick, even during catch-up. */
     _runSimulationStep(plan, step, index) {
+        const owners = this._pendingReseeds
+        if (!owners) return this._executeSimulationStep(plan, step, index)
+        this._pendingReseeds = null
+        const resets = this._stepResets = new Map()
+        for (const pass of ownItems(plan.passes)) {
+            if (!pass.effectKey || owners.get(pass.stateId ?? pass.nodeId) !== pass.effectKey) continue
+            if (!pass.uniforms || !Object.hasOwn(pass.uniforms, 'resetState') || pass.uniforms.resetState) continue
+            resets.set(pass, pass.uniforms.resetState)
+            pass.uniforms.resetState = true
+        }
+        try {
+            this._executeSimulationStep(plan, step, index)
+        } finally {
+            this._stepResets = null
+            resets.forEach((value, pass) => {
+                pass.uniforms.resetState = value
+                const key = pass.scopedParams?.resetState
+                if (key && pass.outputs?.outXYZ) {
+                    pass.uniforms[key] = value
+                    this.broadcastChainScopedParam(pass, 'resetState', key)
+                    // Consecutive paused edits have no intervening tick to
+                    // observe the falling edge of the emitter reset.
+                    for (const draw of ownItems(plan.passes)) {
+                        const view = this._particleTrailViews.get(draw)
+                        if (view?.deposit.scopedParams?.particleReset === key) view.reset = false
+                    }
+                }
+            })
+        }
+    }
+
+    /** @private Execute one simulation step's passes. */
+    _executeSimulationStep(plan, step, index) {
         this._stepSurfaceStart = this.swapPhaseSurfaces(plan.simulation.stepSurfaces, this._stepSurfaceStart)
         const stepTime = this.clock.stepTime(step)
         const g = this.globalUniforms
