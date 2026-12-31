@@ -3370,7 +3370,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     continue
                 }
                 if (aliasComponent) {
-                    if (!signal || repeatedComponent) return null
+                    if (repeatedComponent) return null
                     const repeated = resolvedSignalAlias(c, null, null, true)
                     if (!repeated || argValueKey(repeated) !== argValueKey(aliasComponent)) return null
                     repeatedComponent = true
