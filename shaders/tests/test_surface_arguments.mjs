@@ -89,7 +89,8 @@ test('a part accepts a literal seed and rejects a random seed at its use site', 
 for (const [key, read, message, expected] of [
     ['seedVol', 'read3d(vol1, _skip: chance(0.5))', /cannot set _skip/, { kind: 'vol', name: 'vol1' }],
     ['seedGeo', 'read3d(geo1, _skip: chance(0.5))', /cannot set _skip/, { kind: 'geo', name: 'geo1' }],
-    ['seedGeo', 'read3d(pick(geo1, geo2))', /cannot choose a surface/, { kind: 'geo', name: 'geo0' }]
+    ['seedVol', 'read3d(pick(vol1, vol2))', /cannot choose a surface/, { kind: 'vol', name: 'none' }],
+    ['seedGeo', 'read3d(pick(geo1, geo2))', /cannot choose a surface/, { kind: 'geo', name: 'none' }]
 ]) {
     test(`cellularAutomata3d reports S013 for ${key}: ${read}`, () => {
         const result = program(`cellularAutomata3d(${key}: ${read}).write3d(vol0, geo0)`)
