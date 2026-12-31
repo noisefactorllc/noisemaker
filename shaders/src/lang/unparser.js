@@ -3338,8 +3338,10 @@ function resolvedRetainedSignalCall(value, expectedRef) {
             if (ownProp(child, 'type') !== 'Call' || ownProp(child, 'kwargs') || !allowed
                 || (ref !== undefined && typeof ref !== 'string')) return null
             const childArgs = ownArrayEntries(childRaw)
+            const scalarComponents = typeof ref === 'string' && typeof ownProp(signal, '_varRef') === 'string'
             if (childArgs.length !== childCount || !arrayEvery(childArgs, c =>
-                ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value')) && !ownProp(c, '_varRef'))) return null
+                ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
+                    && (ownProp(c, '_varRef') === undefined || (scalarComponents && typeof ownProp(c, '_varRef') === 'string')))) return null
             const item = { type: 'Call', name: child.name, args: childArgs }
             if (ref !== undefined) item._varRef = ref
             appendOwnArrayItem(nextArgs, item)
