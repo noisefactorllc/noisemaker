@@ -283,8 +283,8 @@ describe('detached whole color aliases with positional signals in direct and inl
         assert.match(unparse({ ...trailingHole, vars: [] }), /c: a/)
 
         const excluded = [
-            ['signal alias inside whole rgb direct', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nlet a = rgb(w, v, 1)\nreturn a', /return a/],
-            ['signal alias inside whole rgb inline', 'let x = 0.8\nlet v = 0.4\nlet w = sin(x)\nlet a = rgb(w, v, 1)\nreturn { c: a }', /c: a/],
+            ['dependent signal alias inside whole rgb direct', 'let x = 0.8\nlet v = 0.4\nlet u = sin(x)\nlet w = cos(u)\nlet a = rgb(w, v, 1)\nreturn a', /return a/],
+            ['dependent signal alias inside whole rgb inline', 'let x = 0.8\nlet v = 0.4\nlet u = sin(x)\nlet w = cos(u)\nlet a = rgb(w, v, 1)\nreturn { c: a }', /c: a/],
             ['nested signal cos(sin(x)) direct', 'let x = 0.8\nlet v = 0.4\nlet a = rgb(cos(sin(x)), v, 1)\nreturn a', /return a/],
             ['nested signal cos(sin(x)) inline', 'let x = 0.8\nlet v = 0.4\nlet a = rgba(1, v, cos(sin(x)), 1)\nreturn { c: a }', /c: a/],
             ['wrong-arity signal sin(x, 1) direct', 'let x = 0.8\nlet v = 0.4\nlet a = rgb(sin(x, 1), v, 1)\nreturn a', /return a/],
