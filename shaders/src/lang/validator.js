@@ -4923,7 +4923,12 @@ export function validate(ast, options = {}) {
                     const field = ownProp(stmt.value.properties, key)
                     if (field?.type !== 'Ident') continue
                     const target = MAP_GET.call(symbols, field.name)
-                    if (target?.type !== 'Call' || (target.name !== 'map' && target.name !== 'colorMix')) continue
+                    if (target?.type === 'Call') {
+                        const count = safeArrayLength(target.args)
+                        if (target.name !== 'map' && target.name !== 'colorMix'
+                            && !isNumericReturnSignal(target, count, SIGNAL_PARAMETERS, MATH_ARITY)
+                            && !isReturnVectorCall(target, count) && !isReturnColorCall(target, count)) continue
+                    } else if (target?.type !== 'Object' && target?.type !== 'ArrayLiteral') continue
                     const entry = WEAK_MAP_GET.call(returnBindings, target)
                     if (entry) (bindings ??= Object.create(null))[key] = entry
                 }

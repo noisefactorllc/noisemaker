@@ -1795,14 +1795,16 @@ describe('detached numeric signal aliases with named signal inputs', () => {
     }
 })
 
-describe('retained return declarations with removed scalar inputs', () => {
+function retainedReturnCases(inline) {
+    const statement = inline ? 'return {out: a}' : 'return a'
+    const field = plan => inline ? plan.value.properties.out : plan.value
     const program = source => {
         const compiled = compile(source)
         assert.deepEqual(compiled.diagnostics, [])
         return compiled
     }
     const defs = 'search synth\nlet x = 0.8\nlet v = 0.4\n'
-    const part = 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }'
+    const part = 'part q { if (true) { ' + statement + ' } }\nmaybe(0) { use(q, _id: "first") }'
     const save = (compiled, names = ['a']) => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
     const inputs = expr => expr.args ?? expr.elements ?? Object.values(expr.properties)
     const read = text => inputs(program(text).vars.find(v => v.name === 'a').expr)
@@ -1811,13 +1813,13 @@ describe('retained return declarations with removed scalar inputs', () => {
         ['vec2(x, v)', [0.8, 0.4]], ['[x, v]', [0.8, 0.4]], ['{c: x, d: v}', [0.8, 0.4]]
     ]) {
         const build = body => program(defs + 'let a = ' + expr.replace(/\bv\b/, '/* keep */ v') + '\n' + body + '\nrender(o0)')
-        for (const body of ['return a', part, part + '\nuse(q, _id: "last")']) {
-            it('saves ' + expr + ' in ' + (body === part ? 'a skipped part' : body === 'return a' ? 'a direct return' : 'a shared part'), () => {
+        for (const body of [statement, part, part + '\nuse(q, _id: "last")']) {
+            it('saves ' + expr + ' in ' + (body === part ? 'a skipped part' : body === statement ? 'a top-level return' : 'a shared part'), () => {
                 const compiled = build(body)
                 const live = unparse(compiled)
                 const text = save(compiled)
                 assert.deepEqual(read(text).map(input => input.value), expected)
-                assert.match(text, /return a\b/)
+                assert.match(text, inline ? /return \{out: a\}/ : /return a\b/)
                 assert.equal(text.split('/* keep */').length, 2)
                 const reopened = program(text)
                 assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
@@ -1829,49 +1831,83 @@ describe('retained return declarations with removed scalar inputs', () => {
             })
         }
         it('uses declaration scope for ' + expr, () => {
-            const compiled = build('let v = 0.9\nif (true) { let x = 0.2\nreturn a }')
+            const compiled = build('let v = 0.9\nif (true) { let x = 0.2\n' + statement + ' }')
             assert.deepEqual(read(save(compiled)).map(input => input.value), expected)
-            const edited = build('return a')
+            const edited = build(statement)
             inputs(edited.vars.at(-1).expr).at(-1).name = 'changed'
             assert.equal(read(save(edited)).at(-1).name, 'changed')
         })
     }
     it('distinguishes a removed rebinding from an edited live input and a later declaration', () => {
-        const compiled = program(defs + 'let v = 0.7\nlet a = sin(v)\nreturn a\nrender(o0)')
+        const compiled = program(defs + 'let v = 0.7\nlet a = sin(v)\n' + statement + '\nrender(o0)')
         const vars = compiled.vars.filter((_, index) => index !== 2)
         assert.match(unparse({ ...compiled, vars }), /let a = sin\(0\.7\)/)
         compiled.vars[2].expr.value = 0.2
         assert.match(unparse(compiled), /let a = sin\(v\)/)
         const edited = compiled.vars.map(v => v.name === 'v' ? { ...v, expr: { type: 'Number', value: 0.3 } } : v)
         assert.match(unparse({ ...compiled, vars: edited }), /let a = sin\(v\)/)
-        const late = program('search synth\nlet a = sin(v)\nlet v = 0.4\nreturn a\nrender(o0)')
+        const late = program('search synth\nlet a = sin(v)\nlet v = 0.4\n' + statement + '\nrender(o0)')
         assert.match(unparse(late), /let a = sin\(v\)/)
     })
     it('rejects malformed, mismatched and conflicting compiled inputs', () => {
         for (const mutate of [
-            plan => { delete plan.value.args[0] },
-            plan => { plan.value.args[0].value = Infinity },
-            plan => { plan.value.args[0]._varRef = 'other' },
-            plan => { plan.value._varRef = 'other' },
-            plan => { plan.source.value.name = 'other' }
+            plan => { delete field(plan).args[0] },
+            plan => { field(plan).args[0].value = Infinity },
+            plan => { field(plan).args[0]._varRef = 'other' },
+            plan => { field(plan)._varRef = 'other' },
+            plan => { field(plan.source).name = 'other' }
         ]) {
-            const compiled = program(defs + 'let a = sin(v)\nreturn a\nrender(o0)')
+            const compiled = program(defs + 'let a = sin(v)\n' + statement + '\nrender(o0)')
             mutate(findReturnPlan(compiled))
             assert.match(save(compiled), /let a = sin\(v\)/)
         }
         const shared = program(defs + 'let a = sin(v)\n' + part + '\nuse(q, _id: "last")\nrender(o0)')
-        findReturnPlan(shared).value.args[0].value = 0.7
+        field(findReturnPlan(shared)).args[0].value = 0.7
         assert.match(save(shared), /let a = sin\(v\)/)
-        const array = program(defs + 'let a = [x, v]\nreturn a\nrender(o0)')
-        delete findReturnPlan(array).value.elements[0]
+        const array = program(defs + 'let a = [x, v]\n' + statement + '\nrender(o0)')
+        delete field(findReturnPlan(array)).elements[0]
         assert.match(save(array), /let a = \[x, v\]/)
     })
     it('leaves other declarations, local returns and nested expressions alone', () => {
-        for (const tail of ['sin(v)\nreturn x', 'sin(v)\nif (true) { let a = sin(x)\nreturn a }',
-            'cos(sin(v))\nreturn a', 'vec2(v, sin(x))\nreturn a']) {
+        for (const tail of ['sin(v)\nreturn x', 'sin(v)\nif (true) { let a = sin(x)\n' + statement + ' }',
+            'cos(sin(v))\n' + statement, 'vec2(v, sin(x))\n' + statement]) {
             const compiled = program(defs + 'let a = ' + tail + '\nrender(o0)')
             assert.match(save(compiled), /let a = .*?\bv\b/)
         }
+    })
+}
+
+describe('retained return declarations with removed scalar inputs', () => retainedReturnCases(false))
+describe('retained inline return declarations with removed scalar inputs', () => {
+    retainedReturnCases(true)
+
+    it('retains bindings for property names shared with the object prototype', () => {
+        const compiled = compile('search synth\nlet x = 0.8\nlet a = sin(x)\nreturn {__proto__: a, constructor: a, toString: a}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const text = unparse({ ...compiled, vars: compiled.vars.slice(1) })
+        assert.match(text, /let a = sin\(0\.8\)/)
+        const reopened = compile(text)
+        assert.deepEqual(reopened.diagnostics, [])
+        const fields = findReturnPlan(reopened).value.properties
+        for (const key of ['__proto__', 'constructor', 'toString']) {
+            assert.ok(Object.hasOwn(fields, key))
+            assert.equal(fields[key].args[0].value, 0.8)
+        }
+        assert.equal(unparse(reopened), text)
+    })
+
+    it('keeps distinct property bindings and skips nested aliases', () => {
+        const compiled = compile('search synth\nlet x = 0.8\nlet v = 0.4\nlet a = sin(v)\nlet b = vec2(x, v)\nlet d = cos(x)\nreturn {first: a, second: b, again: /* keep */ a, nested: {c: d}}\nrender(o0)')
+        assert.deepEqual(compiled.diagnostics, [])
+        const save = () => unparse({ ...compiled, vars: compiled.vars.slice(2) })
+        const text = save()
+        assert.match(text, /let a = sin\(0\.4\)/)
+        assert.match(text, /let b = vec2\(0\.8, 0\.4\)/)
+        assert.match(text, /let d = cos\(x\)/)
+        assert.equal(text.split('/* keep */').length, 2)
+        findReturnPlan(compiled).value.properties.again.args[0].value = 0.1
+        assert.match(save(), /let a = sin\(v\)/)
+        assert.match(save(), /let b = vec2\(0\.8, 0\.4\)/)
     })
 })
 
