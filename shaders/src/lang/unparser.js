@@ -3373,13 +3373,13 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
         || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
     const signal = retainedNumericSignal(input) || (whole && resolvedSignalAlias(input, null, null, true))
-    const aliasAmount = !signal && retainedInlineSignalWithAliases(input)
+    const aliasAmount = !signal && (retainedInlineSignalWithAliases(input) || resolvedSignalAlias(input, null, null, true))
     if (signal || aliasAmount) {
         const allowDeps = whole || name === 'map'
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
                 && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
         const nextArgs = []
-        const allowAlias = !whole
+        const allowAlias = !whole && !(aliasAmount && typeof amountRef === 'string')
         let hasComponentSignal = false
         let aliasComponent
         for (let i = 0; i < 3; i++) {
@@ -3719,7 +3719,10 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             const component = (nestedRangeOrRgb && (!whole || !ownProp(binding, 'wholeCalls')))
                 || (!whole && topLevel && (declName === 'vec2' || declName === 'rgb'))
             if (typeof name !== 'string' || ownProp(declaration, 'name') !== name
-                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, !!wholeCalls || component)) return null
+                || ownProp(scalar, '_varRef') !== name || !resolvedSignalAlias(scalar, null, null, map || colorMix || component)) return null
+            if ((map || colorMix) && !wholeCalls && ownProp(signal, 'signals')
+                && (!matchesRangeScalar(scalar, binding)
+                    || !returnedLetInputs(declaration.expr, scalar, signal, null, null, !signal.inputs, false, true))) return null
             if (nestedRangeOrRgb && component && ownProp(signal, 'signals')) {
                 const amount = ownArrayItem(binding.declaration.expr.args, declName === 'map' ? 0 : 2)
                 if (ownProp(amount, 'type') === 'Call' && arraySome(ownArrayEntries(ownProp(amount, 'args')), arg => {

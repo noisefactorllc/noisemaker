@@ -2843,8 +2843,8 @@ export function validate(ast, options = {}) {
                     const literal = WEAK_MAP_GET.call(literalCallDeclarations, scalar)
                     const signal = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, scalar)
                     const amount = childItems.length === 3 && !v.expr.kwargs
-                        && ((expr.name === 'map' && child === childItems[0] && (childItems[1]?.type === 'Ident' || childItems[2]?.type === 'Ident'))
-                            || (expr.name === 'colorMix' && child === childItems[2] && (childItems[0]?.type === 'Ident' || childItems[1]?.type === 'Ident')))
+                        && ((expr.name === 'map' && child === childItems[0])
+                            || (expr.name === 'colorMix' && child === childItems[2]))
                     const component = !v.expr.kwargs && ((expr.name === 'vec2' && childItems.length === 2)
                         || (expr.name === 'rgb' && childItems.length === 3)) && someOwnArray(childItems, item => item === child)
                     if (signal && (!signal.signals || amount || component || namedComponent) && signal.declaration.expr.type === 'Call') {

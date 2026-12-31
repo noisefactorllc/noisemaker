@@ -225,12 +225,82 @@ describe('removed named signal in retained map input and colorMix amount declara
         }
     })
 
+    it('restores named positional amounts fed by detached signals in inline ranges and endpoints', () => {
+        const shape = node => node.type === 'Call' ? [node.name, ...node.args.map(shape)] : node.value ?? node.name
+        for (const [callee, expr] of [
+            ['map', 'map(u, vec2(0, 1), vec2(1, 2))'],
+            ['map', 'map(u, vec2(s, x), vec2(v, t))'],
+            ['colorMix', 'colorMix(rgb(1, 0, 0), rgb(0, 1, 0), u)'],
+            ['colorMix', 'colorMix(rgb(v, 0, s), rgb(1, t, x), u)']
+        ]) {
+            for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
+                for (const s of ['sin(v)', 'snoise(v, x)']) {
+                    for (const u of ['cos(s)', 'max(s, x)', 'max(x, s)', 'max(s, t)', 'max(s, s)',
+                        'snoise(s, x)', 'snoise(x, s)', 'snoise(t, s)', 'snoise(s, s)']) {
+                        const source = ['search synth', 'let v = 0.4', 'let x = 0.7', 'let s = ' + s, 'let t = cos(x)',
+                            'let u = ' + u, 'let a = ' + expr, stmt, 'render(o0)'].join('\n')
+                        const original = compile(source)
+                        assert.deepEqual(original.diagnostics, [])
+                        const live = unparse(original)
+                        const saved = unparse({ ...original, vars: original.vars.filter(item => item.name === 'a') })
+                        assert.doesNotMatch(saved, /\b(v|x|s|t|u)\b/, saved)
+                        assert.deepEqual(shape(readReturnCall(saved, callee, inline)), shape(readReturnCall(live, callee, inline)))
+                        assert.equal(unparse(compile(saved)), saved)
+                        assert.equal(unparse(original), live)
+                    }
+                }
+            }
+        }
+    })
+
+    it('keeps captures and comments when a named amount loses only some declarations', () => {
+        const source = ['search synth', 'let v = 0.4', 'let x = 0.7', 'let s = sin(/* input */ v)',
+            'let u = snoise(x, /* nested */ s)', 'let a = map(/* amount */ u, vec2(0, 1), vec2(1, 2))',
+            'return a', 'render(o0)'].join('\n')
+        const original = compile(source)
+        const partial = unparse({ ...original, vars: original.vars.filter(item => ['v', 'x', 'a'].includes(item.name)) })
+        for (const comment of ['/* input */', '/* nested */', '/* amount */']) assert.equal(partial.split(comment).length, 2)
+        const edited = readReturnCall(partial.replace('v = 0.4', 'v = 0.9').replace('x = 0.7', 'x = 0.5'), 'map')
+        assert.equal(edited.args[0].args[0].value, 0.5)
+        assert.equal(edited.args[0].args[1].args[0].value, 0.9)
+        const detached = { ...original, vars: original.vars.filter(item => item.name === 'a') }
+        assert.match(unparse(detached, {}, { visibleLets: ['u'] }), /\bu\b/)
+        findReturnPlan(original).value.args[0].args[1].args[0].value = 0.8
+        assert.match(unparse(detached), /\bu\b/)
+    })
+
+    it('rejects edits to literals inside the named amount and its signal input', () => {
+        for (const [expr, index] of [
+            ['map(u, vec2(0, x), vec2(1, 2))', 0],
+            ['colorMix(rgb(1, x, 0), rgb(0, 1, 0), u)', 2]
+        ]) {
+            for (const stmt of ['return a', 'return { c: a }']) {
+                for (const nested of [false, true]) {
+                    const source = ['search synth', 'let v = -0', 'let x = 0.1', 'let s = snoise(v, 0.25)', 'let u = max(s, 0.5)',
+                        'let a = ' + expr, stmt, 'render(o0)'].join('\n')
+                    const original = compile(source)
+                    assert.deepEqual(original.diagnostics, [])
+                    const detached = { ...original, vars: original.vars.filter(item => item.name === 'a') }
+                    const value = findReturnPlan(original).value
+                    const amount = (value.properties?.c ?? value).args[index]
+                    assert.doesNotMatch(unparse(detached), /\bu\b/)
+                    const call = nested ? amount.args[0] : amount
+                    call.args[1].value = 0.75
+                    for (const keep of [[], ['s'], ['u']]) {
+                        const vars = original.vars.filter(item => item.name === 'a' || keep.includes(item.name))
+                        assert.ok(unparse({ ...original, vars }).includes('let a = ' + expr))
+                    }
+                }
+            }
+        }
+    })
+
     it('excludes hex endpoints, deeper nesting, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
                 ['hex endpoint in colorMix', 'let v = 0.4\nlet w = sin(v)\nlet a = colorMix(#ff0000, rgb(0, 1, 0), w)'],
-                ['dependent signal alias in map', 'let v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = map(w, vec2(0, 1), vec2(0, 1))'],
-                ['dependent signal alias in colorMix', 'let v = 0.4\nlet u = sin(v)\nlet w = cos(u)\nlet a = colorMix(rgb(1, 0, 0), rgb(0, 1, 0), w)'],
+                ['deeper dependent signal alias in map', 'let v = 0.4\nlet s = sin(v)\nlet u = cos(s)\nlet w = cos(u)\nlet a = map(w, vec2(0, 1), vec2(0, 1))'],
+                ['deeper dependent signal alias in colorMix', 'let v = 0.4\nlet s = sin(v)\nlet u = cos(s)\nlet w = cos(u)\nlet a = colorMix(rgb(1, 0, 0), rgb(0, 1, 0), w)'],
                 ['nested signal in map', 'let v = 0.4\nlet w = sin(cos(v))\nlet a = map(w, vec2(0, 1), vec2(0, 1))'],
                 ['nested signal in colorMix', 'let v = 0.4\nlet w = sin(cos(v))\nlet a = colorMix(rgb(1, 0, 0), rgb(0, 1, 0), w)'],
                 ['automation input in w', 'let m = midi(channel: 3)\nlet w = sin(m)\nlet a = map(w, vec2(0, 1), vec2(0, 1))'],
