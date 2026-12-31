@@ -77,12 +77,27 @@ test('inline insertion keeps volume inputs and outputs connected', () => {
     assert.equal(edit(source('solid()')).insertStep(0, 'scenery/livingStone').success, false)
 })
 
-test('inline image starters cannot interrupt an active particle chain', async () => {
-    await registerCatalogEffect(root, 'render/pointsEmit')
-    await registerCatalogEffect(root, 'render/pointsRender')
-    const state = edit(source('solid().pointsEmit().pointsRender()'))
-    assert.equal(state.insertStep(1, 'filter/text').success, false)
-    assert.equal(state.insertStep(2, 'filter/text').success, true)
+test('inline image starters cannot interrupt a particle or volume chain before its draw', async () => {
+    for (const id of ['render/pointsEmit', 'render/pointsRender', 'render/pointsBillboardRender',
+        'points/heightGrid', 'filter/invert', 'filter3d/palette3d']) {
+        await registerCatalogEffect(root, id)
+    }
+    for (const [chain, drawIndex] of [
+        ['solid().pointsEmit().heightGrid().pointsRender()', 3],
+        ['solid().pointsEmit().invert().heightGrid().pointsBillboardRender()', 4],
+        ['solid().pointsEmit().pointsRender(_skip: true).pointsRender()', 3],
+        ['noise3d().palette3d().invert().render3d()', 3],
+    ]) {
+        const state = edit(`search synth, synth3d, render, points, filter, filter3d\n${chain}.write(o0)\nrender(o0)`)
+        for (let i = 1; i < drawIndex; i++) {
+            assert.equal(state.insertStep(i, 'filter/text').success, false, chain + ' after ' + i)
+        }
+        const inserted = state.insertStep(drawIndex, 'filter/text')
+        assert.ok(inserted.success, inserted.error)
+        const { passes } = compileGraph(inserted.newDsl)
+        const text = passes.find(p => p.effectKey === 'filter.text')
+        assert.ok(passes.some(p => p.stepIndex === drawIndex && Object.values(p.outputs).includes(text.inputs.inputTex)))
+    }
 })
 
 test('legacy programs keep the existing restriction on inline starters', () => {

@@ -1229,15 +1229,33 @@ export class ProgramState extends Emitter {
             }
 
             if (inlineStarter) {
-                // Keep the current channel intact. A volume renderer passes its
-                // inputTex3d through but starts an image segment at its output.
-                const previous = targetChain.slice(0, insertPosition).findLast(step =>
-                    (!step.builtin || step.op === '_read' || step.op === '_read3d') && !step.args?._skip)
-                const upstream = previous && getEffect(previous.op)
-                const output = ownProp(upstream, 'outputTex3d')
-                const volume = previous?.op === '_read3d' || Boolean(output && output !== 'inputTex3d')
-                if (ownProp(upstream, 'outputXyz') || Boolean(ownProp(effectDef, 'outputTex3d')) !== volume) {
-                    return { success: false, error: `Cannot insert '${effectId}' after '${previous?.op}'` }
+                // Image filters and skipped draws do not end a particle or
+                // volume segment. Follow the declared resources back to its owner or draw.
+                let volume = false
+                let particles = false
+                for (let i = insertPosition - 1; i >= 0; i--) {
+                    const step = targetChain[i]
+                    if (ownProp(step.args, '_skip') === true) continue
+                    if (step.builtin) {
+                        if (step.op !== '_read' && step.op !== '_read3d') continue
+                        volume = step.op === '_read3d'
+                        break
+                    }
+                    const upstream = getEffect(step.op)
+                    const groups = ownProp(upstream, 'cooperatingGroups')
+                    const xyz = Array.isArray(groups) && groups.find(group => ownProp(ownProp(group, 'resources'), 'global_xyz'))
+                    if (xyz || ownProp(upstream, 'outputXyz')) {
+                        particles = !xyz || xyz.resources.global_xyz !== 'read'
+                        break
+                    }
+                    const output = ownProp(upstream, 'outputTex3d')
+                    if (output || step.inlineStarter) {
+                        volume = Boolean(output && output !== 'inputTex3d')
+                        break
+                    }
+                }
+                if (particles || Boolean(ownProp(effectDef, 'outputTex3d')) !== volume) {
+                    return { success: false, error: `Cannot insert '${effectId}' after '${targetChain[insertPosition - 1]?.op}'` }
                 }
                 newStep.inlineStarter = true
             }
