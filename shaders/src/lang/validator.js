@@ -2898,13 +2898,13 @@ export function validate(ast, options = {}) {
                         && isNumericReturnSignal(amount, safeArrayLength(amount.args), SIGNAL_PARAMETERS, MATH_ARITY)
                         && !someOwnArray(amount.args, item => item?.type !== 'Number'
                             && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
-                    const namedComponent = inlinePair && (numericAmount || (signalAmount && inputAmount === amount))
+                    const allowComponent = inlinePair && (numericAmount || signalAmount)
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'
                             && isNumericReturnSignal(bound, safeArrayLength(bound.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
-                            const allowInput = inlinePair && !bound.kwargs && (numericAmount || signalAmount)
+                            const allowInput = allowComponent && !bound.kwargs
                             for (const input of ownArrayItems(bound.args)) recordInput(input, allowInput)
-                        } else recordInput(bound, true, namedComponent)
+                        } else recordInput(bound, true, allowComponent)
                     }
                 } else if (expr.type === 'Call' && expr.name !== 'map' && expr.name !== 'colorMix' && child?.type === 'Call'
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
