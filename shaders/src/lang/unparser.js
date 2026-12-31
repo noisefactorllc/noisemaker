@@ -3334,7 +3334,6 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     if (signal || aliasAmount) {
         const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
             || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
-        if (aliasAmount && whole) return null
         const allowDeps = whole || name === 'map'
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
                 && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
@@ -3418,6 +3417,8 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
     const array = type === 'ArrayLiteral'
     const topLevel = expr === binding.declaration.expr
     const declName = ownProp(binding.declaration.expr, 'name')
+    const inlineAmount = (declName === 'map' || declName === 'colorMix')
+        && expr === ownArrayItem(binding.declaration.expr.args, declName === 'map' ? 0 : 2)
     const nestedRangeOrRgb = (declName === 'map' && expr.name === 'vec2')
         || (declName === 'colorMix' && expr.name === 'rgb')
     if (!object && !array && (type !== 'Call' || ownProp(expr, 'kwargs') || ownProp(expr, 'name') !== ownProp(value, 'name')
@@ -3498,7 +3499,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
-        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || (!whole && (declName === 'vec2' || declName === 'rgb' || declName === 'map' || declName === 'colorMix')))
+        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || inlineAmount || (!whole && (declName === 'vec2' || declName === 'rgb')))
             && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
