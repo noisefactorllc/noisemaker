@@ -3279,12 +3279,14 @@ function scalarFedMapRange(args) {
     const amount = ownArrayItem(args, 0)
     if (ownProp(amount, '_varRef') !== undefined || !retainedNumericSignal(amount)
         || !arraySome(ownArrayEntries(ownProp(amount, 'args')), arg => typeof ownProp(arg, '_varRef') === 'string')) return null
-    const index = typeof ownProp(ownArrayItem(args, 1), '_varRef') === 'string' ? 1 : 2
-    const removed = ownArrayItem(args, index)
-    const inline = ownArrayItem(args, 3 - index)
-    if (typeof ownProp(removed, '_varRef') !== 'string' || ownProp(inline, '_varRef') !== undefined) return null
-    const range = hasNumericMapArguments(removed, false) ? inline : removed
-    const opposite = range === inline ? removed : inline
+    const left = ownArrayItem(args, 1)
+    const right = ownArrayItem(args, 2)
+    const first = ownProp(left, '_varRef')
+    const second = ownProp(right, '_varRef')
+    if (first === second || (first !== undefined && typeof first !== 'string')
+        || (second !== undefined && typeof second !== 'string')) return null
+    const range = hasNumericMapArguments(left, false) ? right : left
+    const opposite = range === left ? right : left
     if (!hasNumericMapArguments(opposite, false)
         || arraySome(ownArrayEntries(ownProp(opposite, 'args')), arg => ownProp(arg, '_varRef') !== undefined)) return null
     return arraySome(ownArrayEntries(ownProp(range, 'args')), arg => ownProp(arg, 'type') === 'Call'
