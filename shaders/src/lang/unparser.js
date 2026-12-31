@@ -3369,7 +3369,8 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     continue
                 }
                 if (aliasComponent) {
-                    const repeated = resolvedSignalAlias(c, null, null, true)
+                    const repeated = ownProp(aliasComponent, '_varRef') === undefined
+                        ? retainedInlineSignalWithAliases(c) : resolvedSignalAlias(c, null, null, true)
                     if (!repeated || argValueKey(repeated) !== argValueKey(aliasComponent)) return null
                     appendOwnArrayItem(nextChildArgs, repeated)
                     continue
