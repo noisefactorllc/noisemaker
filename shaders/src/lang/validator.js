@@ -2869,7 +2869,7 @@ export function validate(ast, options = {}) {
                     const scalarInputs = signalAmount
                         && written?.type === 'Call' && !target.signals && !someOwnArray(written.args, inlineArg)
                     if ((amount?.type === 'Number' || namedAmount?.type === 'Number'
-                        || (literal && (amount?.type === 'Ident' || inlineArg(amount))) || scalarInputs || (signalAmount && inlineSibling))
+                        || (literal && (amount?.type === 'Ident' || inlineArg(amount))) || scalarInputs || (signalAmount && (inlineSibling || opposite?.type === 'Ident')))
                         && written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
                         && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident' && !inlineArg(arg))
                         && (!target.signals || (!someOwnArray(written.args, inlineArg) && filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1))) {
