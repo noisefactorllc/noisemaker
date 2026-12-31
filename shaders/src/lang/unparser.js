@@ -3326,23 +3326,29 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         return { type: 'Call', name: 'colorMix', args: nextArgs }
     }
     const signal = retainedNumericSignal(input)
-    if (signal) {
+    const aliasAmount = !signal && ownProp(input, '_varRef') === undefined && ownProp(input, 'type') === 'Call'
+        && !ownProp(input, 'kwargs')
+        && isNumericReturnSignal(input, safeArrayLength(ownProp(input, 'args')), SIGNAL_PARAMETERS, MATH_ARITY)
+        && hasNumericMapArguments(input, false, true)
+        ? { type: 'Call', name: input.name, args: inlineReturnArguments(input, null, 'alias') } : null
+    if (signal || aliasAmount) {
         const whole = typeof ownProp(args[name === 'map' ? 1 : 0], '_varRef') === 'string'
             || typeof ownProp(args[name === 'map' ? 2 : 1], '_varRef') === 'string'
-        const allowDeps = whole || name === 'map'
+        if (aliasAmount && whole) return null
+        const allowDeps = !aliasAmount && (whole || name === 'map'
             || (ownProp(args[0], 'name') === 'rgb' && safeArrayLength(ownProp(args[0], 'args')) === 3
-                && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3)
+                && ownProp(args[1], 'name') === 'rgb' && safeArrayLength(ownProp(args[1], 'args')) === 3))
         const nextArgs = []
         for (let i = 0; i < 3; i++) {
             if (i === sigIndex) {
-                appendOwnArrayItem(nextArgs, signal)
+                appendOwnArrayItem(nextArgs, signal || aliasAmount)
                 continue
             }
             const child = args[i]
             const childRaw = ownProp(child, 'args')
             const childCount = safeArrayLength(childRaw)
             const allowed = name === 'map' ? ownProp(child, 'name') === 'vec2' && childCount === 2
-                : whole ? ownProp(child, 'name') === 'rgb' && childCount === 3 : isReturnColorCall(child, childCount)
+                : (whole || aliasAmount) ? ownProp(child, 'name') === 'rgb' && childCount === 3 : isReturnColorCall(child, childCount)
             const ref = ownProp(child, '_varRef')
             if (ownProp(child, 'type') !== 'Call' || ownProp(child, 'kwargs') || !allowed
                 || (ref !== undefined && typeof ref !== 'string')) return null
@@ -3492,7 +3498,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
-        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || (!whole && (declName === 'vec2' || declName === 'rgb')))
+        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || (!whole && (declName === 'vec2' || declName === 'rgb' || declName === 'map' || declName === 'colorMix')))
             && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)
