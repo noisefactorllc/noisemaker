@@ -2221,6 +2221,84 @@ describe('retained return declarations with removed signal inputs', () => {
             const value = findReturnPlan(compiled).value
             return inline ? value.properties.c : value
         }
+        for (const name of ['vec2', 'rgb']) {
+            const components = name === 'vec2' ? ['0', '1'] : ['0', '1', '0']
+            const wrap = (expr, pos = 0) => name + '(' + components.map((c, i) => i === pos ? expr : c).join(', ') + ')'
+            for (let pos = 0; pos < components.length; pos++) {
+                for (const [child, index] of [['cos(w)', 0], ['snoise(1, w)', 1], ['snoise(w, 1)', 0], ['max(w, x)', 0], ['max(x, w)', 1]]) {
+                    const outer = wrap(child, pos)
+                    it('restores removed signal arguments of retained ' + mode + ' ' + outer, () => {
+                        for (const signal of ['sin(v)', 'snoise(1, v)', 'cos(0.4)']) {
+                            const p = build(stmt, outer, signal)
+                            const saved = save(p)
+                            const reopened = compile(saved)
+                            assert.deepEqual(reopened.diagnostics, [])
+                            const arg = read(reopened).args[pos].args[index]
+                            assert.equal(arg.type, 'Call', saved)
+                            assert.equal(arg.name, signal.split('(')[0])
+                            assert.ok(saved.includes(outer.replace('w', signal.replace('v', '0.4')).replace(/\bx\b/, '0.8')), saved)
+                            assert.equal(unparse(reopened), saved)
+                            assert.ok(unparse(p).includes(outer))
+                            if (/\bx\b/.test(child)) {
+                                assert.ok(save(p, ['w', 'v', 'a']).includes(outer.replace(/\bx\b/, '0.8')))
+                            }
+                            assert.ok(save(p, ['v', 'x', 'a']).includes(outer.replace('w', signal)))
+                            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['w', 'x'] })
+                            assert.ok(visible.includes(outer), visible)
+                        }
+                    })
+                }
+            }
+            it('keeps repeated and distinct signal arguments in a retained ' + mode + ' ' + name, () => {
+                const p = build(stmt, wrap('snoise(w, u, w)'), 'sin(v)', '', 'let u = cos(x)\n')
+                const saved = save(p)
+                assert.ok(saved.includes(wrap('snoise(sin(0.4), cos(0.8), sin(0.4))')), saved)
+                assert.equal(unparse(compile(saved)), saved)
+                assert.ok(save(p, ['x', 'u', 'a']).includes(wrap('snoise(sin(0.4), u, sin(0.4))')))
+                assert.ok(save(p, ['v', 'w', 'a']).includes(wrap('snoise(w, cos(0.8), w)')))
+            })
+            it('keeps aliases editable through local shadows, rebinding and skipped ' + mode + ' ' + name, () => {
+                const expr = wrap('snoise(w, x)')
+                const p = build(stmt, expr)
+                const edited = compile(save(p, ['v', 'x', 'a']).replace('v = 0.4', 'v = 0.9').replace('x = 0.8', 'x = 0.6'))
+                assert.equal(read(edited).args[0].args[0].args[0].value, 0.9)
+                assert.equal(read(edited).args[0].args[1].value, 0.6)
+                const rebound = build(stmt, expr, 'sin(v)', 'let w = cos(0.7)\n')
+                const text = unparse({ ...rebound, vars: [rebound.vars.find(v => v.name === 'w'), rebound.vars.at(-1)] })
+                assert.ok(text.includes(wrap('snoise(sin(0.4), 0.8)')), text)
+                for (const body of [part, shared, 'maybe(0) { ' + stmt + ' }', 'if (true) { let w = cos(1)\n' + stmt + ' }']) {
+                    const original = build(body, wrap('/* component */ cos(/* input */ w)'))
+                    const saved = save(original)
+                    for (const tag of ['/* input */', '/* component */', '/* result */']) assert.equal(saved.split(tag).length, 2)
+                    const reopened = compile(saved)
+                    assert.deepEqual(reopened.compileDecisions, original.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    const active = compile(saved.replace('maybe(0)', 'maybe(1)'))
+                    assert.deepEqual(active.diagnostics, [])
+                    assert.equal(read(active).args[0].args[0].args[0].value, 0.4)
+                }
+                p.vars.at(-1).expr.args[0].args[0].name = 'edited'
+                assert.ok(save(p).includes(wrap('snoise(edited, x)')))
+            })
+            it('rejects ambiguous or malformed ' + mode + ' ' + name + ' signal arguments', () => {
+                const expr = wrap('cos(w)')
+                for (const mutate of [
+                    n => { delete n.args[0] },
+                    n => { n.args[0]._varRef = 'other' },
+                    n => { n.args[0].args[0].value = Infinity },
+                    n => { n.args[0].args[0].value = 0.7 },
+                    n => { n.args[0].name = 'cos' },
+                    n => { n.args[0].kwargs = { x: 1 } },
+                    n => { n._varRef = 'other' }
+                ]) {
+                    const p = build(shared, expr)
+                    mutate(read(p).args[0])
+                    assert.ok(save(p).includes(expr))
+                }
+                for (const bad of ['sin(cos(v))', 'midi(channel: 1)']) assert.ok(save(build(stmt, expr, bad)).includes(expr))
+                for (const child of ['sin(cos(w))', 'snoise(x: w)']) assert.ok(save(build(stmt, wrap(child))).includes(wrap(child)))
+            })
+        }
         for (const [signal, outer, index] of [
             ['sin(v)', 'rgb(w, 1, 0)', 0], ['sin(v)', 'vec2(w, 1)', 0],
             ['sin(v)', 'snoise(w, 0.2)', 0], ['sin(v)', 'cos(w)', 0],

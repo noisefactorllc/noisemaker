@@ -3274,6 +3274,18 @@ function resolvedRetainedSignalCall(value, expectedRef) {
         || typeof expectedRef !== 'string' || ownProp(value, '_varRef') !== expectedRef) return null
     const name = ownProp(value, 'name')
     const rawArgs = ownProp(value, 'args')
+    if ((name === 'vec2' && safeArrayLength(rawArgs) === 2) || (name === 'rgb' && safeArrayLength(rawArgs) === 3)) {
+        const args = inlineReturnArguments(value, null, 'component', null, true)
+        let component = false
+        for (let i = 0; i < args.length; i++) {
+            const arg = args[i]
+            if (!arg || ownProp(arg, '_varRef') !== undefined) return null
+            if (arg.type === 'Number') continue
+            if (component || !hasNumericMapArguments(arg, false, true)) return null
+            component = true
+        }
+        return component ? { type: 'Call', name, args } : null
+    }
     if (name !== 'map' && name !== 'colorMix') {
         const count = safeArrayLength(rawArgs)
         if (!isNumericReturnSignal(value, count, SIGNAL_PARAMETERS, MATH_ARITY)) return null
@@ -3486,7 +3498,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             appendOwnArrayItem(next, nested)
             continue
         }
-        if (!literal && signalInput && (topLevel || nestedRangeOrRgb)
+        if (!literal && signalInput && (topLevel || nestedRangeOrRgb || (!whole && (declName === 'vec2' || declName === 'rgb')))
             && ownProp(input, 'type') === 'Ident' && ownProp(scalar, 'type') === 'Call') {
             const name = ownProp(input, 'name')
             const signal = safeMapGet(ownProp(binding, 'signals'), name)

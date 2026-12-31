@@ -2892,7 +2892,9 @@ export function validate(ast, options = {}) {
                     && isNestedReturnSignal(expr, childItems.length, child, safeArrayLength(child.args), SIGNAL_PARAMETERS, MATH_ARITY)) {
                     if ((expr.name === 'vec2' || expr.name === 'rgb') && !v.expr.kwargs && !child.kwargs
                         && !someOwnArray(child.args, arg => arg?.type !== 'Number')) hasInlineSignal = true
-                    for (const bound of ownArrayItems(child.args)) recordInput(bound, false)
+                    const signalComponent = (expr.name === 'vec2' || expr.name === 'rgb') && !v.expr.kwargs
+                        && !someOwnArray(childItems, item => item !== child && item?.type !== 'Number')
+                    for (const bound of ownArrayItems(child.args)) recordInput(bound, signalComponent)
                 } else {
                     const allowSignal = expr.type === 'Call'
                         && ((expr.name !== 'map' && expr.name !== 'colorMix')
