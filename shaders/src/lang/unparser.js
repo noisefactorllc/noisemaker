@@ -2213,7 +2213,8 @@ function returnObjectExpression(expression, resolved, visibleLets, options, dire
         const ref = ownProp(node, 'type') === 'Ident' ? ownProp(node, 'name') : ownProp(node, '_varRef')
         const propValue = ownProp(normalized.properties, key)
         if (direct && typeof ref === 'string' && propValue?.type === 'Call'
-            && (isReturnVectorCall(propValue, safeArrayLength(propValue.args)) || isReturnColorCall(propValue, safeArrayLength(propValue.args)))
+            && (isReturnVectorCall(propValue, safeArrayLength(propValue.args)) || isReturnColorCall(propValue, safeArrayLength(propValue.args))
+                || isNumericReturnSignal(propValue, safeArrayLength(propValue.args), SIGNAL_PARAMETERS, MATH_ARITY))
             && arraySome(propValue.args, arg => arg?.type === 'Call')
             && ownProp(ownProp(ownProp(resolved, 'properties'), key), '_varRef') !== ref) {
             properties[key] = node
@@ -2358,8 +2359,12 @@ function resolvedReturnNumericCall(resolved, allowDirectCall = false, expectedRe
     const args = ownArrayEntries(ownProp(resolved, 'args'))
     const vector = args.length >= 2 && args.length <= 4 && name === `vec${args.length}`
     const color = isReturnColorCall({ name }, args.length)
-    if ((vector || color) && allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
+    if (allowDirectCall && arraySome(args, arg => ownProp(arg, 'type') === 'Call')) {
         if (typeof expectedRef !== 'string' || ownProp(resolved, '_varRef') !== expectedRef) return null
+        if (!vector && !color) {
+            const signal = resolvedSignalAlias(resolved, null, null, true)
+            return signal ? { type: 'Call', name, args: signal.args } : null
+        }
         const components = inlineReturnArguments(resolved, null, true)
         return arrayEvery(components, arg => arg && (arg.type === 'Number' || hasNumericMapArguments(arg, false)))
             ? { type: 'Call', name, args: components } : null

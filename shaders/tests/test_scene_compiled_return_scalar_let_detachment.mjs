@@ -1683,3 +1683,87 @@ describe('whole vector return aliases with scalar signal components', () => {
         })
     }
 })
+
+describe('detached numeric signal aliases with named signal inputs', () => {
+    const program = source => {
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [])
+        return compiled
+    }
+    const defs = 'search synth\nlet x = 0.8\nlet v = 0.4\n'
+    for (const inline of [false, true]) {
+        const label = inline ? 'inline' : 'direct'
+        const stmt = inline ? 'return { c: /* keep */ a }' : 'return /* keep */ a'
+        const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+        const read = text => {
+            const value = findReturnPlan(program(text.replace('maybe(0)', 'maybe(1)'))).value
+            return inline ? value.properties.c : value
+        }
+        for (const [inner, outer, index] of [
+            ['sin(v)', 'cos(w)', 0],
+            ['snoise(1, v)', 'snoise(w, x)', 0],
+            ['sin(v)', 'max(x, w)', 1]
+        ]) {
+            const prefix = defs + 'let w = ' + inner + '\nlet a = ' + outer + '\n'
+            const build = body => program(prefix + body + '\nrender(o0)')
+            const check = (text, scalar) => {
+                const call = read(text)
+                assert.equal(call.type, 'Call')
+                assert.equal(call.name, outer.split('(')[0])
+                const child = call.args[index]
+                assert.equal(child.name, inner.split('(')[0])
+                assert.deepEqual(child.args.map(arg => arg.value), child.name === 'sin' ? [scalar] : [1, scalar])
+                if (call.name !== 'cos') assert.equal(call.args[1 - index].value, 0.8)
+            }
+            for (const body of [stmt, part]) {
+                it('restores ' + label + ' ' + outer + (body === part ? ' in a skipped part' : ''), () => {
+                    const compiled = build(body)
+                    const live = unparse(compiled)
+                    const save = names => unparse({ ...compiled, vars: compiled.vars.filter(v => names.includes(v.name)) })
+                    check(live.replace('v = 0.4', 'v = 0.7'), 0.7)
+                    const saved = save([])
+                    check(saved, 0.4)
+                    const reopened = program(saved)
+                    assert.deepEqual(reopened.compileDecisions, compiled.compileDecisions)
+                    assert.equal(unparse(reopened), saved)
+                    assert.equal(saved.split('/* keep */').length, 2)
+                    check(save(['v']).replace('v = 0.4', 'v = 0.6'), 0.6)
+                    assert.equal(read(save(['v', 'w'])).args[index]._varRef, 'w')
+                    assert.equal(unparse(compiled), live)
+                    if (body === stmt) {
+                        const plans = compiled.plans.map(plan => ({ ...plan, source: undefined }))
+                        check(unparse({ ...compiled, ast: undefined, plans, vars: [] }), 0.4)
+                    }
+                })
+            }
+            it('respects local and shared bindings in ' + label + ' ' + outer, () => {
+                const save = body => unparse({ ...build(body), vars: [] })
+                check(save('if (true) { let v = 0.9\nlet w = cos(v)\n' + stmt + ' }'), 0.4)
+                check(save(part + '\nuse(q, _id: "last")'), 0.4)
+                const conflict = save(part + '\nlet a = sin(1)\nuse(q, _id: "last")')
+                assert.match(conflict, /(?:return|c:) (?:\/\* keep \*\/ )?a\b/)
+            })
+        }
+        it('retains malformed or unsupported ' + label + ' input calls', () => {
+            for (const definition of ['let a = cos(sin(v))', 'let w = sin(v)\nlet u = cos(w)\nlet a = max(x, u)']) {
+                const compiled = program(defs + definition + '\n' + stmt + '\nrender(o0)')
+                assert.equal(read(unparse({ ...compiled, vars: [] })).type, 'Ident')
+            }
+            const mismatched = program(defs + 'let w = sin(v)\nlet a = cos(w)\n' + stmt + '\nrender(o0)')
+            const root = findReturnPlan(mismatched).value
+            const alias = inline ? root.properties.c : root
+            alias._varRef = 'other'
+            assert.equal(read(unparse({ ...mismatched, vars: [] })).type, 'Ident')
+            for (const mutate of [
+                arg => { delete arg.args[0] },
+                arg => { arg.args[0].value = Infinity },
+                arg => { delete arg._varRef }
+            ]) {
+                const compiled = program(defs + 'let w = snoise(1, v)\nlet a = cos(w)\n' + stmt + '\nrender(o0)')
+                const value = findReturnPlan(compiled).value
+                mutate((inline ? value.properties.c : value).args[0])
+                assert.equal(read(unparse({ ...compiled, vars: [] })).type, 'Ident')
+            }
+        })
+    }
+})
