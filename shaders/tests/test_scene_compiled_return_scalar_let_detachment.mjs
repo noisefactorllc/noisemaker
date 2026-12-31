@@ -2863,7 +2863,9 @@ describe('named numeric signals in whole ranges and endpoints of retained return
                 assert.equal(child.args[0].value, 0.7)
                 assert.equal(child.args[1]._varRef, 'v')
                 const other = build('sin(v)', stmt, 'w', literal, 's', 'let w = ' + (map ? 'vec2(s, s)' : 'rgb(s, s, 0)') + '\n')
-                assert.ok(save(other).includes(call('w', literal)))
+                const savedOther = save(other)
+                assert.ok(savedOther.includes(call(map ? 'vec2(sin(0.4), sin(0.4))' : 'rgb(sin(0.4), sin(0.4), 0)', literal)), savedOther)
+                assert.equal(unparse(compile(savedOther)), savedOther)
             })
             it('rejects conflicts and unsupported inputs for a ' + mode + ' ' + name, () => {
                 const stale = build('sin(v)')

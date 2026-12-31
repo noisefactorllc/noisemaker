@@ -3348,8 +3348,14 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                     appendOwnArrayItem(nextChildArgs, c)
                     continue
                 }
+                const opposite = args[name === 'map' ? 3 - i : 1 - i]
+                const oppositeArgs = ownArrayEntries(ownProp(opposite, 'args'))
+                const literalSibling = ownProp(opposite, '_varRef') === undefined
+                    && oppositeArgs.length === (name === 'map' ? 2 : 3)
+                    && arrayEvery(oppositeArgs, arg => ownProp(arg, 'type') === 'Number'
+                        && Number.isFinite(ownProp(arg, 'value')) && ownProp(arg, '_varRef') === undefined)
                 const cSig = whole && retainedNumericSignal(c)
-                if (!cSig || (ref !== undefined && ++siblingSignals > 1)) return null
+                if (!cSig || (ref !== undefined && !literalSibling && ++siblingSignals > 1)) return null
                 appendOwnArrayItem(nextChildArgs, cSig)
             }
             const item = { type: 'Call', name: child.name, args: nextChildArgs }
