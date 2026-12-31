@@ -2861,7 +2861,9 @@ export function validate(ast, options = {}) {
                     const inlineArg = arg => arg?.type === 'Call' && !arg.kwargs
                         && isNumericReturnSignal(arg, safeArrayLength(arg.args), SIGNAL_PARAMETERS, MATH_ARITY)
                         && !someOwnArray(arg.args, item => item?.type !== 'Number' && item?.type !== 'Ident')
-                    if ((amount?.type === 'Number' || (literal && (amount?.type === 'Ident' || inlineArg(amount))))
+                    const scalarInputs = amount?.type === 'Ident' && MAP_GET.call(symbols, amount.name)?.type === 'Number'
+                        && written?.type === 'Call' && !target.signals && !someOwnArray(written.args, inlineArg)
+                    if ((amount?.type === 'Number' || (literal && (amount?.type === 'Ident' || inlineArg(amount))) || scalarInputs)
                         && written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
                         && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident' && !inlineArg(arg))
                         && (!target.signals || (!someOwnArray(written.args, inlineArg) && filterOwnArray(written.args, arg => arg?.type === 'Ident').length === 1))) {
