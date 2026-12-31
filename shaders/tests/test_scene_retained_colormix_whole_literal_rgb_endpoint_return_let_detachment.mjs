@@ -185,10 +185,10 @@ describe('removed whole literal rgb endpoints in retained colorMix declarations'
         }
     })
 
-    it('excludes named components, inner signals, non-literal amounts, hex or rgba endpoints, automation, keywords, and malformed plans', () => {
+    it('excludes named signals, inner signals, non-literal amounts, hex or rgba endpoints, automation, keywords, and malformed plans', () => {
         for (const [inline, stmt] of [[false, 'return a'], [true, 'return { c: a }']]) {
             const excluded = [
-                ['named component inside w', 'let v = 0.2\nlet w = rgb(v, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
+                ['named signal inside w', 'let v = 0.2\nlet s = sin(v)\nlet w = rgb(s, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['inner signal inside w', 'let w = rgb(sin(0.2), 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), 0.4)'],
                 ['named scalar amount', 'let t = 0.4\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), t)'],
                 ['inline signal amount', 'let v = 0.4\nlet w = rgb(0.2, 0.3, 1)\nlet a = colorMix(w, rgb(0, 1, 0), sin(v))'],

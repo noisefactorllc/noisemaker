@@ -2664,10 +2664,126 @@ describe('whole literal vec2 ranges in retained map declarations', () => {
             }
             for (const bound of ['v', 'sin(v)']) {
                 const defs = 'let v = 0.5\nlet w = vec2(0, ' + bound + ')\n'
-                assert.match(save(build('w, w', stmt, defs)), /map\(0.5, w, w\)/)
+                const text = save(build('w, w', stmt, defs))
+                if (bound === 'v') assert.ok(text.includes('map(0.5, vec2(0, 0.5), vec2(0, 0.5))'), text)
+                else assert.match(text, /map\(0\.5, w, w\)/)
                 const pair = 'w, vec2(0, ' + bound + ')'
                 assert.ok(save(build(pair, stmt, 'let v = 0.5\n' + ranges)).includes('map(0.5, ' + pair + ')'))
             }
         })
+    }
+})
+
+describe('retained return declarations with scalar inputs in removed ranges and endpoints', () => {
+    const program = source => {
+        const p = compile(source)
+        assert.deepEqual(p.diagnostics, [])
+        return p
+    }
+    const save = (p, ...names) => unparse({ ...p, vars: p.vars.filter(v => v.name === 'a' || names.includes(v.name)) })
+    for (const [name, base, alias, offset] of [
+        ['map', 'vec2(0, 1)', 'vec2(x, v)', 1],
+        ['colorMix', 'rgb(0, 1, 0)', 'rgb(x, v, 0)', 0]
+    ]) {
+        const call = (l, r) => name === 'map' ? 'map(0.5, ' + l + ', ' + r + ')' : 'colorMix(' + l + ', ' + r + ', 0.4)'
+        const build = (expr, body, w = alias) => program('search synth\nlet x = 0.8\nlet v = 0.4\nlet w = ' + w
+            + '\nlet a = ' + expr + '\n' + body + '\nrender(o0)')
+        const value = p => {
+            const result = findReturnPlan(p).value
+            return result.properties?.c ?? result
+        }
+        it('retains visible names and component comments in ' + name, () => {
+            const expr = call('w', base)
+            const p = build(expr, 'return a')
+            const partial = save(p, 'x')
+            assert.ok(partial.includes(alias.replace(/\bv\b/, '0.4')), partial)
+            assert.equal(unparse(program(partial)), partial)
+            assert.ok(save(p, 'w').includes(expr))
+            const visible = unparse({ ...p, vars: p.vars.slice(-1) }, {}, { visibleLets: ['w'] })
+            assert.ok(visible.includes(expr))
+            const text = save(build(call('/* ref */ w', base), 'return a', alias.replace('x', '/* input */ x')))
+            for (const comment of ['/* input */', '/* ref */']) assert.equal(text.split(comment).length, 2)
+            assert.equal(unparse(program(text)), text)
+        })
+        it('preserves edits and ignores shadowed references in ' + name, () => {
+            const expr = call('w', base)
+            const p = build(expr, 'return a')
+            p.vars[0].expr.value = 0.7
+            assert.equal(value(program(unparse(p))).args[offset].args[0].value, 0.7)
+            p.vars[2].expr.args[0].name = 'edited'
+            assert.ok(save(p).includes(expr))
+            const shadow = build(expr, 'if (true) { let a = 1\nreturn a }')
+            assert.ok(save(shadow).includes(expr))
+        })
+        it('excludes malformed and conflicting removed ' + name + ' arguments', () => {
+            const expr = call('w', base)
+            for (const change of [
+                node => { delete node.args[0] },
+                node => { node.args[1].value = Infinity },
+                node => { node.args[1]._varRef = 'other' },
+                node => { node._varRef = 'other' },
+                node => { node.kwargs = { x: 1 } },
+                node => { node.name = 'other' }
+            ]) {
+                const p = build(expr, 'return a')
+                change(value(p).args[offset])
+                assert.ok(save(p).includes(expr))
+            }
+            const shared = build(expr, 'part q { if (true) { return a } }\nmaybe(0) { use(q, _id: "first") }\nuse(q, _id: "last")')
+            value(shared).args[offset].args[0].value = 0.2
+            assert.ok(save(shared).includes(expr))
+        })
+        it('restores a single scalar and checks adjacent literals in ' + name, () => {
+            const expr = call('w', 'w')
+            const mixed = offset ? 'vec2(-0, v)' : 'rgb(-0, v, 0)'
+            const make = () => build(expr, 'return a', mixed)
+            const text = save(make())
+            const args = value(program(text)).args
+            for (const i of [offset, offset + 1]) {
+                assert.ok(Object.is(args[i].args[0].value, -0))
+                assert.equal(args[i].args[1].value, 0.4)
+            }
+            assert.equal(unparse(program(text)), text)
+            for (const change of [
+                node => { node.args[0].value = 0.7 },
+                node => { node.args[0]._varRef = 'x' },
+                node => { node.args[1]._varRef = 'x' }
+            ]) {
+                const p = make()
+                change(value(p).args[offset])
+                assert.ok(save(p).includes(expr), save(p))
+            }
+            for (const child of ['sin(v)', 'midi(channel: 1)']) {
+                const w = mixed.replace(/\bv\b/, child)
+                const p = build(expr, 'return a', w)
+                assert.ok(save(p).includes(expr))
+            }
+        })
+        for (const stmt of ['return a', 'return {c: a}']) {
+            const part = 'part q { if (true) { ' + stmt + ' } }\nmaybe(0) { use(q, _id: "first") }'
+            for (const [l, r] of [['w', base], [base, 'w'], ['w', 'w']]) {
+                const expr = call(l, r)
+                it(expr + ' saved with ' + stmt, () => {
+                    for (const body of [stmt, 'maybe(0) { ' + stmt + ' }', part, part + '\nuse(q, _id: "last")']) {
+                        const p = build(expr, body)
+                        const live = unparse(p)
+                        assert.ok(live.includes('let a = ' + expr))
+                        const text = save(p)
+                        const reopened = program(text)
+                        const args = value(program(text.replace('maybe(0)', 'maybe(1)'))).args
+                        for (const i of [0, 1]) {
+                            if ([l, r][i] !== 'w') continue
+                            const arg = args[i + offset]
+                            assert.equal(arg.name, alias.split('(')[0], text)
+                            assert.deepEqual(arg.args.map(a => a.value), offset ? [0.8, 0.4] : [0.8, 0.4, 0])
+                        }
+                        assert.ok(text.includes(stmt))
+                        assert.equal(unparse(reopened), text)
+                        assert.deepEqual(reopened.compileDecisions, p.compileDecisions)
+                        assert.equal(unparse(p), live)
+                    }
+                })
+            }
+        }
     }
 })

@@ -2853,9 +2853,13 @@ export function validate(ast, options = {}) {
                 if (expr.type === 'Call' && child?.type === 'Ident' && childItems.length === 3 && !v.expr.kwargs
                     && ((expr.name === 'map' && i > 0 && childItems[0]?.type === 'Number')
                         || (expr.name === 'colorMix' && i < 2 && childItems[2]?.type === 'Number'))) {
-                    const target = WEAK_MAP_GET.call(literalCallDeclarations, MAP_GET.call(symbols, child.name))
-                    if (target?.expr?.name === (expr.name === 'map' ? 'vec2' : 'rgb')) {
-                        MAP_SET.call(binding.literalCalls ??= new Map(), child.name, target)
+                    const resolved = MAP_GET.call(symbols, child.name)
+                    const literal = WEAK_MAP_GET.call(literalCallDeclarations, resolved)
+                    const target = literal ? { declaration: literal } : WEAK_MAP_GET.call(returnBindings, resolved)
+                    const written = target?.declaration.expr
+                    if (written?.type === 'Call' && written.name === (expr.name === 'map' ? 'vec2' : 'rgb')
+                        && !target.signals && !someOwnArray(written.args, arg => arg?.type !== 'Number' && arg?.type !== 'Ident')) {
+                        MAP_SET.call(binding.wholeCalls ??= new Map(), child.name, target)
                     }
                 }
                 const mapRange = expr.type === 'Call' && expr.name === 'map' && i > 0
@@ -2891,7 +2895,7 @@ export function validate(ast, options = {}) {
                         ? { type: 'Number', value: scalar.value, _varRef: item.name } : item
                 })
             }
-            if (inputs.size || binding.signals || binding.literalCalls) WEAK_MAP_SET.call(returnBindings, expr, binding)
+            if (inputs.size || binding.signals || binding.wholeCalls) WEAK_MAP_SET.call(returnBindings, expr, binding)
         }
         if (resolveArrays) storedSize(MAP_GET.call(symbols, v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
@@ -5025,7 +5029,7 @@ export function validate(ast, options = {}) {
                 const numericCall = resolvedType === 'Call' && (isReturnColorCall(node.value, count)
                     || (name === 'map' && count === 3 && !node.value.kwargs && Object.hasOwn(node.value.args, 0)
                         && (ownProp(node.value.args[0], 'type') === 'Number' || retainedSignal(node.value.args[0])))
-                    || (name === 'colorMix' && count === 3 && !node.value.kwargs && binding?.literalCalls
+                    || (name === 'colorMix' && count === 3 && !node.value.kwargs && binding?.wholeCalls
                         && Object.hasOwn(node.value.args, 0) && literalMixEndpoint(node.value.args[0])
                         && Object.hasOwn(node.value.args, 1) && literalMixEndpoint(node.value.args[1])
                         && Object.hasOwn(node.value.args, 2) && ownProp(node.value.args[2], 'type') === 'Number'

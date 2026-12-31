@@ -3302,7 +3302,8 @@ function resolvedRetainedSignalCall(value, expectedRef) {
                 || (epRef !== undefined && typeof epRef !== 'string') || safeArrayLength(epRaw) !== 3) return null
             const epArgs = ownArrayEntries(epRaw)
             if (epArgs.length !== 3 || !arrayEvery(epArgs, c =>
-                ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value')) && ownProp(c, '_varRef') === undefined)) return null
+                ownProp(c, 'type') === 'Number' && Number.isFinite(ownProp(c, 'value'))
+                && (ownProp(c, '_varRef') === undefined || (epRef && typeof ownProp(c, '_varRef') === 'string')))) return null
             appendOwnArrayItem(nextArgs, typeof epRef === 'string'
                 ? { type: 'Call', name: 'rgb', args: epArgs, _varRef: epRef } : { type: 'Call', name: 'rgb', args: epArgs })
         }
@@ -3368,7 +3369,7 @@ function resolvedRetainedSignalCall(value, expectedRef) {
     return hasRangeSignal ? { type: 'Call', name, args: nextArgs } : null
 }
 
-function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false) {
+function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclarations, literal = false, whole = false) {
     const type = ownProp(expr, 'type')
     if (ownProp(value, 'type') !== type) return null
     const object = type === 'Object'
@@ -3381,7 +3382,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
         || (topLevel ? !resolvedRetainedSignalCall(value, binding.declaration.name) : ownProp(value, 'kwargs') || ownProp(value, '_varRef')))) return null
     const map = type === 'Call' && expr.name === 'map'
     const colorMix = type === 'Call' && expr.name === 'colorMix'
-    const literalCalls = (map || colorMix) && ownProp(binding, 'literalCalls')
+    const wholeCalls = (map || colorMix) && ownProp(binding, 'wholeCalls')
     const field = object ? 'properties' : array ? 'elements' : 'args'
     const written = ownProp(expr, field)
     const resolved = array && !literal ? ownProp(binding, 'elements') : ownProp(value, field)
@@ -3398,14 +3399,15 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
         if (!object && key !== String(i)) return null
         const input = object ? ownProp(written, key) : ownArrayItem(written, i)
         const scalar = object ? ownProp(resolved, key) : ownArrayItem(resolved, i)
-        if (literalCalls && (map ? i > 0 : i < 2) && ownProp(input, 'type') === 'Ident') {
+        if (wholeCalls && (map ? i > 0 : i < 2) && ownProp(input, 'type') === 'Ident') {
             const name = ownProp(input, 'name')
-            const target = safeMapGet(literalCalls, name)
+            const childBinding = safeMapGet(wholeCalls, name)
+            const target = ownProp(childBinding, 'declaration')
             const expectedName = map ? 'vec2' : 'rgb'
             const expectedCount = map ? 2 : 3
             if (typeof name !== 'string' || ownProp(input, '_varRef') || ownProp(target, 'name') !== name || ownProp(scalar, '_varRef') !== name
                 || ownProp(scalar, 'name') !== expectedName || safeArrayLength(ownProp(scalar, 'args')) !== expectedCount) return null
-            const nested = returnedLetInputs(target.expr, scalar, { declaration: target }, visibleLets, visibleDeclarations, true)
+            const nested = returnedLetInputs(target.expr, scalar, childBinding, visibleLets, visibleDeclarations, !childBinding.inputs, true)
             if (!nested) return null
             if (visibleReturnDependency(name, target, visibleLets, visibleDeclarations)) {
                 appendOwnArrayItem(next, input)
@@ -3426,7 +3428,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
                 : map ? ownProp(input, 'name') === 'vec2'
                 : signalCall ? isReturnColorCall(input, safeArrayLength(ownProp(input, 'args'))) : ownProp(input, 'name') === 'rgb'
             if (!allowed || ownProp(input, '_varRef')) return null
-            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || !!literalCalls)
+            const nested = returnedLetInputs(input, scalar, binding, visibleLets, visibleDeclarations, signalCall || !!wholeCalls)
             if (!nested) return null
             if (nested !== input) changed = true
             appendOwnArrayItem(next, nested)
@@ -3450,7 +3452,7 @@ function returnedLetInputs(expr, value, binding, visibleLets, visibleDeclaration
             continue
         }
         if (ownProp(scalar, 'type') !== 'Number' || !Number.isFinite(ownProp(scalar, 'value'))) return null
-        if ((literal || literalCalls) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
+        if ((literal || wholeCalls || (whole && ownProp(input, 'type') !== 'Ident')) && (ownProp(input, '_varRef') || ownProp(scalar, '_varRef')
             || ownProp(input, 'type') !== 'Number' || !Object.is(ownProp(input, 'value'), scalar.value))) return null
         let item = input
         if (ownProp(input, 'type') === 'Ident') {
