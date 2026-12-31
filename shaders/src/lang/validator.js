@@ -2899,9 +2899,12 @@ export function validate(ast, options = {}) {
                     const signalAmount = amountCall
                         && !someOwnArray(amount.args, item => item?.type !== 'Number'
                             && !(item?.type === 'Ident' && MAP_GET.call(symbols, item.name)?.type === 'Number'))
-                    const literalRange = mapRange && numericAmount && childItems.length === 3 && !v.expr.kwargs
-                        && opposite?.type === 'Ident' && WEAK_MAP_GET.call(literalCallDeclarations, MAP_GET.call(symbols, opposite.name))
-                    const allowComponent = (inlinePair && (numericAmount || signalAmount)) || literalRange?.expr?.name === 'vec2'
+                    const range = mapRange && numericAmount && childItems.length === 3 && !v.expr.kwargs
+                        && opposite?.type === 'Ident' && MAP_GET.call(symbols, opposite.name)
+                    const numericRange = range?.name === 'vec2' && !range.kwargs && safeArrayLength(range.args) === 2
+                        && !someOwnArray(range.args, arg => arg?.type !== 'Number')
+                        && someOwnArray(range.args, arg => !ownProp(arg, '_varRef'))
+                    const allowComponent = (inlinePair && (numericAmount || signalAmount)) || numericRange
                     const allowNamed = allowComponent || (inlinePair && amountCall && inputAmount === amount)
                     for (const bound of ownArrayItems(child.args)) {
                         if (bound?.type === 'Call'
