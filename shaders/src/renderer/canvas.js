@@ -1943,9 +1943,10 @@ export class CanvasRenderer {
         // are still on time. Allow a second step only if completion slips
         // further behind across sustained work at the new size.
         const fastDisplay = typical < budget * 0.995
-        const slipping = sample.slow >= 6 && sample.previousMs - sample.gpuMs > budget * 0.5 &&
-            (sample.gpuMs > budget * 2 || (sample.rising && sample.previousMs > budget * 2.5))
-        const predict = !sample.sparse && !sample.anticipated
+        const growth = sample.previousMs - sample.gpuMs
+        const slipping = (sample.gpuMs > budget * 2 && growth > budget) ||
+            (sample.slow >= 6 && sample.rising && sample.previousMs > budget * 2.5 && growth > budget * 0.5)
+        const predict = !sample.anticipated && (!sample.sparse || sample.sparse.busy)
         const queued = sample.backlog && !sample.limit && !fastDisplay && typical <= target &&
             (predict || sample.probe || (slipping && sample.anticipated < 2))
         const busy = sample.gpuMs > target
@@ -1979,8 +1980,12 @@ export class CanvasRenderer {
                 // A single clean window between misses is not a recovery.
                 if (++sample.stable >= 6) {
                     sample.trial = null
-                    if (sample.probe) sample.probeAfter = 30
-                    sample.probe = null
+                    // Work at the larger size may build up for several seconds.
+                    // Keep the known good size until the next recovery interval.
+                    if (sample.probe && sample.stable >= 30) {
+                        sample.probeAfter = 30
+                        sample.probe = null
+                    }
                     // A settled queue can respond to new missed refreshes.
                     if (sample.sparse?.busy && sample.gpuMs > 0 && sample.gpuMs <= budget * 1.1) {
                         sample.sparse = null

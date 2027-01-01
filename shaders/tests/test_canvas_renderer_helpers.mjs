@@ -2139,6 +2139,62 @@ test('an old queue draining during a size trial cannot trigger an immediate retu
     assert.equal(pipeline.previewSize.width, width)
 })
 
+test('a full frame of further GPU slip permits a bounded response before callbacks stall', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 8)
+    async function windowAt(elapsed) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    for (const elapsed of [37, 42, 48]) await windowAt(elapsed)
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (const elapsed of [17, 17, 17, 17, 17, 17, 37, 36, 41, 57]) await windowAt(elapsed)
+    assert.ok(pipeline.previewSize.width < width)
+})
+
+test('a busy size change still responds to a growing queue before more missed refreshes', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 18)
+    renderer._measurePreviewWork(pipeline, performance.now() - 100)
+    await Promise.resolve()
+    tick(1000 / 60, 5)
+    tick(1000 / 30, 5)
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (const elapsed of [43, 39, 37, 32, 65, 95]) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    assert.ok(pipeline.previewSize.width < width)
+})
+
+test('a queue growing after several clean windows rolls back a detail increase', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 8)
+    async function windowAt(elapsed) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    for (const elapsed of [22, 27, 35]) await windowAt(elapsed)
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (let i = 0; i < 30; i++) await windowAt(10)
+    assert.ok(pipeline.previewSize.width > width)
+    tick(1000 / 60, 6)
+    for (const elapsed of [14, 15, 16, 17, 18, 19, 20, 24]) await windowAt(elapsed)
+    assert.equal(pipeline.previewSize.width, width)
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
