@@ -1894,3 +1894,64 @@ test('a successful detail increase clears the penalty for an earlier failed prob
     tick(1000 / 60, 606)
     assert.ok(pipeline.previewSize.width > recovered)
 })
+
+test('unrelated irregular stalls cannot accumulate preview reductions', () => {
+    for (const cost of [5, 20, 33]) {
+        const { pipeline, tick } = previewFixture()
+        let seed = 1729
+        let minimum = 1280
+        let total = 0
+        for (let i = 0; i < 10800; ++i) {
+            seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+            const scale = (pipeline.previewSize?.width ?? pipeline.width) / pipeline.width
+            const stall = seed < 0x100000000 / 60 ? 50 : 0
+            tick(Math.max(1000 / 60, 1 + (cost - 1) * scale * scale + stall), 1)
+            const width = pipeline.previewSize?.width ?? pipeline.width
+            minimum = Math.min(minimum, width)
+            total += width
+        }
+        assert.ok(minimum >= (cost === 5 ? 960 : 570), String(cost))
+        assert.ok(total / 10800 >= (cost === 5 ? 1240 : 730), String(cost))
+    }
+})
+
+test('preview defers a detail increase until the GPU has spare capacity', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    let finish
+    pipeline.backend.waitForIdle = () => new Promise(resolve => { finish = resolve })
+    tick(1000 / 60, 596)
+    renderer._measurePreviewWork(pipeline, performance.now() - 20)
+    tick(1000 / 60, 10)
+    assert.equal(pipeline.previewSize.width, width)
+    finish()
+    await Promise.resolve()
+    tick(1000 / 60, 30)
+    assert.equal(pipeline.previewSize.width, width)
+    renderer._measurePreviewWork(pipeline, performance.now())
+    finish()
+    await Promise.resolve()
+    tick(1000 / 60, 10)
+    assert.ok(pipeline.previewSize.width > width)
+})
+
+test('preview ignores a completion from a previous scale and a rejected timing sample', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const sample = renderer._previewTiming
+    let finish
+    pipeline.backend.waitForIdle = () => new Promise(resolve => { finish = resolve })
+    tick(1000 / 60, 16)
+    renderer._measurePreviewWork(pipeline, performance.now() - 50)
+    tick(21, 10)
+    finish()
+    await Promise.resolve()
+    assert.equal(sample.gpuMs, 0)
+    tick(1000 / 60, 16)
+    pipeline.backend.waitForIdle = () => Promise.reject(new Error('unavailable'))
+    renderer._measurePreviewWork(pipeline, performance.now())
+    await Promise.resolve()
+    assert.equal(sample.pending, null)
+    assert.equal(sample.gpuMs, 0)
+})

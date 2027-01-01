@@ -1925,6 +1925,7 @@ export class CanvasRenderer {
         } else if (sample.late) {
             sample.late--
         }
+        if (interval < budget * 0.95) sample.short = true
         sample.ms += interval
         sample.longest = Math.max(sample.longest, interval)
         if (++sample.frames < 20) return
@@ -1932,22 +1933,26 @@ export class CanvasRenderer {
         // the next second, even if a clean window separated the two.
         const mean = sample.ms / sample.frames
         const typical = (sample.ms - sample.longest) / (sample.frames - 1)
-        const average = sample.repeated ? mean : typical
+        const jitter = sample.short && sample.longest < budget * 1.5 && mean <= budget * 1.04
+        const average = jitter ? budget : sample.repeated ? mean : typical
         // A periodic stall can land once or twice in adjacent windows.
         // Compare the underlying cadence while retaining both misses above.
-        const cadence = sample.over <= 2 && typical >= budget * 0.99 ? budget : typical
+        const over = sample.over
+        sample.pressure = over >= 3 ? (sample.pressure || 0) + 1 : 0
+        const cadence = (over <= 8 || jitter) ? budget : typical
         sample.ms = sample.longest = sample.frames = sample.over = 0
-        sample.repeated = false
+        sample.repeated = sample.short = false
 
         let scale = sample.scale
         const limit = sample.limit
         if (limit) {
+            limit.clean = sample.late ? 0 : (limit.clean || 0) + 1
             // A failed trial may have started below full size. Keep native
             // detail only if it can match that earlier cadence.
             if (scale > limit.scale && cadence > limit.ms * 1.04) {
                 scale = limit.scale
             } else if (Math.abs(cadence - limit.ms) <= limit.ms * 0.02 &&
-                (limit.ms > target || sample.late > 0)) {
+                (limit.ms > target || (sample.pressure < 4 && limit.clean < 30))) {
                 return
             } else {
                 sample.limit = null
@@ -1963,14 +1968,21 @@ export class CanvasRenderer {
                     sample.probe = null
                 }
                 if (scale === 1 || sample.stable < sample.probeAfter) return
+                if (sample.pending || sample.gpuMs > budget * 0.8) return
                 sample.probe = scale
                 scale = Math.min(1, scale * 1.1)
             } else if (sample.probe) {
                 scale = sample.probe
                 sample.probe = null
                 sample.probeAfter = Math.min(240, sample.probeAfter * 2)
-            } else if (sample.trial && cadence >= sample.trial.ms * 0.98 &&
-                (cadence > target || sample.trial.ms <= target)) {
+            } else if (cadence <= target && sample.sparse) {
+                // Irregular stalls can recur long after a clean trial. Compare
+                // with the last sustained size instead of shrinking again.
+                if (!sample.sparse.busy && sample.gpuMs <= budget * 1.5) scale = sample.sparse.scale
+                sample.limit = { scale, ms: budget }
+                sample.sparse = null
+                sample.trial = null
+            } else if (sample.trial && cadence >= sample.trial.ms * 0.98 && cadence > target) {
                 // A refresh limit or CPU bottleneck does not improve with
                 // fewer pixels. Restore detail until the cadence changes.
                 sample.limit = sample.trial
@@ -1979,7 +1991,9 @@ export class CanvasRenderer {
             } else {
                 // A pixel-bound pass costs approximately the square of its scale.
                 // Reserve headroom for fixed work and thermal variation.
-                scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / average))
+                sample.sparse = cadence <= target ? { scale, busy: sample.pressure >= 2 } : null
+                const cost = sample.sparse ? Math.min(average, budget * 1.25) : typical
+                scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / cost))
                 if (scale === sample.scale) {
                     sample.stable = 0
                     sample.trial = null
@@ -1989,10 +2003,28 @@ export class CanvasRenderer {
             }
         }
         pipeline.setPreviewScale(scale)
+        if (scale === 1 && !sample.probe) sample.sparse = null
+        sample.pending = null
+        sample.gpuMs = 0
         sample.scale = scale
         sample.stable = 0
         sample.late = sample.limit && sample.limit.ms <= target ? 60 : 0
         sample.warmup = 6
+    }
+
+    /** @private Sample completion without waiting in the animation loop. */
+    _measurePreviewWork(pipeline, start) {
+        const sample = this._previewTiming
+        if (!sample || sample.scale === 1 || sample.frames !== 10 || sample.pending ||
+            sample.graph !== pipeline.graph || !pipeline.backend.waitForIdle) return
+        const pending = sample.pending = pipeline.backend.waitForIdle()
+        pending.then(() => {
+            if (sample.pending !== pending) return
+            sample.gpuMs = performance.now() - start
+            sample.pending = null
+        }, () => {
+            if (sample.pending === pending) sample.pending = null
+        })
     }
 
     /**
@@ -2842,6 +2874,7 @@ export class CanvasRenderer {
                         } else {
                             this._fitPreview(activePipeline, time)
                             activePipeline.render(normalizedTime)
+                            if (activePipeline.previewSize) this._measurePreviewWork(activePipeline, renderStart)
                         }
                     }
                     const renderEnd = performance.now()
