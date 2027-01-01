@@ -2123,10 +2123,15 @@ export class CanvasRenderer {
             const backedUp = sample.gpuMs > PREVIEW_FRAME_MS * 3 && elapsed >= sample.olderMs - 2
             // A fence polled on successive refreshes can report the same
             // delay twice before the next sample jumps by half a frame.
-            const stalled = pipeline.backend.getName?.() === 'WebGL2' && elapsed > PREVIEW_FRAME_MS * 1.75 &&
+            const polled = pipeline.backend.getName?.() === 'WebGL2'
+            const stalled = polled && elapsed > PREVIEW_FRAME_MS * 1.75 &&
                 elapsed - sample.previousMs > PREVIEW_FRAME_MS * 0.5 && Math.abs(sample.olderMs - sample.previousMs) < 1
+            // A brief dip between slow polls can hide a queue that then
+            // slips another full refresh while already several frames deep.
+            const jumped = polled && sample.slow >= 5 && elapsed > PREVIEW_FRAME_MS * 3 &&
+                elapsed - sample.previousMs > PREVIEW_FRAME_MS
             sample.rising = sample.backlog && rising
-            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled)
+            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled || jumped)
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
             sample.pending = null

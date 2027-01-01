@@ -2435,6 +2435,37 @@ test('a native refresh trial cannot loosen a smaller WebGL pressure limit', asyn
     assert.equal(renderer._previewTiming.failedWidth, smaller)
 })
 
+test('WebGL reacts when sustained delays jump a full frame after a brief dip', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    for (const [delays, reduce] of [
+        [[22, 21, 21, 43.8, 35, 54], true],
+        [[22, 21, 21, 43.8, 35, 49], false],
+        [[22, 21, 21, 43.8, 35, 51], false],
+        [[23, 31.4, 28, 56.6], false],
+        [[20, 21, 26.8, 31.4, 28, 56.6], true],
+        [[51.1, 49.2, 54.3, 39, 58.8], true]
+    ]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.getName = () => 'WebGL2'
+        pipeline.backend.waitForIdle = async () => {}
+        async function windowAt(ms) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, 1000 - ms)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+        tick(1000 / 60, 8)
+        for (const ms of [21, 26, 39]) await windowAt(ms)
+        const reduced = pipeline.previewSize.width
+        tick(1000 / 60, 6)
+        for (const ms of delays.slice(0, -1)) await windowAt(ms)
+        assert.equal(pipeline.previewSize.width, reduced)
+        await windowAt(delays.at(-1))
+        if (reduce) assert.ok(pipeline.previewSize.width < reduced)
+        else assert.equal(pipeline.previewSize.width, reduced)
+    }
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
