@@ -1840,3 +1840,57 @@ test('a failed detail increase restores the working scale and defers another pro
     tick(1000 / 60, 606)
     assert.equal(pipeline.previewSize.width, width)
 })
+
+test('preview reacts to sustained near-budget pressure but keeps native detail at a fixed cadence', () => {
+    const { pipeline, tick } = previewFixture()
+    tick(1000 / 58.5, 28)
+    assert.ok(pipeline.previewSize)
+    tick(1000 / 60, 180)
+    assert.ok(pipeline.previewSize)
+    tick(1000 / 30, 180)
+    assert.equal(pipeline.previewSize, null)
+})
+
+test('periodic missed refreshes must improve after scaling, including during recovery', () => {
+    function simulate(period, delay, responsive) {
+        const { pipeline, tick } = previewFixture()
+        let changes = 0
+        let previous = null
+        for (let i = 1; i <= 3600; ++i) {
+            const late = i % period === 0 && (!responsive || !pipeline.previewSize)
+            tick(late ? delay : 1000 / 60, 1)
+            if (previous !== pipeline.previewSize) changes++
+            previous = pipeline.previewSize
+        }
+        return { size: pipeline.previewSize, changes }
+    }
+    for (const period of [61, 79, 90, 120]) {
+        assert.equal(simulate(period, 50, false).changes, 0)
+    }
+    for (const period of [10, 15, 16, 17, 18, 20, 22, 25, 30, 40, 60]) {
+        for (const delay of [1000 / 30, 50]) {
+            const label = `delay ${delay} every ${period} ticks`
+            const fixed = simulate(period, delay, false)
+            assert.equal(fixed.size, null, label)
+            assert.equal(fixed.changes, 2, label)
+            const responsive = simulate(period, delay, true)
+            assert.ok(responsive.size, label)
+            assert.ok(responsive.size.width >= 960, label)
+            assert.ok(responsive.changes <= 7, label)
+        }
+    }
+})
+
+test('a successful detail increase clears the penalty for an earlier failed probe', () => {
+    const { pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 606)
+    tick(21, 26)
+    assert.equal(pipeline.previewSize.width, width)
+    tick(1000 / 60, 1206)
+    const recovered = pipeline.previewSize.width
+    assert.ok(recovered > width)
+    tick(1000 / 60, 606)
+    assert.ok(pipeline.previewSize.width > recovered)
+})

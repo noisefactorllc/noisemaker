@@ -1904,7 +1904,7 @@ export class CanvasRenderer {
             sample = this._previewTiming = {
                 graph, width: this._width, height: this._height,
                 eligible: pipeline._canScalePreview(), scale: 1,
-                last: time, frames: 0, ms: 0, longest: 0, late: 0, stable: 0, warmup: 8, probeAfter: 30
+                last: time, frames: 0, ms: 0, longest: 0, over: 0, late: 0, stable: 0, warmup: 8, probeAfter: 30
             }
         }
         if (!sample.eligible) return
@@ -1915,7 +1915,16 @@ export class CanvasRenderer {
             return
         }
         const budget = 1000 / 60
+        // Leave room for fractional refresh rates and timestamp rounding.
+        const target = budget * 1.005
         const interval = Math.min(dt, 8 * budget)
+        if (interval > target) {
+            if (sample.late) sample.repeated = true
+            sample.over++
+            sample.late = 60
+        } else if (sample.late) {
+            sample.late--
+        }
         sample.ms += interval
         sample.longest = Math.max(sample.longest, interval)
         if (++sample.frames < 20) return
@@ -1923,45 +1932,67 @@ export class CanvasRenderer {
         // the next second, even if a clean window separated the two.
         const mean = sample.ms / sample.frames
         const typical = (sample.ms - sample.longest) / (sample.frames - 1)
-        const average = sample.late > 0 ? mean : typical
-        sample.late = mean > budget * 1.04 ? 3 : Math.max(0, sample.late - 1)
-        sample.ms = sample.longest = sample.frames = 0
-        // A refresh limit or a CPU bottleneck does not respond to fewer
-        // pixels. Restore the better detail and wait for a cadence change
-        // before testing a lower resolution again.
-        if (sample.limit) {
-            if (Math.abs(typical - sample.limit) < sample.limit * 0.04) return
-            sample.limit = 0
-        }
+        const average = sample.repeated ? mean : typical
+        // A periodic stall can land once or twice in adjacent windows.
+        // Compare the underlying cadence while retaining both misses above.
+        const cadence = sample.over <= 2 && typical >= budget * 0.99 ? budget : typical
+        sample.ms = sample.longest = sample.frames = sample.over = 0
+        sample.repeated = false
+
         let scale = sample.scale
-        if (sample.trial && typical >= sample.trial.ms * 0.98 && typical > budget * 1.04) {
-            scale = sample.trial.scale
-            sample.limit = sample.trial.ms
-            sample.stable = 0
-        } else if (sample.probe && average > budget * 1.04) {
-            // The higher detail missed its budget. Keep the last working
-            // size and space subsequent recovery attempts farther apart.
-            scale = sample.probe
-            sample.probeAfter = Math.min(240, sample.probeAfter * 2)
-            sample.stable = 0
-        } else if (average > budget * 1.04) {
-            // A pixel-bound pass costs approximately the square of its scale.
-            // Reserve some headroom for fixed work and thermal variation.
-            scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / average))
-            sample.stable = 0
-        } else if (scale < 1 && ++sample.stable >= sample.probeAfter) {
-            // Probe for recovered capacity infrequently on a vsync-limited display.
-            scale = Math.min(1, scale * 1.1)
-            sample.stable = 0
+        const limit = sample.limit
+        if (limit) {
+            // A failed trial may have started below full size. Keep native
+            // detail only if it can match that earlier cadence.
+            if (scale > limit.scale && cadence > limit.ms * 1.04) {
+                scale = limit.scale
+            } else if (Math.abs(cadence - limit.ms) <= limit.ms * 0.02 &&
+                (limit.ms > target || sample.late > 0)) {
+                return
+            } else {
+                sample.limit = null
+            }
         }
-        sample.trial = scale < sample.scale && !sample.probe ? { scale: sample.scale, ms: typical } : null
-        sample.probe = scale > sample.scale && !sample.limit ? sample.scale : null
-        if (scale !== sample.scale) {
-            pipeline.setPreviewScale(scale)
-            sample.scale = scale
-            sample.late = 0
-            sample.warmup = 6
+        if (scale === sample.scale) {
+            if (average <= target) {
+                // Leave changes on trial long enough to see periodic misses.
+                // A single clean window between misses is not a recovery.
+                if (++sample.stable >= 6) {
+                    sample.trial = null
+                    if (sample.probe) sample.probeAfter = 30
+                    sample.probe = null
+                }
+                if (scale === 1 || sample.stable < sample.probeAfter) return
+                sample.probe = scale
+                scale = Math.min(1, scale * 1.1)
+            } else if (sample.probe) {
+                scale = sample.probe
+                sample.probe = null
+                sample.probeAfter = Math.min(240, sample.probeAfter * 2)
+            } else if (sample.trial && cadence >= sample.trial.ms * 0.98 &&
+                (cadence > target || sample.trial.ms <= target)) {
+                // A refresh limit or CPU bottleneck does not improve with
+                // fewer pixels. Restore detail until the cadence changes.
+                sample.limit = sample.trial
+                sample.trial = null
+                scale = 1
+            } else {
+                // A pixel-bound pass costs approximately the square of its scale.
+                // Reserve headroom for fixed work and thermal variation.
+                scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / average))
+                if (scale === sample.scale) {
+                    sample.stable = 0
+                    sample.trial = null
+                    return
+                }
+                sample.trial = { scale: sample.scale, ms: cadence }
+            }
         }
+        pipeline.setPreviewScale(scale)
+        sample.scale = scale
+        sample.stable = 0
+        sample.late = sample.limit && sample.limit.ms <= target ? 60 : 0
+        sample.warmup = 6
     }
 
     /**
