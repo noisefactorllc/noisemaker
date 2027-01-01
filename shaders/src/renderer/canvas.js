@@ -1943,14 +1943,17 @@ export class CanvasRenderer {
         // are still on time. Allow a second step only if completion slips
         // further behind across sustained work at the new size.
         const fastDisplay = typical < budget * 0.995
+        const polled = pipeline.backend.getName?.() === 'WebGL2'
         const growth = sample.previousMs - sample.gpuMs
-        const slipping = growth > budget * 0.5 && (sample.gpuMs > budget * 2 ||
+        // Polling can collapse earlier samples onto the same refresh.
+        const widening = polled && sample.slow >= 5 && sample.previousMs > budget * 1.75 &&
+            sample.previousMs - sample.olderMs > budget * 0.5
+        const slipping = growth > budget * 0.5 && (widening || sample.gpuMs > budget * 2 ||
             (sample.slow >= 6 && sample.rising && sample.previousMs > budget * 2.5))
         const predict = !sample.anticipated && (!sample.sparse || sample.sparse.busy)
         const overloadedProbe = sample.probe && sample.slow >= 3 && sample.previousMs > budget * 1.75
         const queued = (sample.backlog || overloadedProbe) && !sample.limit && !fastDisplay && typical <= target &&
             (predict || sample.probe || (slipping && sample.anticipated < 2))
-        const polled = pipeline.backend.getName?.() === 'WebGL2'
         const busy = sample.gpuMs > (polled ? budget * 1.1 : target)
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.

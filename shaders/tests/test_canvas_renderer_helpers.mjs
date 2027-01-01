@@ -2247,6 +2247,28 @@ test('a growing queue several frames behind warrants a second reduction', async 
     assert.ok(pipeline.previewSize.width < width)
 })
 
+test('sustained WebGL pressure can widen by a refresh between consecutive fence polls', async () => {
+    for (const delays of [[21, 21, 21, 21, 21, 21, 21, 26, 35], [21, 21.5, 21.2, 21.6, 31]]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.getName = () => 'WebGL2'
+        pipeline.backend.waitForIdle = async () => {}
+        tick(1000 / 60, 8)
+        async function windowAt(elapsed) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+        for (const elapsed of [21, 26, 39]) await windowAt(elapsed)
+        const width = pipeline.previewSize.width
+        tick(1000 / 60, 6)
+        for (const elapsed of delays.slice(0, -1)) await windowAt(elapsed)
+        assert.equal(pipeline.previewSize.width, width)
+        await windowAt(delays.at(-1))
+        assert.ok(pipeline.previewSize.width < width)
+    }
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
