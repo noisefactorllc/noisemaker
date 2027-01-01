@@ -1988,7 +1988,7 @@ export class CanvasRenderer {
                 // Sustained spare capacity lets light scenes recover between
                 // unrelated bursts without waiting through a long backoff.
                 // Fast fence polls alone cannot cancel a failed WebGL trial.
-                const recoverAfter = polled && sample.probeAfter > 30 ? sample.probeAfter / 2 : 6
+                const recoverAfter = polled && sample.probeAfter > 30 ? sample.probeAfter : 6
                 const light = sample.stable >= recoverAfter && sample.gpuMs > 0 && recent < budget * 0.8 &&
                     (polled || sample.gpuMs < budget * 0.6)
                 if (sample.stable >= 6) {
@@ -2014,12 +2014,7 @@ export class CanvasRenderer {
                 if (sample.pending || (!fastDisplay && sample.gpuMs > 0 &&
                     (!spare || sample.previousMs > headroom))) return
                 sample.probe = scale
-                // Fast WebGL polls can recur just before a failed size stalls
-                // again. Halve the next increase as the retry delay doubles.
-                const next = Math.min(1, scale * 1.1)
-                scale = polled && sample.probeAfter > 30
-                    ? scale + (next - scale) * (30 / sample.probeAfter)
-                    : next
+                scale = Math.min(1, scale * 1.1)
             } else if (cadence <= target && sample.stable >= 6 && sample.gpuMs > 0 &&
                 !sample.backlog && (!busy || sample.slow < 3) && sample.pressure < 2) {
                 // A brief stall with no GPU backlog does not disprove a working size.

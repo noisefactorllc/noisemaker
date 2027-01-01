@@ -2283,7 +2283,7 @@ test('fast WebGL fence pairs respect the backoff after a failed detail increase'
     }
     tick(1000 / 60, 606)
     assert.ok(pipeline.previewSize.width > width)
-    for (const windows of [30, 60]) {
+    for (const windows of [60, 120, 240, 240]) {
         const failedWidth = pipeline.previewSize.width
         tick(21, 26)
         assert.equal(pipeline.previewSize.width, width)
@@ -2294,8 +2294,12 @@ test('fast WebGL fence pairs respect the backoff after a failed detail increase'
         }
         await quickWindow()
         assert.ok(pipeline.previewSize.width > width)
-        assert.ok(pipeline.previewSize.width < failedWidth)
+        assert.equal(pipeline.previewSize.width, failedWidth)
     }
+    const recovered = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (let i = 0; i < 30; ++i) await quickWindow()
+    assert.ok(pipeline.previewSize.width > recovered)
 })
 
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
