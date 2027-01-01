@@ -1960,8 +1960,11 @@ export class CanvasRenderer {
             (sample.slow >= 6 && sample.rising && sample.previousMs > budget * 2.5))
         const predict = !sample.anticipated && (!sample.sparse || sample.sparse.busy)
         const overloadedProbe = sample.probe && sample.slow >= 3 && sample.previousMs > budget * 1.75
+        // A failed increase may leave even the restored size overloaded later.
+        // Allow one more response to a deep jump after a settled backoff.
+        const renewed = sample.jumped && sample.anticipated === 2 && sample.probeAfter > 30 && sample.stable >= 30
         const queued = (sample.backlog || overloadedProbe) && !sample.limit && !fastDisplay && typical <= target &&
-            (predict || sample.probe || (slipping && sample.anticipated < 2))
+            (predict || sample.probe || (slipping && (sample.anticipated < 2 || renewed)))
         const busy = sample.gpuMs > (polled ? budget * 1.1 : target)
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.
@@ -2092,7 +2095,7 @@ export class CanvasRenderer {
         sample.lastPressure = 0
         sample.fastWindows = 0
         sample.slow = 0
-        sample.backlog = false
+        sample.backlog = sample.jumped = false
         sample.previousMs = sample.olderMs = Infinity
         sample.scale = scale
         sample.stable = 0
@@ -2128,10 +2131,11 @@ export class CanvasRenderer {
                 elapsed - sample.previousMs > PREVIEW_FRAME_MS * 0.5 && Math.abs(sample.olderMs - sample.previousMs) < 1
             // A brief dip between slow polls can hide a queue that then
             // slips another full refresh while already several frames deep.
-            const jumped = polled && sample.slow >= 5 && elapsed > PREVIEW_FRAME_MS * 3 &&
+            const deep = sample.gpuMs > PREVIEW_FRAME_MS * 2
+            sample.jumped = polled && sample.slow >= (deep ? 4 : 5) && elapsed > PREVIEW_FRAME_MS * 3 &&
                 elapsed > sample.olderMs + 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS
             sample.rising = sample.backlog && rising
-            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled || jumped)
+            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled || sample.jumped)
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
             sample.pending = null

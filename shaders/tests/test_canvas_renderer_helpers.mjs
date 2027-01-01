@@ -2442,6 +2442,10 @@ test('WebGL reacts when sustained delays jump a full frame after a brief dip', a
         [[22, 21, 21, 43.8, 35, 49], false],
         [[22, 21, 21, 43.8, 35, 51], false],
         [[23, 31.4, 28, 56.6], false],
+        [[34, 36.2, 35, 55.4], true],
+        [[33.9, 40.2, 38.9, 78.3], true],
+        [[35, 40.2, 38.9, 51], false],
+        [[35, 85.3, 38.9, 78.3], false],
         [[98, 76, 55, 35, 54], false],
         [[53, 35, 53, 35, 53], false],
         [[53, 35, 53, 35, 54], false],
@@ -2562,4 +2566,44 @@ test('an isolated late GPU sample cannot erase measured headroom at the same sca
     tick(1000 / 60, 16)
     await measure(35)
     assert.ok(sample.gpuMs >= 35)
+})
+
+test('WebGL can respond once to renewed saturation after a failed increase', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.getName = () => 'WebGL2'
+    pipeline.backend.waitForIdle = async () => {}
+    async function windowAt(ms) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, 1000 - ms)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    const pressure = [21, 21, 21, 21, 26, 21, 58]
+    tick(1000 / 60, 8)
+    for (const ms of [21, 26, 39]) await windowAt(ms)
+    const first = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (const ms of pressure) await windowAt(ms)
+    const safe = pipeline.previewSize.width
+    assert.ok(safe < first)
+    tick(1000 / 60, 6)
+    for (let i = 0; i < 6; i++) await windowAt(12)
+    assert.ok(pipeline.previewSize.width > safe)
+    tick(1000 / 60, 6)
+    for (const ms of [21, 26, 44]) await windowAt(ms)
+    assert.equal(pipeline.previewSize.width, safe)
+    tick(1000 / 60, 6)
+    for (const ms of pressure) await windowAt(ms)
+    assert.equal(pipeline.previewSize.width, safe)
+    for (let i = 0; i < 60; i++) await windowAt(21)
+    for (const ms of [23, 23, 43, 37, 18, 17]) await windowAt(ms)
+    assert.equal(pipeline.previewSize.width, safe)
+    for (const ms of pressure) await windowAt(ms)
+    const reduced = pipeline.previewSize.width
+    assert.ok(reduced < safe)
+    tick(1000 / 60, 6)
+    for (let i = 0; i < 60; i++) await windowAt(21)
+    for (const ms of pressure) await windowAt(ms)
+    assert.equal(pipeline.previewSize.width, reduced)
 })
