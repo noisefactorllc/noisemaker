@@ -1956,6 +1956,116 @@ test('preview ignores a completion from a previous scale and a rejected timing s
     assert.equal(sample.gpuMs, 0)
 })
 
+test('preview responds to a growing GPU queue before missing refreshes', async () => {
+    for (const hz of [59.94, 60, 61, 75, 120, 144]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        const dt = 1000 / hz
+        pipeline.backend.waitForIdle = async () => {}
+        tick(dt, 8)
+        async function sample(delay) {
+            tick(dt, 10)
+            renderer._measurePreviewWork(pipeline, performance.now() - delay)
+            await Promise.resolve()
+            tick(dt, 10)
+        }
+        for (const delay of [25, 25, 25, 6, 23, 32, 27, 6, 20, 24]) {
+            await sample(delay)
+            assert.equal(pipeline.previewSize, null)
+        }
+        await sample(36)
+        if (hz > 60) {
+            assert.equal(pipeline.previewSize, null)
+        } else {
+            assert.ok(pipeline.previewSize)
+            const width = pipeline.previewSize.width
+            tick(dt, 6)
+            for (const delay of [23, 29, 35]) await sample(delay)
+            assert.equal(pipeline.previewSize.width, width)
+            for (const delay of [12, 12, 12, 23, 29, 35]) await sample(delay)
+            assert.ok(pipeline.previewSize.width < width)
+        }
+    }
+})
+
+test('preview confirms a developing queue before the next sampling window', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    let calls = 0
+    pipeline.backend.waitForIdle = async () => { calls++ }
+    tick(1000 / 60, 8)
+    for (let i = 1; i <= 20; ++i) {
+        tick(1000 / 60, 1)
+        renderer._measurePreviewWork(pipeline, performance.now() - (24 + 5 * calls))
+        await Promise.resolve()
+    }
+    assert.equal(calls, 3)
+    assert.ok(pipeline.previewSize)
+})
+
+test('preview detects a backed-up queue but leaves it alone while it drains', async () => {
+    for (const [delays, reduce] of [[[84, 82, 83], true], [[98, 76, 55], false]]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.waitForIdle = async () => {}
+        tick(1000 / 60, 8)
+        for (const delay of delays) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, performance.now() - delay)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+        assert.equal(!!pipeline.previewSize, reduce)
+    }
+})
+
+test('preview needs current headroom before trying a larger size', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 556)
+    for (const elapsed of [12, 15, 15]) {
+        renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+        await Promise.resolve()
+        tick(1000 / 60, 20)
+    }
+    assert.equal(pipeline.previewSize.width, width)
+    renderer._measurePreviewWork(pipeline, performance.now() - 10)
+    await Promise.resolve()
+    tick(1000 / 60, 10)
+    assert.ok(pipeline.previewSize.width > width)
+})
+
+test('recurring pressure defers a larger preview until the GPU stays ahead', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 6)
+    async function play(elapsed) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    for (let i = 0; i < 90; ++i) {
+        await play(i % 30 < 5 ? 15 : 10)
+        assert.equal(pipeline.previewSize.width, width)
+    }
+    for (let i = 0; i < 5; ++i) await play(10)
+    assert.ok(pipeline.previewSize.width > width)
+})
+
+test('preview can recover detail after startup on a faster display with queued work', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 120, 16)
+    renderer._measurePreviewWork(pipeline, performance.now() - 24)
+    await Promise.resolve()
+    tick(1000 / 120, 600)
+    assert.ok(pipeline.previewSize.width > width)
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0

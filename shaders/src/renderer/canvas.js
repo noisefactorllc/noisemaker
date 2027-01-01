@@ -65,6 +65,8 @@ import {
 } from '../runtime/shaders-pragma.js'
 import '../portable/providers/index.js'
 
+const PREVIEW_FRAME_MS = 1000 / 60
+
 let sceneModules = null
 async function loadSceneModules() {
     if (!sceneModules) {
@@ -1916,7 +1918,7 @@ export class CanvasRenderer {
             if (sample.warmup > 0) sample.warmup--
             return
         }
-        const budget = 1000 / 60
+        const budget = PREVIEW_FRAME_MS
         // Leave room for fractional refresh rates and timestamp rounding.
         const target = budget * 1.005
         const interval = Math.min(dt, 8 * budget)
@@ -1937,6 +1939,11 @@ export class CanvasRenderer {
         const typical = (sample.ms - sample.longest) / (sample.frames - 1)
         const jitter = sample.short && sample.longest < budget * 1.75 && mean <= budget * 1.04
         const average = jitter ? budget : sample.repeated ? mean : typical
+        // At the target refresh rate the GPU can fall behind while callbacks
+        // are still on time. Allow one early reduction per sustained size.
+        const fastDisplay = typical < budget * 0.995
+        const queued = sample.backlog && !sample.limit && (!sample.sparse || sample.probe) &&
+            !fastDisplay && typical <= target
         const busy = sample.gpuMs > target
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.
@@ -1963,16 +1970,24 @@ export class CanvasRenderer {
             }
         }
         if (scale === sample.scale) {
-            if (average <= target) {
+            if (average <= target && !queued) {
                 // Leave changes on trial long enough to see periodic misses.
                 // A single clean window between misses is not a recovery.
                 if (++sample.stable >= 6) {
                     sample.trial = null
                     if (sample.probe) sample.probeAfter = 30
                     sample.probe = null
+                    // A settled queue can respond to a new burst of work.
+                    if (sample.sparse?.busy && sample.gpuMs > 0 && sample.gpuMs <= budget * 1.1) {
+                        sample.sparse = null
+                    }
                 }
-                if (scale === 1 || sample.stable < sample.probeAfter) return
-                if (sample.pending || sample.gpuMs > budget * 0.8) return
+                // Timely callbacks alone do not establish spare GPU time.
+                if (!fastDisplay && sample.olderMs < Infinity && sample.gpuMs > budget * 0.8) {
+                    sample.lastPressure = sample.stable
+                }
+                if (scale === 1 || sample.stable - (sample.lastPressure || 0) < sample.probeAfter) return
+                if (sample.pending || (!fastDisplay && sample.gpuMs > 0 && sample.previousMs > budget * 0.8)) return
                 sample.probe = scale
                 scale = Math.min(1, scale * 1.1)
             } else if (sample.probe) {
@@ -2002,7 +2017,7 @@ export class CanvasRenderer {
                 const cost = sample.sparse ? Math.min(average, budget * 1.25) : typical
                 scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / cost))
                 if (scale === sample.scale) {
-                    sample.stable = 0
+                    sample.stable = sample.lastPressure = 0
                     sample.trial = null
                     return
                 }
@@ -2013,6 +2028,9 @@ export class CanvasRenderer {
         if (scale === 1 && !sample.probe) sample.sparse = null
         sample.pending = null
         sample.gpuMs = 0
+        sample.lastPressure = 0
+        sample.slow = 0
+        sample.backlog = false
         sample.previousMs = sample.olderMs = Infinity
         sample.scale = scale
         sample.stable = 0
@@ -2023,8 +2041,11 @@ export class CanvasRenderer {
     /** @private Sample completion without waiting in the animation loop. */
     _measurePreviewWork(pipeline, start) {
         const sample = this._previewTiming
-        if (!sample || (sample.scale === 1 && !sample.late) || sample.frames !== 10 || sample.pending ||
+        if (!sample || sample.pending ||
             sample.graph !== pipeline.graph || !pipeline.backend.waitForIdle) return
+        // Take follow-up samples only while confirming a possible backlog.
+        if (sample.frames !== 10 && !(sample.frames > 10 && sample.frames < 19 &&
+            sample.slow > 0 && sample.slow < 3)) return
         const pending = sample.pending = pipeline.backend.waitForIdle()
         pending.then(() => {
             if (sample.pending !== pending || this._previewTiming !== sample) return
@@ -2032,6 +2053,13 @@ export class CanvasRenderer {
             // Keep the quickest recent completion at this render size.
             const elapsed = performance.now() - start
             sample.gpuMs = Math.min(elapsed, sample.previousMs ?? Infinity, sample.olderMs ?? Infinity)
+            sample.slow = elapsed > PREVIEW_FRAME_MS * 1.1 ? (sample.slow || 0) + 1 : 0
+            // Distinguish a rising queue from jitter, and a deep backlog
+            // from work that is already draining after a size change.
+            const rising = elapsed > sample.olderMs + 2 && sample.olderMs < sample.previousMs &&
+                sample.previousMs < elapsed
+            const backedUp = sample.gpuMs > PREVIEW_FRAME_MS * 3 && elapsed >= sample.olderMs - 2
+            sample.backlog = sample.slow >= 3 && (rising || backedUp)
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
             sample.pending = null
