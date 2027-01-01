@@ -1744,6 +1744,28 @@ test('preview responds early to a consistently slow native start', () => {
     }
 })
 
+test('preview preserves a fixed refresh limit across small cadence changes', () => {
+    const capped = previewFixture()
+    capped.tick(50, 44)
+    assert.equal(capped.pipeline.previewSize, null)
+    capped.tick(50, 6)
+    capped.tick(47, 10)
+    capped.tick(53, 10)
+    assert.equal(capped.pipeline.previewSize, null)
+})
+
+test('a return to native detail keeps the full measurement window', () => {
+    const recovering = previewFixture()
+    recovering.tick(22, 28)
+    assert.ok(recovering.pipeline.previewSize)
+    recovering.tick(1000 / 60, 606 * 3)
+    assert.equal(recovering.pipeline.previewSize, null)
+    recovering.tick(50, 16)
+    assert.equal(recovering.pipeline.previewSize, null)
+    recovering.tick(50, 10)
+    assert.ok(recovering.pipeline.previewSize)
+})
+
 test('preview responds to repeated missed refreshes and repeated long stalls', () => {
     for (const [delay, gap] of [[1000 / 30, 19], [550, 19], [1000 / 30, 39]]) {
         const { pipeline, tick } = previewFixture()

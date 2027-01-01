@@ -1909,7 +1909,8 @@ export class CanvasRenderer {
             sample = this._previewTiming = {
                 graph, width: this._width, height: this._height,
                 eligible: pipeline._canScalePreview(), scale: 1,
-                last: time, frames: 0, ms: 0, longest: 0, over: 0, late: 0, stable: 0, warmup: 8, probeAfter: 30
+                last: time, frames: 0, ms: 0, longest: 0, over: 0, late: 0, stable: 0,
+                firstWindow: true, warmup: 8, probeAfter: 30
             }
         }
         if (!sample.eligible) return
@@ -1936,9 +1937,10 @@ export class CanvasRenderer {
         sample.frames++
         // Shorten the first window when nearly every refresh is missed
         // and excluding the longest stall still leaves a heavy workload.
-        const slowStart = sample.scale === 1 && !sample.stable && sample.frames <= 11 &&
-            sample.over === 10 && sample.ms - sample.longest > budget * 2.25 * (sample.frames - 1)
+        const slowStart = sample.firstWindow && sample.frames <= 11 &&
+            sample.over === 10 && sample.ms - sample.longest > budget * 2.75 * (sample.frames - 1)
         if (sample.frames < 20 && !slowStart) return
+        sample.firstWindow = false
         // Ignore an isolated stall. Count another missed refresh within
         // the next second, even if a clean window separated the two.
         const mean = sample.ms / sample.frames
