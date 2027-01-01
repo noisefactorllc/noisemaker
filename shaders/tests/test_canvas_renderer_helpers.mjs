@@ -2378,6 +2378,34 @@ test('an overloaded WebGL size needs sustained headroom or a bounded retry', asy
     }
 })
 
+test('WebGL remembers a reduced size abandoned to GPU pressure even outside a trial', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.getName = () => 'WebGL2'
+    pipeline.backend.waitForIdle = async () => {}
+    async function windowAt(ms) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, 1000 - ms)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    tick(30, 28)
+    const abandoned = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (const ms of [17, 17, 17, 17, 17, 17, 21, 26, 39]) await windowAt(ms)
+    const reduced = pipeline.previewSize.width
+    assert.ok(reduced < abandoned)
+    tick(1000 / 60, 6)
+    for (let i = 1; i <= 30; i++) await windowAt(i % 5 === 0 ? 12 : 17)
+    const safe = pipeline.previewSize.width
+    assert.ok(safe > reduced && safe < abandoned)
+    tick(1000 / 60, 6)
+    for (let i = 1; i <= 30; i++) await windowAt(i % 5 === 0 ? 12 : 17)
+    assert.equal(pipeline.previewSize.width, safe)
+    for (let i = 0; i < 30 && pipeline.previewSize.width === safe; i++) await windowAt(12)
+    assert.ok(pipeline.previewSize.width > abandoned)
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
