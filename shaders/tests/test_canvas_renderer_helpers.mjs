@@ -2634,3 +2634,56 @@ test('WebGL waits for sustained depth before treating a short spike as a backlog
         assert.equal(pipeline.previewSize, null)
     }
 })
+
+test('WebGL recognizes a deepening native queue while the next poll is outstanding', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    const dt = 1000 / 60
+    async function replay(first, second, { backend = 'WebGL2', windows = 9, reduced = false, drained = false } = {}) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.getName = () => backend
+        pipeline.backend.waitForIdle = async () => {}
+        if (reduced) {
+            tick(30, 28)
+            tick(dt, 6)
+        } else {
+            tick(dt, 8)
+        }
+        const before = pipeline.previewSize?.width ?? pipeline.width
+        function poll(ms) {
+            renderer._measurePreviewWork(pipeline, 1000 - ms)
+            return Promise.resolve()
+        }
+        for (let i = 0; i < windows; i++) {
+            tick(dt, 10)
+            await poll(17.1)
+            tick(dt, 10)
+        }
+        tick(dt, 10)
+        await poll(first)
+        tick(dt, 3)
+        await poll(second)
+        tick(dt, 4)
+        if (drained) {
+            await poll(12)
+            tick(dt, 3)
+            return (pipeline.previewSize?.width ?? pipeline.width) < before
+        }
+        let finish
+        pipeline.backend.waitForIdle = () => new Promise(resolve => { finish = resolve })
+        renderer._measurePreviewWork(pipeline, 940)
+        tick(dt, 3)
+        const after = pipeline.previewSize?.width ?? pipeline.width
+        finish()
+        await Promise.resolve()
+        return after < before
+    }
+    assert.equal(await replay(43.2, 52.9), true)
+    assert.equal(await replay(36.2, 57.8), true)
+    assert.equal(await replay(43.2, 52.9, { windows: 8 }), false)
+    assert.equal(await replay(43.2, 52.9, { reduced: true }), false)
+    assert.equal(await replay(43.2, 52.9, { backend: 'WebGPU' }), false)
+    assert.equal(await replay(43.2, 52.9, { drained: true }), false)
+    assert.equal(await replay(32, 57.8), false)
+    assert.equal(await replay(43.2, 51), false)
+    assert.equal(await replay(62.1, 52.9), false)
+})

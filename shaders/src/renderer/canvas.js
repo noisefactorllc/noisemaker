@@ -2136,7 +2136,11 @@ export class CanvasRenderer {
             sample.jumped = polled && sample.slow >= (deep ? 4 : 5) && elapsed > PREVIEW_FRAME_MS * 3 &&
                 elapsed > sample.olderMs + 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS
             sample.rising = sample.backlog && rising
-            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled || sample.jumped)
+            // At a settled native size a third fence can arrive a window
+            // too late. Require two deep polls separated by half a refresh.
+            const nativePressure = polled && sample.scale === 1 && sample.stable >= 9 && sample.slow === 2 &&
+                sample.previousMs > PREVIEW_FRAME_MS * 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS * 0.5
+            sample.backlog = nativePressure || (sample.slow >= 3 && (rising || backedUp || stalled || sample.jumped))
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
             sample.pending = null
