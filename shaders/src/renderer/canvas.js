@@ -1987,7 +1987,9 @@ export class CanvasRenderer {
                 const recent = Math.max(sample.previousMs, sample.olderMs)
                 // Sustained spare capacity lets light scenes recover between
                 // unrelated bursts without waiting through a long backoff.
-                const light = sample.stable >= 6 && sample.gpuMs > 0 && recent < budget * 0.8 &&
+                // Fast fence polls alone cannot cancel a failed WebGL trial.
+                const recoverAfter = polled && sample.probeAfter > 30 ? sample.probeAfter / 2 : 6
+                const light = sample.stable >= recoverAfter && sample.gpuMs > 0 && recent < budget * 0.8 &&
                     (polled || sample.gpuMs < budget * 0.6)
                 if (sample.stable >= 6) {
                     sample.trial = null

@@ -2269,6 +2269,33 @@ test('sustained WebGL pressure can widen by a refresh between consecutive fence 
     }
 })
 
+test('fast WebGL fence pairs respect the backoff after a failed detail increase', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.getName = () => 'WebGL2'
+    pipeline.backend.waitForIdle = async () => {}
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    async function quickWindow() {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - 12.3)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    tick(1000 / 60, 606)
+    assert.ok(pipeline.previewSize.width > width)
+    for (const windows of [30, 60]) {
+        tick(21, 26)
+        assert.equal(pipeline.previewSize.width, width)
+        tick(1000 / 60, 6)
+        for (let i = 1; i < windows; ++i) {
+            await quickWindow()
+            assert.equal(pipeline.previewSize.width, width)
+        }
+        await quickWindow()
+        assert.ok(pipeline.previewSize.width > width)
+    }
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
