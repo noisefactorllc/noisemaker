@@ -98,9 +98,11 @@ try {
         const base = { rotation: [0, 0, 0], translation: [0, 0, 0], zoom: 1 }
         const makeDsl = ({ fov = 90, grid = true, renderer = 'pointsRender', mode = 'perspective', camera = null, ...values } = {}) => {
             const params = { ...base, ...values }
+            // Keep the seeded point in view through the ortho close-up and camera cut.
+            const layoutScale = !grid && mode === 'ortho' ? ', layoutScale: 0.05' : ''
             const renderArgs = renderer === 'pointsRender' ? 'matteOpacity: 0' : 'shapeMode: square, pointSize: 8, depositOpacity: 100'
             const cameraStatement = camera ?? `camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: ${fov}, height: 2)`
-            return `search synth, points, render\n${cameraStatement}\nsolid(color: #ffffff).pointsEmit(stateSize: x64, layout: center, resetState: true)${grid ? '.heightGrid(gridScale: 53, heightScale: 0, heightOffset: 10)' : ''}.${renderer}(viewMode: ${mode}, density: 0.001, intensity: 0, inputIntensity: 0, ${renderArgs}, rotation: ${vec(params.rotation)}, translation: ${vec(params.translation)}, zoom: ${params.zoom}).write(o0)\nrender(o0)`
+            return `search synth, points, render\n${cameraStatement}\nsolid(color: #ffffff).pointsEmit(stateSize: x64, layout: center${layoutScale}, resetState: true)${grid ? '.heightGrid(gridScale: 53, heightScale: 0, heightOffset: 10)' : ''}.${renderer}(viewMode: ${mode}, density: 0.001, intensity: 0, inputIntensity: 0, ${renderArgs}, rotation: ${vec(params.rotation)}, translation: ${vec(params.translation)}, zoom: ${params.zoom}).write(o0)\nrender(o0)`
         }
         // This 160 by 144 frame makes the grid 53 wide and 47.7 deep, so the
         // first grid slot is (-26.0859375, 10, 23.47734375) agent units:
