@@ -1721,6 +1721,29 @@ test('preview requires host opt-in and a stateless, self-contained generator', (
     }
 })
 
+test('preview responds early to a consistently slow native start', () => {
+    for (const onTime of [0, 1]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        tick(1000 / 60, 8 + onTime)
+        tick(50, 9)
+        assert.equal(pipeline.previewSize, null)
+        tick(50, 1)
+        assert.ok(pipeline.previewSize)
+        const scale = pipeline.previewSize.width / pipeline.width
+        assert.ok(scale >= 0.5 && 50 * scale * scale < 1000 / 60)
+        renderer.stop()
+        assert.equal(pipeline.previewSize, null)
+    }
+
+    for (const [delay, last] of [[50, 1000 / 60], [1000 / 30, 150]]) {
+        const mixed = previewFixture()
+        mixed.tick(1000 / 60, 8)
+        mixed.tick(delay, 9)
+        mixed.tick(last, 1)
+        assert.equal(mixed.pipeline.previewSize, null)
+    }
+})
+
 test('preview responds to repeated missed refreshes and repeated long stalls', () => {
     for (const [delay, gap] of [[1000 / 30, 19], [550, 19], [1000 / 30, 39]]) {
         const { pipeline, tick } = previewFixture()

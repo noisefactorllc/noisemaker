@@ -1933,7 +1933,12 @@ export class CanvasRenderer {
         if (interval < budget * 0.95) sample.short = true
         sample.ms += interval
         sample.longest = Math.max(sample.longest, interval)
-        if (++sample.frames < 20) return
+        sample.frames++
+        // Shorten the first window when nearly every refresh is missed
+        // and excluding the longest stall still leaves a heavy workload.
+        const slowStart = sample.scale === 1 && !sample.stable && sample.frames <= 11 &&
+            sample.over === 10 && sample.ms - sample.longest > budget * 2.25 * (sample.frames - 1)
+        if (sample.frames < 20 && !slowStart) return
         // Ignore an isolated stall. Count another missed refresh within
         // the next second, even if a clean window separated the two.
         const mean = sample.ms / sample.frames
