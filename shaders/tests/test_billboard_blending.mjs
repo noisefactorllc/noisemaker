@@ -84,20 +84,24 @@ render(o0)`
             await capture(`${view}-live-additive`, null, { blendMode: 0 }, [255, 255, 255, 255])
             await capture(`${view}-alpha`, dsl(view, 'alpha'), null, [128, 64, 32, 255])
         }
+        // The center layout scatters particles across a disk. Keep the lone
+        // square over the sampled pixel for every single-particle capture.
+        const singleParticle = mode => dsl('flat', mode)
+            .replace('layout: center', 'layout: center, layoutScale: 0.05')
+            .replace('density: 100', 'density: 0.001')
         // One particle at 20% opacity, then one more deposit with no decay:
         // additive light doubles; alpha coverage is 0.2 + 0.2 * 0.8 = 0.36.
-        await capture('single-additive', dsl('flat', 'additive').replace('density: 100', 'density: 0.001'), null, [26, 13, 6, 26])
+        await capture('single-additive', singleParticle('additive'), null, [26, 13, 6, 26])
         await capture('additive-trail', null, { intensity: 100 }, [51, 26, 13, 51])
-        await capture('screen-partial-input', dsl('flat', 'additive').replace('inputIntensity: 0', 'inputIntensity: 50')
-            .replace('density: 100', 'density: 0.001').replace('#804020', '#ffffff'), null, [153, 153, 153, 153])
-        await capture('single-alpha', dsl('flat', 'alpha').replace('density: 100', 'density: 0.001'), null, [26, 13, 6, 51])
+        await capture('screen-partial-input', singleParticle('additive').replace('inputIntensity: 0', 'inputIntensity: 50')
+            .replace('#804020', '#ffffff'), null, [153, 153, 153, 153])
+        await capture('single-alpha', singleParticle('alpha'), null, [26, 13, 6, 51])
         await capture('alpha-trail', null, { intensity: 100 }, [46, 23, 12, 92])
         // A partial input mix changes coverage once. Straight color stays
         // constant when the foreground and the input are the same color.
-        await capture('half-input', dsl('flat', 'alpha').replace('inputIntensity: 0', 'inputIntensity: 50')
-            .replace('density: 100', 'density: 0.001'), null, [77, 38, 19, 153])
+        await capture('half-input', singleParticle('alpha').replace('inputIntensity: 0', 'inputIntensity: 50'), null, [77, 38, 19, 153])
         await capture('hidden-pool', dsl('flat', 'alpha').replace('density: 100', 'density: 0'), null, [0, 0, 0, 0])
-        await capture('global-default-base', dsl('flat', 'alpha').replace('density: 100', 'density: 0.001'), null, [26, 13, 6, 51])
+        await capture('global-default-base', singleParticle('alpha'), null, [26, 13, 6, 51])
         await page.evaluate(() => window.renderer.setUniform('blendMode', 0))
         await capture('step-overrides-global', null, { blendMode: 1, intensity: 100 }, [46, 23, 12, 92])
         for (const [control, expected] of [
