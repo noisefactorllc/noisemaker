@@ -2406,6 +2406,35 @@ test('WebGL remembers a reduced size abandoned to GPU pressure even outside a tr
     assert.ok(pipeline.previewSize.width > abandoned)
 })
 
+test('a native refresh trial cannot loosen a smaller WebGL pressure limit', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.getName = () => 'WebGL2'
+    pipeline.backend.waitForIdle = async () => {}
+    tick(30, 28)
+    const smaller = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    for (const ms of [21, 26, 39]) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, 1000 - ms)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    assert.ok(pipeline.previewSize.width < smaller)
+    tick(22, 26)
+    assert.equal(pipeline.previewSize, null)
+    tick(1000 / 60, 686)
+    tick(24, 20)
+    assert.ok(pipeline.previewSize.width > smaller)
+    tick(1000 / 60, 16)
+    renderer._measurePreviewWork(pipeline, 940)
+    await Promise.resolve()
+    tick(1000 / 30, 6)
+    tick(1000 / 60, 4)
+    assert.ok(pipeline.previewSize.width < smaller)
+    assert.equal(renderer._previewTiming.failedWidth, smaller)
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0

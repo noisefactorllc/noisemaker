@@ -2080,7 +2080,7 @@ export class CanvasRenderer {
                 // the smaller size it had to abandon, too, without treating
                 // the initial full-resolution load as a failed trial.
                 if (polled && sample.scale < 1 && (sample.backlog || (busy && sample.pressure))) {
-                    sample.failedWidth = Math.round(sample.scale * this._width)
+                    sample.failedWidth = Math.min(sample.failedWidth || Infinity, Math.round(sample.scale * this._width))
                 }
                 sample.trial = { scale: sample.scale, ms: cadence }
             }
