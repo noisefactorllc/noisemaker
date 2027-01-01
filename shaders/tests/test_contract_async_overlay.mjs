@@ -17,6 +17,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { Pipeline } from '../src/runtime/pipeline.js'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const read = (relative) => readFileSync(`${repoRoot}/${relative}`, 'utf8')
@@ -85,8 +86,31 @@ describe('AI development contract tracks the async overlay and swap behaviors', 
         assert.match(contract,
             /When a pass throws before the frame body reaches\s+`backend\.endFrame\(\)`, the frame's `finally` block calls `backend\.abortFrame\(\)`/,
             'llms-full.txt no longer documents abortFrame on a thrown pass')
-        assert.match(pipeline, /if \(!frameEnded\) this\.backend\.abortFrame\?\.\(\)/,
-            'pipeline.js no longer calls abortFrame when a frame body throws')
+        for (const failure of ['pass', 'end']) {
+            const error = new Error(failure)
+            const calls = []
+            const backend = {
+                textures: new Map(),
+                beginFrame() { calls.push('begin') },
+                endFrame() {
+                    calls.push('end')
+                    throw error
+                },
+                abortFrame() { calls.push('abort') }
+            }
+            const renderer = new Pipeline({ passes: [], textures: new Map() }, backend)
+            renderer._runFramePasses = () => {
+                calls.push('pass')
+                renderer._materialFields = new WeakMap()
+                if (failure === 'pass') throw error
+                return 0
+            }
+            assert.throws(() => renderer.render(0), (caught) => caught === error)
+            assert.deepEqual(calls, failure === 'pass'
+                ? ['begin', 'pass', 'abort']
+                : ['begin', 'pass', 'end', 'abort'])
+            assert.equal(renderer._materialFields, null)
+        }
         assert.match(webgl2, /abortFrame\(\) \{/,
             'webgl2.js no longer provides abortFrame')
         // abortFrame clears the in-frame flag and the off-frame upload byte count.
