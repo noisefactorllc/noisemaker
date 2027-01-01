@@ -1944,12 +1944,14 @@ export class CanvasRenderer {
         // further behind across sustained work at the new size.
         const fastDisplay = typical < budget * 0.995
         const growth = sample.previousMs - sample.gpuMs
-        const slipping = (sample.gpuMs > budget * 2 && growth > budget) ||
-            (sample.slow >= 6 && sample.rising && sample.previousMs > budget * 2.5 && growth > budget * 0.5)
+        const slipping = growth > budget * 0.5 && (sample.gpuMs > budget * 2 ||
+            (sample.slow >= 6 && sample.rising && sample.previousMs > budget * 2.5))
         const predict = !sample.anticipated && (!sample.sparse || sample.sparse.busy)
-        const queued = sample.backlog && !sample.limit && !fastDisplay && typical <= target &&
+        const overloadedProbe = sample.probe && sample.slow >= 3 && sample.previousMs > budget * 1.75
+        const queued = (sample.backlog || overloadedProbe) && !sample.limit && !fastDisplay && typical <= target &&
             (predict || sample.probe || (slipping && sample.anticipated < 2))
-        const busy = sample.gpuMs > target
+        const polled = pipeline.backend.getName?.() === 'WebGL2'
+        const busy = sample.gpuMs > (polled ? budget * 1.1 : target)
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.
         // Compare the underlying cadence while retaining both misses above.
@@ -1978,11 +1980,17 @@ export class CanvasRenderer {
             if (average <= target && !queued) {
                 // Leave changes on trial long enough to see periodic misses.
                 // A single clean window between misses is not a recovery.
-                if (++sample.stable >= 6) {
+                sample.stable++
+                const recent = Math.max(sample.previousMs, sample.olderMs)
+                // Sustained spare capacity lets light scenes recover between
+                // unrelated bursts without waiting through a long backoff.
+                const light = sample.stable >= 6 && sample.gpuMs > 0 && recent < budget * 0.8 &&
+                    (polled || sample.gpuMs < budget * 0.6)
+                if (sample.stable >= 6) {
                     sample.trial = null
                     // Work at the larger size may build up for several seconds.
                     // Keep the known good size until the next recovery interval.
-                    if (sample.probe && sample.stable >= 30) {
+                    if (sample.probe && (light || sample.stable >= 30)) {
                         sample.probeAfter = 30
                         sample.probe = null
                     }
@@ -1993,15 +2001,19 @@ export class CanvasRenderer {
                 }
                 // A WebGL fence can be observed on the next refresh even
                 // for cheap work. Still require a recent fast completion.
-                const headroom = budget * (pipeline.backend.getName?.() === 'WebGL2' ? 1.1 : 0.8)
+                const headroom = budget * (polled ? 1.1 : 0.8)
                 if (!fastDisplay && sample.olderMs < Infinity && sample.gpuMs > headroom) {
                     sample.lastPressure = sample.stable
                 }
-                if (scale === 1 || sample.stable - (sample.lastPressure || 0) < sample.probeAfter) return
+                if (scale === 1 || (!light && sample.stable - (sample.lastPressure || 0) < sample.probeAfter)) return
                 if (sample.pending || (!fastDisplay && sample.gpuMs > 0 &&
                     (!spare || sample.previousMs > headroom))) return
                 sample.probe = scale
                 scale = Math.min(1, scale * 1.1)
+            } else if (cadence <= target && sample.stable >= 6 && sample.gpuMs > 0 &&
+                !sample.backlog && (!busy || sample.slow < 3) && sample.pressure < 2) {
+                // A brief stall with no GPU backlog does not disprove a working size.
+                return
             } else if (sample.probe) {
                 scale = sample.probe
                 sample.probe = null
@@ -2077,8 +2089,12 @@ export class CanvasRenderer {
             const rising = elapsed > sample.olderMs + 2 && sample.olderMs < sample.previousMs &&
                 sample.previousMs < elapsed
             const backedUp = sample.gpuMs > PREVIEW_FRAME_MS * 3 && elapsed >= sample.olderMs - 2
+            // A fence polled on successive refreshes can report the same
+            // delay twice before the next sample jumps by half a frame.
+            const stalled = pipeline.backend.getName?.() === 'WebGL2' && elapsed > PREVIEW_FRAME_MS * 1.75 &&
+                elapsed - sample.previousMs > PREVIEW_FRAME_MS * 0.5 && Math.abs(sample.olderMs - sample.previousMs) < 1
             sample.rising = sample.backlog && rising
-            sample.backlog = sample.slow >= 3 && (rising || backedUp)
+            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled)
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
             sample.pending = null

@@ -2195,6 +2195,58 @@ test('a queue growing after several clean windows rolls back a detail increase',
     assert.equal(pipeline.previewSize.width, width)
 })
 
+test('a fast preview recovers between unrelated bursts of GPU work', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 8)
+    for (let i = 0; i < 5; ++i) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - 60)
+        await Promise.resolve()
+        tick(60, 2)
+        tick(1000 / 60, 8)
+        for (let j = 0; j < 580; ++j) {
+            tick(1000 / 60, 1)
+            renderer._measurePreviewWork(pipeline, performance.now() - [8, 9, 11][j % 3])
+            await Promise.resolve()
+        }
+        assert.equal(pipeline.previewSize, null)
+    }
+})
+
+test('a WebGL fence on the same refresh still detects a widening completion gap', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.getName = () => 'WebGL2'
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 8)
+    for (const delay of [23, 22.4, 22, 32]) {
+        tick(1000 / 60, 10)
+        renderer._measurePreviewWork(pipeline, performance.now() - delay)
+        await Promise.resolve()
+        tick(1000 / 60, 10)
+    }
+    assert.ok(pipeline.previewSize)
+})
+
+test('a growing queue several frames behind warrants a second reduction', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 8)
+    async function play(delays) {
+        for (const delay of delays) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, performance.now() - delay)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+    }
+    await play([26, 33, 41])
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    await play([16, 16, 16, 16, 16, 16, 34, 36, 45])
+    assert.ok(pipeline.previewSize.width < width)
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
