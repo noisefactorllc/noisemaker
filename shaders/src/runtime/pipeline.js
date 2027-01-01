@@ -1393,7 +1393,14 @@ export class Pipeline {
         for (const pass of ownItems(passes)) {
             if ((pass.type && pass.type !== 'render') || pass.viewport || pass.storageBuffers || pass.storageTextures) return false
             if (pass.effectKey && this._getEffect(pass.effectKey)?._configAsyncInit) return false
-            if (/^(abstract|clouds|fractals|materials|nano|retro|scenery|tiles|vj|wacky)$/.test(pass.effectNamespace)) generator = true
+            if (/^(abstract|clouds|fractals|materials|nano|retro|scenery|tiles|vj|wacky)$/.test(pass.effectNamespace)) {
+                generator = true
+            } else if (pass !== last) {
+                // Limit companion passes to the collection optics whose
+                // coordinates are normalized or use the output render scale.
+                if (pass.effectNamespace !== 'filter' ||
+                    !/^(fxaa|grade|bloom|rotate|scale|wobble|chromaticAberration|lens)$/.test(pass.effectFunc)) return false
+            }
             for (const input of ownItems(Object.values(pass.inputs || {}))) {
                 if (input && input !== 'inputTex' && input !== 'none' && !written.has(input)) return false
             }
@@ -6011,7 +6018,7 @@ export class Pipeline {
                 Number.isFinite(invH) ? invH : 0,
             ]
         }
-        g.renderScale = this._renderScale || 1.0
+        g.renderScale = this.previewSize ? size.width / this.width : (this._renderScale || 1.0)
 
         // Audio data (128 float arrays, 0-1)
         if (this.externalState.audio?.waveform) {

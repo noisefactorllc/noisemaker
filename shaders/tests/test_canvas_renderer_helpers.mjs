@@ -1657,7 +1657,8 @@ test('preview adapts to sustained pressure and redraws the held frame at native 
     tick(180, 1)
     tick(1000 / 60)
     assert.equal(pipeline.previewSize, null)
-    tick(34, 40)
+    for (let i = 0; i < 40 && !pipeline.previewSize; i++) tick(34, 1)
+    tick(1000 / 60)
     const { width, height } = pipeline.previewSize
     assert.ok(width < 1280 && height < 720)
     assert.equal(pipeline.backend.textures.get('image').width, width)
@@ -1724,10 +1725,12 @@ test('preview responds to repeated missed refreshes and repeated long stalls', (
     for (const [delay, gap] of [[1000 / 30, 19], [550, 19], [1000 / 30, 39]]) {
         const { pipeline, tick } = previewFixture()
         tick(1000 / 60, 8)
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 2; i++) {
             tick(1000 / 60, gap)
             tick(delay, 1)
         }
+        assert.ok(pipeline.previewSize)
+        tick(1000 / 60, 40)
         assert.ok(pipeline.previewSize)
     }
 })
@@ -1760,4 +1763,50 @@ test('preview targets the selected output and never writes an intermediate to an
     graph.passes[0].outputs.other = 'global_o1'
     tick(40)
     assert.equal(pipeline.previewSize, null)
+})
+
+test('preview restores native detail when scaling cannot improve the refresh rate', () => {
+    for (const hz of [24, 30, 48, 50, 57, 59.94, 60]) {
+        const { pipeline, tick } = previewFixture()
+        tick(1000 / hz, hz * 20)
+        assert.equal(pipeline.previewSize, null, String(hz))
+        tick(1000 / 60, 60)
+        assert.equal(pipeline.previewSize, null)
+        tick(1000 / 30, 22)
+        assert.ok(pipeline.previewSize)
+    }
+})
+
+test('preview retains an effective scale and keeps the capture warmup native', () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(1000 / 30)
+    const scaled = pipeline.previewSize
+    assert.ok(scaled)
+    tick(1000 / 60, 120)
+    assert.equal(pipeline.previewSize, scaled)
+    assert.equal(renderer.restorePreviewResolution(), true)
+    tick(1000 / 30, 27)
+    assert.equal(pipeline.previewSize, null)
+    tick(1000 / 30, 1)
+    assert.ok(pipeline.previewSize)
+})
+
+test('preview keeps bloom radius in output pixels and excludes unverified companion filters', () => {
+    for (const func of ['bloom', 'blur', 'grain', 'crt', 'outline']) {
+        const { pipeline, graph, tick } = previewFixture()
+        graph.textures.set('filtered', { width: 'screen', height: 'screen', format: 'rgba16f' })
+        graph.passes[1].inputs.src = 'filtered'
+        graph.passes.splice(1, 0, {
+            effectNamespace: 'filter', effectFunc: func, inputs: { inputTex: 'image' }, outputs: { color: 'filtered' },
+        })
+        tick(40)
+        pipeline.updateGlobalUniforms(0.3, 0)
+        if (func === 'bloom') {
+            assert.ok(pipeline.previewSize)
+            assert.equal(pipeline.globalUniforms.renderScale, pipeline.previewSize.width / pipeline.width)
+        } else {
+            assert.equal(pipeline.previewSize, null)
+            assert.equal(pipeline.globalUniforms.renderScale, 1)
+        }
+    }
 })

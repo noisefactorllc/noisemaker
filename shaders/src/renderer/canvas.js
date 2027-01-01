@@ -1925,8 +1925,19 @@ export class CanvasRenderer {
         const average = sample.late > 0 ? mean : (sample.ms - sample.longest) / (sample.frames - 1)
         sample.late = mean > budget * 1.04 ? 3 : Math.max(0, sample.late - 1)
         sample.ms = sample.longest = sample.frames = 0
+        // A refresh limit or a CPU bottleneck does not respond to fewer
+        // pixels. Restore the better detail and wait for a cadence change
+        // before testing a lower resolution again.
+        if (sample.limit) {
+            if (Math.abs(mean - sample.limit) < sample.limit * 0.04) return
+            sample.limit = 0
+        }
         let scale = sample.scale
-        if (average > budget * 1.04) {
+        if (sample.trial && mean >= sample.trial.ms * 0.98 && mean > budget * 1.04) {
+            scale = sample.trial.scale
+            sample.limit = sample.trial.ms
+            sample.stable = 0
+        } else if (average > budget * 1.04) {
             // A pixel-bound pass costs approximately the square of its scale.
             // Reserve some headroom for fixed work and thermal variation.
             scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / average))
@@ -1936,6 +1947,7 @@ export class CanvasRenderer {
             scale = Math.min(1, scale * 1.1)
             sample.stable = 0
         }
+        sample.trial = scale < sample.scale ? { scale: sample.scale, ms: mean } : null
         if (scale !== sample.scale) {
             pipeline.setPreviewScale(scale)
             sample.scale = scale
