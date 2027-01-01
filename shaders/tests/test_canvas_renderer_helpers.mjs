@@ -2733,3 +2733,47 @@ test('WebGL cannot carry native pressure across a failed poll or a sampling wind
     }
     assert.deepEqual(reduced, [])
 })
+
+test('adaptive preview keeps paper relief and downstream grading at output resolution', () => {
+    const { renderer, pipeline, graph, tick } = previewFixture()
+    const paper = {
+        effectNamespace: 'filter', effectFunc: 'texture', program: 'paper', uniforms: { mode: 3 },
+        inputs: { inputTex: 'image' }, outputs: { fragColor: 'print' },
+    }
+    const grade = {
+        effectNamespace: 'filter', effectFunc: 'grade', program: 'grade',
+        inputs: { inputTex: 'print' }, outputs: { fragColor: 'graded' },
+    }
+    graph.passes[1].inputs.src = 'graded'
+    graph.passes.splice(1, 0, paper, grade)
+    graph.textures.set('print', { width: 'screen', height: 'screen', format: 'rgba16f' })
+    graph.textures.set('graded', { width: 'input', height: 'input', format: 'rgba16f' })
+    const submitted = []
+    pipeline.backend.executePass = pass => submitted.push(pass)
+    tick(40)
+    assert.ok(pipeline.previewSize)
+    assert.ok(pipeline.backend.textures.get('image').width < pipeline.width)
+    pipeline.updateGlobalUniforms(0.4, 0)
+    for (const pass of [paper, grade]) {
+        const texture = pipeline.backend.textures.get(pass.outputs.fragColor)
+        assert.deepEqual([texture.width, texture.height], [1280, 720])
+        pipeline.executeGraphPass(pass, 0.4)
+        const uniforms = submitted.at(-1).uniforms
+        assert.deepEqual(uniforms.fullResolution, [1280, 720])
+        assert.deepEqual(uniforms.resolution, [1280, 720])
+        assert.equal(uniforms.renderScale, 1)
+        assert.equal(pass.uniforms?.fullResolution, undefined)
+    }
+    assert.ok(pipeline.globalUniforms.resolution[0] < pipeline.width)
+    renderer.stop()
+    assert.equal(pipeline.previewSize, null)
+    assert.equal(pipeline.backend.textures.get('image').width, pipeline.width)
+    paper.uniforms.mode = 4
+    assert.equal(pipeline._canScalePreview(), false)
+    paper.uniforms.mode = 3
+    grade.effectFunc = 'bloom'
+    assert.equal(pipeline._canScalePreview(), false)
+    grade.effectFunc = 'grade'
+    paper.inputs.inputTex = 'inputTex'
+    assert.equal(pipeline._canScalePreview(), false)
+})

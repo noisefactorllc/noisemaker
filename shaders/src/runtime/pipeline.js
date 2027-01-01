@@ -1373,10 +1373,10 @@ export class Pipeline {
         return this._simulation?.stepPasses.size > 0
     }
 
-    // Only private render targets may change size. The last blit stretches
-    // the result into the unchanged output surface. Reject graphs with state,
+    // Only private render targets may change size. Restore output size at
+    // the paper pass or the final blit. Reject graphs with state,
     // external inputs or additional outputs instead of reallocating their data.
-    _canScalePreview() {
+    _canScalePreview(nativePasses) {
         const graph = this.graph
         const passes = graph?.passes
         const last = passes?.[passes.length - 1]
@@ -1390,10 +1390,18 @@ export class Pipeline {
         }
         const written = new Set()
         let generator = false
+        let native = false
         for (const pass of ownItems(passes)) {
             if ((pass.type && pass.type !== 'render') || pass.viewport || pass.storageBuffers || pass.storageTextures) return false
             if (pass.effectKey && this._getEffect(pass.effectKey)?._configAsyncInit) return false
-            if (/^(abstract|clouds|fractals|materials|nano|retro|scenery|tiles|vj|wacky)$/.test(pass.effectNamespace)) {
+            if (pass !== last && native) {
+                if (pass.effectNamespace !== 'filter' || pass.effectFunc !== 'grade') return false
+            } else if (pass.effectNamespace === 'filter' && pass.effectFunc === 'texture') {
+                // Paper measures relief one output pixel apart. Upsample
+                // its source and keep the remaining color passes native.
+                if (!generator || pass.uniforms?.mode !== 3 || !written.has(pass.inputs?.inputTex)) return false
+                native = true
+            } else if (/^(abstract|clouds|fractals|materials|nano|retro|scenery|tiles|vj|wacky)$/.test(pass.effectNamespace)) {
                 generator = true
             } else if (pass !== last) {
                 // Limit companion passes to the collection optics whose
@@ -1405,7 +1413,9 @@ export class Pipeline {
                 if (input && input !== 'inputTex' && input !== 'none' && !written.has(input)) return false
             }
             if (pass === last) continue
+            if (native) nativePasses?.add(pass)
             for (const output of ownItems(passOutputIds(pass))) {
+                if (native && written.has(output)) return false
                 if (!graph.textures.has(output)) return false
                 written.add(output)
             }
@@ -1423,7 +1433,21 @@ export class Pipeline {
         const width = Math.max(1, Math.round(this.width * scale))
         const height = Math.max(1, Math.round(this.height * scale))
         if (width === previous?.width && height === previous.height) return false
-        this._previewSize = scale === 1 ? null : { graph: this.graph, width, height }
+        let next = null
+        if (scale !== 1) {
+            const nativePasses = new Set()
+            if (!this._canScalePreview(nativePasses)) return false
+            next = { graph: this.graph, width, height }
+            if (nativePasses.size) {
+                next.nativePasses = nativePasses
+                next.nativeTargets = new Set()
+                for (const pass of nativePasses) {
+                    for (const id of ownItems(passOutputIds(pass))) next.nativeTargets.add(id)
+                }
+                next.nativeSize = [this.width, this.height]
+            }
+        }
+        this._previewSize = next
         try {
             this.recreateGraphTextures(this.collectDefaultUniforms())
         } catch (error) {
@@ -3442,11 +3466,12 @@ export class Pipeline {
         this._privateFields = null
         if (!this.graph || !this.graph.textures) return
 
-        const size = this.previewSize || this
+        const preview = this.previewSize
+        // A pooled allocation must not span two different render sizes.
         // Rebuild the pooling plan from the analyzer's allocation map. Must run
         // after applyMrtFormatBudget() so demoted formats are seen here.
         const previousAliases = this._textureAliases
-        this._textureAliases = this.texturePooling
+        this._textureAliases = this.texturePooling && !preview?.nativeTargets
             ? this.buildTexturePoolingPlan()
             : new Map()
         const destroyedRecords = new Set()
@@ -3469,6 +3494,7 @@ export class Pipeline {
             }
 
             // Resolve dimensions with current uniforms
+            const size = preview && !preview.nativeTargets?.has(texId) ? preview : this
             const width = this.resolveDimension(spec.width, size.width, uniforms)
             const height = this.resolveDimension(spec.height, size.height, uniforms)
 
@@ -5457,7 +5483,16 @@ export class Pipeline {
             this.resolvePassViewport(originalPass)
         }
         let pass = this.resolvePassUniforms(originalPass, time)
-        if (originalPass.program === 'blit' && this.previewSize && originalPass.outputs?.color === 'global_' + this.graph.renderSurface) {
+        const preview = this.previewSize
+        if (preview?.nativePasses?.has(originalPass)) {
+            pass = {
+                ...pass,
+                uniforms: {
+                    ...pass.uniforms,
+                    resolution: preview.nativeSize, fullResolution: preview.nativeSize, renderScale: 1,
+                },
+            }
+        } else if (originalPass.program === 'blit' && preview && originalPass.outputs?.color === 'global_' + this.graph.renderSurface) {
             pass = { ...pass, samplerTypes: { srcSampler: 'default' } }
         }
         if (originalPass.motionWeight) bindPointMotion(originalPass, pass.uniforms)
