@@ -1965,6 +1965,7 @@ export class CanvasRenderer {
         const renewed = sample.jumped && sample.anticipated === 2 && sample.probeAfter > 30 && sample.stable >= 30
         const queued = (sample.backlog || overloadedProbe) && !sample.limit && !fastDisplay && typical <= target &&
             (predict || sample.probe || (slipping && (sample.anticipated < 2 || renewed)))
+        sample.jumped = false
         const busy = sample.gpuMs > (polled ? budget * 1.1 : target)
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.
@@ -2095,7 +2096,7 @@ export class CanvasRenderer {
         sample.lastPressure = 0
         sample.fastWindows = 0
         sample.slow = 0
-        sample.backlog = sample.jumped = false
+        sample.backlog = false
         sample.previousMs = sample.olderMs = Infinity
         sample.scale = scale
         sample.stable = 0
@@ -2131,7 +2132,7 @@ export class CanvasRenderer {
                 elapsed - sample.previousMs > PREVIEW_FRAME_MS * 0.5 && Math.abs(sample.olderMs - sample.previousMs) < 1
             // A brief dip between slow polls can hide a queue that then
             // slips another full refresh while already several frames deep.
-            const deep = sample.gpuMs > PREVIEW_FRAME_MS * 2
+            const deep = sample.gpuMs > PREVIEW_FRAME_MS * 2 && elapsed - sample.olderMs > PREVIEW_FRAME_MS
             sample.jumped = polled && sample.slow >= (deep ? 4 : 5) && elapsed > PREVIEW_FRAME_MS * 3 &&
                 elapsed > sample.olderMs + 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS
             sample.rising = sample.backlog && rising

@@ -2446,6 +2446,7 @@ test('WebGL reacts when sustained delays jump a full frame after a brief dip', a
         [[33.9, 40.2, 38.9, 78.3], true],
         [[35, 40.2, 38.9, 51], false],
         [[35, 85.3, 38.9, 78.3], false],
+        [[52, 49, 35, 54], false],
         [[98, 76, 55, 35, 54], false],
         [[53, 35, 53, 35, 53], false],
         [[53, 35, 53, 35, 54], false],
@@ -2588,15 +2589,24 @@ test('WebGL can respond once to renewed saturation after a failed increase', asy
     const safe = pipeline.previewSize.width
     assert.ok(safe < first)
     tick(1000 / 60, 6)
-    for (let i = 0; i < 6; i++) await windowAt(12)
+    for (let i = 0; i < 30; i++) await windowAt(21)
+    for (const ms of pressure) await windowAt(ms)
+    assert.equal(pipeline.previewSize.width, safe)
+    for (let i = 0; i < 6 && pipeline.previewSize.width === safe; i++) await windowAt(12)
     assert.ok(pipeline.previewSize.width > safe)
     tick(1000 / 60, 6)
     for (const ms of [21, 26, 44]) await windowAt(ms)
     assert.equal(pipeline.previewSize.width, safe)
     tick(1000 / 60, 6)
+    for (let i = 0; i < 23; i++) await windowAt(21)
     for (const ms of pressure) await windowAt(ms)
     assert.equal(pipeline.previewSize.width, safe)
-    for (let i = 0; i < 60; i++) await windowAt(21)
+    // A failed poll cannot carry an earlier jump across the settling boundary.
+    pipeline.backend.waitForIdle = async () => { throw new Error('unavailable') }
+    await windowAt(21)
+    assert.equal(pipeline.previewSize.width, safe)
+    pipeline.backend.waitForIdle = async () => {}
+    for (let i = 0; i < 30; i++) await windowAt(21)
     for (const ms of [23, 23, 43, 37, 18, 17]) await windowAt(ms)
     assert.equal(pipeline.previewSize.width, safe)
     for (const ms of pressure) await windowAt(ms)
@@ -2606,4 +2616,21 @@ test('WebGL can respond once to renewed saturation after a failed increase', asy
     for (let i = 0; i < 60; i++) await windowAt(21)
     for (const ms of pressure) await windowAt(ms)
     assert.equal(pipeline.previewSize.width, reduced)
+})
+
+test('WebGL waits for sustained depth before treating a short spike as a backlog', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    for (const delays of [[23, 31.4, 28, 56.6], [39, 37, 62]]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.getName = () => 'WebGL2'
+        pipeline.backend.waitForIdle = async () => {}
+        tick(1000 / 60, 8)
+        for (const ms of delays) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, 1000 - ms)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+        assert.equal(pipeline.previewSize, null)
+    }
 })
