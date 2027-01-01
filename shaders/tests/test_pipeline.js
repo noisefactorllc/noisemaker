@@ -328,6 +328,79 @@ test('Pipeline - reuse only an unchanged private material field', async () => {
     }
 })
 
+test('Pipeline - reuse fixed scenery fields only through a chain of unchanged private inputs', async () => {
+    for (const webgpu of [false, true]) {
+        const backend = new MockBackend()
+        const field = (id, src) => ({
+            id, program: id, effectNamespace: 'scenery', inputs: src ? { src } : {},
+            outputs: { color: id }, uniforms: { time: 0 }
+        })
+        const passes = [field('atlas'), field('land', 'atlas'), field('grass', 'land'),
+            field('sky', 'atlas'), field('scene', 'sky')]
+        const graph = {
+            renderSurface: 'o0',
+            passes: [...passes, { id: 'copy', program: 'blit', inputs: { src: 'scene' }, outputs: { color: 'global_o0' } }],
+            programs: Object.fromEntries([...passes, { id: 'blit' }].map(p => [p.id, { fragment: 'void main() {}' }])),
+            textures: new Map(passes.map(p => [p.id, { width: 16, height: 16, format: 'rgba16f' }]))
+        }
+        const pipeline = new Pipeline(graph, backend)
+        await pipeline.init(64, 64)
+        backend.gl = { SAMPLER_2D: 35678 }
+        function reflect(input, animated) {
+            return webgpu ? { bindings: [
+                ...(input ? [{ type: 'texture', name: 'src' }] : []),
+                ...(animated ? [{ type: 'uniform', name: 'params' }] : [])
+            ] } : { uniforms: {
+                ...(input ? { src: { type: backend.gl.SAMPLER_2D } } : {}),
+                ...(animated ? { time: {} } : {})
+            } }
+        }
+        for (const pass of passes) backend.programs.set(pass.id, reflect(pass.inputs.src, pass.id === 'sky'))
+        const all = ['atlas', 'land', 'grass']
+        let frame = 0
+        function draw(expected) {
+            backend.passes.length = 0
+            pipeline.render(++frame / 60)
+            assert.deepEqual(backend.passes.map(p => p.passId), [...expected, 'sky', 'scene', 'copy'])
+        }
+        draw(all)
+        draw([])
+        backend.textures.set('land', { ...backend.textures.get('land') })
+        draw(['land', 'grass'])
+        draw([])
+        backend.programs.set('atlas', reflect(false, true))
+        draw(all)
+        draw(all)
+        backend.programs.set('atlas', reflect(false, false))
+        draw(all)
+        draw([])
+        pipeline._textureAliases.set('atlas', 'atlas')
+        draw(all)
+        draw(all)
+        pipeline._textureAliases.clear()
+        draw(all)
+        draw([])
+        passes[2].inputs.src = 'atlas'
+        draw(['grass'])
+        draw([])
+        pipeline.resize(32, 32)
+        draw(all)
+        draw([])
+        backend.endFrame = () => { throw new Error('discarded') }
+        assert.throws(() => draw([]), /discarded/)
+        delete backend.endFrame
+        draw(all)
+        draw([])
+        graph.textures.get('atlas').mipmaps = true
+        pipeline.resize(64, 64)
+        draw(all)
+        draw(all)
+        pipeline.dispose({ backendLost: true })
+        assert.equal(pipeline._privateFields, null)
+    }
+})
+
+
 test('Pipeline - a cleared or aborted simulation step must redraw material relief', async () => {
     const backend = new MockBackend()
     const field = {

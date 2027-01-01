@@ -1477,7 +1477,7 @@ export class Pipeline {
      * @param {number} [time] - The loop time of the next render, kept as lastTime
      */
     resetSimulation(time) {
-        this._materialFields = null
+        this._privateFields = null
         const simulation = this._simulation
         if (simulation && this.backend?.clearTexture) {
             for (const key of ownItems(simulation.clearKeys)) {
@@ -3439,7 +3439,7 @@ export class Pipeline {
      * @param {object} [uniforms]
      */
     recreateGraphTextures(uniforms = {}) {
-        this._materialFields = null
+        this._privateFields = null
         if (!this.graph || !this.graph.textures) return
 
         const size = this.previewSize || this
@@ -5338,46 +5338,87 @@ export class Pipeline {
 
     _abortBackendFrame() {
         // A discarded command buffer can contain the only write to a field.
-        this._materialFields = null
+        this._privateFields = null
         this.backend?.abortFrame?.()
     }
 
-    // Material relief has no texture inputs. Its private target survives the
-    // frame, while lighting and the lens still run for every exposure.
-    _reuseMaterialField(original, pass) {
-        const id = ownProp(pass.outputs, 'fragColor')
+    // A fixed scenery target is constant only when its compiled program
+    // reads no uniforms other than its private texture inputs.
+    _staticSceneryProgram(program, inputs) {
+        if (program.uniforms && !program.uniformBlocks?.length) {
+            const sampler = this.backend.gl?.SAMPLER_2D
+            return everyOwn(Object.keys(program.uniforms), key => sampler !== undefined &&
+                Object.hasOwn(inputs, key) && program.uniforms[key].type === sampler)
+        }
+        return !program.isCompute && Array.isArray(program.bindings) && everyOwn(program.bindings,
+            b => b.type === 'sampler' || (b.type === 'texture' && Object.hasOwn(inputs, b.name)))
+    }
+
+    // Material relief and fixed scenery maps survive between frames only
+    // in a private texture with a single writer.
+    _reusePrivateField(original, pass, scenery) {
+        const id = ownProp(pass.outputs, scenery ? 'color' : 'fragColor')
         if (!id || !isPlainRecord(pass.inputs) || !isPlainRecord(pass.uniforms)) return false
+        const spec = this.graph.textures?.get(id)
+        if (scenery && (!Number.isInteger(spec?.width) || !Number.isInteger(spec.height) || spec.mipmaps)) return false
         const texture = this.backend.textures?.get(id)
         const program = this.backend.programs?.get(pass.program)
-        const fields = (this._materialFields ??= new WeakMap())
-        let entry = fields.get(original)
+        if (this._privateFields?.graph !== this.graph) {
+            this._privateFields = { graph: this.graph, fields: new Map() }
+        }
+        const cache = this._privateFields
+        if (scenery && !(cache.scenery ??= this._canScalePreview())) return false
+        const fields = cache.fields
+        let entry = fields.get(id)
         if (!texture || !program || this._fullResolution || this._textureAliases.has(id)) {
-            fields.delete(original)
+            fields.delete(id)
             return false
         }
-        if (!entry || entry.texture !== texture || entry.program !== program || entry.graph !== this.graph) {
-            fields.delete(original)
-            if (!this.graph.textures?.has(id) || parseGlobalName(id) || pass.blend || pass.viewport ||
+        if (!entry || entry.pass !== original || entry.texture !== texture || entry.program !== program) {
+            fields.delete(id)
+            if (scenery && !this._staticSceneryProgram(program, pass.inputs)) return false
+            if (!spec || parseGlobalName(id) || pass.blend || pass.viewport ||
                 pass.drawMode || pass.conditions || pass.repeat || pass.storageBuffers || pass.storageTextures ||
-                Object.keys(pass.inputs).length || Object.keys(pass.outputs).length !== 1 ||
-                this._isTextureRecordReferencedElsewhere(texture, id) ||
+                Object.keys(pass.outputs).length !== 1 || this._isTextureRecordReferencedElsewhere(texture, id) ||
                 someOwn(this.graph.passes, other => other !== original && arrayIncludes(passOutputIds(other), id))) return false
 
-            // Use the bindings that survived compilation. The graph copies
-            // lighting and lens controls onto the field pass as well.
-            let names
-            if (program.uniforms && !program.uniformBlocks?.length) {
-                names = Object.keys(program.uniforms)
-            } else if (Array.isArray(program.bindings) && everyOwn(program.bindings, b => b.type === 'uniform')) {
-                names = mapOwn(program.bindings, b => b.name)
+            entry = { pass: original, texture, program, frame: -1 }
+            if (scenery) {
+                entry.inputs = { ...pass.inputs }
+            } else {
+                if (Object.keys(pass.inputs).length) return false
+                // The graph copies lighting and lens controls onto the field
+                // pass too. Only the compiled bindings affect the relief.
+                let names
+                if (program.uniforms && !program.uniformBlocks?.length) {
+                    names = Object.keys(program.uniforms)
+                } else if (Array.isArray(program.bindings) && everyOwn(program.bindings, b => b.type === 'uniform')) {
+                    names = mapOwn(program.bindings, b => b.name)
+                }
+                if (!names?.length) return false
+                entry.names = names
+                entry.values = new Float64Array(names.length + 16)
             }
-            if (!names?.length) return false
-            entry = { graph: this.graph, texture, program, names, values: new Float64Array(names.length + 16), frame: -1 }
-            fields.set(original, entry)
+            fields.set(id, entry)
         }
 
         // Do not reuse an in-flight write within the same frame.
         let same = entry.frame >= 0 && entry.frame < this.frameIndex
+        if (scenery) {
+            // Only a chain validated in draw order in this frame qualifies.
+            // Any changed or missing producer forces every consumer to redraw.
+            same &&= entry.seen === this.frameIndex - 1
+            for (const key of ownItems(Object.keys(entry.inputs))) {
+                const src = ownProp(pass.inputs, key)
+                const producer = fields.get(src)
+                if (src !== entry.inputs[key] || producer?.seen !== this.frameIndex || producer.frame === this.frameIndex) same = false
+                entry.inputs[key] = src
+            }
+            entry.seen = this.frameIndex
+            if (!same) entry.frame = this.frameIndex
+            return same
+        }
+
         let index = 0
         for (let i = 0; i < entry.names.length; i++) {
             const key = entry.names[i]
@@ -5442,8 +5483,9 @@ export class Pipeline {
             return 0
         }
 
-        if (ownProp(pass, 'effectNamespace') === 'materials' && ownProp(pass, 'name') === 'field' &&
-            this._reuseMaterialField(originalPass, pass)) return 0
+        const namespace = ownProp(pass, 'effectNamespace')
+        if ((namespace === 'scenery' || (namespace === 'materials' && ownProp(pass, 'name') === 'field')) &&
+            this._reusePrivateField(originalPass, pass, namespace === 'scenery')) return 0
 
         if ((pass.effectKey === 'render.pointsRender' || pass.effectKey === 'render.pointsBillboardRender') &&
             pass.inputs?.trailTex && pass.outputs?.fragColor === pass.inputs.trailTex &&
@@ -6635,6 +6677,7 @@ export class Pipeline {
 
         // Clear references
         this.graph = null
+        this._privateFields = null
         this.frameReadTextures = null
         this.frameWriteTextures = null
         this.globalUniforms = {}

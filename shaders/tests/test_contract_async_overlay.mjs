@@ -101,7 +101,7 @@ describe('AI development contract tracks the async overlay and swap behaviors', 
             const renderer = new Pipeline({ passes: [], textures: new Map() }, backend)
             renderer._runFramePasses = () => {
                 calls.push('pass')
-                renderer._materialFields = new WeakMap()
+                renderer._privateFields = { graph: renderer.graph, fields: new Map() }
                 if (failure === 'pass') throw error
                 return 0
             }
@@ -109,7 +109,7 @@ describe('AI development contract tracks the async overlay and swap behaviors', 
             assert.deepEqual(calls, failure === 'pass'
                 ? ['begin', 'pass', 'abort']
                 : ['begin', 'pass', 'end', 'abort'])
-            assert.equal(renderer._materialFields, null)
+            assert.equal(renderer._privateFields, null)
         }
         assert.match(webgl2, /abortFrame\(\) \{/,
             'webgl2.js no longer provides abortFrame')
