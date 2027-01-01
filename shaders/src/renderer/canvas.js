@@ -2014,7 +2014,12 @@ export class CanvasRenderer {
                 if (sample.pending || (!fastDisplay && sample.gpuMs > 0 &&
                     (!spare || sample.previousMs > headroom))) return
                 sample.probe = scale
-                scale = Math.min(1, scale * 1.1)
+                // Fast WebGL polls can recur just before a failed size stalls
+                // again. Halve the next increase as the retry delay doubles.
+                const next = Math.min(1, scale * 1.1)
+                scale = polled && sample.probeAfter > 30
+                    ? scale + (next - scale) * (30 / sample.probeAfter)
+                    : next
             } else if (cadence <= target && sample.stable >= 6 && sample.gpuMs > 0 &&
                 !sample.backlog && (!busy || sample.slow < 3) && sample.pressure < 2) {
                 // A brief stall with no GPU backlog does not disprove a working size.

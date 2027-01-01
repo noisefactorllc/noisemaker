@@ -2284,6 +2284,7 @@ test('fast WebGL fence pairs respect the backoff after a failed detail increase'
     tick(1000 / 60, 606)
     assert.ok(pipeline.previewSize.width > width)
     for (const windows of [30, 60]) {
+        const failedWidth = pipeline.previewSize.width
         tick(21, 26)
         assert.equal(pipeline.previewSize.width, width)
         tick(1000 / 60, 6)
@@ -2293,6 +2294,7 @@ test('fast WebGL fence pairs respect the backoff after a failed detail increase'
         }
         await quickWindow()
         assert.ok(pipeline.previewSize.width > width)
+        assert.ok(pipeline.previewSize.width < failedWidth)
     }
 })
 
