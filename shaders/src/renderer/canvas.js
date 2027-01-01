@@ -1963,7 +1963,14 @@ export class CanvasRenderer {
         // A failed increase may leave even the restored size overloaded later.
         // Allow one more response to a deep jump after a settled backoff.
         const renewed = sample.jumped && sample.anticipated === 2 && sample.probeAfter > 30 && sample.stable >= 30
-        const queued = (sample.backlog || overloadedProbe) && !sample.limit && !fastDisplay && typical <= target &&
+        // At a settled native size a third WebGL fence can arrive a window
+        // too late. Only use a rising pair observed within this window.
+        const nativePressure = polled && sample.scale === 1 && sample.stable >= 9 &&
+            sample.polls === 2 && sample.slow === 2 && sample.olderMs > budget * 2 &&
+            sample.previousMs - sample.olderMs > budget * 0.5
+        const backlog = sample.backlog || nativePressure
+        sample.polls = null
+        const queued = (backlog || overloadedProbe) && !sample.limit && !fastDisplay && typical <= target &&
             (predict || sample.probe || (slipping && (sample.anticipated < 2 || renewed)))
         sample.jumped = false
         const busy = sample.gpuMs > (polled ? budget * 1.1 : target)
@@ -2037,11 +2044,11 @@ export class CanvasRenderer {
                 sample.probe = scale
                 scale = next
             } else if (cadence <= target && sample.stable >= 6 && sample.gpuMs > 0 &&
-                !sample.backlog && (!busy || sample.slow < 3) && sample.pressure < 2) {
+                !backlog && (!busy || sample.slow < 3) && sample.pressure < 2) {
                 // A brief stall with no GPU backlog does not disprove a working size.
                 return
             } else if (sample.probe) {
-                if (polled && (sample.backlog || (overloadedProbe && sample.previousMs > sample.olderMs))) {
+                if (polled && (backlog || (overloadedProbe && sample.previousMs > sample.olderMs))) {
                     sample.failedWidth = Math.round(scale * this._width)
                 }
                 scale = sample.probe
@@ -2083,7 +2090,7 @@ export class CanvasRenderer {
                 // A rollback can still leave the GPU overloaded. Remember
                 // the smaller size it had to abandon, too, without treating
                 // the initial full-resolution load as a failed trial.
-                if (polled && sample.scale < 1 && (sample.backlog || (busy && sample.pressure))) {
+                if (polled && sample.scale < 1 && (backlog || (busy && sample.pressure))) {
                     sample.failedWidth = Math.min(sample.failedWidth || Infinity, Math.round(sample.scale * this._width))
                 }
                 sample.trial = { scale: sample.scale, ms: cadence }
@@ -2112,9 +2119,11 @@ export class CanvasRenderer {
         // Take follow-up samples only while confirming a possible backlog.
         if (sample.frames !== 10 && !(sample.frames > 10 && sample.frames < 19 &&
             sample.slow > 0 && sample.slow < 3)) return
+        if (sample.frames === 10) sample.polls = 0
         const pending = sample.pending = pipeline.backend.waitForIdle()
         pending.then(() => {
             if (sample.pending !== pending || this._previewTiming !== sample) return
+            if (sample.polls != null) sample.polls++
             // A single delayed completion can reflect unrelated GPU work.
             // Keep the quickest recent completion at this render size.
             const elapsed = performance.now() - start
@@ -2136,16 +2145,12 @@ export class CanvasRenderer {
             sample.jumped = polled && sample.slow >= (deep ? 4 : 5) && elapsed > PREVIEW_FRAME_MS * 3 &&
                 elapsed > sample.olderMs + 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS
             sample.rising = sample.backlog && rising
-            // At a settled native size a third fence can arrive a window
-            // too late. Require two deep polls separated by half a refresh.
-            const nativePressure = polled && sample.scale === 1 && sample.stable >= 9 && sample.slow === 2 &&
-                sample.previousMs > PREVIEW_FRAME_MS * 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS * 0.5
-            sample.backlog = nativePressure || (sample.slow >= 3 && (rising || backedUp || stalled || sample.jumped))
+            sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled || sample.jumped)
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
             sample.pending = null
         }, () => {
-            if (sample.pending === pending) sample.pending = null
+            if (sample.pending === pending) sample.pending = sample.polls = null
         })
     }
 

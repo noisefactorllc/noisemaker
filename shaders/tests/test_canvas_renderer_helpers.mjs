@@ -2638,7 +2638,7 @@ test('WebGL waits for sustained depth before treating a short spike as a backlog
 test('WebGL recognizes a deepening native queue while the next poll is outstanding', async t => {
     t.mock.method(performance, 'now', () => 1000)
     const dt = 1000 / 60
-    async function replay(first, second, { backend = 'WebGL2', windows = 9, reduced = false, drained = false } = {}) {
+    async function replay(first, second, { backend = 'WebGL2', windows = 9, reduced = false, third } = {}) {
         const { renderer, pipeline, tick } = previewFixture()
         pipeline.backend.getName = () => backend
         pipeline.backend.waitForIdle = async () => {}
@@ -2663,8 +2663,8 @@ test('WebGL recognizes a deepening native queue while the next poll is outstandi
         tick(dt, 3)
         await poll(second)
         tick(dt, 4)
-        if (drained) {
-            await poll(12)
+        if (third !== undefined) {
+            await poll(third)
             tick(dt, 3)
             return (pipeline.previewSize?.width ?? pipeline.width) < before
         }
@@ -2682,8 +2682,54 @@ test('WebGL recognizes a deepening native queue while the next poll is outstandi
     assert.equal(await replay(43.2, 52.9, { windows: 8 }), false)
     assert.equal(await replay(43.2, 52.9, { reduced: true }), false)
     assert.equal(await replay(43.2, 52.9, { backend: 'WebGPU' }), false)
-    assert.equal(await replay(43.2, 52.9, { drained: true }), false)
+    assert.equal(await replay(43.2, 52.9, { third: 12 }), false)
+    assert.equal(await replay(60, 40, { third: 55 }), false)
     assert.equal(await replay(32, 57.8), false)
     assert.equal(await replay(43.2, 51), false)
     assert.equal(await replay(62.1, 52.9), false)
+})
+
+test('WebGL cannot carry native pressure across a failed poll or a sampling window', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    const dt = 1000 / 60
+    const reduced = []
+    for (const mode of ['rejected', 'split', 'missed polls', 'fast display', 'third rejected']) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.getName = () => 'WebGL2'
+        async function poll(ms) {
+            pipeline.backend.waitForIdle = async () => {
+                if (!ms) throw new Error('unavailable')
+            }
+            renderer._measurePreviewWork(pipeline, 1000 - ms)
+            await Promise.resolve()
+        }
+        tick(dt, 8 + 9 * 20)
+        const interval = mode === 'fast display' ? 1000 / 61 : dt
+        tick(interval, 10)
+        await poll(36)
+        if (mode === 'split' || mode === 'missed polls') {
+            tick(dt, 20)
+            if (mode === 'missed polls') {
+                for (let i = 0; i < 10; i++) {
+                    await poll(0)
+                    tick(dt, 20)
+                }
+            }
+        } else {
+            tick(interval, 3)
+            if (mode === 'rejected') {
+                await poll(0)
+                tick(dt, 1)
+            }
+        }
+        await poll(46)
+        if (mode === 'third rejected') {
+            tick(dt, 3)
+            await poll(0)
+        }
+        tick(interval, 20 - renderer._previewTiming.frames)
+        tick(dt, 20)
+        if (pipeline.previewSize) reduced.push(mode)
+    }
+    assert.deepEqual(reduced, [])
 })
