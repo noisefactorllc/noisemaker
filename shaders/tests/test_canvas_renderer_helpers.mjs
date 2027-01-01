@@ -1972,7 +1972,7 @@ test('native GPU samples distinguish independent delays from a growing queue', a
     for (let i = 0; i < 4; ++i) await windowWithMisses(3)
     assert.equal(calls, 4)
     assert.equal(pipeline.previewSize, null)
-    for (let i = 0; i < 2 && !pipeline.previewSize; ++i) await windowWithMisses(19)
+    for (let i = 0; i < 3 && !pipeline.previewSize; ++i) await windowWithMisses(19)
     assert.ok(pipeline.previewSize)
     const width = pipeline.previewSize.width
     await windowWithMisses(10)
@@ -2025,4 +2025,28 @@ test('preview measurements expire when native targets are recreated or disposed'
         assert.notEqual(renderer._previewTiming, old)
         assert.equal(old.gpuMs, 0)
     }
+})
+
+test('an isolated late GPU sample cannot erase measured headroom at the same scale', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(30, 28)
+    tick(1000 / 60, 16)
+    const sample = renderer._previewTiming
+    async function measure(delay) {
+        renderer._measurePreviewWork(pipeline, performance.now() - delay)
+        await Promise.resolve()
+        tick(1000 / 60, 20)
+    }
+    await measure(4)
+    await measure(50)
+    await measure(40)
+    assert.ok(sample.gpuMs < 16)
+    await measure(25)
+    assert.ok(sample.gpuMs >= 25)
+    tick(30, 10)
+    assert.equal(sample.gpuMs, 0)
+    tick(1000 / 60, 16)
+    await measure(35)
+    assert.ok(sample.gpuMs >= 35)
 })

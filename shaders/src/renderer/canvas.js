@@ -2013,6 +2013,7 @@ export class CanvasRenderer {
         if (scale === 1 && !sample.probe) sample.sparse = null
         sample.pending = null
         sample.gpuMs = 0
+        sample.previousMs = sample.olderMs = Infinity
         sample.scale = scale
         sample.stable = 0
         sample.late = sample.limit && sample.limit.ms <= target ? 60 : 0
@@ -2027,7 +2028,12 @@ export class CanvasRenderer {
         const pending = sample.pending = pipeline.backend.waitForIdle()
         pending.then(() => {
             if (sample.pending !== pending || this._previewTiming !== sample) return
-            sample.gpuMs = performance.now() - start
+            // A single delayed completion can reflect unrelated GPU work.
+            // Keep the quickest recent completion at this render size.
+            const elapsed = performance.now() - start
+            sample.gpuMs = Math.min(elapsed, sample.previousMs ?? Infinity, sample.olderMs ?? Infinity)
+            sample.olderMs = sample.previousMs
+            sample.previousMs = elapsed
             sample.pending = null
         }, () => {
             if (sample.pending === pending) sample.pending = null
