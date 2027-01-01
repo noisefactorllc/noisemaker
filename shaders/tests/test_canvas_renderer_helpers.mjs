@@ -1810,3 +1810,33 @@ test('preview keeps bloom radius in output pixels and excludes unverified compan
         }
     }
 })
+
+test('preview judges a resolution change independently of a single late frame', () => {
+    for (const [cost, stall] of [[18, 50], [20, 80], [22, 130]]) {
+        const { pipeline, tick } = previewFixture()
+        tick(cost, 28)
+        assert.ok(pipeline.previewSize)
+        tick(1000 / 60, 6)
+        tick(stall, 1)
+        tick(1000 / 60, 19)
+        assert.ok(pipeline.previewSize)
+        assert.ok(cost * (pipeline.previewSize.width / pipeline.width) ** 2 < 1000 / 60)
+    }
+    const { pipeline, tick } = previewFixture()
+    tick(20, 8)
+    tick(40, 1)
+    tick(20, 100)
+    assert.equal(pipeline.previewSize, null)
+})
+
+test('a failed detail increase restores the working scale and defers another probe', () => {
+    const { pipeline, tick } = previewFixture()
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 606)
+    assert.ok(pipeline.previewSize.width > width)
+    tick(21, 26)
+    assert.equal(pipeline.previewSize.width, width)
+    tick(1000 / 60, 606)
+    assert.equal(pipeline.previewSize.width, width)
+})
