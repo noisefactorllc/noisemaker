@@ -606,6 +606,7 @@ export class CanvasRenderer {
      *   'off' runs no detection; 'auto' turns the mode on when no GPU renders WebGL2; 'on' forces it.
      *   In the mode, WebGPU is unavailable, start() renders one frame without a loop, and
      *   stepFrame() advances one frame. See the softwareRendering getter.
+     * @param {function(): boolean} [options.adaptivePreview] - Allow internal scaling during live playback.
      * @param {boolean} [options.useBundles=false] - Load effects from pre-built bundles
      * @param {string} [options.bundlePath='../../dist/effects'] - Base path for effect bundles
      * @param {function} [options.onFrame] - Callback after each frame (receives frameCount)
@@ -652,6 +653,8 @@ export class CanvasRenderer {
         this._currentScope = null
 
         // Callbacks
+        const adaptivePreview = ownProp(opts, 'adaptivePreview')
+        this._adaptivePreview = typeof adaptivePreview === 'function' ? adaptivePreview : null
         this._onFrame = ownProp(opts, 'onFrame') || null
         this._onFPS = ownProp(opts, 'onFPS') || null
         this._onError = ownProp(opts, 'onError') || null
@@ -1871,6 +1874,77 @@ export class CanvasRenderer {
     }
 
     /**
+     * Restore an unscaled frame before a host copies a live presentation.
+     * Stateless previews submit synchronously, including the full-size blit.
+     * @returns {boolean} Whether a scaled frame was repainted.
+     */
+    restorePreviewResolution() {
+        this._previewTiming = null
+        const pipeline = this._pipeline
+        if (!pipeline?.previewSize || pipeline.isCompiling || this._isDisposed || this._isContextLost) return false
+        const refusal = this._preflightCamera(pipeline.lastTime)
+        if (refusal) throw refusal
+        pipeline.setPreviewScale(1)
+        pipeline.render(pipeline.lastTime)
+        return true
+    }
+
+    /** @private Measure animation ticks, ignoring compilation and isolated stalls. */
+    _fitPreview(pipeline, time) {
+        if (!this._adaptivePreview) return
+        const graph = pipeline.graph
+        if (this._isScene || this._sceneSequence || this._tileRegion || this._isSoftwareRendering ||
+            pipeline.sinkManager.stats.size !== 1 || !this._adaptivePreview()) {
+            this._previewTiming = null
+            if (pipeline.previewSize) pipeline.setPreviewScale(1)
+            return
+        }
+        let sample = this._previewTiming
+        if (!sample || sample.graph !== graph || sample.width !== this._width || sample.height !== this._height) {
+            sample = this._previewTiming = {
+                graph, width: this._width, height: this._height,
+                eligible: pipeline._canScalePreview(), scale: 1,
+                last: time, frames: 0, ms: 0, longest: 0, late: 0, stable: 0, warmup: 8
+            }
+        }
+        if (!sample.eligible) return
+        const dt = time - sample.last
+        sample.last = time
+        if (sample.warmup > 0 || dt <= 0) {
+            if (sample.warmup > 0) sample.warmup--
+            return
+        }
+        const budget = 1000 / 60
+        const interval = Math.min(dt, 8 * budget)
+        sample.ms += interval
+        sample.longest = Math.max(sample.longest, interval)
+        if (++sample.frames < 20) return
+        // Ignore an isolated stall. Count another missed refresh within
+        // the next second, even if a clean window separated the two.
+        const mean = sample.ms / sample.frames
+        const average = sample.late > 0 ? mean : (sample.ms - sample.longest) / (sample.frames - 1)
+        sample.late = mean > budget * 1.04 ? 3 : Math.max(0, sample.late - 1)
+        sample.ms = sample.longest = sample.frames = 0
+        let scale = sample.scale
+        if (average > budget * 1.04) {
+            // A pixel-bound pass costs approximately the square of its scale.
+            // Reserve some headroom for fixed work and thermal variation.
+            scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / average))
+            sample.stable = 0
+        } else if (scale < 1 && ++sample.stable >= 30) {
+            // Probe for recovered capacity infrequently on a vsync-limited display.
+            scale = Math.min(1, scale * 1.1)
+            sample.stable = 0
+        }
+        if (scale !== sample.scale) {
+            pipeline.setPreviewScale(scale)
+            sample.scale = scale
+            sample.late = 0
+            sample.warmup = 6
+        }
+    }
+
+    /**
      * Stop the animation loop
      */
     stop() {
@@ -1881,6 +1955,12 @@ export class CanvasRenderer {
         if (this._animationFrameId !== null) {
             cancelAnimationFrame(this._animationFrameId)
             this._animationFrameId = null
+        }
+        try {
+            this.restorePreviewResolution()
+        } catch (error) {
+            if (this._onError) this._onError(error)
+            else console.error('Preview restore error:', error)
         }
     }
 
@@ -2096,6 +2176,8 @@ export class CanvasRenderer {
      */
     async render(normalizedTime) {
         if (this._pipeline?.isCompiling) return
+        this._previewTiming = null
+        if (this._pipeline?.previewSize) this._pipeline.setPreviewScale(1)
         if (this._gaussianEditPending) await this._gaussianEditPending
         // Scene programs draw into SCENE_COLOR_TEXTURE at the scene chain's
         // place in the program: after the chains before it, and before the
@@ -2707,6 +2789,7 @@ export class CanvasRenderer {
                                 if (this._isDisposed || this._isContextLost || this._pipeline !== activePipeline) return
                             }
                         } else {
+                            this._fitPreview(activePipeline, time)
                             activePipeline.render(normalizedTime)
                         }
                     }
@@ -3262,6 +3345,7 @@ export class CanvasRenderer {
                     if (!current() || !stagedScene) return false
                 }
                 if (previousPipeline) {
+                    if (previousPipeline.previewSize) this.restorePreviewResolution()
                     previousPipeline.isCompiling = true
                     await this._waitForSimRenderQueue()
                     if (!current()) return false

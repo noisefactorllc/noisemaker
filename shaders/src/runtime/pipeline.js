@@ -1373,6 +1373,60 @@ export class Pipeline {
         return this._simulation?.stepPasses.size > 0
     }
 
+    // Only private render targets may change size. The last blit stretches
+    // the result into the unchanged output surface. Reject graphs with state,
+    // external inputs or additional outputs instead of reallocating their data.
+    _canScalePreview() {
+        const graph = this.graph
+        const passes = graph?.passes
+        const last = passes?.[passes.length - 1]
+        if (!graph?.textures || isLegacy1xEdition(graph) || this.hasSimulation ||
+            graph.mediaSteps?.length || this._asyncResourceRecords().length ||
+            last?.program !== 'blit' || !/^o[0-7]$/.test(graph.renderSurface) ||
+            last.outputs?.color !== 'global_' + graph.renderSurface ||
+            !graph.textures.has(last.inputs?.src)) return false
+        for (const { 0: id, 1: spec } of graph.textures.entries()) {
+            if (id.startsWith('global_') || spec.persistent || spec.is3D || spec.cube) return false
+        }
+        const written = new Set()
+        let generator = false
+        for (const pass of ownItems(passes)) {
+            if ((pass.type && pass.type !== 'render') || pass.viewport || pass.storageBuffers || pass.storageTextures) return false
+            if (pass.effectKey && this._getEffect(pass.effectKey)?._configAsyncInit) return false
+            if (/^(abstract|clouds|fractals|materials|nano|retro|scenery|tiles|vj|wacky)$/.test(pass.effectNamespace)) generator = true
+            for (const input of ownItems(Object.values(pass.inputs || {}))) {
+                if (input && input !== 'inputTex' && input !== 'none' && !written.has(input)) return false
+            }
+            if (pass === last) continue
+            for (const output of ownItems(passOutputIds(pass))) {
+                if (!graph.textures.has(output)) return false
+                written.add(output)
+            }
+        }
+        return generator
+    }
+
+    get previewSize() {
+        return this._previewSize?.graph === this.graph ? this._previewSize : null
+    }
+
+    setPreviewScale(scale) {
+        const previous = this.previewSize
+        if (scale === 1 && !previous) return false
+        const width = Math.max(1, Math.round(this.width * scale))
+        const height = Math.max(1, Math.round(this.height * scale))
+        if (width === previous?.width && height === previous.height) return false
+        this._previewSize = scale === 1 ? null : { graph: this.graph, width, height }
+        try {
+            this.recreateGraphTextures(this.collectDefaultUniforms())
+        } catch (error) {
+            this._previewSize = previous
+            this.recreateGraphTextures(this.collectDefaultUniforms())
+            throw error
+        }
+        return true
+    }
+
     /**
      * Tell the pipeline whether the host's animation loop runs. It clears a
      * pending edit mark, so an edit made before never steps a later render.
@@ -1750,6 +1804,7 @@ export class Pipeline {
      * @param {number} height - Height in pixels
      */
     resize(width, height) {
+        this._previewSize = null
         this.width = width
         this.height = height
         this._sinkDescriptor.width = width
@@ -3380,6 +3435,7 @@ export class Pipeline {
         this._materialFields = null
         if (!this.graph || !this.graph.textures) return
 
+        const size = this.previewSize || this
         // Rebuild the pooling plan from the analyzer's allocation map. Must run
         // after applyMrtFormatBudget() so demoted formats are seen here.
         const previousAliases = this._textureAliases
@@ -3406,8 +3462,8 @@ export class Pipeline {
             }
 
             // Resolve dimensions with current uniforms
-            const width = this.resolveDimension(spec.width, this.width, uniforms)
-            const height = this.resolveDimension(spec.height, this.height, uniforms)
+            const width = this.resolveDimension(spec.width, size.width, uniforms)
+            const height = this.resolveDimension(spec.height, size.height, uniforms)
 
             if (isGlobalSurface) {
                 // Handle double-buffered global surface
@@ -3888,6 +3944,7 @@ export class Pipeline {
      * @param {number} [region.renderScale] - scale factor vs original canvas (e.g. 5.86 for 6000px from 1024px)
      */
     setTileRegion(region) {
+        if (this.previewSize) this.setPreviewScale(1)
         if (!region || typeof region !== 'object') {
             this.clearTileRegion()
             return
@@ -5352,6 +5409,9 @@ export class Pipeline {
             this.resolvePassViewport(originalPass)
         }
         let pass = this.resolvePassUniforms(originalPass, time)
+        if (originalPass.program === 'blit' && this.previewSize && originalPass.outputs?.color === 'global_' + this.graph.renderSurface) {
+            pass = { ...pass, samplerTypes: { srcSampler: 'default' } }
+        }
         if (originalPass.motionWeight) bindPointMotion(originalPass, pass.uniforms)
         if (originalPass.viewport !== undefined) {
             this.resolvePassViewport(pass, originalPass)
@@ -5879,9 +5939,10 @@ export class Pipeline {
      * Mutates existing object to avoid per-frame allocation
      */
     updateGlobalUniforms(time, deltaTime, refreshMidi = true) {
+        const size = this.previewSize || this
         const g = this.globalUniforms
-        const safeWidth = (typeof this.width === 'number' && Number.isFinite(this.width) && this.width > 0) ? this.width : 1
-        const safeHeight = (typeof this.height === 'number' && Number.isFinite(this.height) && this.height > 0) ? this.height : 1
+        const safeWidth = (typeof size.width === 'number' && Number.isFinite(size.width) && size.width > 0) ? size.width : 1
+        const safeHeight = (typeof size.height === 'number' && Number.isFinite(size.height) && size.height > 0) ? size.height : 1
         const rawAspect = safeWidth / safeHeight
         const aspectValue = (Number.isFinite(rawAspect) && rawAspect > 0) ? rawAspect : 1.0
         // Update time-varying uniforms in place
@@ -5890,10 +5951,10 @@ export class Pipeline {
         g.frame = this.frameIndex
         // Reuse or create resolution array
         if (!g.resolution) {
-            g.resolution = [this.width, this.height]
+            g.resolution = [size.width, size.height]
         } else {
-            writeCoordinate(g.resolution, 0, this.width)
-            writeCoordinate(g.resolution, 1, this.height)
+            writeCoordinate(g.resolution, 0, size.width)
+            writeCoordinate(g.resolution, 1, size.height)
         }
         // Tile region uniforms for tiled large-resolution export
         // Defaults (tileOffset=0, fullResolution=resolution) are no-ops
@@ -5901,14 +5962,14 @@ export class Pipeline {
             g.tileOffset = [0, 0]
         }
         if (!g.fullResolution) {
-            g.fullResolution = [this.width, this.height]
+            g.fullResolution = [size.width, size.height]
         }
         writeCoordinate(g.tileOffset, 0, this._tileOffset ? coordinate(this._tileOffset, 0, 0) : 0)
         writeCoordinate(g.tileOffset, 1, this._tileOffset ? coordinate(this._tileOffset, 1, 0) : 0)
         if (this._fullResolution) {
-            const tileW = coordinate(this._fullResolution, 0, this.width)
+            const tileW = coordinate(this._fullResolution, 0, size.width)
             writeCoordinate(g.fullResolution, 0, tileW)
-            const tileH = coordinate(this._fullResolution, 1, this.height)
+            const tileH = coordinate(this._fullResolution, 1, size.height)
             writeCoordinate(g.fullResolution, 1, tileH)
             const fullW = (typeof tileW === 'number' && Number.isFinite(tileW) && tileW > 0)
                 ? tileW : safeWidth
@@ -5937,8 +5998,8 @@ export class Pipeline {
                 Number.isFinite(invH) ? invH : 0,
             ]
         } else {
-            writeCoordinate(g.fullResolution, 0, this.width)
-            writeCoordinate(g.fullResolution, 1, this.height)
+            writeCoordinate(g.fullResolution, 0, size.width)
+            writeCoordinate(g.fullResolution, 1, size.height)
             const aspectInv = 1.0 / aspectValue
             const invW = 1.0 / safeWidth
             const invH = 1.0 / safeHeight
@@ -5981,7 +6042,7 @@ export class Pipeline {
         // that draws a scene over this context holds it and sets the frame's
         // view itself (ViewContext.hold): the pipeline then writes that view
         // rather than latching one of its own.
-        if (!this.viewContext.held) this.viewContext.latch(this.width, this.height, this._tileRegion)
+        if (!this.viewContext.held) this.viewContext.latch(size.width, size.height, this._tileRegion)
         this.writeViewGlobals()
     }
 

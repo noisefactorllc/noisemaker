@@ -3386,10 +3386,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
             gl.disable(gl.DEPTH_TEST)
             gl.disable(gl.CULL_FACE)
         } else {
-            // Default to fullscreen triangle
+            // The preview blit binds one source. Match the linear WebGPU
+            // sampler for magnification without changing subsequent passes.
+            const magnify = effectivePass.program === 'blit' && effectivePass.samplerTypes?.srcSampler === 'default'
             gl.bindVertexArray(this.fullscreenVAO)
-            gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_TRIANGLE_VERTEX_COUNT)
-            gl.bindVertexArray(null)
+            if (magnify) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+            try {
+                gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_TRIANGLE_VERTEX_COUNT)
+            } finally {
+                if (magnify) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+                gl.bindVertexArray(null)
+            }
         }
 
         if (checkGLErrors) {

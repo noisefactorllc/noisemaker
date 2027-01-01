@@ -1623,3 +1623,141 @@ test('loop GPU cleanup retires only the completed submission without list hooks'
     finish()
     assert.deepEqual([...queue], [earlier, later])
 })
+
+function previewFixture(allow = () => true) {
+    const renderer = new CanvasRenderer({ width: 1280, height: 720, adaptivePreview: allow })
+    const graph = {
+        renderSurface: 'o0',
+        textures: new Map([['image', { width: 'screen', height: 'screen', format: 'rgba16f' }]]),
+        passes: [
+            { effectNamespace: 'retro', program: 'scene', inputs: { inputTex: 'inputTex' }, outputs: { color: 'image' } },
+            { type: 'render', program: 'blit', inputs: { src: 'image' }, outputs: { color: 'global_o0' } },
+        ],
+    }
+    const backend = { present() {}, textures: new Map() }
+    const pipeline = renderer._pipeline = new Pipeline(graph, backend)
+    pipeline.width = renderer._width
+    pipeline.height = renderer._height
+    pipeline.recreateTexturePreserving = (id, spec) => backend.textures.set(id, spec)
+    const draws = []
+    pipeline.render = time => {
+        pipeline.updateGlobalUniforms(time, 0)
+        draws.push([time, ...pipeline.globalUniforms.resolution])
+    }
+    let time = 0
+    function tick(ms, frames = 30) {
+        for (let i = 0; i < frames; ++i) renderer._fitPreview(pipeline, time += ms)
+    }
+    return { renderer, pipeline, graph, draws, tick }
+}
+
+test('preview adapts to sustained pressure and redraws the held frame at native size', () => {
+    const { renderer, pipeline, draws, tick } = previewFixture()
+    tick(1000 / 60)
+    tick(180, 1)
+    tick(1000 / 60)
+    assert.equal(pipeline.previewSize, null)
+    tick(34, 40)
+    const { width, height } = pipeline.previewSize
+    assert.ok(width < 1280 && height < 720)
+    assert.equal(pipeline.backend.textures.get('image').width, width)
+    pipeline.updateGlobalUniforms(0.3, 0)
+    assert.deepEqual(pipeline.globalUniforms.fullResolution, [width, height])
+    assert.deepEqual(pipeline.globalUniforms.invFullResolution, [1 / width, 1 / height])
+    assert.equal(pipeline.width, 1280)
+    assert.equal(pipeline.height, 720)
+    renderer.syncTime(0.4)
+    renderer.stop()
+    assert.deepEqual(draws, [[0.4, 1280, 720]])
+    assert.equal(pipeline.previewSize, null)
+    assert.equal(pipeline.backend.textures.get('image').width, 1280)
+    assert.equal(renderer.restorePreviewResolution(), false)
+})
+
+test('preview leaves explicit renders, additional sinks, tiles and replacement graphs at native size', async () => {
+    const { renderer, pipeline, graph, draws, tick } = previewFixture()
+    tick(40)
+    assert.ok(pipeline.previewSize)
+    await renderer.render(0.3)
+    assert.deepEqual(draws, [[0.3, 1280, 720]])
+    tick(40)
+    assert.ok(pipeline.previewSize)
+    const remove = pipeline.addSink({ configure() {}, submit() {}, close() {} })
+    tick(40)
+    assert.equal(pipeline.previewSize, null)
+    remove()
+    tick(40)
+    assert.ok(pipeline.previewSize)
+    pipeline.graph = { ...graph }
+    assert.equal(pipeline.previewSize, null)
+    tick(40)
+    assert.ok(pipeline.previewSize)
+    renderer.setTileRegion({ offset: [0, 0], fullResolution: [2560, 1440] })
+    tick(40)
+    assert.equal(pipeline.previewSize, null)
+})
+
+test('preview requires host opt-in and a stateless, self-contained generator', () => {
+    for (const allow of [null, () => false]) {
+        const { tick, pipeline } = previewFixture(allow)
+        tick(34)
+        assert.equal(pipeline.previewSize, null)
+    }
+    for (const mutate of [
+        (g, p) => { p._simulation = { stepPasses: new Set([0]) } },
+        g => { g.shaders = '1' },
+        g => { g.textures.get('image').persistent = true },
+        g => { g.passes[0].inputs.inputTex = 'global_o0' },
+        g => { g.passes[0].inputs.inputTex = 'image' },
+        g => { g.passes[0].effectNamespace = 'synth' },
+        g => { g.passes[1].outputs.color = 'global_o1' },
+        g => { g.passes[0].viewport = { width: '50%' } },
+    ]) {
+        const { pipeline, graph, tick } = previewFixture()
+        mutate(graph, pipeline)
+        tick(34)
+        assert.equal(pipeline.previewSize, null)
+    }
+})
+
+test('preview responds to repeated missed refreshes and repeated long stalls', () => {
+    for (const [delay, gap] of [[1000 / 30, 19], [550, 19], [1000 / 30, 39]]) {
+        const { pipeline, tick } = previewFixture()
+        tick(1000 / 60, 8)
+        for (let i = 0; i < 4; i++) {
+            tick(1000 / 60, gap)
+            tick(delay, 1)
+        }
+        assert.ok(pipeline.previewSize)
+    }
+})
+
+test('restoring native preview resolves the camera at the frozen time before drawing', () => {
+    const { renderer, pipeline, draws, tick } = previewFixture()
+    tick(40)
+    const times = []
+    renderer._preflightCamera = t => {
+        times.push(t)
+        return t === 0.7 ? new RangeError('camera refused') : null
+    }
+    renderer.syncTime(0.7)
+    assert.throws(() => renderer.restorePreviewResolution(), /camera refused/)
+    assert.equal(draws.length, 0)
+    assert.ok(pipeline.previewSize)
+    renderer.syncTime(0.8)
+    assert.equal(renderer.restorePreviewResolution(), true)
+    assert.deepEqual(times, [0.7, 0.8])
+    assert.deepEqual(draws, [[0.8, 1280, 720]])
+})
+
+test('preview targets the selected output and never writes an intermediate to another surface', () => {
+    const { renderer, pipeline, graph, tick } = previewFixture()
+    graph.renderSurface = 'o2'
+    graph.passes[1].outputs.color = 'global_o2'
+    tick(40)
+    assert.ok(pipeline.previewSize)
+    renderer.stop()
+    graph.passes[0].outputs.other = 'global_o1'
+    tick(40)
+    assert.equal(pipeline.previewSize, null)
+})
