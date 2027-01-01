@@ -1940,9 +1940,9 @@ export class CanvasRenderer {
         const jitter = sample.short && sample.longest < budget * 1.75 && mean <= budget * 1.04
         const average = jitter ? budget : sample.repeated ? mean : typical
         // At the target refresh rate the GPU can fall behind while callbacks
-        // are still on time. Allow one early reduction per sustained size.
+        // are still on time. Require actual misses before reducing further.
         const fastDisplay = typical < budget * 0.995
-        const queued = sample.backlog && !sample.limit && (!sample.sparse || sample.probe) &&
+        const queued = sample.backlog && !sample.limit && ((!sample.sparse && !sample.anticipated) || sample.probe) &&
             !fastDisplay && typical <= target
         const busy = sample.gpuMs > target
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
@@ -1977,7 +1977,7 @@ export class CanvasRenderer {
                     sample.trial = null
                     if (sample.probe) sample.probeAfter = 30
                     sample.probe = null
-                    // A settled queue can respond to a new burst of work.
+                    // A settled queue can respond to new missed refreshes.
                     if (sample.sparse?.busy && sample.gpuMs > 0 && sample.gpuMs <= budget * 1.1) {
                         sample.sparse = null
                     }
@@ -2013,6 +2013,7 @@ export class CanvasRenderer {
             } else {
                 // A pixel-bound pass costs approximately the square of its scale.
                 // Reserve headroom for fixed work and thermal variation.
+                sample.anticipated = average <= target
                 sample.sparse = cadence <= target ? { scale, busy: busy || sample.pressure >= 2 } : null
                 const cost = sample.sparse ? Math.min(average, budget * 1.25) : typical
                 scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / cost))

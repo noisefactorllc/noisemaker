@@ -1982,7 +1982,25 @@ test('preview responds to a growing GPU queue before missing refreshes', async (
             for (const delay of [23, 29, 35]) await sample(delay)
             assert.equal(pipeline.previewSize.width, width)
             for (const delay of [12, 12, 12, 23, 29, 35]) await sample(delay)
+            assert.equal(pipeline.previewSize.width, width)
+            tick(1000 / 30, 2)
+            tick(dt, 18)
             assert.ok(pipeline.previewSize.width < width)
+        }
+    }
+})
+
+test('variable completion delays alone cannot ratchet down preview detail', async () => {
+    for (const [base, range] of [[3, 25], [8, 35], [8, 12]]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        let seed = 1729
+        pipeline.backend.waitForIdle = async () => {}
+        for (let i = 0; i < 7200; ++i) {
+            tick(1000 / 60, 1)
+            seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+            renderer._measurePreviewWork(pipeline, performance.now() - base - range * seed / 2 ** 32)
+            await Promise.resolve()
+            assert.ok((pipeline.previewSize?.width ?? pipeline.width) >= pipeline.width * 0.85)
         }
     }
 })
