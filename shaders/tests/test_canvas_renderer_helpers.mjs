@@ -2084,6 +2084,61 @@ test('preview can recover detail after startup on a faster display with queued w
     assert.ok(pipeline.previewSize.width > width)
 })
 
+test('WebGL polling near the next refresh still lets light previews regain detail', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.getName = () => 'WebGL2'
+    pipeline.backend.waitForIdle = async () => {}
+    tick(30, 28)
+    const width = pipeline.previewSize.width
+    assert.ok(width < pipeline.width)
+    for (let i = 0; i < 3600; ++i) {
+        tick(1000 / 60, 1)
+        const sample = renderer._previewTiming
+        const delay = sample.stable % 10 === 8 ? 13 : 17.2
+        renderer._measurePreviewWork(pipeline, performance.now() - delay)
+        await Promise.resolve()
+    }
+    assert.equal(pipeline.previewSize, null)
+})
+
+test('a sustained queue can miss GPU deadlines while callbacks stay on time', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 8)
+    async function play(delays) {
+        for (const delay of delays) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, performance.now() - delay)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+    }
+    await play([21, 26, 34])
+    const width = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    await play([17, 17, 17, 17, 17, 17, 22, 23, 22, 22, 27, 33, 46])
+    assert.ok(pipeline.previewSize.width < width)
+    const reduced = pipeline.previewSize.width
+    tick(1000 / 60, 6)
+    await play([17, 17, 17, 17, 17, 17, 22, 23, 22, 22, 27, 33, 46])
+    assert.equal(pipeline.previewSize.width, reduced)
+})
+
+test('an old queue draining during a size trial cannot trigger an immediate return to native', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 24)
+    tick(1000 / 30, 4)
+    const width = pipeline.previewSize.width
+    tick(1000 / 30, 16)
+    renderer._measurePreviewWork(pipeline, performance.now() - 150)
+    await Promise.resolve()
+    tick(1000 / 30, 10)
+    assert.equal(pipeline.previewSize.width, width)
+    tick(1000 / 60, 120)
+    assert.equal(pipeline.previewSize.width, width)
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0

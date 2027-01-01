@@ -1940,10 +1940,14 @@ export class CanvasRenderer {
         const jitter = sample.short && sample.longest < budget * 1.75 && mean <= budget * 1.04
         const average = jitter ? budget : sample.repeated ? mean : typical
         // At the target refresh rate the GPU can fall behind while callbacks
-        // are still on time. Require actual misses before reducing further.
+        // are still on time. Allow a second step only if completion slips
+        // further behind across sustained work at the new size.
         const fastDisplay = typical < budget * 0.995
-        const queued = sample.backlog && !sample.limit && ((!sample.sparse && !sample.anticipated) || sample.probe) &&
-            !fastDisplay && typical <= target
+        const slipping = sample.slow >= 6 && sample.previousMs - sample.gpuMs > budget * 0.5 &&
+            (sample.gpuMs > budget * 2 || (sample.rising && sample.previousMs > budget * 2.5))
+        const predict = !sample.sparse && !sample.anticipated
+        const queued = sample.backlog && !sample.limit && !fastDisplay && typical <= target &&
+            (predict || sample.probe || (slipping && sample.anticipated < 2))
         const busy = sample.gpuMs > target
         const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.
@@ -1982,12 +1986,15 @@ export class CanvasRenderer {
                         sample.sparse = null
                     }
                 }
-                // Timely callbacks alone do not establish spare GPU time.
-                if (!fastDisplay && sample.olderMs < Infinity && sample.gpuMs > budget * 0.8) {
+                // A WebGL fence can be observed on the next refresh even
+                // for cheap work. Still require a recent fast completion.
+                const headroom = budget * (pipeline.backend.getName?.() === 'WebGL2' ? 1.1 : 0.8)
+                if (!fastDisplay && sample.olderMs < Infinity && sample.gpuMs > headroom) {
                     sample.lastPressure = sample.stable
                 }
                 if (scale === 1 || sample.stable - (sample.lastPressure || 0) < sample.probeAfter) return
-                if (sample.pending || (!fastDisplay && sample.gpuMs > 0 && sample.previousMs > budget * 0.8)) return
+                if (sample.pending || (!fastDisplay && sample.gpuMs > 0 &&
+                    (!spare || sample.previousMs > headroom))) return
                 sample.probe = scale
                 scale = Math.min(1, scale * 1.1)
             } else if (sample.probe) {
@@ -1997,7 +2004,7 @@ export class CanvasRenderer {
             } else if (cadence <= target && spare && !sample.sparse) {
                 // Refreshes lost outside the GPU cannot be regained by reducing detail.
                 return
-            } else if (cadence <= target && sample.sparse) {
+            } else if (cadence <= target && sample.sparse && !queued) {
                 // Irregular stalls can recur long after a clean trial. Compare
                 // with the last sustained size instead of shrinking again.
                 if (!sample.sparse.busy && !busy) scale = sample.sparse.scale
@@ -2005,6 +2012,11 @@ export class CanvasRenderer {
                 sample.sparse = null
                 sample.trial = null
             } else if (sample.trial && cadence >= sample.trial.ms * 0.98 && cadence > target) {
+                // Give work queued at the previous size one window to drain.
+                if (!sample.trial.draining && sample.gpuMs > budget * 3) {
+                    sample.trial.draining = true
+                    return
+                }
                 // A refresh limit or CPU bottleneck does not improve with
                 // fewer pixels. Restore detail until the cadence changes.
                 sample.limit = sample.trial
@@ -2013,7 +2025,7 @@ export class CanvasRenderer {
             } else {
                 // A pixel-bound pass costs approximately the square of its scale.
                 // Reserve headroom for fixed work and thermal variation.
-                sample.anticipated = average <= target
+                sample.anticipated = average <= target ? (sample.anticipated || 0) + 1 : 0
                 sample.sparse = cadence <= target ? { scale, busy: busy || sample.pressure >= 2 } : null
                 const cost = sample.sparse ? Math.min(average, budget * 1.25) : typical
                 scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / cost))
@@ -2060,6 +2072,7 @@ export class CanvasRenderer {
             const rising = elapsed > sample.olderMs + 2 && sample.olderMs < sample.previousMs &&
                 sample.previousMs < elapsed
             const backedUp = sample.gpuMs > PREVIEW_FRAME_MS * 3 && elapsed >= sample.olderMs - 2
+            sample.rising = sample.backlog && rising
             sample.backlog = sample.slow >= 3 && (rising || backedUp)
             sample.olderMs = sample.previousMs
             sample.previousMs = elapsed
