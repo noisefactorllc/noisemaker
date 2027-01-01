@@ -264,6 +264,111 @@ test('Pipeline - Frame Execution', async () => {
     }
 })
 
+test('Pipeline - reuse only an unchanged private material field', async () => {
+    for (const webgpu of [false, true]) {
+        const backend = new MockBackend()
+        const field = {
+            id: 'relief', name: 'field', effectNamespace: 'materials', program: 'height',
+            inputs: {}, outputs: { fragColor: 'relief' }, blend: false,
+            uniforms: { zoom: 1, buffing: 0.6, outputMode: 0, phase: 0 }
+        }
+        const scene = { id: 'light', inputs: { fieldTex: 'relief' }, outputs: {}, program: 'light' }
+        const graph = {
+            passes: [field, scene],
+            programs: { height: { fragment: 'void main() {}' }, light: { fragment: 'void main() {}' } },
+            textures: new Map([['relief', { width: 'screen', height: 'screen', format: 'rgba16f' }]])
+        }
+        const pipeline = new Pipeline(graph, backend)
+        await pipeline.init(1280, 720)
+        const names = ['fullResolution', 'viewMatrix', 'viewTanHalfFov', 'zoom', 'buffing', 'outputMode']
+        const reflect = () => webgpu
+            ? { bindings: names.map(name => ({ type: 'uniform', name })) }
+            : { uniforms: Object.fromEntries(names.map(name => [name, {}])) }
+        backend.programs.set('height', reflect())
+        let frame = 0
+        function draw(expected) {
+            backend.passes.length = 0
+            pipeline.render(++frame / 60)
+            assert.deepEqual(backend.passes.map(p => p.passId), expected ? ['relief', 'light'] : ['light'])
+        }
+        draw(true)
+        field.uniforms.phase = 0.7
+        draw(false)
+        field.uniforms.buffing = 0.4
+        draw(true)
+        draw(false)
+        field.uniforms.outputMode = 2
+        draw(true)
+        field.uniforms.zoom = 1.1
+        draw(true)
+        draw(false)
+        pipeline.viewContext.viewMatrix[12] = 2
+        pipeline.viewContext.hold()
+        draw(true)
+        draw(false)
+        pipeline.viewContext.viewMatrix[12] = 3
+        draw(true)
+        pipeline.viewContext.tanHalfFov *= 2
+        draw(true)
+        backend.textures.set('relief', { ...backend.textures.get('relief') })
+        draw(true)
+        backend.programs.set('height', reflect())
+        draw(true)
+        draw(false)
+        pipeline.resize(640, 360)
+        draw(true)
+        pipeline._textureAliases.set('relief', 'relief')
+        draw(true)
+        draw(true)
+        pipeline._textureAliases.clear()
+        names.push('time')
+        backend.programs.set('height', reflect())
+        draw(true)
+        draw(true)
+    }
+})
+
+test('Pipeline - a cleared or aborted simulation step must redraw material relief', async () => {
+    const backend = new MockBackend()
+    const field = {
+        id: 'relief', name: 'field', effectNamespace: 'materials', program: 'height',
+        inputs: {}, outputs: { fragColor: 'relief' }, uniforms: { zoom: 1 }
+    }
+    const graph = {
+        passes: [
+            field,
+            { id: 'feedback', program: 'mix', inputs: { surface: 'relief', previous: 'prior' }, outputs: { color: 'prior' } },
+            { id: 'copy', program: 'mix', inputs: { image: 'prior' }, outputs: { color: 'global_o0' } }
+        ],
+        programs: { height: { fragment: 'void main() {}' }, mix: { fragment: 'void main() {}' } },
+        textures: new Map(['relief', 'prior'].map(id => [id, { width: 16, height: 16, format: 'rgba16f' }]))
+    }
+    const pipeline = new Pipeline(graph, backend)
+    await pipeline.init(16, 16)
+    backend.programs.set('height', { uniforms: { zoom: {} } })
+    const cleared = new Set()
+    backend.clearTexture = key => cleared.add(key)
+    function render(frame) {
+        backend.passes.length = 0
+        pipeline.render(frame / 600)
+        return backend.passes.some(p => p.passId === 'relief')
+    }
+    assert.equal(render(0), true)
+    assert.equal(render(1), false)
+    pipeline.resetSimulation()
+    assert.ok(cleared.has('relief'))
+    assert.equal(render(0), true)
+    assert.equal(render(1), false)
+    field.uniforms.zoom = 2
+    backend.endFrame = () => { throw new Error('discarded command buffer') }
+    assert.throws(() => render(2), /discarded command buffer/)
+    delete backend.endFrame
+    render(2)
+    assert.deepEqual(backend.passes.map(p => p.passId), ['copy'])
+    assert.equal(render(3), true)
+    assert.equal(render(4), false)
+})
+
 test('Pipeline - Global Uniforms', async () => {
     const backend = new MockBackend()
     const graph = { passes: [], textures: new Map() }

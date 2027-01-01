@@ -1416,6 +1416,7 @@ export class Pipeline {
      * @param {number} [time] - The loop time of the next render, kept as lastTime
      */
     resetSimulation(time) {
+        this._materialFields = null
         const simulation = this._simulation
         if (simulation && this.backend?.clearTexture) {
             for (const key of ownItems(simulation.clearKeys)) {
@@ -3376,6 +3377,7 @@ export class Pipeline {
      * @param {object} [uniforms]
      */
     recreateGraphTextures(uniforms = {}) {
+        this._materialFields = null
         if (!this.graph || !this.graph.textures) return
 
         // Rebuild the pooling plan from the analyzer's allocation map. Must run
@@ -4797,7 +4799,7 @@ export class Pipeline {
                 this.backend.endFrame()
                 frameEnded = true
             } finally {
-                if (!frameEnded) this.backend.abortFrame?.()
+                if (!frameEnded) this._abortBackendFrame()
             }
 
             // Publish only non-persistent display surfaces (e.g. o0); never swap persistent state or trail bindings.
@@ -4873,7 +4875,7 @@ export class Pipeline {
         try {
             passCount = this._runFramePasses(0, passes.length, time)
         } catch (error) {
-            this.backend.abortFrame?.()
+            this._abortBackendFrame()
             throw error
         }
         this._closeFrame(presentationTimestamp, passCount)
@@ -5053,7 +5055,7 @@ export class Pipeline {
             passCount += this._runFramePasses(start, sceneStart, time, history)
             this.backend.endFrame()
         } catch (error) {
-            this.backend.abortFrame?.()
+            this._abortBackendFrame()
             throw error
         }
         // Publish this frame's writes so far, and keep the frame-start
@@ -5113,7 +5115,7 @@ export class Pipeline {
         try {
             passCount = open.passCount + this._runFramePasses(open.sceneStart, open.passes.length, open.time, open.history)
         } catch (err) {
-            this.backend.abortFrame?.()
+            this._abortBackendFrame()
             throw err
         }
         this._closeFrame(presentationTimestamp, passCount)
@@ -5174,7 +5176,7 @@ export class Pipeline {
         try {
             this._flushPendingAsyncUploads()
         } catch (error) {
-            this.backend.abortFrame?.()
+            this._abortBackendFrame()
             throw error
         }
     }
@@ -5218,7 +5220,7 @@ export class Pipeline {
 
             frameEnded = true
         } finally {
-            if (!frameEnded) this.backend.abortFrame?.()
+            if (!frameEnded) this._abortBackendFrame()
         }
 
         this.presentRenderSurface(presentationTimestamp)
@@ -5270,6 +5272,67 @@ export class Pipeline {
         return cut
     }
 
+    _abortBackendFrame() {
+        // A discarded command buffer can contain the only write to a field.
+        this._materialFields = null
+        this.backend?.abortFrame?.()
+    }
+
+    // Material relief has no texture inputs. Its private target survives the
+    // frame, while lighting and the lens still run for every exposure.
+    _reuseMaterialField(original, pass) {
+        const id = ownProp(pass.outputs, 'fragColor')
+        if (!id || !isPlainRecord(pass.inputs) || !isPlainRecord(pass.uniforms)) return false
+        const texture = this.backend.textures?.get(id)
+        const program = this.backend.programs?.get(pass.program)
+        const fields = (this._materialFields ??= new WeakMap())
+        let entry = fields.get(original)
+        if (!texture || !program || this._fullResolution || this._textureAliases.has(id)) {
+            fields.delete(original)
+            return false
+        }
+        if (!entry || entry.texture !== texture || entry.program !== program || entry.graph !== this.graph) {
+            fields.delete(original)
+            if (!this.graph.textures?.has(id) || parseGlobalName(id) || pass.blend || pass.viewport ||
+                pass.drawMode || pass.conditions || pass.repeat || pass.storageBuffers || pass.storageTextures ||
+                Object.keys(pass.inputs).length || Object.keys(pass.outputs).length !== 1 ||
+                this._isTextureRecordReferencedElsewhere(texture, id) ||
+                someOwn(this.graph.passes, other => other !== original && arrayIncludes(passOutputIds(other), id))) return false
+
+            // Use the bindings that survived compilation. The graph copies
+            // lighting and lens controls onto the field pass as well.
+            let names
+            if (program.uniforms && !program.uniformBlocks?.length) {
+                names = Object.keys(program.uniforms)
+            } else if (Array.isArray(program.bindings) && everyOwn(program.bindings, b => b.type === 'uniform')) {
+                names = mapOwn(program.bindings, b => b.name)
+            }
+            if (!names?.length) return false
+            entry = { graph: this.graph, texture, program, names, values: new Float64Array(names.length + 16), frame: -1 }
+            fields.set(original, entry)
+        }
+
+        // Do not reuse an in-flight write within the same frame.
+        let same = entry.frame >= 0 && entry.frame < this.frameIndex
+        let index = 0
+        for (let i = 0; i < entry.names.length; i++) {
+            const key = entry.names[i]
+            const value = Object.hasOwn(pass.uniforms, key) ? pass.uniforms[key] : ownProp(this.globalUniforms, key)
+            const size = key === 'viewMatrix' ? 16 : key === 'fullResolution' ? 2 : 1
+            for (let j = 0; j < size; j++) {
+                const component = size === 1 ? value : value?.[j]
+                if (!Number.isFinite(component)) {
+                    entry.frame = -1
+                    return false
+                }
+                if (!Object.is(entry.values[index], component)) same = false
+                entry.values[index++] = component
+            }
+        }
+        if (!same) entry.frame = this.frameIndex
+        return same
+    }
+
     /**
      * Run one graph pass at a loop time: resolve its uniforms and viewport,
      * apply its conditions and repeat count, and execute it.
@@ -5311,6 +5374,9 @@ export class Pipeline {
         if (this.shouldSkipPass(pass)) {
             return 0
         }
+
+        if (ownProp(pass, 'effectNamespace') === 'materials' && ownProp(pass, 'name') === 'field' &&
+            this._reuseMaterialField(originalPass, pass)) return 0
 
         if ((pass.effectKey === 'render.pointsRender' || pass.effectKey === 'render.pointsBillboardRender') &&
             pass.inputs?.trailTex && pass.outputs?.fragColor === pass.inputs.trailTex &&
@@ -5555,7 +5621,7 @@ export class Pipeline {
         this._writtenSurfaces = null
         if (frameOpenOnBackend) {
             try {
-                this.backend?.abortFrame?.()
+                this._abortBackendFrame()
             } catch (abortErr) {
                 console.error(`[Pipeline.render] FRAME ABORT ERROR: ${formatPipelineError(abortErr)}`)
             }
@@ -5778,7 +5844,7 @@ export class Pipeline {
             this.backend.endFrame()
             frameEnded = true
         } finally {
-            if (!frameEnded) this.backend.abortFrame?.()
+            if (!frameEnded) this._abortBackendFrame()
             this._frameOpen = false
         }
 
