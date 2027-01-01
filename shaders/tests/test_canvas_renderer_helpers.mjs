@@ -2442,6 +2442,9 @@ test('WebGL reacts when sustained delays jump a full frame after a brief dip', a
         [[22, 21, 21, 43.8, 35, 49], false],
         [[22, 21, 21, 43.8, 35, 51], false],
         [[23, 31.4, 28, 56.6], false],
+        [[98, 76, 55, 35, 54], false],
+        [[53, 35, 53, 35, 53], false],
+        [[53, 35, 53, 35, 54], false],
         [[20, 21, 26.8, 31.4, 28, 56.6], true],
         [[51.1, 49.2, 54.3, 39, 58.8], true]
     ]) {

@@ -2129,7 +2129,7 @@ export class CanvasRenderer {
             // A brief dip between slow polls can hide a queue that then
             // slips another full refresh while already several frames deep.
             const jumped = polled && sample.slow >= 5 && elapsed > PREVIEW_FRAME_MS * 3 &&
-                elapsed - sample.previousMs > PREVIEW_FRAME_MS
+                elapsed > sample.olderMs + 2 && elapsed - sample.previousMs > PREVIEW_FRAME_MS
             sample.rising = sample.backlog && rising
             sample.backlog = sample.slow >= 3 && (rising || backedUp || stalled || jumped)
             sample.olderMs = sample.previousMs
