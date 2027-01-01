@@ -1790,6 +1790,7 @@ export class CanvasRenderer {
             }
             if (this._pipeline && this._pipeline.resize) {
                 this._pipeline.resize(width, height)
+                this._previewTiming = null
             }
             this._width = width
             this._height = height
@@ -1900,7 +1901,8 @@ export class CanvasRenderer {
             return
         }
         let sample = this._previewTiming
-        if (!sample || sample.graph !== graph || sample.width !== this._width || sample.height !== this._height) {
+        if (!sample || sample.graph !== graph || sample.width !== this._width || sample.height !== this._height ||
+            (sample.scale !== 1 && !pipeline.previewSize)) {
             sample = this._previewTiming = {
                 graph, width: this._width, height: this._height,
                 eligible: pipeline._canScalePreview(), scale: 1,
@@ -1933,8 +1935,10 @@ export class CanvasRenderer {
         // the next second, even if a clean window separated the two.
         const mean = sample.ms / sample.frames
         const typical = (sample.ms - sample.longest) / (sample.frames - 1)
-        const jitter = sample.short && sample.longest < budget * 1.5 && mean <= budget * 1.04
+        const jitter = sample.short && sample.longest < budget * 1.75 && mean <= budget * 1.04
         const average = jitter ? budget : sample.repeated ? mean : typical
+        const busy = sample.gpuMs > target
+        const spare = sample.gpuMs > 0 && sample.gpuMs < budget * 0.8
         // A periodic stall can land once or twice in adjacent windows.
         // Compare the underlying cadence while retaining both misses above.
         const over = sample.over
@@ -1952,7 +1956,7 @@ export class CanvasRenderer {
             if (scale > limit.scale && cadence > limit.ms * 1.04) {
                 scale = limit.scale
             } else if (Math.abs(cadence - limit.ms) <= limit.ms * 0.02 &&
-                (limit.ms > target || (sample.pressure < 4 && limit.clean < 30))) {
+                (limit.ms > target || (!busy && sample.pressure < 4 && limit.clean < 30))) {
                 return
             } else {
                 sample.limit = null
@@ -1975,10 +1979,13 @@ export class CanvasRenderer {
                 scale = sample.probe
                 sample.probe = null
                 sample.probeAfter = Math.min(240, sample.probeAfter * 2)
+            } else if (cadence <= target && spare && !sample.sparse) {
+                // Refreshes lost outside the GPU cannot be regained by reducing detail.
+                return
             } else if (cadence <= target && sample.sparse) {
                 // Irregular stalls can recur long after a clean trial. Compare
                 // with the last sustained size instead of shrinking again.
-                if (!sample.sparse.busy && sample.gpuMs <= budget * 1.5) scale = sample.sparse.scale
+                if (!sample.sparse.busy && !busy) scale = sample.sparse.scale
                 sample.limit = { scale, ms: budget }
                 sample.sparse = null
                 sample.trial = null
@@ -1991,7 +1998,7 @@ export class CanvasRenderer {
             } else {
                 // A pixel-bound pass costs approximately the square of its scale.
                 // Reserve headroom for fixed work and thermal variation.
-                sample.sparse = cadence <= target ? { scale, busy: sample.pressure >= 2 } : null
+                sample.sparse = cadence <= target ? { scale, busy: busy || sample.pressure >= 2 } : null
                 const cost = sample.sparse ? Math.min(average, budget * 1.25) : typical
                 scale = Math.max(0.25, scale * Math.sqrt(0.75 * budget / cost))
                 if (scale === sample.scale) {
@@ -2015,11 +2022,11 @@ export class CanvasRenderer {
     /** @private Sample completion without waiting in the animation loop. */
     _measurePreviewWork(pipeline, start) {
         const sample = this._previewTiming
-        if (!sample || sample.scale === 1 || sample.frames !== 10 || sample.pending ||
+        if (!sample || (sample.scale === 1 && !sample.late) || sample.frames !== 10 || sample.pending ||
             sample.graph !== pipeline.graph || !pipeline.backend.waitForIdle) return
         const pending = sample.pending = pipeline.backend.waitForIdle()
         pending.then(() => {
-            if (sample.pending !== pending) return
+            if (sample.pending !== pending || this._previewTiming !== sample) return
             sample.gpuMs = performance.now() - start
             sample.pending = null
         }, () => {
@@ -2874,7 +2881,7 @@ export class CanvasRenderer {
                         } else {
                             this._fitPreview(activePipeline, time)
                             activePipeline.render(normalizedTime)
-                            if (activePipeline.previewSize) this._measurePreviewWork(activePipeline, renderStart)
+                            if (this._previewTiming?.eligible) this._measurePreviewWork(activePipeline, renderStart)
                         }
                     }
                     const renderEnd = performance.now()
@@ -3086,6 +3093,7 @@ export class CanvasRenderer {
         const rawResetCanvas = ownProp(opts, 'resetCanvas')
         const resetCanvas = rawResetCanvas === undefined ? false : rawResetCanvas
         this._isDisposed = true
+        this._previewTiming = null
         this._compileAbort?.abort()
         this._acceptedDsl = null
         this._renderLoopGeneration++

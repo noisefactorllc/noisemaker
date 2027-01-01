@@ -1955,3 +1955,74 @@ test('preview ignores a completion from a previous scale and a rejected timing s
     assert.equal(sample.pending, null)
     assert.equal(sample.gpuMs, 0)
 })
+
+test('native GPU samples distinguish independent delays from a growing queue', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    let calls = 0
+    pipeline.backend.waitForIdle = async () => { calls++ }
+    async function windowWithMisses(elapsed) {
+        tick(1000 / 60, 9)
+        tick(1000 / 30, 1)
+        renderer._measurePreviewWork(pipeline, performance.now() - elapsed)
+        await Promise.resolve()
+        tick(1000 / 60, 9)
+        tick(1000 / 30, 1)
+    }
+    tick(1000 / 60, 8)
+    for (let i = 0; i < 4; ++i) await windowWithMisses(3)
+    assert.equal(calls, 4)
+    assert.equal(pipeline.previewSize, null)
+    for (let i = 0; i < 2 && !pipeline.previewSize; ++i) await windowWithMisses(19)
+    assert.ok(pipeline.previewSize)
+    const width = pipeline.previewSize.width
+    await windowWithMisses(10)
+    assert.equal(pipeline.previewSize.width, width)
+})
+
+test('a sustained GPU backlog can break a prior limit on reducing preview size', async () => {
+    const { renderer, pipeline, tick } = previewFixture()
+    tick(1000 / 60, 8)
+    function miss() {
+        tick(1000 / 60, 9)
+        tick(1000 / 30, 1)
+    }
+    miss()
+    miss()
+    tick(1000 / 60, 6)
+    miss()
+    miss()
+    assert.equal(pipeline.previewSize, null)
+    pipeline.backend.waitForIdle = async () => {}
+    tick(1000 / 60, 6)
+    for (let i = 0; i < 3 && !pipeline.previewSize; ++i) {
+        miss()
+        renderer._measurePreviewWork(pipeline, performance.now() - 18)
+        await Promise.resolve()
+        miss()
+    }
+    assert.ok(pipeline.previewSize)
+})
+
+test('preview measurements expire when native targets are recreated or disposed', async () => {
+    for (const dispose of [false, true]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        tick(30, 28)
+        tick(1000 / 60, 16)
+        let finish
+        pipeline.backend.waitForIdle = () => new Promise(resolve => { finish = resolve })
+        renderer._measurePreviewWork(pipeline, performance.now() - 50)
+        const old = renderer._previewTiming
+        if (dispose) {
+            pipeline.dispose = () => {}
+            await renderer.dispose()
+        } else {
+            pipeline.resize = () => pipeline.setPreviewScale(1)
+            renderer.resize(1280, 720)
+            tick(1000 / 60, 1)
+        }
+        finish()
+        await Promise.resolve()
+        assert.notEqual(renderer._previewTiming, old)
+        assert.equal(old.gpuMs, 0)
+    }
+})
