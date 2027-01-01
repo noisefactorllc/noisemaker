@@ -66,6 +66,7 @@ import {
 import '../portable/providers/index.js'
 
 const PREVIEW_FRAME_MS = 1000 / 60
+const PREVIEW_MAX_RETRY_WINDOWS = 240
 
 let sceneModules = null
 async function loadSceneModules() {
@@ -1984,6 +1985,7 @@ export class CanvasRenderer {
                 // Leave changes on trial long enough to see periodic misses.
                 // A single clean window between misses is not a recovery.
                 sample.stable++
+                if (sample.failedWidth && sample.previousMs < budget * 0.8) sample.fastWindows++
                 const recent = Math.max(sample.previousMs, sample.olderMs)
                 // Sustained spare capacity lets light scenes recover between
                 // unrelated bursts without waiting through a long backoff.
@@ -2013,16 +2015,27 @@ export class CanvasRenderer {
                 if (scale === 1 || (!light && sample.stable - (sample.lastPressure || 0) < sample.probeAfter)) return
                 if (sample.pending || (!fastDisplay && sample.gpuMs > 0 &&
                     (!spare || sample.previousMs > headroom))) return
+                const next = Math.min(1, scale * 1.1)
+                // Occasional fast WebGL polls can hide a saturated GPU.
+                // Require sustained spare time to retry the same width, but
+                // let a lighter workload recover even with coarse polling.
+                if (sample.failedWidth && Math.round(next * this._width) >= sample.failedWidth) {
+                    if (sample.stable < PREVIEW_MAX_RETRY_WINDOWS && sample.fastWindows * 2 < sample.stable) return
+                    sample.failedWidth = 0
+                }
                 sample.probe = scale
-                scale = Math.min(1, scale * 1.1)
+                scale = next
             } else if (cadence <= target && sample.stable >= 6 && sample.gpuMs > 0 &&
                 !sample.backlog && (!busy || sample.slow < 3) && sample.pressure < 2) {
                 // A brief stall with no GPU backlog does not disprove a working size.
                 return
             } else if (sample.probe) {
+                if (polled && (sample.backlog || (overloadedProbe && sample.previousMs > sample.olderMs))) {
+                    sample.failedWidth = Math.round(scale * this._width)
+                }
                 scale = sample.probe
                 sample.probe = null
-                sample.probeAfter = Math.min(240, sample.probeAfter * 2)
+                sample.probeAfter = Math.min(PREVIEW_MAX_RETRY_WINDOWS, sample.probeAfter * 2)
             } else if (cadence <= target && spare && !sample.sparse) {
                 // Refreshes lost outside the GPU cannot be regained by reducing detail.
                 return
@@ -2064,6 +2077,7 @@ export class CanvasRenderer {
         sample.pending = null
         sample.gpuMs = 0
         sample.lastPressure = 0
+        sample.fastWindows = 0
         sample.slow = 0
         sample.backlog = false
         sample.previousMs = sample.olderMs = Infinity

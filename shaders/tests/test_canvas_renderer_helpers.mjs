@@ -2302,6 +2302,37 @@ test('fast WebGL fence pairs respect the backoff after a failed detail increase'
     assert.ok(pipeline.previewSize.width > recovered)
 })
 
+test('an overloaded WebGL size needs sustained headroom or a bounded retry', async t => {
+    t.mock.method(performance, 'now', () => 1000)
+    for (const recover of [false, true]) {
+        const { renderer, pipeline, tick } = previewFixture()
+        pipeline.backend.getName = () => 'WebGL2'
+        pipeline.backend.waitForIdle = async () => {}
+        async function windowAt(ms) {
+            tick(1000 / 60, 10)
+            renderer._measurePreviewWork(pipeline, 1000 - ms)
+            await Promise.resolve()
+            tick(1000 / 60, 10)
+        }
+        tick(30, 28)
+        const width = pipeline.previewSize.width
+        tick(1000 / 60, 606)
+        const failedWidth = pipeline.previewSize.width
+        assert.ok(failedWidth > width)
+        tick(1000 / 60, 6)
+        for (const ms of [21, 26, 38]) await windowAt(ms)
+        assert.equal(pipeline.previewSize.width, width)
+        tick(1000 / 60, 6)
+        const wait = recover ? 60 : 240
+        for (let i = 1; i < wait; i++) {
+            await windowAt((recover && i > 30) || i % 4 === 0 ? 12 : 17)
+            assert.equal(pipeline.previewSize.width, width)
+        }
+        await windowAt(12)
+        assert.equal(pipeline.previewSize.width, failedWidth)
+    }
+})
+
 test('native GPU samples distinguish independent delays from a growing queue', async () => {
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
