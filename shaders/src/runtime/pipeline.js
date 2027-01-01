@@ -1376,7 +1376,7 @@ export class Pipeline {
     // Only private render targets may change size. Restore output size at
     // the paper pass or the final blit. Reject graphs with state,
     // external inputs or additional outputs instead of reallocating their data.
-    _canScalePreview(nativePasses) {
+    _canScalePreview(preview) {
         const graph = this.graph
         const passes = graph?.passes
         const last = passes?.[passes.length - 1]
@@ -1390,17 +1390,21 @@ export class Pipeline {
         }
         const written = new Set()
         let generator = false
-        let native = false
+        let nativeTargets = null
         for (const pass of ownItems(passes)) {
             if ((pass.type && pass.type !== 'render') || pass.viewport || pass.storageBuffers || pass.storageTextures) return false
             if (pass.effectKey && this._getEffect(pass.effectKey)?._configAsyncInit) return false
-            if (pass !== last && native) {
-                if (pass.effectNamespace !== 'filter' || pass.effectFunc !== 'grade') return false
+            if (pass !== last && nativeTargets) {
+                // Grading reads by output pixel index and needs a native source.
+                if (pass.effectNamespace !== 'filter' || pass.effectFunc !== 'grade' ||
+                    !nativeTargets.has(pass.inputs?.inputTex) || Object.keys(pass.inputs).length !== 1) return false
             } else if (pass.effectNamespace === 'filter' && pass.effectFunc === 'texture') {
                 // Paper measures relief one output pixel apart. Upsample
                 // its source and keep the remaining color passes native.
-                if (!generator || pass.uniforms?.mode !== 3 || !written.has(pass.inputs?.inputTex)) return false
-                native = true
+                if (!generator || pass.uniforms?.mode !== 3 || !written.has(pass.inputs?.inputTex) ||
+                    Object.keys(pass.inputs).length !== 1) return false
+                nativeTargets = new Set()
+                if (preview) preview.nativePasses = new Set()
             } else if (/^(abstract|clouds|fractals|materials|nano|retro|scenery|tiles|vj|wacky)$/.test(pass.effectNamespace)) {
                 generator = true
             } else if (pass !== last) {
@@ -1413,12 +1417,17 @@ export class Pipeline {
                 if (input && input !== 'inputTex' && input !== 'none' && !written.has(input)) return false
             }
             if (pass === last) continue
-            if (native) nativePasses?.add(pass)
+            if (nativeTargets && preview) preview.nativePasses.add(pass)
             for (const output of ownItems(passOutputIds(pass))) {
-                if (native && written.has(output)) return false
+                if (nativeTargets && written.has(output)) return false
                 if (!graph.textures.has(output)) return false
                 written.add(output)
+                nativeTargets?.add(output)
             }
+        }
+        if (nativeTargets && preview) {
+            preview.nativeTargets = nativeTargets
+            preview.nativeSize = [this.width, this.height]
         }
         return generator
     }
@@ -1435,17 +1444,8 @@ export class Pipeline {
         if (width === previous?.width && height === previous.height) return false
         let next = null
         if (scale !== 1) {
-            const nativePasses = new Set()
-            if (!this._canScalePreview(nativePasses)) return false
             next = { graph: this.graph, width, height }
-            if (nativePasses.size) {
-                next.nativePasses = nativePasses
-                next.nativeTargets = new Set()
-                for (const pass of nativePasses) {
-                    for (const id of ownItems(passOutputIds(pass))) next.nativeTargets.add(id)
-                }
-                next.nativeSize = [this.width, this.height]
-            }
+            if (!this._canScalePreview(next)) return false
         }
         this._previewSize = next
         try {
@@ -5492,7 +5492,9 @@ export class Pipeline {
                     resolution: preview.nativeSize, fullResolution: preview.nativeSize, renderScale: 1,
                 },
             }
-        } else if (originalPass.program === 'blit' && preview && originalPass.outputs?.color === 'global_' + this.graph.renderSurface) {
+            if (originalPass.effectFunc === 'texture') pass.samplerTypes = { u_sampler: 'default' }
+        } else if (originalPass.program === 'blit' && preview && !preview.nativeTargets?.has(originalPass.inputs?.src) &&
+            originalPass.outputs?.color === 'global_' + this.graph.renderSurface) {
             pass = { ...pass, samplerTypes: { srcSampler: 'default' } }
         }
         if (originalPass.motionWeight) bindPointMotion(originalPass, pass.uniforms)

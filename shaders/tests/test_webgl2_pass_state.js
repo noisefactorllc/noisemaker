@@ -79,6 +79,24 @@ const SCENE_STATE = { ...EFFECT_STATE, scenePasses: true }
 const tests = []
 const test = (name, fn) => tests.push({ name, fn })
 
+test('preview magnification filters the paper input only for the upscaling draw', async () => {
+    const { gl, calls } = createRecordingGL()
+    const backend = new WebGL2Backend(gl, null)
+    await backend.compileProgram('paper', { source: 'void main() {}' })
+    backend.textures.set('image', { handle: {}, width: 4, height: 4 })
+    const pass = {
+        id: 'paper', program: 'paper', effectNamespace: 'filter', effectFunc: 'texture',
+        inputs: { inputTex: 'image' }, outputs: { color: 'screen' }
+    }
+    calls.length = 0
+    backend.executePass({ ...pass, samplerTypes: { u_sampler: 'default' } }, EFFECT_STATE)
+    backend.executePass(pass, EFFECT_STATE)
+    const sequence = calls.filter(([name]) => name === 'texParameteri' || name === 'drawArrays')
+    assert.deepStrictEqual(sequence.map(call => call[0]), ['texParameteri', 'drawArrays', 'texParameteri', 'drawArrays'])
+    assert.deepStrictEqual(sequence[0].slice(1), [gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR])
+    assert.deepStrictEqual(sequence[2].slice(1), [gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST])
+})
+
 test('a pass of an effect definition that sets clear clears its colour target', async () => {
     const { gl, calls } = await callsOf({ clear: true }, EFFECT_STATE)
     assert.ok(has(calls, 'clearColor', 0, 0, 0, 0))

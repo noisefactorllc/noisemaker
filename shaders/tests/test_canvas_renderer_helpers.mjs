@@ -2758,16 +2758,28 @@ test('adaptive preview keeps paper relief and downstream grading at output resol
         const texture = pipeline.backend.textures.get(pass.outputs.fragColor)
         assert.deepEqual([texture.width, texture.height], [1280, 720])
         pipeline.executeGraphPass(pass, 0.4)
+        assert.deepEqual(submitted.at(-1).samplerTypes, pass === paper ? { u_sampler: 'default' } : undefined)
+        assert.equal(pass.samplerTypes, undefined)
         const uniforms = submitted.at(-1).uniforms
         assert.deepEqual(uniforms.fullResolution, [1280, 720])
         assert.deepEqual(uniforms.resolution, [1280, 720])
         assert.equal(uniforms.renderScale, 1)
         assert.equal(pass.uniforms?.fullResolution, undefined)
     }
+    pipeline.executeGraphPass(graph.passes.at(-1), 0.4, new Set())
+    assert.equal(submitted.at(-1).samplerTypes, undefined)
     assert.ok(pipeline.globalUniforms.resolution[0] < pipeline.width)
     renderer.stop()
     assert.equal(pipeline.previewSize, null)
     assert.equal(pipeline.backend.textures.get('image').width, pipeline.width)
+    pipeline.executeGraphPass(paper, 0.4)
+    assert.equal(submitted.at(-1).samplerTypes, undefined)
+    paper.inputs.extra = 'image'
+    assert.equal(pipeline._canScalePreview(), false)
+    delete paper.inputs.extra
+    grade.inputs.inputTex = 'image'
+    assert.equal(pipeline._canScalePreview(), false)
+    grade.inputs.inputTex = 'print'
     paper.uniforms.mode = 4
     assert.equal(pipeline._canScalePreview(), false)
     paper.uniforms.mode = 3

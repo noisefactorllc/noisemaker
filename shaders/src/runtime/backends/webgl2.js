@@ -3386,9 +3386,12 @@ ${MEDIA_DISPLAY_P3_GLSL}
             gl.disable(gl.DEPTH_TEST)
             gl.disable(gl.CULL_FACE)
         } else {
-            // The preview blit binds one source. Match the linear WebGPU
-            // sampler for magnification without changing subsequent passes.
-            const magnify = effectivePass.program === 'blit' && effectivePass.samplerTypes?.srcSampler === 'default'
+            // Both preview upscalers bind a single source. Match the linear
+            // WebGPU sampler without changing subsequent passes.
+            const magnify = effectivePass.program === 'blit'
+                ? effectivePass.samplerTypes?.srcSampler === 'default'
+                : effectivePass.effectNamespace === 'filter' && effectivePass.effectFunc === 'texture' &&
+                    effectivePass.samplerTypes?.u_sampler === 'default'
             gl.bindVertexArray(this.fullscreenVAO)
             if (magnify) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
             try {
