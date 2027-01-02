@@ -2068,7 +2068,8 @@ test('unrelated irregular stalls cannot accumulate preview reductions', () => {
     }
 })
 
-test('preview defers a detail increase until the GPU has spare capacity', async () => {
+test('preview defers a detail increase until the GPU has spare capacity', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     tick(30, 28)
     const width = pipeline.previewSize.width
@@ -2089,7 +2090,8 @@ test('preview defers a detail increase until the GPU has spare capacity', async 
     assert.ok(pipeline.previewSize.width > width)
 })
 
-test('preview ignores a completion from a previous scale and a rejected timing sample', async () => {
+test('preview ignores a completion from a previous scale and a rejected timing sample', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     tick(30, 28)
     const sample = renderer._previewTiming
@@ -2109,7 +2111,8 @@ test('preview ignores a completion from a previous scale and a rejected timing s
     assert.equal(sample.gpuMs, 0)
 })
 
-test('preview responds to a growing GPU queue before missing refreshes', async () => {
+test('preview responds to a growing GPU queue before missing refreshes', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     for (const hz of [59.94, 60, 61, 75, 120, 144]) {
         const { renderer, pipeline, tick } = previewFixture()
         const dt = 1000 / hz
@@ -2143,7 +2146,8 @@ test('preview responds to a growing GPU queue before missing refreshes', async (
     }
 })
 
-test('variable completion delays alone cannot ratchet down preview detail', async () => {
+test('variable completion delays alone cannot ratchet down preview detail', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     for (const [base, range] of [[3, 25], [8, 35], [8, 12]]) {
         const { renderer, pipeline, tick } = previewFixture()
         let seed = 1729
@@ -2158,7 +2162,8 @@ test('variable completion delays alone cannot ratchet down preview detail', asyn
     }
 })
 
-test('preview confirms a developing queue before the next sampling window', async () => {
+test('preview confirms a developing queue before the next sampling window', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
     pipeline.backend.waitForIdle = async () => { calls++ }
@@ -2172,7 +2177,8 @@ test('preview confirms a developing queue before the next sampling window', asyn
     assert.ok(pipeline.previewSize)
 })
 
-test('preview detects a backed-up queue but leaves it alone while it drains', async () => {
+test('preview detects a backed-up queue but leaves it alone while it drains', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     for (const [delays, reduce] of [[[84, 82, 83], true], [[98, 76, 55], false]]) {
         const { renderer, pipeline, tick } = previewFixture()
         pipeline.backend.waitForIdle = async () => {}
@@ -2187,7 +2193,8 @@ test('preview detects a backed-up queue but leaves it alone while it drains', as
     }
 })
 
-test('preview needs current headroom before trying a larger size', async () => {
+test('preview needs current headroom before trying a larger size', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     tick(30, 28)
     const width = pipeline.previewSize.width
@@ -2205,7 +2212,8 @@ test('preview needs current headroom before trying a larger size', async () => {
     assert.ok(pipeline.previewSize.width > width)
 })
 
-test('recurring pressure defers a larger preview until the GPU stays ahead', async () => {
+test('recurring pressure defers a larger preview until the GPU stays ahead', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     tick(30, 28)
     const width = pipeline.previewSize.width
@@ -2225,7 +2233,8 @@ test('recurring pressure defers a larger preview until the GPU stays ahead', asy
     assert.ok(pipeline.previewSize.width > width)
 })
 
-test('preview can recover detail after startup on a faster display with queued work', async () => {
+test('preview can recover detail after startup on a faster display with queued work', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     tick(30, 28)
     const width = pipeline.previewSize.width
@@ -2237,7 +2246,8 @@ test('preview can recover detail after startup on a faster display with queued w
     assert.ok(pipeline.previewSize.width > width)
 })
 
-test('WebGL polling near the next refresh still lets light previews regain detail', async () => {
+test('WebGL polling near the next refresh still lets light previews regain detail', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.getName = () => 'WebGL2'
     pipeline.backend.waitForIdle = async () => {}
@@ -2254,7 +2264,8 @@ test('WebGL polling near the next refresh still lets light previews regain detai
     assert.equal(pipeline.previewSize, null)
 })
 
-test('a sustained queue can miss GPU deadlines while callbacks stay on time', async () => {
+test('a sustained queue can miss GPU deadlines while callbacks stay on time', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 8)
@@ -2277,7 +2288,8 @@ test('a sustained queue can miss GPU deadlines while callbacks stay on time', as
     assert.equal(pipeline.previewSize.width, reduced)
 })
 
-test('an old queue draining during a size trial cannot trigger an immediate return to native', async () => {
+test('an old queue draining during a size trial cannot trigger an immediate return to native', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 24)
@@ -2292,7 +2304,8 @@ test('an old queue draining during a size trial cannot trigger an immediate retu
     assert.equal(pipeline.previewSize.width, width)
 })
 
-test('a full frame of further GPU slip permits a bounded response before callbacks stall', async () => {
+test('a full frame of further GPU slip permits a bounded response before callbacks stall', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 8)
@@ -2309,7 +2322,8 @@ test('a full frame of further GPU slip permits a bounded response before callbac
     assert.ok(pipeline.previewSize.width < width)
 })
 
-test('a busy size change still responds to a growing queue before more missed refreshes', async () => {
+test('a busy size change still responds to a growing queue before more missed refreshes', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 18)
@@ -2328,7 +2342,8 @@ test('a busy size change still responds to a growing queue before more missed re
     assert.ok(pipeline.previewSize.width < width)
 })
 
-test('a queue growing after several clean windows rolls back a detail increase', async () => {
+test('a queue growing after several clean windows rolls back a detail increase', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 8)
@@ -2348,7 +2363,8 @@ test('a queue growing after several clean windows rolls back a detail increase',
     assert.equal(pipeline.previewSize.width, width)
 })
 
-test('a fast preview recovers between unrelated bursts of GPU work', async () => {
+test('a fast preview recovers between unrelated bursts of GPU work', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 8)
@@ -2367,7 +2383,8 @@ test('a fast preview recovers between unrelated bursts of GPU work', async () =>
     }
 })
 
-test('a WebGL fence on the same refresh still detects a widening completion gap', async () => {
+test('a WebGL fence on the same refresh still detects a widening completion gap', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.getName = () => 'WebGL2'
     pipeline.backend.waitForIdle = async () => {}
@@ -2381,7 +2398,8 @@ test('a WebGL fence on the same refresh still detects a widening completion gap'
     assert.ok(pipeline.previewSize)
 })
 
-test('a growing queue several frames behind warrants a second reduction', async () => {
+test('a growing queue several frames behind warrants a second reduction', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(1000 / 60, 8)
@@ -2400,7 +2418,8 @@ test('a growing queue several frames behind warrants a second reduction', async 
     assert.ok(pipeline.previewSize.width < width)
 })
 
-test('sustained WebGL pressure can widen by a refresh between consecutive fence polls', async () => {
+test('sustained WebGL pressure can widen by a refresh between consecutive fence polls', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     for (const delays of [[21, 21, 21, 21, 21, 21, 21, 26, 35], [21, 21.5, 21.2, 21.6, 31]]) {
         const { renderer, pipeline, tick } = previewFixture()
         pipeline.backend.getName = () => 'WebGL2'
@@ -2422,7 +2441,8 @@ test('sustained WebGL pressure can widen by a refresh between consecutive fence 
     }
 })
 
-test('fast WebGL fence pairs respect the backoff after a failed detail increase', async () => {
+test('fast WebGL fence pairs respect the backoff after a failed detail increase', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.getName = () => 'WebGL2'
     pipeline.backend.waitForIdle = async () => {}
@@ -2582,7 +2602,8 @@ test('WebGL reacts when sustained delays jump a full frame after a brief dip', a
     }
 })
 
-test('native GPU samples distinguish independent delays from a growing queue', async () => {
+test('native GPU samples distinguish independent delays from a growing queue', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     let calls = 0
     pipeline.backend.waitForIdle = async () => { calls++ }
@@ -2605,7 +2626,8 @@ test('native GPU samples distinguish independent delays from a growing queue', a
     assert.equal(pipeline.previewSize.width, width)
 })
 
-test('a sustained GPU backlog can break a prior limit on reducing preview size', async () => {
+test('a sustained GPU backlog can break a prior limit on reducing preview size', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     tick(1000 / 60, 8)
     function miss() {
@@ -2629,7 +2651,8 @@ test('a sustained GPU backlog can break a prior limit on reducing preview size',
     assert.ok(pipeline.previewSize)
 })
 
-test('preview measurements expire when native targets are recreated or disposed', async () => {
+test('preview measurements expire when native targets are recreated or disposed', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     for (const dispose of [false, true]) {
         const { renderer, pipeline, tick } = previewFixture()
         tick(30, 28)
@@ -2653,7 +2676,8 @@ test('preview measurements expire when native targets are recreated or disposed'
     }
 })
 
-test('an isolated late GPU sample cannot erase measured headroom at the same scale', async () => {
+test('an isolated late GPU sample cannot erase measured headroom at the same scale', async t => {
+    t.mock.method(performance, 'now', () => 1000)
     const { renderer, pipeline, tick } = previewFixture()
     pipeline.backend.waitForIdle = async () => {}
     tick(30, 28)
