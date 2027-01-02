@@ -292,6 +292,114 @@ test('CanvasRenderer.compile normalizes null and non-object options', async () =
     assert.deepEqual(seenOverrides, [undefined, undefined, undefined, undefined, { step_0: 'override' }])
 })
 
+function warmupRenderer(warmupPasses) {
+    const renderer = new CanvasRenderer()
+    const state = {}
+    const pipeline = {
+        backend: { warmupPasses },
+        graph: { passes: [], textures: new Map() },
+        getFrameState: () => state,
+        dispose() {}
+    }
+    renderer._createRuntime = async () => pipeline
+    const compile = () => renderer.compile('search synth\nrender(o0)')
+    return { renderer, pipeline, state, compile }
+}
+
+test('compile waits for the accepted passes before resuming the renderer', async () => {
+    let calls = 0
+    const { pipeline, state, compile } = warmupRenderer(async (passes, frame) => {
+        assert.equal(pipeline.isCompiling, true)
+        assert.equal(passes, pipeline.graph.passes)
+        assert.equal(frame, state)
+        calls++
+    })
+    assert.equal(await compile(), pipeline)
+    assert.equal(calls, 1)
+    assert.equal(pipeline.isCompiling, false)
+})
+
+test('a failed optional draw cannot reject an otherwise valid compile', async t => {
+    const log = t.mock.method(console, 'warn', () => {})
+    const error = new Error('offscreen allocation refused')
+    const { pipeline, compile } = warmupRenderer(async () => { throw error })
+    assert.equal(await compile(), pipeline)
+    assert.equal(pipeline.isCompiling, false)
+    assert.ok(log.mock.calls.some(c => c.arguments.includes(error)))
+})
+
+for (const loss of ['paused', 'edit', 'delayed']) {
+    test('context loss during warm-up cannot replay a first draw: ' + loss, async t => {
+        t.mock.method(console, 'warn', () => {})
+        const { renderer, pipeline } = warmupRenderer(async () => {
+            if (loss === 'delayed') pipeline.backend.gl = { isContextLost: () => true }
+            else renderer._onBackendLost('lost during first draw')
+            throw new Error('context lost')
+        })
+        renderer._scheduleContextRecovery = () => {}
+        renderer.start = () => assert.fail('restarted after a loss')
+        const old = {}, next = {}
+        const active = renderer._createCompositionStore()
+        const candidate = renderer._createCompositionStore()
+        renderer._compositionScopes.set(old, active)
+        renderer._compositionScopes.set(next, candidate)
+        if (loss === 'edit') {
+            renderer._acceptedDsl = 'old program'
+            renderer._commitCurrentScope(old, active)
+        }
+        assert.equal(await renderer.compile('search synth\nrender(o0)', { scope: next }), null)
+        if (loss === 'delayed') renderer._onBackendLost('delayed event')
+        assert.equal(renderer._rebuildsAfterContextLoss(), false)
+        assert.equal(candidate.refCount, 0)
+        if (loss === 'edit') {
+            assert.equal(renderer._currentScope, old)
+            assert.equal(renderer._acceptedDsl, 'old program')
+            assert.equal(active.refCount, 1)
+        }
+    })
+}
+
+for (const action of ['dispose', 'replace']) {
+    test('compile ignores a stale warm-up after ' + action, async () => {
+        let resolve
+        const pending = new Promise(done => { resolve = done })
+        let entered = false
+        const { renderer, compile } = warmupRenderer(() => {
+            entered = true
+            return pending
+        })
+        const result = compile()
+        await new Promise(done => setImmediate(done))
+        assert.equal(entered, true)
+        const next = { isCompiling: true }
+        if (action === 'dispose') renderer.dispose()
+        else renderer._pipeline = next
+        resolve()
+        assert.equal(await result, null)
+        if (action === 'dispose') assert.equal(renderer.pipeline, null)
+        else {
+            assert.equal(renderer.pipeline, next)
+            assert.equal(next.isCompiling, true)
+        }
+    })
+}
+
+test('a rejected program never starts warm-up or replaces the compiler error', async () => {
+    let calls = 0
+    const { renderer, compile } = warmupRenderer(() => { calls++ })
+    const failure = new Error('failed to link')
+    renderer._createRuntime = async () => { throw failure }
+    await assert.rejects(compile, e => e === failure)
+    assert.equal(calls, 0)
+})
+
+test('compiling without WebGL warm-up leaves frame state untouched', async () => {
+    const { pipeline, compile } = warmupRenderer(undefined)
+    pipeline.backend.getName = () => 'WebGPU'
+    pipeline.getFrameState = () => assert.fail('unexpected frame state read')
+    assert.equal(await compile(), pipeline)
+})
+
 test('CanvasRenderer._restoreProgram restores the accepted source and scope without replacing editor text', async () => {
     for (const queued of [false, true]) {
         for (const scope of [Symbol('active scope'), null]) {

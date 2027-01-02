@@ -2998,6 +2998,189 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
     }
 
+    /**
+     * Link the draw variants against tiny targets with the same formats as the
+     * graph. Allocate every framebuffer before issuing any draw, so checking a
+     * later allocation cannot wait on the first use of an earlier program.
+     */
+    async warmupPasses(passes, state) {
+        this.assertDeviceAlive()
+        const gl = this.gl
+        const viewport = gl.getParameter(gl.VIEWPORT)
+        const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
+        const write = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
+        const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING)
+        const program = gl.getParameter(gl.CURRENT_PROGRAM)
+        const caps = [gl.DEPTH_TEST, gl.CULL_FACE, gl.BLEND]
+        const enabled = caps.map(cap => gl.isEnabled(cap))
+        const clear = gl.getParameter(gl.COLOR_CLEAR_VALUE)
+        const depth = gl.getParameter(gl.DEPTH_FUNC)
+        const mask = gl.getParameter(gl.DEPTH_WRITEMASK)
+        const front = gl.getParameter(gl.FRONT_FACE)
+        const cull = gl.getParameter(gl.CULL_FACE_MODE)
+        const renderbuffer = gl.getParameter(gl.RENDERBUFFER_BINDING)
+        const blend = [gl.BLEND_SRC_RGB, gl.BLEND_DST_RGB, gl.BLEND_SRC_ALPHA, gl.BLEND_DST_ALPHA]
+            .map(key => gl.getParameter(key))
+        const active = gl.getParameter(gl.ACTIVE_TEXTURE)
+        const bindings = []
+        const samplers = new Map()
+        const buffers = new Map()
+        const uniformBuffer = gl.getParameter(gl.UNIFORM_BUFFER_BINDING)
+        // Use the normal allocation and draw paths with private target maps.
+        // Even a live MRT name containing a temporary id cannot be invalidated.
+        const stage = Object.create(this)
+        stage.textures = new Map(this.textures)
+        stage.fbos = new Map()
+        stage.mrtAttachments = new Map()
+        stage.depthBuffers = new Map()
+        stage._keptFramebuffer = null
+        stage._keepsTargets = false
+        // Bind the program's blocks read-only. Only real frames upload data.
+        stage.bindUniformBlocks = (_, linked) => {
+            for (const block of ownItems(linked.uniformBlocks || [])) {
+                gl.bindBufferBase(gl.UNIFORM_BUFFER, block.bindingPoint, block.buffer)
+            }
+        }
+        const targets = []
+        const draws = []
+        let serial = 0
+        try {
+            for (let i = 0; i < this.maxTextureUnits; i++) {
+                gl.activeTexture(gl.TEXTURE0 + i)
+                appendOwnArrayItem(bindings, [
+                    gl.getParameter(gl.TEXTURE_BINDING_2D), gl.getParameter(gl.TEXTURE_BINDING_3D),
+                    gl.getParameter(gl.TEXTURE_BINDING_CUBE_MAP)
+                ])
+            }
+            gl.activeTexture(gl.TEXTURE0)
+            // A single-target mesh leaves its depth buffer attached. A clear
+            // using the same target therefore has both a first-frame and a
+            // later depth variant. Each gets a distinct disposable target.
+            const meshTargets = new Set()
+            const converted = []
+            for (const source of ownItems(passes)) {
+                const pass = source.storageTextures || source.outputs?.outputBuffer
+                    ? this.convertComputeToRender(source) : source
+                appendOwnArrayItem(converted, pass)
+                if (pass.drawMode === 'triangles' && Object.keys(pass.outputs ?? {}).length === 1) {
+                    meshTargets.add(firstOutput(pass.outputs))
+                }
+            }
+            const prepare = (pass, depth) => {
+                const draw = { ...pass }
+                const outputs = Object.create(null)
+                const ids = []
+                const handles = []
+                for (const key of ownItems(Object.keys(draw.outputs || {}))) {
+                    const id = draw.outputs[key]
+                    const surface = this.parseGlobalName(id)
+                    const actual = (surface && state.writeSurfaces?.[surface]) || id
+                    const original = this.textures.get(actual)
+                    if (!original && actual !== 'screen') continue
+                    let temp
+                    do { temp = '__warmup_' + serial++ } while (stage.textures.has(temp))
+                    const handle = stage.createTexture(temp, {
+                        width: 1, height: 1, format: original?.format || 'rgba8', usage: ['render']
+                    })
+                    appendOwnArrayItem(targets, temp)
+                    // Positional keys retain the attachment order without
+                    // triggering compute conversion again in executePass.
+                    outputs[ids.length] = temp
+                    appendOwnArrayItem(ids, temp)
+                    appendOwnArrayItem(handles, handle)
+                }
+                if (!ids.length || ids.length !== Object.keys(draw.outputs).length) return
+                let fbo = stage.fbos.get(ids[0])
+                if (ids.length > 1 || draw.drawBuffers > 1) {
+                    let name = 'mrt_' + draw.id
+                    for (const id of ownItems(ids)) name += '_' + id
+                    fbo = stage.createMRTFBO(name, handles, ids)
+                }
+                if (depth) stage.ensureDepthBuffer(fbo, 1, 1)
+                draw.outputs = outputs
+                delete draw.storageTextures
+                // Do not change the filtering of a live upscaler input.
+                delete draw.samplerTypes
+                delete draw.countUniform
+                if (draw.instanceCount != null) draw.instanceCount = 1
+                delete draw.viewport
+                delete draw.viewportResolved
+                draw.count = draw.drawMode === 'triangles' ? 3 : 1
+                draw.uniforms = {}
+                appendOwnArrayItem(draws, draw)
+            }
+            for (const pass of ownItems(converted)) {
+                const mesh = pass.drawMode === 'triangles'
+                prepare(pass, mesh)
+                if (!mesh && Object.keys(pass.outputs ?? {}).length === 1 && meshTargets.has(firstOutput(pass.outputs))) {
+                    prepare(pass, true)
+                }
+            }
+            const frame = { ...state, globalUniforms: {} }
+            // Snapshot before the first draw. A query between draws can
+            // serialize the driver's work on the variants we just requested.
+            for (const pass of ownItems(draws)) {
+                const linked = this.programs.get(pass.program)
+                if (!linked || samplers.has(linked)) continue
+                const saved = new Map()
+                samplers.set(linked, saved)
+                for (const entry of ownItems(Object.values(linked.uniforms || {}))) {
+                    if (entry.type === gl.SAMPLER_2D || entry.type === gl.SAMPLER_3D || entry.type === gl.SAMPLER_CUBE) {
+                        saved.set(entry.location, gl.getUniform(linked.handle, entry.location))
+                    }
+                }
+                for (const block of ownItems(linked.uniformBlocks || [])) {
+                    const index = block.bindingPoint
+                    if (buffers.has(index)) continue
+                    buffers.set(index, {
+                        handle: gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, index),
+                        start: gl.getIndexedParameter(gl.UNIFORM_BUFFER_START, index),
+                        size: gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, index)
+                    })
+                }
+            }
+            stage._glCheckThisFrame = false
+            for (const pass of ownItems(draws)) stage.executePass(pass, frame)
+        } finally {
+            for (const id of ownItems(targets)) stage.destroyTexture(id)
+            for (const [linked, saved] of samplers) {
+                if (!saved.size) continue
+                gl.useProgram(linked.handle)
+                for (const [location, value] of saved) gl.uniform1i(location, value)
+            }
+            for (const [index, saved] of buffers) {
+                if (saved.size) gl.bindBufferRange(gl.UNIFORM_BUFFER, index, saved.handle, saved.start, saved.size)
+                else gl.bindBufferBase(gl.UNIFORM_BUFFER, index, saved.handle)
+            }
+            if (buffers.size) gl.bindBuffer(gl.UNIFORM_BUFFER, uniformBuffer)
+            for (let i = 0; i < bindings.length; i++) {
+                gl.activeTexture(gl.TEXTURE0 + i)
+                gl.bindTexture(gl.TEXTURE_2D, bindings[i][0])
+                gl.bindTexture(gl.TEXTURE_3D, bindings[i][1])
+                gl.bindTexture(gl.TEXTURE_CUBE_MAP, bindings[i][2])
+            }
+            gl.activeTexture(active)
+            gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer)
+            gl.clearColor(clear[0], clear[1], clear[2], clear[3])
+            gl.blendFuncSeparate(blend[0], blend[1], blend[2], blend[3])
+            gl.depthFunc(depth)
+            gl.depthMask(mask)
+            gl.frontFace(front)
+            gl.cullFace(cull)
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read)
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, write)
+            gl.useProgram(program)
+            gl.bindVertexArray(vao)
+            gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3])
+            for (let i = 0; i < caps.length; i++) {
+                if (enabled[i]) gl.enable(caps[i])
+                else gl.disable(caps[i])
+            }
+        }
+        if (draws.length) await this.waitForIdle()
+        this.assertDeviceAlive()
+    }
+
     executePass(pass, state) {
         const gl = this.gl
 

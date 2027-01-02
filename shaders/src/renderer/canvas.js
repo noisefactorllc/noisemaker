@@ -973,7 +973,9 @@ export class CanvasRenderer {
         // watchdog loses the context while drawing its first frame.
         // Rebuilding it stalls the new GPU process too, and after a second
         // exit Chrome blocks the page from WebGL and never restores it.
-        this._contextLostBeforeSecondFrame = this._isRunning && this._frameCount < 2
+        this._contextLostBeforeSecondFrame = (this._isRunning && this._frameCount < 2) ||
+            (this._pipeline != null && this._warmingPipeline === this._pipeline)
+        this._warmingPipeline = null
 
         if (this._pipeline?.backend) {
             this._pipeline.backend.isContextLost = true
@@ -3214,6 +3216,7 @@ export class CanvasRenderer {
         const resetCanvas = rawResetCanvas === undefined ? false : rawResetCanvas
         this._isDisposed = true
         this._previewTiming = null
+        this._warmingPipeline = null
         this._compileAbort?.abort()
         this._acceptedDsl = null
         this._renderLoopGeneration++
@@ -3372,7 +3375,7 @@ export class CanvasRenderer {
             if (previousPipeline) previousPipeline.isCompiling = false
             if (this._compileAbort === controller) {
                 this._compileAbort = null
-                if (this._pipeline) this._pipeline.isCompiling = false
+                if (controller.pipeline) controller.pipeline.isCompiling = false
             }
         }
     }
@@ -3589,7 +3592,9 @@ export class CanvasRenderer {
                 accepted = true
                 pipeline.isCompiling = true
                 this._pipeline = pipeline
-                this._commitCurrentScope(scope, scopeRecord)
+                if (this._compileAbort) this._compileAbort.pipeline = pipeline
+                this._warmingPipeline = null
+                if (legacyEdition || !pipeline.backend?.warmupPasses) this._commitCurrentScope(scope, scopeRecord)
                 if (pipeline !== previousPipeline) {
                     pipeline.setLoopDuration?.(this._loopDuration)
                     pipeline.setLoopRunning?.(this._isRunning)
@@ -3748,6 +3753,29 @@ export class CanvasRenderer {
         }
         const compiledPipeline = this._pipeline
         if (!this._isLifecycleCurrent(lifecycleGeneration) || !compiledPipeline) return null
+        if (!legacyEdition && compiledPipeline.backend?.warmupPasses) {
+            const backend = compiledPipeline.backend
+            const lost = () => backend.gl?.isContextLost?.() || backend.isContextLost
+            const stale = () => !this._isLifecycleCurrent(lifecycleGeneration) ||
+                this._pipeline !== compiledPipeline || this._isContextLost || lost()
+            this._warmingPipeline = compiledPipeline
+            try {
+                await backend.warmupPasses(compiledPipeline.graph.passes, compiledPipeline.getFrameState())
+            } catch (error) {
+                if (stale()) return null
+                backend.assertDeviceAlive?.()
+                // The graph is already accepted. A failed temporary allocation
+                // must not discard a working program or prevent recovery.
+                console.warn('WebGL warm-up failed', error)
+            } finally {
+                // The driver may signal loss before webglcontextlost arrives.
+                // Keep the first-draw guard until that event consumes it.
+                if (this._warmingPipeline === compiledPipeline &&
+                    (this._pipeline !== compiledPipeline || !lost())) this._warmingPipeline = null
+            }
+            if (stale()) return null
+            this._commitCurrentScope(scope, scopeRecord)
+        }
         // A paused host may draw synchronously from its recovery callback.
         compiledPipeline.isCompiling = false
 

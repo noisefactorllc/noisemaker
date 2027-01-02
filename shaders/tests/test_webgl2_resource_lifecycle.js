@@ -3027,6 +3027,276 @@ test('createDisplayP3PresentProgram requires own unclamped option and tolerates 
     }
 })
 
+async function warmupFixture() {
+    const draws = []
+    const attachments = new Map()
+    const enabled = new Set()
+    const values = new Map()
+    const units = new Map()
+    const formats = new Map()
+    const depthTargets = new Set()
+    let unit, sampler = 5, expected
+    const syncs = new Set()
+    let fbo = null
+    let viewport, program, vao
+    let active = false
+    let lost = false
+    let error = 0
+    let backend
+    const stats = { allocations: 0, polls: 0, checks: 0, fault: null }
+    const { gl, live, doubleDeletes } = createTrackingGL({
+        onCreateTexture() {
+            if (!active) return
+            assertEqual(draws.length, 0, 'allocate before submitting any draw')
+            if (++stats.allocations === 2 && stats.fault === 'texture') return null
+        },
+        onCreateRenderbuffer() {
+            if (active && stats.fault === 'depth') return null
+        },
+        onDrawBuffers() {
+            if (active && stats.fault === 'MRT') throw new Error('mock MRT attachment failure')
+        },
+        onTexImage2D(_target, _level, format) {
+            formats.set(units.get(unit), format === gl.RGBA16F ? 'rgba16f' : 'rgba8')
+        },
+        onFramebufferRenderbuffer() { depthTargets.add(fbo) },
+        onBindTexture(target, texture) {
+            if (target === gl.TEXTURE_2D) units.set(unit, texture)
+        },
+        onBindRenderbuffer(_target, handle) { values.set(gl.RENDERBUFFER_BINDING, handle) },
+        onBindFramebuffer(_target, handle) { fbo = handle },
+        getFramebufferBinding: () => fbo,
+        onFramebufferTexture2D(_target, slot, _type, tex) {
+            if (!attachments.has(fbo)) attachments.set(fbo, [])
+            attachments.get(fbo)[slot - gl.COLOR_ATTACHMENT0] = tex
+        },
+        onClear() {
+            if (active) assert(fbo && !originalFbos.has(fbo), 'never clear a live target or the canvas')
+        },
+        onDrawArrays(mode, _first, count) {
+            assert(program && vao && fbo, 'draw requires a program, vertex array and offscreen target')
+            const textures = attachments.get(fbo).map(handle => {
+                if (active) assert(!originalTextures.has(handle), 'never write to live textures')
+                return formats.get(handle)
+            })
+            draws.push({
+                mode, count, textures, viewport, depth: depthTargets.has(fbo),
+                test: enabled.has(gl.DEPTH_TEST), blend: enabled.has(gl.BLEND)
+            })
+            if (stats.fault === 'draw' && enabled.has(gl.DEPTH_TEST)) throw new Error('mock draw failure')
+            if (stats.fault === 'error') error = gl.INVALID_OPERATION
+        }
+    })
+    const hooks = {
+        getExtension: name => ['EXT_color_buffer_float', 'OES_texture_float_linear', 'EXT_float_blend'].includes(name) ? {} : null,
+        isContextLost: () => lost,
+        getParameter(key) {
+            if (key === gl.ACTIVE_TEXTURE) return unit
+            if (key === gl.TEXTURE_BINDING_2D) return units.get(unit) ?? null
+            if (values.has(key)) return values.get(key)
+            if (key === gl.VIEWPORT) return new Int32Array([2, 1, 64, 32])
+            if (key === gl.VERTEX_ARRAY_BINDING || key === gl.CURRENT_PROGRAM) return null
+            return gl.getParameter(key)
+        },
+        activeTexture(key) { unit = key },
+        isEnabled: cap => enabled.has(cap),
+        getUniform: () => sampler,
+        uniform1i(_loc, value) { sampler = value },
+        depthFunc: value => values.set(gl.DEPTH_FUNC, value),
+        depthMask: value => values.set(gl.DEPTH_WRITEMASK, value),
+        frontFace: value => values.set(gl.FRONT_FACE, value),
+        cullFace: value => values.set(gl.CULL_FACE_MODE, value),
+        clearColor: (...args) => values.set(gl.COLOR_CLEAR_VALUE, args),
+        blendFunc(src, dst) { hooks.blendFuncSeparate(src, dst, src, dst) },
+        blendFuncSeparate(src, dst, srcA, dstA) {
+            values.set(gl.BLEND_SRC_RGB, src)
+            values.set(gl.BLEND_DST_RGB, dst)
+            values.set(gl.BLEND_SRC_ALPHA, srcA)
+            values.set(gl.BLEND_DST_ALPHA, dstA)
+        },
+        drawArraysInstanced(mode, start, count, instances) {
+            assertEqual(instances, 1, 'one instance')
+            stats.instanced = true
+            gl.drawArrays(mode, start, count)
+        },
+        useProgram: handle => { program = handle },
+        bindVertexArray: handle => { vao = handle },
+        enable: cap => enabled.add(cap),
+        disable: cap => enabled.delete(cap),
+        viewport: (...args) => { viewport = args.join(',') },
+        getError() {
+            stats.checks++
+            const result = error
+            error = gl.NO_ERROR
+            return result
+        },
+        fenceSync() {
+            const sync = {}
+            syncs.add(sync)
+            return sync
+        },
+        clientWaitSync(sync) {
+            assert(syncs.has(sync), 'poll a live fence')
+            stats.polls++
+            if (stats.fault === 'wait') {
+                lost = true
+                return gl.WAIT_FAILED
+            }
+            return gl.CONDITION_SATISFIED
+        },
+        deleteSync(sync) { assert(syncs.delete(sync), 'delete each fence once') }
+    }
+    backend = new WebGL2Backend(new Proxy(gl, {
+        get(target, key) { return Object.hasOwn(hooks, key) ? hooks[key] : target[key] }
+    }), null)
+    await backend.init()
+    await backend.compileProgram('fill', VALID_SPEC)
+    await backend.compileProgram('mesh', VALID_SPEC_B)
+    for (const id of ['field', 'write', '__warmup_0', 'mrt_live___warmup_1']) {
+        backend.createTexture(id, {
+            width: 64, height: 32, format: id === 'field' ? 'rgba16f' : 'rgba8', usage: ['render']
+        })
+    }
+    const ids = ['field', 'write']
+    const pair = backend.createMRTFBO('mrt_live', ids.map(id => backend.textures.get(id).handle), ids)
+    backend.ensureDepthBuffer(pair, 64, 32)
+    backend.ensureDepthBuffer(backend.fbos.get('mrt_live___warmup_1'), 64, 32)
+    backend.programs.get('fill').uniforms.image = { location: {}, type: gl.SAMPLER_2D, size: 1 }
+    const originalFbos = new Set(live.framebuffers)
+    const originalTextures = new Set(live.textures)
+    const passes = [
+        { id: 'clear', program: 'fill', inputs: { image: 'write' }, clear: true, blend: true, outputs: { color: 'field' }, viewport: { x: 3, y: 2, w: 10, h: 8 } },
+        { id: 'mesh', program: 'mesh', drawMode: 'triangles', count: 900, instanceCount: 30,
+            countUniform: 'amount', uniforms: { amount: 300 }, outputs: { color: 'field' } },
+        { id: 'pair', program: 'mesh', drawMode: 'triangles', outputs: { a: 'field', b: 'global_o0' } },
+        { id: 'dots', program: 'fill', drawMode: 'points', count: 'auto', blend: true, outputs: { color: 'global_o0' } },
+        { id: 'compute', program: 'fill', storageTextures: { outputBuffer: 'field' }, outputs: { color: 'write' } },
+        { id: 'screen', program: 'fill', outputs: { color: 'screen' }, viewportResolved: { x: 0, y: 0, w: 64, h: 32 } }
+    ]
+    const state = { globalUniforms: { amount: 1200 }, writeSurfaces: { o0: 'write' } }
+    const original = JSON.stringify([passes, state])
+    const maps = [backend.textures, backend.fbos, backend.depthBuffers, backend.mrtAttachments, backend.programs]
+        .map(map => [map, new Map(map)])
+    const resources = Object.entries(live).map(([kind, set]) => [kind, new Set(set)])
+    const warm = async (fault = null, armed = false) => {
+        backend.glErrorCheckFrames = armed ? 2 : 0
+        backend._glCheckThisFrame = armed
+        hooks.enable(gl.BLEND)
+        hooks.depthFunc(gl.GREATER)
+        hooks.depthMask(false)
+        hooks.frontFace(gl.CW)
+        hooks.cullFace(gl.FRONT)
+        hooks.clearColor(0.5, 0.25, 0, 1)
+        hooks.blendFuncSeparate(gl.ONE, gl.ZERO, gl.ZERO, gl.ONE)
+        values.set(gl.RENDERBUFFER_BINDING, backend.depthBuffers.get(pair).buffer)
+        expected = new Map(values)
+        units.set(gl.TEXTURE0, backend.textures.get('field').handle)
+        unit = gl.TEXTURE0 + 3
+        units.set(unit, backend.textures.get('write').handle)
+        stats.checks = 0
+        stats.fault = fault
+        lost = fault === 'lost'
+        active = true
+        try {
+            await backend.warmupPasses(passes, state)
+        } finally {
+            active = false
+        }
+    }
+    const check = (armed = false) => {
+        assertEqual(backend.glErrorCheckFrames, armed ? 2 : 0, 'preserve startup diagnostic window')
+        assertEqual(backend._glCheckThisFrame, armed, 'preserve latched error checks')
+        assertEqual(JSON.stringify([passes, state]), original, 'preserve authored passes and frame state')
+        for (const [map, saved] of maps) {
+            assertEqual(map.size, saved.size, 'no temporary names')
+            for (const [key, record] of saved) assert(map.get(key) === record, 'preserve each original record')
+        }
+        for (const [kind, saved] of resources) {
+            assertEqual(live[kind].size, saved.size, 'no leaked ' + kind)
+            for (const handle of saved) assert(live[kind].has(handle), 'retain original ' + kind)
+        }
+        assertEqual(doubleDeletes.length, 0, 'no double deletion')
+        assertEqual(syncs.size, 0, 'release warm-up fence')
+        if (!lost) {
+            assertEqual(viewport, '2,1,64,32', 'restore the viewport')
+            assert(!fbo && !program && !vao, 'release draw bindings')
+            assert(enabled.has(gl.BLEND) && enabled.size === 1, 'restore draw state')
+            for (const [key, value] of expected) {
+                if (key === gl.COLOR_CLEAR_VALUE) assertEqual(values.get(key).join(), value.join(), 'restore clear color')
+                else assertEqual(values.get(key), value, 'restore draw parameter ' + key)
+            }
+            assertEqual(unit, gl.TEXTURE0 + 3, 'restore active texture')
+            assert(units.get(unit) === backend.textures.get('write').handle, 'restore allocation unit')
+            assert(units.get(gl.TEXTURE0) === backend.textures.get('field').handle, 'restore input binding')
+            assertEqual(sampler, 5, 'restore sampler assignment')
+        }
+    }
+    const destroy = () => {
+        backend.destroy()
+        assertAllReleased(live, doubleDeletes, 'warm-up')
+    }
+    return { backend, gl, draws, stats, passes, state, warm, check, destroy }
+}
+
+test('warmupPasses draws matching formats and depth variants offscreen before waiting', async () => {
+    const { warm, check, destroy, gl, draws, stats } = await warmupFixture()
+    await warm()
+    check()
+    assertEqual(stats.polls, 1, 'one completion fence for the batch')
+    assertEqual(stats.checks, 0, 'no per-pass error drains')
+    const formats = draws.map(d => d.textures.join('+') + (d.depth ? ':depth' : ''))
+    assertEqual(formats.join(','), 'rgba16f,rgba16f:depth,rgba16f:depth,rgba16f+rgba8:depth,rgba8,rgba16f+rgba8,rgba8', 'ordered render targets')
+    assert(draws.every(d => d.viewport === '0,0,1,1'), 'ignore authored viewport sizes')
+    assert(!draws[1].test && draws[2].test && draws[3].test, 'distinguish depth attachment from depth testing')
+    assert(draws[4].mode === gl.POINTS && draws[4].blend, 'warm the blended point variant')
+    assert(stats.instanced && draws[2].count === 3, 'draw one complete instance')
+    assert(draws.every(d => d.count > 0 && d.count <= 3), 'bound vertex work')
+    destroy()
+})
+
+for (const [fault, pattern] of [
+    ['texture', /create texture/i], ['depth', /depth renderbuffer/i],
+    ['MRT', /mock MRT attachment failure/], ['draw', /mock draw failure/]
+]) {
+    test('warmupPasses releases temporary resources after ' + fault + ' failure', async () => {
+        const { warm, check, destroy, draws } = await warmupFixture()
+        const error = await warm(fault, true).then(() => null, err => err)
+        assert(pattern.test(error?.message), 'preserve original failure: ' + error?.message)
+        if (fault !== 'draw') assertEqual(draws.length, 0, 'no partial submission on allocation failure')
+        check(true)
+        destroy()
+    })
+}
+
+for (const fault of ['lost', 'wait']) {
+    test('warmupPasses reports context loss ' + (fault === 'lost' ? 'before allocation' : 'during the fence wait'), async () => {
+        const { warm, check, destroy, stats } = await warmupFixture()
+        const error = await warm(fault).then(() => null, err => err)
+        assert(/context lost/i.test(error?.message), 'report context loss')
+        if (fault === 'lost') assertEqual(stats.allocations, 0, 'no allocations on a lost context')
+        else assertEqual(stats.polls, 1, 'do not keep polling after loss')
+        check()
+        destroy()
+    })
+}
+
+test('warmupPasses preserves first-frame WebGL error reporting', async () => {
+    const { warm, check, destroy, backend, passes, state, stats } = await warmupFixture()
+    await warm('error', true)
+    check(true)
+    const messages = []
+    const log = console.error
+    console.error = message => messages.push(message)
+    try {
+        backend.executePass(passes[0], state)
+    } finally {
+        console.error = log
+    }
+    assert(messages.some(m => m.includes('WebGL Error') && m.includes('pass clear')), 'report actual first-pass errors')
+    assert(stats.checks > 0, 'first real pass checked GL errors')
+    destroy()
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
