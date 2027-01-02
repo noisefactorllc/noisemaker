@@ -12,7 +12,7 @@
         "height": 192,
         "nonzeroRgbPixels": 36864,
         "uniqueColors": 7009,
-        "sha256": "83f76eadfb3659cc844306d8352129ad8f8fd4d0f4bc83d4a66b57852a177017"
+        "sha256": "dd8af8fcc5de0b10d5f3d5845f040f8d8cb9b2a5f6f09a08f8cfcc97f8b069ef"
       },
       "webgpu": {
         "surface": "global_o0_write",
