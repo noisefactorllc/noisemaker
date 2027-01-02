@@ -3043,7 +3043,7 @@ async function warmupFixture() {
     let lost = false
     let error = 0
     let backend
-    const stats = { allocations: 0, polls: 0, checks: 0, fault: null }
+    const stats = { calls: 0, allocations: 0, polls: 0, checks: 0, fault: null }
     const { gl, live, doubleDeletes } = createTrackingGL({
         onCreateTexture() {
             if (!active) return
@@ -3125,12 +3125,14 @@ async function warmupFixture() {
         disable: cap => enabled.delete(cap),
         viewport: (...args) => { viewport = args.join(',') },
         getError() {
+            if (active) assert(stats.polls > 0, 'no error query before the batch fence')
             stats.checks++
             const result = error
             error = gl.NO_ERROR
             return result
         },
         fenceSync() {
+            if (stats.fault === 'fence') return null
             const sync = {}
             syncs.add(sync)
             return sync
@@ -3138,6 +3140,7 @@ async function warmupFixture() {
         clientWaitSync(sync) {
             assert(syncs.has(sync), 'poll a live fence')
             stats.polls++
+            if (stats.fault === 'failed') return gl.WAIT_FAILED
             if (stats.fault === 'wait') {
                 lost = true
                 return gl.WAIT_FAILED
@@ -3147,7 +3150,14 @@ async function warmupFixture() {
         deleteSync(sync) { assert(syncs.delete(sync), 'delete each fence once') }
     }
     backend = new WebGL2Backend(new Proxy(gl, {
-        get(target, key) { return Object.hasOwn(hooks, key) ? hooks[key] : target[key] }
+        get(target, key) {
+            const value = Object.hasOwn(hooks, key) ? hooks[key] : target[key]
+            if (typeof value !== 'function') return value
+            return (...args) => {
+                stats.calls++
+                return value(...args)
+            }
+        }
     }), null)
     await backend.init()
     await backend.compileProgram('fill', VALID_SPEC)
@@ -3195,6 +3205,7 @@ async function warmupFixture() {
         units.set(unit, backend.textures.get('write').handle)
         stats.checks = 0
         stats.fault = fault
+        if (fault === 'prior') error = gl.INVALID_OPERATION
         lost = fault === 'lost'
         active = true
         try {
@@ -3243,7 +3254,7 @@ test('warmupPasses draws matching formats and depth variants offscreen before wa
     await warm()
     check()
     assertEqual(stats.polls, 1, 'one completion fence for the batch')
-    assertEqual(stats.checks, 0, 'no per-pass error drains')
+    assertEqual(stats.checks, 1, 'one error check after the entire batch')
     const formats = draws.map(d => d.textures.join('+') + (d.depth ? ':depth' : ''))
     assertEqual(formats.join(','), 'rgba16f,rgba16f:depth,rgba16f:depth,rgba16f+rgba8:depth,rgba8,rgba16f+rgba8,rgba8', 'ordered render targets')
     assert(draws.every(d => d.viewport === '0,0,1,1'), 'ignore authored viewport sizes')
@@ -3284,6 +3295,7 @@ test('warmupPasses preserves first-frame WebGL error reporting', async () => {
     const { warm, check, destroy, backend, passes, state, stats } = await warmupFixture()
     await warm('error', true)
     check(true)
+    const previousChecks = stats.checks
     const messages = []
     const log = console.error
     console.error = message => messages.push(message)
@@ -3293,9 +3305,100 @@ test('warmupPasses preserves first-frame WebGL error reporting', async () => {
         console.error = log
     }
     assert(messages.some(m => m.includes('WebGL Error') && m.includes('pass clear')), 'report actual first-pass errors')
-    assert(stats.checks > 0, 'first real pass checked GL errors')
+    assert(stats.checks > previousChecks, 'first real pass checked GL errors')
     destroy()
 })
+
+for (const fault of ['prior', 'error']) {
+    test('warmupPasses retries after a GL error with a signalled fence: ' + fault, async () => {
+        const { warm, draws, stats, check, destroy } = await warmupFixture()
+        await warm(fault, true)
+        check(true)
+        assertEqual(stats.polls, 1, 'the failed batch reached its fence')
+        draws.length = 0
+        await warm()
+        assertEqual(draws.length, 7, 'no link from the failed batch was cached')
+        check()
+        const before = stats.calls
+        await warm()
+        assertEqual(stats.calls, before, 'the clean retry was cached')
+        destroy()
+    })
+}
+
+test('warmupPasses skips every GL call for a warm graph and submits only new variants', async () => {
+    const { backend, warm, passes, state, draws, stats, destroy } = await warmupFixture()
+    await warm()
+    const calls = stats.calls
+    const renamed = { ...passes[5], id: 'again', outputs: { color: 'write' }, uniforms: { phase: 1 } }
+    await backend.warmupPasses([...passes, renamed], state)
+    assertEqual(stats.calls, calls, 'cached graph must not query, allocate, draw or wait')
+    const extra = { ...renamed, outputs: { color: 'field' } }
+    const before = draws.length
+    await backend.warmupPasses([renamed, extra, extra], state)
+    assertEqual(draws.length - before, 1, 'one new format, even when repeated')
+    assertEqual(draws.at(-1).textures[0], 'rgba16f')
+    assertEqual(stats.polls, 2, 'one fence per nonempty batch')
+    destroy()
+})
+
+test('warmupPasses distinguishes ordered outputs, topology, blend and mesh state', async () => {
+    const { backend, state, draws, stats, destroy } = await warmupFixture()
+    const pass = { id: 'test', program: 'fill', outputs: { a: 'field', b: 'write' } }
+    const apply = async (options = {}, expected = 1) => {
+        const before = draws.length
+        const calls = stats.calls
+        await backend.warmupPasses([{ ...pass, ...options }], { ...state, scenePasses: true })
+        assertEqual(draws.length - before, expected, 'variant ' + JSON.stringify(options))
+        if (!expected) assertEqual(stats.calls, calls, 'equivalent state is a cache hit')
+    }
+    await apply()
+    await apply({ outputs: { x: 'write', y: 'field' } })
+    await apply({ blend: true })
+    await apply({ blend: ['ONE', 'one'] }, 0)
+    await apply({ blend: ['src-alpha', 'one-minus-src-alpha'] })
+    await apply({ drawMode: 'points' })
+    const mesh = { drawMode: 'triangles', cullMode: 'back' }
+    await apply(mesh)
+    await apply({ ...mesh, cullMode: 'front' })
+    await apply({ ...mesh, depthWrite: false })
+    await apply({ ...mesh, instanceCount: 100 })
+    await apply({ ...mesh, instanceCount: 200 }, 0)
+    destroy()
+})
+
+test('warmupPasses follows linked programs through recycling and replacement', async () => {
+    const { backend, passes, state, stats, draws, destroy } = await warmupFixture()
+    const original = backend.programs.get('fill')
+    await backend.warmupPasses([passes[5]], state)
+    backend.programs.delete('fill')
+    backend.recycleProgram(original)
+    await backend.compileProgram('other', VALID_SPEC)
+    assert(backend.programs.get('other').handle === original.handle, 'reused linked handle')
+    const calls = stats.calls
+    await backend.warmupPasses([{ ...passes[5], program: 'other' }], state)
+    assertEqual(stats.calls, calls, 'recycled handle keeps its draw variants')
+    await backend.compileProgram('fill', VALID_SPEC_B)
+    await backend.warmupPasses([passes[5]], state)
+    assertEqual(draws.length, 2, 'a different program with the old name is cold')
+    await backend.compileProgram('fill', VALID_SPEC)
+    await backend.warmupPasses([passes[5]], state)
+    assertEqual(draws.length, 3, 'a fresh link has no variants')
+    destroy()
+})
+
+for (const failure of ['draw', 'wait', 'failed', 'fence']) {
+    test('warmupPasses retries the whole batch after ' + failure, async () => {
+        const { warm, draws, check, destroy } = await warmupFixture()
+        const error = await warm(failure).then(() => null, err => err)
+        assert(error, 'failed batch must not look complete')
+        draws.length = 0
+        await warm()
+        assertEqual(draws.length, 7, 'all variants retried')
+        check()
+        destroy()
+    })
+}
 
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')

@@ -413,6 +413,7 @@ export class WebGL2Backend extends Backend {
         this._retiring.lose = null
         linkQueues.set(context, this._retiring)
         this._builtPrograms = new Set()
+        this._warmVariants = new WeakMap()
         this._programCache = new Map() // compiledProgram -> cacheKey (LRU order)
         this.maxTextureUnits = 16
         // Frames remaining with per-pass GL error checking armed (see
@@ -2472,6 +2473,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
         }
         if (program.handle) {
+            this._warmVariants.delete(program.handle)
             gl.deleteProgram(program.handle)
             program.handle = null
         }
@@ -3004,8 +3006,63 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * later allocation cannot wait on the first use of an earlier program.
      */
     async warmupPasses(passes, state) {
-        this.assertDeviceAlive()
+        if (this._buildLoss || this.isContextLost) this.assertDeviceAlive()
         const gl = this.gl
+        const pending = []
+        const batch = new Map()
+        // A single-target mesh leaves its depth buffer attached. A clear
+        // using the same target therefore has both a first-frame and a
+        // later depth variant. Each gets a distinct disposable target.
+        const meshTargets = new Set()
+        const converted = []
+        for (const source of ownItems(passes)) {
+            const pass = source.storageTextures || source.outputs?.outputBuffer
+                ? this.convertComputeToRender(source) : source
+            appendOwnArrayItem(converted, pass)
+            if (pass.drawMode === 'triangles' && Object.keys(pass.outputs ?? {}).length === 1) {
+                meshTargets.add(firstOutput(pass.outputs))
+            }
+        }
+        // A recycled link keeps its variants. A new link under the same
+        // program name has a different handle, even with identical source.
+        for (const pass of ownItems(converted)) {
+            const handle = this.programs.get(pass.program)?.handle
+            if (!handle) continue
+            const formats = []
+            const keys = Object.keys(pass.outputs || {})
+            for (const key of ownItems(keys)) {
+                const id = pass.outputs[key]
+                const surface = this.parseGlobalName(id)
+                const actual = (surface && state.writeSurfaces?.[surface]) || id
+                const original = this.textures.get(actual)
+                if (!original && actual !== 'screen') break
+                appendOwnArrayItem(formats, original?.format || 'rgba8')
+            }
+            if (!formats.length || formats.length !== keys.length) continue
+            const mesh = pass.drawMode === 'triangles'
+            const scene = state.scenePasses === true
+            const test = mesh && !(scene && pass.depthWrite === false)
+            const cull = mesh && scene ? pass.cullMode || 'back' : 'back'
+            const blend = ownProp(pass, 'blend')
+            const factor = i => Array.isArray(blend) && Object.hasOwn(blend, i)
+                ? this.resolveBlendFactor(blend[i]) : gl.ONE
+            const signature = [formats, formats.length > 1 || pass.drawBuffers > 1,
+                pass.drawMode, mesh && pass.instanceCount != null, test, cull,
+                blend ? [factor(0), factor(1)] : null]
+            const add = depth => {
+                const key = JSON.stringify([signature, depth])
+                if (this._warmVariants.get(handle)?.has(key)) return
+                if (!batch.has(handle)) batch.set(handle, new Set())
+                const variants = batch.get(handle)
+                if (variants.has(key)) return
+                variants.add(key)
+                appendOwnArrayItem(pending, { pass, handle, depth, formats, key })
+            }
+            add(mesh)
+            if (!mesh && keys.length === 1 && meshTargets.has(firstOutput(pass.outputs))) add(true)
+        }
+        if (!pending.length) return
+        this.assertDeviceAlive()
         const viewport = gl.getParameter(gl.VIEWPORT)
         const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
         const write = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
@@ -3053,34 +3110,16 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 ])
             }
             gl.activeTexture(gl.TEXTURE0)
-            // A single-target mesh leaves its depth buffer attached. A clear
-            // using the same target therefore has both a first-frame and a
-            // later depth variant. Each gets a distinct disposable target.
-            const meshTargets = new Set()
-            const converted = []
-            for (const source of ownItems(passes)) {
-                const pass = source.storageTextures || source.outputs?.outputBuffer
-                    ? this.convertComputeToRender(source) : source
-                appendOwnArrayItem(converted, pass)
-                if (pass.drawMode === 'triangles' && Object.keys(pass.outputs ?? {}).length === 1) {
-                    meshTargets.add(firstOutput(pass.outputs))
-                }
-            }
-            const prepare = (pass, depth) => {
+            for (const { pass, depth, formats } of ownItems(pending)) {
                 const draw = { ...pass }
                 const outputs = Object.create(null)
                 const ids = []
                 const handles = []
-                for (const key of ownItems(Object.keys(draw.outputs || {}))) {
-                    const id = draw.outputs[key]
-                    const surface = this.parseGlobalName(id)
-                    const actual = (surface && state.writeSurfaces?.[surface]) || id
-                    const original = this.textures.get(actual)
-                    if (!original && actual !== 'screen') continue
+                for (const format of ownItems(formats)) {
                     let temp
                     do { temp = '__warmup_' + serial++ } while (stage.textures.has(temp))
                     const handle = stage.createTexture(temp, {
-                        width: 1, height: 1, format: original?.format || 'rgba8', usage: ['render']
+                        width: 1, height: 1, format, usage: ['render']
                     })
                     appendOwnArrayItem(targets, temp)
                     // Positional keys retain the attachment order without
@@ -3089,7 +3128,6 @@ ${MEDIA_DISPLAY_P3_GLSL}
                     appendOwnArrayItem(ids, temp)
                     appendOwnArrayItem(handles, handle)
                 }
-                if (!ids.length || ids.length !== Object.keys(draw.outputs).length) return
                 let fbo = stage.fbos.get(ids[0])
                 if (ids.length > 1 || draw.drawBuffers > 1) {
                     let name = 'mrt_' + draw.id
@@ -3108,13 +3146,6 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 draw.count = draw.drawMode === 'triangles' ? 3 : 1
                 draw.uniforms = {}
                 appendOwnArrayItem(draws, draw)
-            }
-            for (const pass of ownItems(converted)) {
-                const mesh = pass.drawMode === 'triangles'
-                prepare(pass, mesh)
-                if (!mesh && Object.keys(pass.outputs ?? {}).length === 1 && meshTargets.has(firstOutput(pass.outputs))) {
-                    prepare(pass, true)
-                }
             }
             const frame = { ...state, globalUniforms: {} }
             // Snapshot before the first draw. A query between draws can
@@ -3177,8 +3208,18 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 else gl.disable(caps[i])
             }
         }
-        if (draws.length) await this.waitForIdle()
+        await this.waitForIdle(true)
         this.assertDeviceAlive()
+        // A signalled fence can also follow a rejected draw. Check once
+        // after retirement, never between draws or on a cache hit.
+        if (gl.getError() !== gl.NO_ERROR) return
+        // Only a completed batch can avoid work on a later compile. Do not
+        // publish results for programs replaced or released during the wait.
+        for (const { pass, handle, key } of ownItems(pending)) {
+            if (this.programs.get(pass.program)?.handle !== handle) continue
+            if (!this._warmVariants.has(handle)) this._warmVariants.set(handle, new Set())
+            this._warmVariants.get(handle).add(key)
+        }
     }
 
     executePass(pass, state) {
@@ -4110,13 +4151,15 @@ ${MEDIA_DISPLAY_P3_GLSL}
      *
      * Polls a fence rather than calling gl.finish(), which would block the
      * calling thread until the GPU drains.
+     * @param {boolean} requireFence Reject unconfirmed warm-up submissions.
      * @returns {Promise<void>}
      */
-    async waitForIdle() {
+    async waitForIdle(requireFence = false) {
         const gl = this.gl
         if (!gl) return
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
         if (!sync) {
+            if (requireFence) throw new Error('Failed to create WebGL warm-up fence')
             gl.finish()
             return
         }
@@ -4125,7 +4168,13 @@ ${MEDIA_DISPLAY_P3_GLSL}
             for (;;) {
                 const status = gl.clientWaitSync(sync, 0, 0)
                 if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) return
-                if (status === gl.WAIT_FAILED) return
+                if (status === gl.WAIT_FAILED) {
+                    if (requireFence) {
+                        this.assertDeviceAlive()
+                        throw new Error('WebGL warm-up fence failed')
+                    }
+                    return
+                }
                 await new Promise((resolve) => setTimeout(resolve, 1))
             }
         } finally {
